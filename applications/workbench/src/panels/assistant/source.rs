@@ -50,7 +50,7 @@ fn allowed(name: &str, write: bool) -> bool {
             ext.as_str(),
             "h" | "c" | "cpp" | "hpp" | "inc" | "ld" | "s" | "sct" | "json" | "md" | "txt"
         ),
-        "tests" => name.starts_with("tests/firmware/") && matches!(ext.as_str(), "c" | "h"),
+        "tests" => name.starts_with("tests/sil/firmware/") && matches!(ext.as_str(), "c" | "h"),
         "applications" | "tools" => !write && ext == "rs" && name.contains("/src/"),
         _ => false,
     }
@@ -59,7 +59,7 @@ fn allowed(name: &str, write: bool) -> bool {
 fn resolve(root: &Path, name: &str, write: bool) -> Result<PathBuf, String> {
     if !allowed(name, write) {
         return Err(format!(
-            "不允许访问 {name}。只能修改固件、声明式扩展和平台目录"
+            "不允许访问 {name}. 只能修改固件, 声明式扩展和平台目录"
         ));
     }
     let mut path = root.to_owned();
@@ -209,20 +209,20 @@ impl Edits {
                 };
                 let old = adapt(old);
                 if old.is_empty() || s.matches(&old).take(2).count() != 1 {
-                    return Err("old 必须唯一匹配当前内容，请先读取原文".into());
+                    return Err("old 必须唯一匹配当前内容, 请先读取原文".into());
                 }
                 s.replacen(&old, &adapt(new), 1)
             }
         };
         if after.trim().is_empty() || after.len() > LIMIT as usize || after.contains('\0') {
-            return Err("修改结果为空、过大或不是文本".into());
+            return Err("修改结果为空, 过大或不是文本".into());
         }
         if before.as_ref() == Some(&after) {
             self.0.remove(name);
         } else {
             self.0.insert(name.to_owned(), Change { before, after });
         }
-        Ok(format!("已暂存 {name}，尚未写入"))
+        Ok(format!("已暂存 {name}, 尚未写入"))
     }
 
     pub fn tool(&mut self, root: &Path, tool: &str, args: &Value) -> Result<String, String> {
@@ -240,7 +240,7 @@ impl Edits {
                     "catalog",
                     "applications",
                     "tools",
-                    "tests/firmware",
+                    "tests/sil/firmware",
                 ] {
                     if path.starts_with(top) || top.starts_with(path) {
                         visit(root, top, path, &mut names);
@@ -328,7 +328,7 @@ impl Edits {
                     || !doc["routes"].is_array()
                     || !doc["memory"].is_object())
             {
-                return Err(format!("{name} 缺少 MCU 能力、内核、引脚或存储布局"));
+                return Err(format!("{name} 缺少 MCU 能力, 内核, 引脚或存储布局"));
             }
         }
         let mut names = BTreeSet::new();
@@ -397,7 +397,7 @@ impl Edits {
         self.validate(root)?;
         for (name, c) in &self.0 {
             if contents(&resolve(root, name, true)?)? != c.before {
-                return Err(format!("{name} 已被修改，请重新生成变更"));
+                return Err(format!("{name} 已被修改, 请重新生成变更"));
             }
         }
         let mut done = Vec::<(&String, &Change)>::new();
@@ -419,9 +419,9 @@ impl Edits {
                     }
                 }
                 return Err(if conflicts.is_empty() {
-                    format!("{name} 未写入，{e}")
+                    format!("{name} 未写入, {e}")
                 } else {
-                    format!("{e}，需检查未能回滚的文件 {}", conflicts.join("、"))
+                    format!("{e}, 需检查未能回滚的文件 {}", conflicts.join(", "))
                 });
             }
             done.push((name, c));

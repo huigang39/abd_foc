@@ -1,11 +1,13 @@
 mod assistant;
-pub(crate) use assistant::task_prompt;
+pub(crate) use assistant::{before_exit_developer, developer_prompt, task_prompt};
 mod backup;
 mod flash;
 mod friction;
 mod gravity;
+mod hardware_test;
 mod midi;
 mod motion;
+mod shelf;
 mod timing;
 
 use nsh_core::prelude::*;
@@ -13,7 +15,8 @@ use rtstudio_ui::state::StudioCtx;
 use serde_json::{Value, json};
 use std::rc::Rc;
 
-use rtstudio_ui::extension::Panel;
+use rtstudio_ui::extension::{CaptureTarget, Panel};
+use std::path::Path;
 
 pub(crate) const PANELS: &[Panel] = &[
     Panel {
@@ -46,6 +49,12 @@ pub(crate) const PANELS: &[Panel] = &[
         toggle: None,
     },
     Panel {
+        kind: "hardware_test_panel",
+        render: hardware_test::render,
+        active: None,
+        toggle: None,
+    },
+    Panel {
         kind: "midi_panel",
         render: |ctx, _| midi::render(ctx),
         active: Some(|state| state["midi"]["playing"] == true && state["midi"]["paused"] != true),
@@ -66,6 +75,12 @@ pub(crate) const PANELS: &[Panel] = &[
     Panel {
         kind: "pwm_timing_diagram",
         render: timing::render,
+        active: None,
+        toggle: None,
+    },
+    Panel {
+        kind: "shelf_panel",
+        render: shelf::render,
         active: None,
         toggle: None,
     },
@@ -94,6 +109,8 @@ pub(crate) fn snapshot(ctx: &StudioCtx, link: &Value, out: &mut Value) {
     out["pendulum"] = json!(gravity::Pendulum::from_link(link));
     out["backup"] = backup::snapshot(ctx);
     out["assistant"] = assistant::snapshot(ctx);
+    out["hardwareTest"] = hardware_test::snapshot(ctx);
+    out["shelf"] = shelf::snapshot(ctx);
     out["pendulumPaints"] = json!(ctx.paint_counter("pendulum").get());
 }
 
@@ -101,11 +118,28 @@ pub(crate) fn bind(ctx: &StudioCtx) {
     assistant::bind(ctx);
     backup::bind(ctx);
     friction::bind(ctx);
+    hardware_test::bind(ctx);
     midi::bind(ctx);
+    shelf::bind(ctx);
+}
+
+pub(crate) fn custom_action(ctx: &StudioCtx, spec: &Value) -> Result<Value, String> {
+    match spec["action"].as_str() {
+        Some("shelf") => shelf::handle_action(ctx, spec),
+        _ => hardware_test::handle_action(ctx, spec),
+    }
 }
 
 pub(crate) fn dynamic_panel(id: &str) -> Option<Value> {
     friction::panel(id)
+}
+
+pub(crate) fn capture_target(ctx: &StudioCtx) -> Option<CaptureTarget> {
+    shelf::capture_target(ctx)
+}
+
+pub(crate) fn on_capture_saved(ctx: &StudioCtx, path: &Path) {
+    shelf::on_capture_saved(ctx, path);
 }
 
 pub const FAST_FIELDS: &[&str] = &[
@@ -113,6 +147,7 @@ pub const FAST_FIELDS: &[&str] = &[
     "motionResetRevision",
     "jogActive",
     "sensorless",
+    "torqueLoop",
     "pdoTuningSupported",
     "targetUnit",
     "targetMax",

@@ -33,11 +33,13 @@ impl Store {
             paths.push(path);
         }
         let db = Connection::open(&paths[0])?;
+        db.execute_batch("PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY;")?;
         for ((alias, _, _), path) in FILES.iter().zip(&paths).skip(1) {
             db.execute(
                 &format!("ATTACH DATABASE ?1 AS {alias}"),
                 [path.to_str().ok_or("数据库路径无效")?],
             )?;
+            let _ = db.execute_batch(&format!("PRAGMA {alias}.synchronous = NORMAL;"));
         }
         db.execute_batch(include_str!("schema.sql"))?;
         let id = chrono::Utc::now().timestamp_micros();
@@ -146,16 +148,39 @@ impl Store {
     }
 
     pub fn run(mut self, rx: mpsc::Receiver<Message>, error: Arc<OnceLock<String>>) {
-        for msg in rx {
-            if let Err(e) = self.write(msg) {
-                let _ = error.set(format!("设备记录写入失败，{e}"));
+        while let Ok(first) = rx.recv() {
+            let mut batch = Vec::with_capacity(32);
+            batch.push(first);
+            while batch.len() < 32 {
+                match rx.try_recv() {
+                    Ok(next) => batch.push(next),
+                    Err(_) => break,
+                }
+            }
+            if batch.len() > 1 {
+                if let Err(e) = self.db.execute_batch("BEGIN IMMEDIATE;") {
+                    let _ = error.set(format!("设备记录事务启动失败, {e}"));
+                    continue;
+                }
+                for msg in batch {
+                    if let Err(e) = self.write(msg) {
+                        let _ = error.set(format!("设备记录写入失败, {e}"));
+                    }
+                }
+                if let Err(e) = self.db.execute_batch("COMMIT;") {
+                    let _ = error.set(format!("设备记录事务提交失败, {e}"));
+                }
+            } else if let Some(msg) = batch.pop()
+                && let Err(e) = self.write(msg)
+            {
+                let _ = error.set(format!("设备记录写入失败, {e}"));
             }
         }
         if let Err(e) = self.db.execute(
             "UPDATE sessions SET ended_at=?,samples=?,recording_error=? WHERE id=?",
             params![now(), self.saved, error.get(), self.id],
         ) {
-            let _ = error.set(format!("结束设备记录失败，{e}"));
+            let _ = error.set(format!("结束设备记录失败, {e}"));
         }
     }
 }

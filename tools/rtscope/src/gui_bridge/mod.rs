@@ -11,6 +11,7 @@ pub(crate) use session::run_gui;
 pub use widgets::{GuiControlOption, GuiControlSpec, GuiControlWidgetKind, value_to_short_text};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GuiWriteAck {
     pub seq: u64,
     pub key: String,
@@ -22,6 +23,7 @@ pub struct GuiWriteAck {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GuiLogEntry {
     pub level: String,
     pub source: String,

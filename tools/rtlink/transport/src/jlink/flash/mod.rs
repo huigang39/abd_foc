@@ -27,7 +27,7 @@ mod diagnostics {
         {
             (
                 "无法连接芯片, 尚未开始烧录",
-                "请检查调试接口(SWD / JTAG)、GND、NRST 接线与目标供电, 并关闭占用调试器的软件",
+                "请检查调试接口(SWD / JTAG), GND, NRST 接线与目标供电, 并关闭占用调试器的软件",
             )
         } else if !writing && (lower.contains("unknown device") || lower.contains("\ndevice>")) {
             (
@@ -176,16 +176,22 @@ mod progress {
         verified: usize,
         verifying: bool,
         downloading: bool,
+        erase_total: usize,
+        erase_done: usize,
+        erasing_extra: bool,
         last: String,
     }
 
     impl FlashProgress {
-        pub(super) fn new(segments: Vec<usize>) -> Self {
+        pub(super) fn new(segments: Vec<usize>, erase_total: usize) -> Self {
             Self {
                 segments,
                 verified: 0,
                 verifying: false,
                 downloading: false,
+                erase_total,
+                erase_done: 0,
+                erasing_extra: false,
                 last: String::new(),
             }
         }
@@ -205,6 +211,29 @@ mod progress {
                 self.verifying = false;
                 self.verified = (self.verified + 1).min(self.segments.len());
                 Some(self.verification())
+            } else if lower.starts_with("j-link>erase")
+                && self.verified == self.segments.len()
+                && self.erase_total > 0
+            {
+                if self.erasing_extra {
+                    self.erase_done = (self.erase_done + 1).min(self.erase_total);
+                }
+                self.erasing_extra = true;
+                Some(self.cleanup())
+            } else if self.erasing_extra {
+                if lower == "erasing done." || lower.ends_with("deleted.") {
+                    self.erase_done = (self.erase_done + 1).min(self.erase_total);
+                    self.erasing_extra = false;
+                    Some(self.cleanup())
+                } else if lower == "j-link>r" {
+                    self.erasing_extra = false;
+                    Some("[复位 0/1] 复位设备".to_owned())
+                } else if lower == "j-link>g" {
+                    self.erasing_extra = false;
+                    Some("[复位 1/1] 启动设备".to_owned())
+                } else {
+                    None
+                }
             } else if lower == "j-link>r" && self.verified == self.segments.len() {
                 Some("[复位 0/1] 复位设备".to_owned())
             } else if lower == "j-link>g" && self.verified == self.segments.len() {
@@ -242,6 +271,13 @@ mod progress {
                 "[读回校验 {done}/{total}] 读回校验 ({}/{} 段)",
                 self.verified,
                 self.segments.len()
+            )
+        }
+
+        fn cleanup(&self) -> String {
+            format!(
+                "[清理 {}/{}] 清理所选分区 ({}/{})",
+                self.erase_done, self.erase_total, self.erase_done, self.erase_total
             )
         }
     }

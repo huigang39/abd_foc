@@ -65,7 +65,7 @@ fn select_module(entries: Vec<Value>, filter: Option<&str>) -> Result<Value, Str
         .ok_or_else(|| {
             tr_format!(
                 "Unknown module \"{id}\". Run rtcode catalog modules to list IDs.",
-                "没有找到模块“{id}”，运行 rtcode catalog modules 查看模块 ID"
+                "没有找到模块\"{id}\", 运行 rtcode catalog modules 查看模块 ID"
             )
         })?;
     if let Some(page) = crate::module_layout::page_for_module(entry["id"].as_str().unwrap()) {

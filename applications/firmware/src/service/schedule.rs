@@ -108,7 +108,8 @@ pub(super) fn build_schedule_view(config: &Value) -> (Vec<Value>, Vec<Value>, Ve
 
 #[test]
 fn scheduler_resolves_template_names_without_editing_the_project() {
-    let mut tasks: Vec<_> = ["control", "communication", "calibration"].into_iter()
+    let mut tasks: Vec<_> = ["control", "communication", "calibration"]
+        .into_iter()
         .map(|id| json!({"id":id,"name":"$i18n:reference.example.design.schedule.tasks.1.name"}))
         .collect();
     tasks.push(json!({"id":"custom","name":"自定义任务"}));
@@ -116,11 +117,18 @@ fn scheduler_resolves_template_names_without_editing_the_project() {
     let (rows, fields, _) = build_schedule_view(&config);
     for expected in ["运动控制", "通信", "校准", "自定义任务"] {
         assert!(rows.iter().any(|row| row["name"] == expected));
-        assert!(fields.iter().any(|field| field["label"] == format!("{expected}频率")));
+        assert!(
+            fields
+                .iter()
+                .any(|field| field["label"] == format!("{expected}频率"))
+        );
     }
 }
 
-pub(super) fn build_fault_views(config: &Value, options: &Value) -> (Vec<Value>, Vec<Value>, Vec<Value>) {
+pub(super) fn build_fault_views(
+    config: &Value,
+    options: &Value,
+) -> (Vec<Value>, Vec<Value>, Vec<Value>) {
     let catalog_faults = configuration::catalog()["faults"]
         .as_array()
         .cloned()
@@ -132,9 +140,12 @@ pub(super) fn build_fault_views(config: &Value, options: &Value) -> (Vec<Value>,
     if let Some(faults) = config["design"]["faults"].as_array() {
         let options = options.as_array().map(Vec::as_slice).unwrap_or_default();
         let mut ordered: Vec<_> = faults.iter().collect();
-        ordered.sort_by_key(|rule| options.iter()
-            .position(|o| o["value"] == rule["detection"]["kind"])
-            .unwrap_or(usize::MAX));
+        ordered.sort_by_key(|rule| {
+            options
+                .iter()
+                .position(|o| o["value"] == rule["detection"]["kind"])
+                .unwrap_or(usize::MAX)
+        });
         for r in ordered {
             let fid = r["id"].as_str().unwrap_or("");
             let kind = r["detection"]["kind"].as_str().unwrap_or("");
@@ -148,8 +159,10 @@ pub(super) fn build_fault_views(config: &Value, options: &Value) -> (Vec<Value>,
                 .iter()
                 .find(|p| p["id"].as_str() == Some(kind));
             let opt = options.iter().find(|o| o["value"] == kind);
-            let display_name = opt.and_then(|o| o["label"].as_str()).map(str::to_owned).or_else(|| preset_opt
-                .map(|p| configuration::label(&p["title"]).to_owned()))
+            let display_name = opt
+                .and_then(|o| o["label"].as_str())
+                .map(str::to_owned)
+                .or_else(|| preset_opt.map(|p| configuration::label(&p["title"]).to_owned()))
                 .or_else(|| {
                     firmware_policy::FAULTS
                         .iter()
@@ -159,39 +172,50 @@ pub(super) fn build_fault_views(config: &Value, options: &Value) -> (Vec<Value>,
                 .unwrap_or_else(|| r["name"].as_str().unwrap_or("保护规则").to_owned());
 
             let reason = crate::deployment::calibration_faults::reason(kind);
-            let code = r["code"].as_u64().unwrap_or(0x4001);
+            let code = r["code"]
+                .as_u64()
+                .or_else(|| deployment::fault_codes::default_code(kind).map(u64::from))
+                .unwrap_or(0x2001);
+            let (word_index, bit_index) = deployment::fault_codes::wire_word_bit(config, kind)
+                .map_or((None, None), |(w, b)| (Some(w), Some(b)));
+            let bit_label = match (word_index, bit_index) {
+                (Some(w), Some(b)) => format!(
+                    "{} · bit{b}",
+                    rt_shared::drive_error::FAULT_WORD_TITLES[usize::from(w)]
+                ),
+                _ => "—".to_owned(),
+            };
             let explanation = match kind {
-                "phase_current" => "相电流超过电机峰值、驱动板峰值和 ADC 可测电流三者中的最小值",
+                "phase_current" => "相电流超过电机峰值, 驱动板峰值和 ADC 可测电流三者中的最小值",
                 "phase_current_offset" => "静态零偏偏离 ADC 中点超过设定的满量程百分比",
                 "adc" => "相电流采样进入 ADC 上下量程边界或采样无效",
-                "timing" => "相邻控制中断间隔超限，或控制所需的反馈、指令或通信数据过期",
-                "foc_interrupt_timeout" => "单次 FOC 中断执行耗时超过设定预算",
-                "gw_overspeed" => "编码器上报电机超速（状态帧 0x3B）",
-                "gw_airgap" => "编码器上报电机轴安装气隙过近或过远（状态帧 0x3B）",
-                "gw_overtemperature" => "编码器温度超过 125 °C（状态帧 0x3B）",
+                "timing" => {
+                    "整次 FOC 中断耗时超过设定裕量上限, 或相邻控制中断间隔超限, 控制与通信数据过期"
+                }
+                "gw_overspeed" => "编码器上报电机超速 (状态帧 0x3B)",
+                "gw_airgap" => "编码器上报电机轴安装气隙过近或过远 (状态帧 0x3B)",
+                "gw_overtemperature" => "编码器温度超过 125 °C (状态帧 0x3B)",
                 _ => match reason {
-                    Some(r) if (0xc001..=0xc005).contains(&r.code) => firmware_policy::fault_description(kind),
+                    Some(r) if (0xff21..=0xff25).contains(&r.code) => {
+                        firmware_policy::fault_description(kind)
+                    }
                     Some(r) => crate::deployment::calibration_faults::explanation(r),
                     None => firmware_policy::fault_description(kind),
                 },
             };
             let explanation = if explanation.is_empty() {
                 r["description"].as_str().unwrap_or("—")
-            } else { explanation };
+            } else {
+                explanation
+            };
             let explanation = explanation
-                .split('。')
-                .next()
-                .unwrap_or_default()
                 .split(". ")
                 .next()
                 .unwrap_or_default()
-                .split("，立即执行")
-                .next()
-                .unwrap_or_default()
+                .trim_end_matches('.')
                 .split(", 立即执行")
                 .next()
-                .unwrap_or_default()
-                .replace(", ", "，");
+                .unwrap_or_default();
             let sev_ui = match r["severity"].as_str().unwrap_or("error") {
                 "warning" => "warning",
                 _ => "error",
@@ -217,8 +241,7 @@ pub(super) fn build_fault_views(config: &Value, options: &Value) -> (Vec<Value>,
                 json!({ "value": "power_cycle", "label": "复位恢复" }),
             ];
 
-            let group = opt
-                .and_then(|o| o["group"].as_str()).unwrap_or("其他");
+            let group = opt.and_then(|o| o["group"].as_str()).unwrap_or("其他");
             rows.push(json!({
                 "group": group,
                 "subgroup": crate::deployment::calibration_faults::subgroup(kind),
@@ -227,6 +250,9 @@ pub(super) fn build_fault_views(config: &Value, options: &Value) -> (Vec<Value>,
                 "kind": kind,
                 "code": code,
                 "codeHex": format!("0x{code:04X}"),
+                "wordIndex": word_index,
+                "bitIndex": bit_index,
+                "bitLabel": bit_label,
                 "displayName": display_name,
                 "severityUi": sev_ui,
                 "actionUi": act_ui,
@@ -277,4 +303,63 @@ pub(super) fn build_fault_views(config: &Value, options: &Value) -> (Vec<Value>,
     }
 
     (selected_kinds, rows, threshold_cards)
+}
+
+pub(super) fn build_fault_word_rows(config: &Value) -> (Vec<Value>, bool) {
+    let slots = deployment::fault_codes::fault_word_slots(config);
+    let customized = !deployment::fault_codes::is_default_fault_word(&slots);
+    let word_options: Vec<Value> = rt_shared::drive_error::FAULT_WORD_TITLES
+        .iter()
+        .enumerate()
+        .map(|(w, title)| json!({ "value": w, "label": format!("字{w} · {title}") }))
+        .collect();
+    let bit_options: Vec<Value> = (0u8..32)
+        .map(|b| json!({ "value": b, "label": format!("bit{b}") }))
+        .collect();
+    let active_kinds: std::collections::BTreeSet<&str> = config["design"]["faults"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|f| f["detection"]["kind"].as_str())
+        .filter(|kind| crate::deployment::calibration_faults::applicable(config, kind))
+        .collect();
+
+    let mut entries: Vec<(usize, Value)> = deployment::fault_codes::CANONICAL_FAULTS
+        .iter()
+        .map(|cf| {
+            let slot = slots[cf.index];
+            let word = slot / 32;
+            let bit = slot % 32;
+            let mask = 1u32 << bit;
+            let word_title = rt_shared::drive_error::FAULT_WORD_TITLES[word];
+            let status_text = if active_kinds.contains(cf.kind.as_str()) {
+                "已启用"
+            } else {
+                "未启用"
+            };
+            (
+                slot,
+                json!({
+                    "id": cf.kind,
+                    "kind": cf.kind,
+                    "slot": slot,
+                    "wordIndex": word,
+                    "wordLabel": format!("字{word} · {word_title}"),
+                    "bitIndex": bit,
+                    "bitLabel": format!("bit{bit}"),
+                    "maskHex": format!("0x{mask:08X}"),
+                    "category": cf.category,
+                    "subgroup": crate::deployment::calibration_faults::subgroup(&cf.kind),
+                    "displayName": cf.title,
+                    "codesText": format!("0x{:04X}", cf.code),
+                    "statusText": status_text,
+                    "wordOptions": word_options,
+                    "bitOptions": bit_options
+                }),
+            )
+        })
+        .collect();
+    entries.sort_by_key(|(slot, _)| *slot);
+    let rows = entries.into_iter().map(|(_, row)| row).collect();
+    (rows, customized)
 }

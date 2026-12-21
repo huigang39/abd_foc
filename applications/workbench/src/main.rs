@@ -8,7 +8,7 @@ mod registration;
 mod releases;
 
 #[cfg(test)]
-#[path = "../../../tests/support/project_profiles.rs"]
+#[path = "../../../tests/sil/support/project_profiles.rs"]
 mod project_profiles;
 #[cfg(test)]
 mod tests;
@@ -95,10 +95,16 @@ fn build_root(config: LaunchConfig) -> Root {
     mw.attributes.title_bar = Some(tb);
     mw.attributes.min_size = Some(Some(Size::new(px(1020.0), px(660.0))));
 
+    let initial_appearance = rtstudio_ui::cli_client::StudioPreferences::load()
+        .appearance
+        .resolve_now();
     let mut root = Root::new::<StudioApp>(StudioAppProps::default)
         .app_id("dev.rtstudio.app")
-        .appearance(Appearance::System)
+        .appearance(initial_appearance)
         .main_window(mw);
+    root = root.font(include_bytes!("../../../assets/fonts/MiSans-Medium.woff2").as_slice());
+    root = root.font(include_bytes!("../../../assets/fonts/MiSans-Semibold.woff2").as_slice());
+    root = root.font(include_bytes!("../../../assets/fonts/MiSans-Bold.woff2").as_slice());
     root = root.font(include_bytes!("../../../assets/fonts/Digital-7-Mono.ttf").as_slice());
     if let Ok(toks) = nsh_base::tokens_of(Some(rtstudio_ui::theme::GALLERY_THEME_JSON)) {
         root = root.tokens(toks);
@@ -113,10 +119,18 @@ fn launch(config: LaunchConfig) -> std::process::ExitCode {
     };
 
     let root = build_root(config);
+    let initial = match rtstudio_ui::cli_client::StudioPreferences::load()
+        .appearance
+        .resolve_now()
+    {
+        Appearance::Light => WinAppearance::Light,
+        Appearance::Dark => WinAppearance::Dark,
+        Appearance::System => WinAppearance::System,
+    };
     let options = AppOptions {
         app_id: "dev.rtstudio.app".into(),
         title: "ABD-FOC".into(),
-        appearance: WinAppearance::System,
+        appearance: initial,
         size: (1380, 860),
         limits: Limits::standalone(),
         login_item: false,
@@ -130,10 +144,18 @@ fn launch(config: LaunchConfig) -> std::process::ExitCode {
     use nsh_platform_macos::{AppOptions, AppSource, Appearance as MacAppearance, Limits, run_app};
 
     let root = build_root(config);
+    let initial = match rtstudio_ui::cli_client::StudioPreferences::load()
+        .appearance
+        .resolve_now()
+    {
+        Appearance::Light => MacAppearance::Light,
+        Appearance::Dark => MacAppearance::Dark,
+        Appearance::System => MacAppearance::System,
+    };
     let options = AppOptions {
         app_id: "dev.rtstudio.app".into(),
         title: "ABD-FOC".into(),
-        appearance: MacAppearance::System,
+        appearance: initial,
         size: (1380, 860),
         limits: Limits::standalone(),
         login_item: false,
@@ -149,10 +171,18 @@ fn launch(config: LaunchConfig) -> std::process::ExitCode {
     };
 
     let root = build_root(config);
+    let initial = match rtstudio_ui::cli_client::StudioPreferences::load()
+        .appearance
+        .resolve_now()
+    {
+        Appearance::Light => LinuxAppearance::Light,
+        Appearance::Dark => LinuxAppearance::Dark,
+        Appearance::System => LinuxAppearance::System,
+    };
     let options = AppOptions {
         app_id: "dev.rtstudio.app".into(),
         title: "ABD-FOC".into(),
-        appearance: LinuxAppearance::System,
+        appearance: initial,
         size: (1380, 860),
         limits: Limits::standalone(),
         login_item: false,

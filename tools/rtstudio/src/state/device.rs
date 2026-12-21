@@ -120,7 +120,7 @@ impl StudioCtx {
         let ok_msg = toast_msg.map(str::to_owned);
         if m == "conn.flash" {
             let started = Instant::now();
-            let Some(updates) = ctx.start_job("conn.flash", "job:flash", "正在烧录固件…")
+            let Some(updates) = ctx.start_job("conn.flash", "job:flash", "正在烧录固件...")
             else {
                 return;
             };
@@ -142,7 +142,7 @@ impl StudioCtx {
                         "烧录已取消",
                         plan["notice"]
                             .as_str()
-                            .unwrap_or("分区已变更，请先编译固件"),
+                            .unwrap_or("分区已变更, 请先编译固件"),
                     );
                     return;
                 }
@@ -156,7 +156,7 @@ impl StudioCtx {
                     if was_connected {
                         let _ = updates.send(crate::cli_client::JobUpdate {
                             percent: 2,
-                            detail: "正在断开设备连接…".into(),
+                            detail: "正在断开设备连接...".into(),
                         });
                         orch.call("rtlink", "conn.disconnect", json!({}))?;
                     }
@@ -164,7 +164,7 @@ impl StudioCtx {
                     if was_connected && payload["ok"] == true {
                         let _ = updates.send(crate::cli_client::JobUpdate {
                             percent: 97,
-                            detail: "烧录完成，正在重新连接设备…".into(),
+                            detail: "烧录完成, 正在重新连接设备...".into(),
                         });
                         let connect_params = if device_sn.is_string() {
                             json!({"deviceSn": device_sn})
@@ -177,27 +177,20 @@ impl StudioCtx {
                                 payload["state"] = orch
                                     .call("rtlink", "state.get", json!({}))
                                     .unwrap_or(reconnected);
-                                let msg = payload["message"]
-                                    .as_str()
-                                    .unwrap_or("固件烧录完成");
-                                payload["message"] = json!(format!("{msg}，已自动重新连接"));
+                                let msg = payload["message"].as_str().unwrap_or("固件烧录完成");
+                                payload["message"] = json!(format!("{msg}, 已自动重新连接"));
                             }
                             Ok(reconnected) => {
                                 let detail = reconnected["notice"]["detail"]
                                     .as_str()
                                     .unwrap_or("请手动重新连接");
-                                let msg = payload["message"]
-                                    .as_str()
-                                    .unwrap_or("固件烧录完成");
+                                let msg = payload["message"].as_str().unwrap_or("固件烧录完成");
                                 payload["message"] =
-                                    json!(format!("{msg}（自动重连失败：{detail}）"));
+                                    json!(format!("{msg} (自动重连失败: {detail})"));
                             }
                             Err(err) => {
-                                let msg = payload["message"]
-                                    .as_str()
-                                    .unwrap_or("固件烧录完成");
-                                payload["message"] =
-                                    json!(format!("{msg}（自动重连失败：{err}）"));
+                                let msg = payload["message"].as_str().unwrap_or("固件烧录完成");
+                                payload["message"] = json!(format!("{msg} (自动重连失败: {err})"));
                             }
                         }
                     }
@@ -263,6 +256,7 @@ impl StudioCtx {
         }
         let starting = method == "workflow.start";
         let clearing_fault = method == "conn.clear_fault";
+        let silent_sdo_refresh = method == "sdo.refresh" && ok_msg.is_none();
         let op_key = operation_key(method, &params);
         let staged_key = (method == "sdo.write" && params["temporary"] != true)
             .then(|| params["key"].as_str().map(str::to_owned))
@@ -298,9 +292,9 @@ impl StudioCtx {
                         ctx.push_toast(
                             "success",
                             if requested {
-                                format!("{label}已开启")
+                                format!("\"{label}\"已开启")
                             } else {
-                                format!("{label}已关闭")
+                                format!("\"{label}\"已关闭")
                             },
                             sdo::TEMPORARY_READBACK,
                         );
@@ -308,7 +302,7 @@ impl StudioCtx {
                         ctx.push_keyed_toast(
                             &op_key,
                             "danger",
-                            format!("{label}切换未确认"),
+                            format!("\"{label}\"切换未确认"),
                             "请重新读取 SDO",
                         );
                     }
@@ -317,21 +311,33 @@ impl StudioCtx {
                     let restored = staged_key.as_deref().is_some_and(|key| {
                         let state = payload.get("state").unwrap_or(&payload);
                         state["sdoEntries"].as_array().is_some_and(|rows| {
-                            rows.iter().any(|row| row["id"] == key && row["modified"] == false
-                                && row["writable"] == true && !row["savedValue"].is_null())
+                            rows.iter().any(|row| {
+                                row["id"] == key
+                                    && row["modified"] == false
+                                    && row["writable"] == true
+                                    && !row["savedValue"].is_null()
+                            })
                         })
                     });
-                    let message = ok_msg.map(|msg| if restored { "SDO 当前项已还原".into() } else { msg });
+                    let message = ok_msg.map(|msg| {
+                        if restored {
+                            "SDO 当前项已还原".into()
+                        } else {
+                            msg
+                        }
+                    });
                     ctx.apply_rtlink_payload(payload, message);
                 }
                 (Ok(Err(e)), _) if starting && e.starts_with(FRICTION_TEMP_REFUSAL) => {
                     let detail = e
                         .trim_start_matches(FRICTION_TEMP_REFUSAL)
-                        .trim_start_matches('，');
+                        .trim_start_matches(", ");
                     ctx.push_toast("warning", FRICTION_TEMP_REFUSAL, detail);
                 }
                 (Ok(Err(e)), _) if sdo && e == SDO_BUSY => {
                     ctx.push_keyed_toast(SDO_BUSY_NOTICE, "warning", "SDO 正在读写", "请稍后重试");
+                }
+                (Ok(Err(e)), _) if silent_sdo_refresh && e.contains("尚未连接关节设备") => {
                 }
                 (Ok(Err(e)), _) => {
                     let title = if clearing_fault {

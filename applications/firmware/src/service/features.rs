@@ -70,21 +70,20 @@ pub(super) fn build_available_feature_options(config: &Value) -> Value {
         .as_array()
         .is_some_and(|arr| arr.iter().any(|v| v.as_str() == Some("speed")));
 
-    let need_tq = (!has_torque).then_some("需先在「执行器」中添加力矩传感器");
-    let need_enc = (!has_encoder).then_some("需先在「执行器」中添加编码器");
+    let need_tq = (!has_torque).then_some("需先在\"执行器\"中添加力矩传感器");
+    let need_enc = (!has_encoder).then_some("需先在\"执行器\"中添加编码器");
 
-    const ACTUATOR: &[&str] = &[
-        "phase_loss", "motor_overtemperature",
-        "encoder_timeout", "encoder_checksum", "torque_timeout", "torque_checksum",
-    ];
-    use crate::deployment::calibration_faults::{REASONS, reason, subgroup, title};
+    use crate::deployment::calibration_faults::{reason, subgroup, title};
     let presets = configuration::items(&configuration::catalog()["faults"]);
-    let mut fault_ranked: Vec<(usize, usize, Value)> = presets.iter()
+    let mut fault_ranked: Vec<(usize, u16, usize, Value)> = presets
+        .iter()
         .enumerate()
         .filter(|(_, p)| p["template"].is_object())
         .filter_map(|(idx, p)| {
             let kind = p["id"].as_str()?;
-            if matches!(kind, "torque_zero" | "calibration") || firmware_policy::fault_unavailable_reason(kind).is_some() {
+            if matches!(kind, "torque_zero" | "calibration" | "bus_voltage")
+                || firmware_policy::fault_unavailable_reason(kind).is_some()
+            {
                 return None;
             }
             if !crate::deployment::calibration_faults::applicable(config, kind) {
@@ -97,44 +96,26 @@ pub(super) fn build_available_feature_options(config: &Value) -> Value {
             if let Some(name) = subgroup(kind) {
                 opt["subgroup"] = json!(name);
             }
-            let rank = if let Some(r) = reason(kind) {
+            let default_code = deployment::fault_codes::default_code(kind).unwrap_or(0xffff);
+            if let Some(r) = reason(kind) {
                 let code = deployment::fault_codes::reason_code(config, r);
                 opt["codeHex"] = json!(format!("0x{code:04X}"));
-                let note = if category == "软件" && crate::sensorless::selection(config) != "none" {
-                    "。启用无感控制时，需同时勾选当前启动方式所需的全部保护项"
-                } else { "" };
-                opt["tooltip"] = json!(format!("0x{code:04X} · {}{note}",r.message));
-                let base = if category == "软件" {
-                    presets.len() + ACTUATOR.len()
-                } else { 0 };
-                base + 2 * REASONS.iter().position(|other| other.code == r.code)? + 1
-            } else if kind == "encoder_electrical_offset" {
-                2 * REASONS.iter().position(|r| r.code == 0xc001)?
-            } else {
-                ACTUATOR.iter().position(|id| *id == kind).unwrap_or(idx + ACTUATOR.len())
-            };
-            let category_rank = firmware_policy::FAULT_CATEGORIES.iter().position(|&g| g == category)?;
-            Some((category_rank, rank, opt))
+                let note = if category == "软件" && crate::sensorless::selection(config) != "none"
+                {
+                    ". 启用无感控制时, 需同时勾选当前启动方式所需的全部保护项"
+                } else {
+                    ""
+                };
+                opt["tooltip"] = json!(format!("0x{code:04X} · {}{note}", r.message));
+            }
+            let category_rank = firmware_policy::FAULT_CATEGORIES
+                .iter()
+                .position(|&g| g == category)?;
+            Some((category_rank, default_code, idx, opt))
         })
         .collect();
-    fault_ranked.sort_by_key(|(gr, idx, _)| (*gr, *idx));
-    let mut fault_options: Vec<Value> = fault_ranked.into_iter().map(|(_, _, o)| o).collect();
-    let table = &config["design"]["faultTable"];
-    let mut sections = BTreeMap::new();
-    for (index, option) in fault_options.iter().enumerate() {
-        let kind = option["value"].as_str().unwrap_or_default();
-        if let Some(order) = table[kind]["order"].as_u64() {
-            let key = (option["group"].to_string(), option["subgroup"].to_string());
-            sections.entry(key).or_insert_with(Vec::new).push((index, order, option.clone()));
-        }
-    }
-    for section in sections.values_mut() {
-        let slots: Vec<_> = section.iter().map(|r| r.0).collect();
-        section.sort_by_key(|r| r.1);
-        for (slot, (_, _, option)) in slots.into_iter().zip(section) {
-            fault_options[slot] = option.take();
-        }
-    }
+    fault_ranked.sort_by_key(|(gr, code, idx, _)| (*gr, *code, *idx));
+    let fault_options: Vec<Value> = fault_ranked.into_iter().map(|(_, _, _, o)| o).collect();
 
     json!({
         "observer": [
@@ -162,7 +143,7 @@ pub(super) fn build_available_feature_options(config: &Value) -> Value {
             make_prereq_opt(
                 "position",
                 "位置环",
-                (!has_speed_loop).then_some("需先启用「速度环」")
+                (!has_speed_loop).then_some("需先启用\"速度环\"")
             )
         ],
         "calibration": [
@@ -171,14 +152,14 @@ pub(super) fn build_available_feature_options(config: &Value) -> Value {
             make_prereq_opt(
                 "friction",
                 "摩擦辨识",
-                need_enc.or((!has_friction_comp).then_some("需先在「补偿器」中启用摩擦补偿"))
+                need_enc.or((!has_friction_comp).then_some("需先在\"补偿器\"中启用\"摩擦补偿\""))
             ),
             make_prereq_opt(
                 "torque_ripple",
                 "负载力矩倍频辨识",
                 need_tq
                     .or(need_enc)
-                    .or((!has_harmonic_comp).then_some("需先在「补偿器」中启用负载力矩倍频补偿"))
+                    .or((!has_harmonic_comp).then_some("需先在\"补偿器\"中启用\"负载力矩倍频补偿\""))
             )
         ],
         "scheduleTasks": [
@@ -216,15 +197,18 @@ pub(super) fn build_sensorless_fields(config: &Value) -> Vec<Value> {
     let is_forced = startup == "forced";
     let is_hfi = startup == "hfi";
 
-    let active_child = obs_params["children"]
-        .as_array()
-        .and_then(|arr| arr.iter().find(|c| c["type"].as_str() == Some(obs_kind)));
-    let pll_bw = active_child
-        .and_then(|c| c["parameters"]["pllBandwidthHz"].as_f64())
-        .unwrap_or(50.0);
-    let smo_gain = active_child
-        .and_then(|c| c["parameters"]["gain"].as_f64())
-        .unwrap_or(5.0);
+    let is_flux = obs_kind == "flux";
+    let is_smo = obs_kind == "smo";
+    let child_param = |kind: &str, key: &str, default: f64| {
+        obs_params["children"]
+            .as_array()
+            .and_then(|arr| arr.iter().find(|c| c["type"].as_str() == Some(kind)))
+            .and_then(|c| c["parameters"][key].as_f64())
+            .unwrap_or(default)
+    };
+    let smo_gain = child_param("smo", "gain", 5.0);
+    let smo_pll_bw = child_param("smo", "pllBandwidthHz", 50.0);
+    let flux_pll_bw = child_param("flux", "pllBandwidthHz", 50.0);
 
     let mut fields = vec![
         json!({
@@ -251,29 +235,41 @@ pub(super) fn build_sensorless_fields(config: &Value) -> Vec<Value> {
             "pointer": "/instances/algo-observer/parameters/sensorlessStartup"
         }),
     ];
-    if obs_kind == "smo" {
-        fields.push(json!({
-            "key": "gain",
+    fields.extend([
+        json!({
+            "key": "smo.gain",
             "label": "滑模注入幅值",
             "type": "number",
             "unit": "V",
             "min": 0.0,
             "exclusiveMin": true,
             "max": Value::Null,
+            "disabled": !is_smo,
             "value": smo_gain,
             "op": "set_sensorless_child_param"
-        }));
-    }
-    fields.extend([
+        }),
         json!({
-            "key": "pllBandwidthHz",
-            "label": "锁相环带宽",
+            "key": "smo.pllBandwidthHz",
+            "label": "滑模锁相环带宽",
             "type": "number",
             "unit": "Hz",
             "min": 0.0,
             "exclusiveMin": true,
             "max": Value::Null,
-            "value": pll_bw,
+            "disabled": !is_smo,
+            "value": smo_pll_bw,
+            "op": "set_sensorless_child_param"
+        }),
+        json!({
+            "key": "flux.pllBandwidthHz",
+            "label": "磁链锁相环带宽",
+            "type": "number",
+            "unit": "Hz",
+            "min": 0.0,
+            "exclusiveMin": true,
+            "max": Value::Null,
+            "disabled": !is_flux,
+            "value": flux_pll_bw,
             "op": "set_sensorless_child_param"
         }),
         json!({
@@ -334,7 +330,7 @@ pub(super) fn build_sensorless_fields(config: &Value) -> Vec<Value> {
             "exclusiveMin": true,
             "max": Value::Null,
             "disabled": !is_hfi,
-            "value": obs_params["hfiFrequencyHz"].as_f64().unwrap_or(2000.0),
+            "value": obs_params["hfiFrequencyHz"].as_f64().unwrap_or(10000.0),
             "op": "set_pointer",
             "pointer": "/instances/algo-observer/parameters/hfiFrequencyHz"
         }),
@@ -379,7 +375,7 @@ pub(super) fn fault_prerequisite_reason(config: &Value, kind: &str) -> Option<&'
     match kind {
         "torque_zero" | "torque_timeout" | "torque_checksum" => {
             if !has_torque {
-                return Some("需先在「执行器」中添加力矩传感器");
+                return Some("需先在\"执行器\"中添加力矩传感器");
             }
         }
         "encoder_timeout"
@@ -391,12 +387,12 @@ pub(super) fn fault_prerequisite_reason(config: &Value, kind: &str) -> Option<&'
         | "calibration_output"
         | "calibration_coherence" => {
             if !has_encoder {
-                return Some("需先在「执行器」中添加编码器");
+                return Some("需先在\"执行器\"中添加编码器");
             }
         }
         "gw_overspeed" | "gw_airgap" | "gw_overtemperature" => {
             if !has_encoder || hw_drv["motorEncoderVendor"].as_str() != Some("gongwang") {
-                return Some("需在「执行器」中选择弓望编码器");
+                return Some("需在\"执行器\"中选择弓望编码器");
             }
         }
         "gate_driver" => {
@@ -404,7 +400,7 @@ pub(super) fn fault_prerequisite_reason(config: &Value, kind: &str) -> Option<&'
                 .as_str()
                 .is_some_and(|m| m.starts_with("DRV8353"))
             {
-                return Some("需在「驱动板 → 栅极驱动器」中选择智能栅极驱动芯片（DRV8353）");
+                return Some("需在\"驱动板 → 栅极驱动器\"中选择智能栅极驱动芯片 (DRV8353)");
             }
         }
         _ => {}

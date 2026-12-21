@@ -66,7 +66,7 @@ pub fn paint_waveform_preview_canvas(
         .stroke();
 
     p = p
-        .font("400 10px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
+        .font(&pal::canvas_font_ui(400, 10.0))
         .fill_style(rgb_c(muted[0], muted[1], muted[2]));
     for i in 0..=2 {
         let frac = i as f32 / 2.0;
@@ -266,7 +266,7 @@ pub fn paint_multi_waveform_preview_canvas(
 
     if active.is_empty() {
         return p
-            .font("400 11px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
+            .font(&pal::canvas_font_ui(400, 11.0))
             .fill_style(rgb_c(muted[0], muted[1], muted[2]))
             .text_align(CanvasTextAlign::Center)
             .text_baseline(CanvasTextBaseline::Middle)
@@ -304,7 +304,7 @@ pub fn paint_multi_waveform_preview_canvas(
     let y_span = (y_hi - y_lo).max(1e-6);
 
     p = p
-        .font("400 10px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
+        .font(&pal::canvas_font_ui(400, 10.0))
         .fill_style(rgb_c(muted[0], muted[1], muted[2]));
     for i in 0..=2 {
         let frac = i as f32 / 2.0;
@@ -345,7 +345,7 @@ pub fn paint_multi_waveform_preview_canvas(
                 .begin_path()
                 .arc(lx + 4.0, 10.0, 3.0, 0.0, std::f32::consts::TAU)
                 .fill()
-                .font("500 9.5px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
+                .font(&pal::canvas_font_ui(500, 9.5))
                 .text_align(CanvasTextAlign::Left)
                 .text_baseline(CanvasTextBaseline::Middle)
                 .fill_text(&c.label, lx + 10.0, 10.0);

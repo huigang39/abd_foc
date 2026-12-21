@@ -6,8 +6,9 @@ use rtstudio_ui::{
     state::{live_switch, sdo},
     theme::{dark, pal},
     widgets::{
-        BtnTone, action_btn, action_btn_flex, dropdown_select, num_input_box, readonly_dropdown,
-        section_card, tabs_bar_reactive, toggle, value_slider_box_opts,
+        BtnTone, action_btn, action_btn_flex, dropdown_select, dropdown_select_plain,
+        num_input_box, readonly_dropdown, section_card, tabs_bar_reactive, toggle,
+        value_slider_box_opts,
     },
 };
 
@@ -84,7 +85,7 @@ fn command_card(ctx: &StudioCtx, switches: Vec<Value>) -> AnyElement {
             readonly_dropdown(eff_mode, mode_opts, "选择控制模式", 0.)
         } else {
             let c_mode = c.clone();
-            dropdown_select(eff_mode, mode_opts, "选择控制模式", 0.0, move |v| {
+            dropdown_select_plain(eff_mode, mode_opts, "选择控制模式", 0.0, move |v| {
                 reset_command(&c_mode, Some(v));
             })
         };

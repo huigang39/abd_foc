@@ -13,10 +13,12 @@ static bool failed(FrictionThermal *t, FrictionIdentificationState *s, uint8_t c
     return false;
 }
 
-static void prepare_point(FrictionThermal *t, const FrictionIdentificationState *s,
+static void prepare_point(FrictionThermal *t,
+                          const FrictionIdentificationState *s,
                           const FrictionHeatInput *h) {
     unsigned i = 0;
-    while (i < FT_POINTS && !((t->requested & ~t->finished) & (1u << i))) ++i;
+    while (i < FT_POINTS && !((t->requested & ~t->finished) & (1u << i)))
+        ++i;
     t->index = i;
     t->reheats = t->budget_us = t->measured_us = 0;
     t->window_us = t->total_us = 0;
@@ -26,13 +28,18 @@ static void prepare_point(FrictionThermal *t, const FrictionIdentificationState 
     t->previous_us = s->previous_us;
 }
 
-void friction_thermal_begin(FrictionThermal *t, unsigned mask, const FrictionTable *saved,
-                            FrictionIdentificationState *s, const FrictionHeatInput *h) {
+void friction_thermal_begin(FrictionThermal *t,
+                            unsigned mask,
+                            const FrictionTable *saved,
+                            FrictionIdentificationState *s,
+                            const FrictionHeatInput *h) {
     memset(t, 0, sizeof(*t));
     t->requested = mask;
-    if (!s->active) return;
+    if (!s->active)
+        return;
     if (!mask) {
-        if (saved->mask) failed(t, s, 0x5au);
+        if (saved->mask)
+            failed(t, s, 0x5au);
         return;
     }
     if (!h->temperatures_valid || !isfinite(h->motor_c) || !isfinite(h->board_c) ||
@@ -45,10 +52,9 @@ void friction_thermal_begin(FrictionThermal *t, unsigned mask, const FrictionTab
         failed(t, s, 0x5au);
         return;
     }
-    if (!isfinite(h->resistance) || h->resistance <= .01f ||
-        !isfinite(h->imax) || !isfinite(h->rated) || h->imax <= 0 || h->rated <= 0 ||
-        !isfinite(h->speed_limit) || h->speed_limit < 5 ||
-        !isfinite(h->heat_limit) || h->heat_limit < 0 ||
+    if (!isfinite(h->resistance) || h->resistance <= .01f || !isfinite(h->imax) ||
+        !isfinite(h->rated) || h->imax <= 0 || h->rated <= 0 || !isfinite(h->speed_limit) ||
+        h->speed_limit < 5 || !isfinite(h->heat_limit) || h->heat_limit < 0 ||
         !isfinite(h->heat_rate) || (h->heat_rate && (h->heat_rate < .04f || h->heat_rate > .45f))) {
         failed(t, s, 0x5au);
         return;
@@ -65,8 +71,8 @@ void friction_thermal_begin(FrictionThermal *t, unsigned mask, const FrictionTab
         failed(t, s, 0x5du);
 }
 
-static void resume(FrictionThermal *t, FrictionIdentificationState *s,
-                   const FrictionIdentificationInput *in) {
+static void
+resume(FrictionThermal *t, FrictionIdentificationState *s, const FrictionIdentificationInput *in) {
     if (s->phase == FRICTION_RAMP) {
         s->transient[s->trial] = (FrictionTransient){0};
         s->phase = FRICTION_REST;
@@ -89,11 +95,18 @@ static void resume(FrictionThermal *t, FrictionIdentificationState *s,
 static bool record_point(FrictionThermal *t, FrictionIdentificationState *s) {
     const unsigned i = t->index;
     const FrictionIdentificationResult *fit = &s->result;
-    if (!t->total_us) return false;
-    float p[FT_FIELDS] = {(float)(t->total_c_us / t->total_us), fit->coulomb_a,
-        fit->viscous_a_s, fit->static_positive_a, fit->static_negative_a,
-        fit->stribeck_rad_s, fit->sigma0_a_rad, fit->sigma1_a_s_rad};
-    if (!friction_point_valid(p, i)) return false;
+    if (!t->total_us)
+        return false;
+    float p[FT_FIELDS] = {(float)(t->total_c_us / t->total_us),
+                          fit->coulomb_a,
+                          fit->viscous_a_s,
+                          fit->static_positive_a,
+                          fit->static_negative_a,
+                          fit->stribeck_rad_s,
+                          fit->sigma0_a_rad,
+                          fit->sigma1_a_s_rad};
+    if (!friction_point_valid(p, i))
+        return false;
     memcpy(t->candidate.point[i], p, sizeof(p));
     t->candidate.mask |= 1u << i;
     t->reports[i].fit = *fit;
@@ -103,13 +116,17 @@ static bool record_point(FrictionThermal *t, FrictionIdentificationState *s) {
     return true;
 }
 
-static bool measure(FrictionThermal *t, const FrictionIdentificationConfig *cfg,
-                    FrictionIdentificationState *s, const FrictionIdentificationInput *in,
-                    const FrictionHeatInput *h, uint32_t us) {
+static bool measure(FrictionThermal *t,
+                    const FrictionIdentificationConfig *cfg,
+                    FrictionIdentificationState *s,
+                    const FrictionIdentificationInput *in,
+                    const FrictionHeatInput *h,
+                    uint32_t us) {
     const float delta = h->motor_c - friction_target(t->index);
     const bool collecting = s->phase < FRICTION_STOP;
     if (collecting && delta < -ABD_FRICTION_BAND_C) {
-        if (++t->reheats > 8) return failed(t, s, 0x51u);
+        if (++t->reheats > 8)
+            return failed(t, s, 0x51u);
         friction_heat_stop(t);
         t->phase = FT_INTERRUPT;
         t->heater.reference = s->reference_rad_s;
@@ -120,7 +137,8 @@ static bool measure(FrictionThermal *t, const FrictionIdentificationConfig *cfg,
     t->measured_us += us;
     const unsigned before = s->plateau;
     const bool complete = friction_identification_step(cfg, s, in);
-    if (!complete && !s->active) return failed(t, s, s->error);
+    if (!complete && !s->active)
+        return failed(t, s, s->error);
     if (s->sampling || before != s->plateau) {
         t->window_c_us += (double)h->motor_c * us;
         t->window_us += us;
@@ -133,10 +151,13 @@ static bool measure(FrictionThermal *t, const FrictionIdentificationConfig *cfg,
         t->window_c_us = 0;
         t->window_us = 0;
     }
-    if (!complete) return false;
-    if (!record_point(t, s)) return failed(t, s, 0x5bu);
+    if (!complete)
+        return false;
+    if (!record_point(t, s))
+        return failed(t, s, 0x5bu);
     if (t->finished != t->requested) {
-        if (!friction_identification_begin(cfg, s, in)) return failed(t, s, s->error);
+        if (!friction_identification_begin(cfg, s, in))
+            return failed(t, s, s->error);
         prepare_point(t, s, h);
     } else {
         s->completed = false;
@@ -147,10 +168,13 @@ static bool measure(FrictionThermal *t, const FrictionIdentificationConfig *cfg,
     return false;
 }
 
-bool friction_thermal_step(FrictionThermal *t, const FrictionIdentificationConfig *cfg,
-                           FrictionIdentificationState *s, const FrictionIdentificationInput *in,
+bool friction_thermal_step(FrictionThermal *t,
+                           const FrictionIdentificationConfig *cfg,
+                           FrictionIdentificationState *s,
+                           const FrictionIdentificationInput *in,
                            const FrictionHeatInput *h) {
-    if (!s->active || t->phase == FT_IDLE) return false;
+    if (!s->active || t->phase == FT_IDLE)
+        return false;
     const uint32_t us = in->now_us - t->previous_us;
     t->previous_us = in->now_us;
     FrictionHeater *w = &t->heater;
@@ -158,9 +182,11 @@ bool friction_thermal_step(FrictionThermal *t, const FrictionIdentificationConfi
     if (!h->temperatures_valid || !isfinite(h->motor_c) || !isfinite(h->board_c) ||
         !isfinite(h->trip_motor_c) || !isfinite(h->trip_board_c) ||
         h->board_c >= h->trip_board_c - 1 || h->motor_c >= h->trip_motor_c - 3 ||
-        ((t->phase == FT_WARM || t->phase == FT_REHEAT) && h->motor_c >= target + ABD_FRICTION_OVER_C))
+        ((t->phase == FT_WARM || t->phase == FT_REHEAT) &&
+         h->motor_c >= target + ABD_FRICTION_OVER_C))
         return failed(t, s, 0x59u);
-    if (h->motor_c > target + ABD_FRICTION_BAND_C) return failed(t, s, 0x5du);
+    if (h->motor_c > target + ABD_FRICTION_BAND_C)
+        return failed(t, s, 0x5du);
     if (!in->valid || !isfinite(in->speed_rad_s) || !isfinite(in->position_rad) ||
         !isfinite(in->id_a) || !isfinite(in->iq_a) || !isfinite(h->modulation) ||
         in->now_us - in->position_sample_us > ABD_FRICTION_FEEDBACK_US)
@@ -169,17 +195,23 @@ bool friction_thermal_step(FrictionThermal *t, const FrictionIdentificationConfi
         return failed(t, s, (t->phase == FT_WARM || t->phase == FT_REHEAT) ? 0x59u : 0x51u);
     if (t->phase == FT_RELEASE) {
         w->stage_us += us;
-        if (w->stage_us > ABD_FRICTION_RELEASE_US) return failed(t, s, 0x51u);
-        if (h->gate) return false;
+        if (w->stage_us > ABD_FRICTION_RELEASE_US)
+            return failed(t, s, 0x51u);
+        if (h->gate)
+            return false;
         s->active = false;
         s->completed = true;
         return true;
     }
-    if (!h->gate && t->phase != FT_CHECK) return failed(t, s, 0x53u);
+    if (!h->gate && t->phase != FT_CHECK)
+        return failed(t, s, 0x53u);
     const float norm = hypotf(in->id_a, in->iq_a);
-    if (norm > w->vector_limit || fabsf(in->speed_rad_s) > cfg->speed_rad_s * ABD_FRICTION_SPEED_FACTOR + ABD_FRICTION_SPEED_MARGIN)
+    if (norm > w->vector_limit ||
+        fabsf(in->speed_rad_s) >
+            cfg->speed_rad_s * ABD_FRICTION_SPEED_FACTOR + ABD_FRICTION_SPEED_MARGIN)
         return failed(t, s, 0x52u);
-    if (!us) return false;
+    if (!us)
+        return false;
     w->filter_us += us;
     if (w->filter_us >= 100000u) {
         const float dt = w->filter_us * 1e-6f;
@@ -189,30 +221,38 @@ bool friction_thermal_step(FrictionThermal *t, const FrictionIdentificationConfi
         w->filter_us = 0;
     }
     const bool still = h->gate && !w->id && !w->iq && fabsf(in->speed_rad_s) <= .018f &&
-        norm <= fmaxf(.1f, .15f * in->limit_a);
+                       norm <= fmaxf(.1f, .15f * in->limit_a);
     if (t->phase == FT_CHECK) {
         w->stage_us += us;
-        if (w->stage_us > ABD_FRICTION_IDLE_US) return failed(t, s, 0x51u);
+        if (w->stage_us > ABD_FRICTION_IDLE_US)
+            return failed(t, s, 0x51u);
         w->stable_us = still ? w->stable_us + us : 0;
         if (w->stable_us >= 200000u) {
-            if (h->motor_c < target - ABD_FRICTION_BAND_C) friction_heat_start(t, h, false);
-            else resume(t, s, in);
+            if (h->motor_c < target - ABD_FRICTION_BAND_C)
+                friction_heat_start(t, h, false);
+            else
+                resume(t, s, in);
         }
         return false;
     }
-    if (t->phase == FT_MEASURE) return measure(t, cfg, s, in, h, us);
+    if (t->phase == FT_MEASURE)
+        return measure(t, cfg, s, in, h, us);
     const bool stopping = t->phase == FT_STOP || t->phase == FT_INTERRUPT;
     if (!stopping) {
         t->budget_us += us;
-        if (t->budget_us > ABD_FRICTION_HEAT_US) return failed(t, s, 0x59u);
+        if (t->budget_us > ABD_FRICTION_HEAT_US)
+            return failed(t, s, 0x59u);
     }
     uint8_t error = friction_heat_run(t, in, h, us);
-    if (error) return failed(t, s, error);
+    if (error)
+        return failed(t, s, error);
     if (stopping) {
         w->stable_us = still ? w->stable_us + us : 0;
         if (w->stable_us >= 1500000u) {
-            if (t->phase == FT_INTERRUPT) friction_heat_start(t, h, true);
-            else resume(t, s, in);
+            if (t->phase == FT_INTERRUPT)
+                friction_heat_start(t, h, true);
+            else
+                resume(t, s, in);
         }
     }
     return false;
@@ -220,12 +260,16 @@ bool friction_thermal_step(FrictionThermal *t, const FrictionIdentificationConfi
 
 uint32_t friction_thermal_progress(const FrictionThermal *t, const FrictionIdentificationState *s) {
     const uint32_t raw = friction_identification_progress(s);
-    if (!t->requested || !s->active) return raw;
-    const unsigned stage = t->phase == FT_CHECK ? 96 :
-        t->phase == FT_WARM ? (t->heater.soaking ? 98 : 97) :
-        t->phase == FT_REHEAT ? 99 : t->phase == FT_INTERRUPT || t->phase == FT_STOP ? 100 :
-        t->phase == FT_RELEASE ? 101 : (raw >> 16) & 255u;
+    if (!t->requested || !s->active)
+        return raw;
+    const unsigned stage = t->phase == FT_CHECK    ? 96
+                           : t->phase == FT_WARM   ? (t->heater.soaking ? 98 : 97)
+                           : t->phase == FT_REHEAT ? 99
+                           : t->phase == FT_INTERRUPT || t->phase == FT_STOP ? 100
+                           : t->phase == FT_RELEASE                          ? 101
+                                                                             : (raw >> 16) & 255u;
     const unsigned local = t->phase == FT_RELEASE ? 999 : raw & 65535u;
-    const unsigned fraction = t->requested == FT_ALL ? (1000 * t->index + local) / FT_POINTS : local;
+    const unsigned fraction =
+        t->requested == FT_ALL ? (1000 * t->index + local) / FT_POINTS : local;
     return (stage << 16) | fraction;
 }

@@ -41,13 +41,28 @@ impl RtlinkDaemonState {
                 self.canfd_node_id
             )
         } else if self.transport == "ethercat" {
-            if self.ethercat_nic.trim().is_empty() {
-                format!("EtherCAT · 从站 #{}", self.ethercat_slave)
+            if let Some(tchl) = &self.tchl_active {
+                return format!(
+                    "EtherCAT · {} · {}:1 · 从站 #{}",
+                    tchl.info.display_model(),
+                    tchl.info.gear_ratio,
+                    self.ethercat_slave
+                );
+            }
+            let nic_lbl = if self.ethercat_nic.trim().is_empty() {
+                ""
             } else {
-                format!(
-                    "EtherCAT · {} · 从站 #{}",
-                    self.ethercat_nic, self.ethercat_slave
-                )
+                self.network_adapters
+                    .iter()
+                    .find(|a| a["value"].as_str() == Some(self.ethercat_nic.as_str()))
+                    .and_then(|a| a["label"].as_str())
+                    .unwrap_or(self.ethercat_nic.as_str())
+            };
+            match (nic_lbl.is_empty(), self.ethercat_slave > 0) {
+                (false, true) => format!("EtherCAT · {nic_lbl} · 从站 #{}", self.ethercat_slave),
+                (false, false) => format!("EtherCAT · {nic_lbl}"),
+                (true, true) => format!("EtherCAT · 从站 #{}", self.ethercat_slave),
+                (true, false) => "EtherCAT · 未选择网卡".to_owned(),
             }
         } else {
             let effective_sn = self.jlink_probe.parse::<u32>().ok().or(detected_probe);
@@ -96,6 +111,17 @@ impl RtlinkDaemonState {
                 .unwrap_or_default()
         };
 
+        let mut flash_options = Vec::new();
+        if self.flash_overwrite_parameters {
+            flash_options.push("overwrite_parameters");
+        }
+        if self.flash_clear_calibration {
+            flash_options.push("clear_calibration");
+        }
+        if self.flash_clear_logs {
+            flash_options.push("clear_logs");
+        }
+
         let mut connection = json!({
             "jlinkProbe": effective_jlink_probe,
             "jlinkDevice": self.jlink_device,
@@ -104,7 +130,10 @@ impl RtlinkDaemonState {
             "jlinkSpeedKhz": self.jlink_speed_khz,
             "elfPath": self.elf_path,
             "firmwareFile": self.firmware_file,
-            "flashPreserveParameters": self.flash_preserve_parameters,
+            "flashOptions": flash_options,
+            "flashOverwriteParameters": self.flash_overwrite_parameters,
+            "flashClearCalibration": self.flash_clear_calibration,
+            "flashClearLogs": self.flash_clear_logs,
             "ethercatNic": self.ethercat_nic,
             "ethercatSlave": if self.ethercat_slave > 0 { json!(self.ethercat_slave) } else { Value::Null },
             "ethercatPdoProfile": self.ethercat_pdo_profile,

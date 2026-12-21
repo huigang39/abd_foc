@@ -15,8 +15,9 @@ bool drive_init(DriveState *drive_state, const DriveConfig *drive_config) {
         drive_state->previous_output.duty[2] = 0.5f;
     if (drive_config == NULL || !current_controller_validate(&drive_config->current) ||
         !actuator_torque_validate(&drive_config->torque_calibration) ||
-        !torque_control_validate(&drive_config->torque) || !isfinite(drive_config->position_offset_rad) ||
-        (drive_config->torque.controller.enabled &&
+        !torque_control_validate(&drive_config->torque) ||
+        !isfinite(drive_config->position_offset_rad) ||
+        (torque_controller_configured(&drive_config->torque.controller) &&
          !drive_config->torque_calibration.count) ||
         ((drive_config->friction_configured || drive_config->friction_identification_enabled) &&
          !positive(drive_config->torque.velocity_cutoff_hz)) ||
@@ -51,17 +52,17 @@ bool drive_init(DriveState *drive_state, const DriveConfig *drive_config) {
         (drive_config->oscillation_enabled &&
          (!drive_config->selected_fault_policies || !drive_config->oscillation_latched ||
           !positive(drive_config->oscillation_amplitude_a) ||
-          drive_config->oscillation_amplitude_a > 500.0f ||
-          drive_config->oscillation_cycles < 2u ||
-          drive_config->oscillation_cycles > 32u ||
-          drive_config->oscillation_window_us < 20000u ||
+          drive_config->oscillation_amplitude_a > 500.0f || drive_config->oscillation_cycles < 2u ||
+          drive_config->oscillation_cycles > 32u || drive_config->oscillation_window_us < 20000u ||
           drive_config->oscillation_window_us > 10000000u)))
         return false;
     if ((drive_config->fault_enabled_mask & ~(uint32_t)FAULT_ALL) ||
         ((drive_config->fault_ignore_mask | drive_config->fault_brake_mask |
-          drive_config->fault_latched_mask) & ~drive_config->fault_enabled_mask) ||
+          drive_config->fault_latched_mask) &
+         ~drive_config->fault_enabled_mask) ||
         (drive_config->fault_restart_mask & ~drive_config->fault_latched_mask) ||
         (drive_config->fault_ignore_mask & drive_config->fault_brake_mask) ||
+        !fault_word_bits_valid(drive_config->fault_word_bits) ||
         !positive(drive_config->adc_rail) || drive_config->adc_rail >= 0.5f ||
         drive_config->control_interval_limit_us < drive_config->sample_period_us ||
         !drive_config->control_budget_us ||
@@ -78,13 +79,16 @@ bool drive_init(DriveState *drive_state, const DriveConfig *drive_config) {
         (!friction_identification_validate(&drive_config->friction_identification) ||
          !drive_config->friction_configured || drive_config->angle_source != ANGLE_ENCODER ||
          drive_config->friction_identification.current_a > drive_config->current.current_limit_a ||
-         drive_config->friction_identification.speed_rad_s > drive_config->open_loop.speed_limit_rad_s))
+         drive_config->friction_identification.speed_rad_s >
+             drive_config->open_loop.speed_limit_rad_s))
         return false;
     if (drive_config->torque_ripple_identification_enabled &&
         (!torque_ripple_identification_validate(&drive_config->torque_ripple_identification) ||
          !drive_config->harmonic_configured || !drive_config->torque.sensor_enabled ||
-         drive_config->torque_ripple_identification.current_a > drive_config->current.current_limit_a ||
-         drive_config->torque_ripple_identification.speed_rad_s > drive_config->open_loop.speed_limit_rad_s))
+         drive_config->torque_ripple_identification.current_a >
+             drive_config->current.current_limit_a ||
+         drive_config->torque_ripple_identification.speed_rad_s >
+             drive_config->open_loop.speed_limit_rad_s))
         return false;
     if (drive_config->encoder_calibration_enabled &&
         (!positive(drive_config->encoder_calibration_current_a) ||
@@ -94,8 +98,10 @@ bool drive_init(DriveState *drive_state, const DriveConfig *drive_config) {
     if (drive_config->encoder_calibration_observer &&
         (!drive_config->encoder_calibration_enabled ||
          drive_config->encoder_calibration_observer > ROTOR_OBSERVER_SLIDING_MODE ||
-         (drive_config->encoder_calibration_observer == ROTOR_OBSERVER_FLUX && !drive_config->flux_observer_enabled) ||
-         (drive_config->encoder_calibration_observer == ROTOR_OBSERVER_SLIDING_MODE && !drive_config->sliding_mode_observer_enabled)))
+         (drive_config->encoder_calibration_observer == ROTOR_OBSERVER_FLUX &&
+          !drive_config->flux_observer_enabled) ||
+         (drive_config->encoder_calibration_observer == ROTOR_OBSERVER_SLIDING_MODE &&
+          !drive_config->sliding_mode_observer_enabled)))
         return false;
     if (drive_config->pd_enabled && (!isfinite(drive_config->pd_kp) || drive_config->pd_kp < 0.0f ||
                                      !isfinite(drive_config->pd_kd) || drive_config->pd_kd < 0.0f))
@@ -114,8 +120,7 @@ bool drive_init(DriveState *drive_state, const DriveConfig *drive_config) {
         !positive(drive_config->profile.effort_slope))
         return false;
     if ((drive_config->supported_modes & CONTROL_MODE_BIT(CONTROL_MODE_HM)) &&
-        (drive_config->profile.homing_method != 37 ||
-         !isfinite(drive_config->profile.home_offset)))
+        (drive_config->profile.homing_method != 37 || !isfinite(drive_config->profile.home_offset)))
         return false;
     if ((drive_config->supported_modes &
          (CONTROL_MODE_BIT(CONTROL_MODE_PP) | CONTROL_MODE_BIT(CONTROL_MODE_CSP))) &&

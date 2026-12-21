@@ -5,7 +5,7 @@ use actuator_model::status::{
 const DIAG_MAGIC: u32 = 0x3147_4444;
 
 pub(super) fn decode(boot: u32, bytes: &[u8]) -> Result<DiagnosticFrame, &'static str> {
-    if bytes.len() != 148 {
+    if bytes.len() != 148 && bytes.len() != 180 {
         return Err("诊断帧长度不匹配");
     }
     let word = |i: usize| u32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap());
@@ -49,32 +49,43 @@ pub(super) fn decode(boot: u32, bytes: &[u8]) -> Result<DiagnosticFrame, &'stati
             overruns: word(28),
         }
     });
-    let sound = (word(29) == 0x3144_4e53).then(|| {
-        let amplitude_a = f32::from_bits(word(30));
-        let available_a = f32::from_bits(word(31));
-        let current_limit_a = f32::from_bits(word(32));
-        (amplitude_a.is_finite()
-            && available_a.is_finite()
-            && current_limit_a.is_finite()
-            && current_limit_a > 0.0)
-            .then_some(SoundDiagnostics {
-                amplitude_a,
-                available_a,
-                current_limit_a,
-            })
-    }).flatten();
+    let sound = (word(29) == 0x3144_4e53)
+        .then(|| {
+            let amplitude_a = f32::from_bits(word(30));
+            let available_a = f32::from_bits(word(31));
+            let current_limit_a = f32::from_bits(word(32));
+            (amplitude_a.is_finite()
+                && available_a.is_finite()
+                && current_limit_a.is_finite()
+                && current_limit_a > 0.0)
+                .then_some(SoundDiagnostics {
+                    amplitude_a,
+                    available_a,
+                    current_limit_a,
+                })
+        })
+        .flatten();
     let alert = (word(33) == 0x3153_4e53).then(|| SubsystemAlert {
         stage: word(34),
         code: word(35),
     });
+    let mut faults = [word(2), 0, 0, 0, 0];
+    let mut warnings = [word(3), 0, 0, 0, 0];
+    if bytes.len() == 180 {
+        for i in 0..4 {
+            faults[i + 1] = word(37 + i);
+            warnings[i + 1] = word(41 + i);
+        }
+    }
     Ok(DiagnosticFrame {
         boot,
-        faults: word(2),
-        warnings: word(3),
+        faults,
+        warnings,
         channels,
         timing,
         alert,
         sound,
+        cpu: None,
         storage: Default::default(),
     })
 }

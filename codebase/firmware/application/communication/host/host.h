@@ -19,11 +19,15 @@ enum {
     HOST_TUNING_TORQUE_KV = 1u << 7,
     HOST_TUNING_TORQUE_LOOP_ENABLE = 1u << 8,
     HOST_TUNING_TORQUE_LOOP_DISABLE = 1u << 9,
-    HOST_TUNING_TORQUE_LOOP_MASK =
-        HOST_TUNING_TORQUE_LOOP_ENABLE | HOST_TUNING_TORQUE_LOOP_DISABLE,
-    HOST_TUNING_MASK_ALL = 0x3ffu,
-    HOST_TUNING_SLOT_COUNT = 8u
+    HOST_TUNING_TORQUE_LIMIT = 1u << 10,
+    HOST_TUNING_TORQUE_LOOP_MASK = HOST_TUNING_TORQUE_LOOP_ENABLE | HOST_TUNING_TORQUE_LOOP_DISABLE,
+    HOST_TUNING_MASK_ALL = 0x7ffu,
+    HOST_TUNING_SLOT_COUNT = 9u
 };
+
+static inline uint32_t host_tuning_slot_bit(unsigned slot) {
+    return slot < 8u ? (1u << slot) : HOST_TUNING_TORQUE_LIMIT;
+}
 
 typedef struct {
     uint32_t owner, last_commit, last_command_us, feedback_sequence, lease_us;
@@ -68,8 +72,11 @@ typedef struct {
     volatile HostMailbox *mailbox;
 } HostPort;
 
-DriveCommand host_group_command(const HostPort *ports, uint32_t count, uint32_t now_us,
-                                const DriveConfig *config, const DriveOutput *previous);
+DriveCommand host_group_command(const HostPort *ports,
+                                uint32_t count,
+                                uint32_t now_us,
+                                const DriveConfig *config,
+                                const DriveOutput *previous);
 DriveCommand host_dual_command(HostState *primary_host,
                                volatile HostMailbox *primary_mailbox,
                                HostState *secondary_host,

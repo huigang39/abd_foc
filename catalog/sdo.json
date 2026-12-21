@@ -3,16 +3,16 @@
     "page": "actuator",
     "title": "电机参数",
     "items": [
-      {"index": "1110", "storage": "7003", "profile": "actuator.resistance_ohm", "field": "$act/motor/resistanceOhm"},
-      {"index": "1120", "storage": "7004", "profile": "actuator.inductance_d_h", "field": "$act/motor/inductanceDH"},
-      {"index": "1130", "storage": "7005", "profile": "actuator.inductance_q_h", "field": "$act/motor/inductanceQH"},
-      {"index": "1140", "storage": "7006", "profile": "actuator.flux_wb", "field": "$act/motor/fluxWb"},
-      {"index": "1150", "storage": "7002", "profile": "actuator.inertia_kg_m2", "field": "$act/motor/inertiaKgM2"},
-      {"index": "1160", "storage": "7001", "profile": "actuator.max_current_a", "field": "$act/motor/maxCurrentA"},
-      {"index": "1170", "storage": "7007", "profile": "actuator.pole_pairs", "field": "$act/motor/polePairs"},
-      {"index": "1180", "storage": "7008", "profile": "actuator.rated_current_a", "field": "$act/motor/ratedCurrentA"},
-      {"index": "1190", "storage": "7009", "profile": "actuator.rated_speed_rpm", "field": "$act/motor/ratedSpeedRpm"},
-      {"index": "11A0", "storage": "700A", "profile": "actuator.max_speed_rpm", "field": "$act/motor/maxSpeedRpm"},
+      {"index": "1110", "storage": "7003", "profile": "actuator.resistanceOhm", "field": "$act/motor/resistanceOhm"},
+      {"index": "1120", "storage": "7004", "profile": "actuator.inductanceDH", "field": "$act/motor/inductanceDH"},
+      {"index": "1130", "storage": "7005", "profile": "actuator.inductanceQH", "field": "$act/motor/inductanceQH"},
+      {"index": "1140", "storage": "7006", "profile": "actuator.fluxWb", "field": "$act/motor/fluxWb"},
+      {"index": "1150", "storage": "7002", "profile": "actuator.inertiaKgM2", "field": "$act/motor/inertiaKgM2"},
+      {"index": "1160", "storage": "7001", "profile": "actuator.maxCurrentA", "field": "$act/motor/maxCurrentA"},
+      {"index": "1170", "storage": "7007", "profile": "actuator.polePairs", "field": "$act/motor/polePairs"},
+      {"index": "1180", "storage": "7008", "profile": "actuator.ratedCurrentA", "field": "$act/motor/ratedCurrentA"},
+      {"index": "1190", "storage": "7009", "profile": "actuator.ratedSpeedRpm", "field": "$act/motor/ratedSpeedRpm"},
+      {"index": "11A0", "storage": "700A", "profile": "actuator.maxSpeedRpm", "field": "$act/motor/maxSpeedRpm"},
       {"index": "11B0", "storage": "700E", "field": "$act/motor/ntcModel"}
     ]
   },
@@ -47,9 +47,9 @@
     "page": "actuator",
     "title": "减速器参数",
     "items": [
-      {"index": "1310", "storage": "700B", "profile": "actuator.reducer_ratio", "field": "$act/reducer/ratio"},
-      {"index": "1320", "storage": "700C", "profile": "actuator.rated_torque_nm", "field": "$code/v3/actuator/reducer/ratedOutputTorqueNm"},
-      {"index": "1330", "storage": "700D", "profile": "actuator.max_output_torque_nm", "field": "$code/v3/actuator/reducer/maxOutputTorqueNm"}
+      {"index": "1310", "storage": "700B", "profile": "actuator.reducerRatio", "field": "$act/reducer/ratio"},
+      {"index": "1320", "storage": "700C", "profile": "actuator.ratedOutputTorqueNm", "field": "$code/v3/actuator/reducer/ratedOutputTorqueNm"},
+      {"index": "1330", "storage": "700D", "profile": "actuator.maxOutputTorqueNm", "field": "$code/v3/actuator/reducer/maxOutputTorqueNm"}
     ]
   },
   {
@@ -63,12 +63,12 @@
     "page": "board",
     "title": "电流采样",
     "items": [
-      {"index": "2110", "storage": "7101", "profile": "board.max_current_a", "field": "$code/v3/board/power/maxCurrentA"},
+      {"index": "2110", "storage": "7101", "profile": "board.maxCurrentA", "field": "$code/v3/board/power/maxCurrentA"},
       {"index": "2120", "storage": "7102"},
-      {"index": "2130", "storage": "7103", "profile": "board.shunt_resistance_ohm", "field": "$code/v3/board/power/shuntResistanceOhm"},
-      {"index": "2140", "storage": "7104", "profile": "board.current_amp_gain", "field": "$code/v3/board/power/currentAmplifierGain"},
-      {"index": "2150", "storage": "7105", "profile": "board.phase_current_scale_a", "field": "$code/v3/board/power/phaseCurrentScaleA"},
-      {"index": "2170", "storage": "7107", "profile": "board.adc_offset_duration_ms", "field": "$code/currentSamplingExtras/offsetDurationMs"},
+      {"index": "2130", "storage": "7103", "profile": "board.shuntResistanceOhm", "field": "$code/v3/board/power/shuntResistanceOhm"},
+      {"index": "2140", "storage": "7104", "profile": "board.currentAmplifierGain", "field": "$code/v3/board/power/currentAmplifierGain"},
+      {"index": "2150", "storage": "7105", "profile": "board.phaseCurrentScaleA", "field": "$code/v3/board/power/phaseCurrentScaleA"},
+      {"index": "2170", "storage": "7107", "profile": "board.adcOffsetDurationMs", "field": "$code/currentSamplingExtras/offsetDurationMs"},
       {"index": "2180", "storage": "7108", "field": "$code/v3/board/power/ratedCurrentA"},
       {"index": "2190", "storage": "7109", "field": "$code/currentSamplingExtras/captureOnEnable"}
     ]
@@ -84,7 +84,7 @@
     "page": "board",
     "title": "电压采样",
     "items": [
-      {"index": "2220", "storage": "7112", "profile": "board.bus_voltage_scale", "field": "$code/v3/board/power/busVoltageScaleV"}
+      {"index": "2220", "storage": "7112", "profile": "board.busVoltageScale", "field": "$code/v3/board/power/busVoltageScaleV"}
     ]
   },
   {
@@ -119,7 +119,7 @@
       {"index": "4290", "storage": "6007", "field": "torqueRateCutoffHz"},
       {"index": "42A0", "storage": "6402", "field": "torqueVelocityCutoffHz"},
       {"index": "42B0", "storage": "6403", "field": "torqueOutputVelocityCutoffHz"},
-      {"index": "42C0", "storage": "6000"}
+      {"index": "42C0", "storage": "6000", "field": "torqueClosedLoop"}
     ]
   },
   {
@@ -175,16 +175,16 @@
     "items": [
       {"index": "6110", "storage": "6602", "field": "sensorlessObserver"},
       {"index": "6120", "storage": "6601", "field": "sensorlessStartup"},
-      {"index": "6130", "storage": "6901", "profile": "algo-observer.sensorless.smo_gain", "field": "smo.gain"},
-      {"index": "6140", "storage": "6904", "profile": "algo-observer.sensorless.pll_bandwidth_hz", "field": "smo.pllBandwidthHz"},
-      {"index": "6150", "storage": "6802", "profile": "algo-observer.sensorless.pll_bandwidth_hz", "field": "flux.pllBandwidthHz"},
-      {"index": "6160", "storage": "6603", "profile": "algo-observer.sensorless.startup_current_a", "field": "startupCurrentA"},
-      {"index": "6170", "storage": "6604", "profile": "algo-observer.sensorless.handoff_electrical_hz", "field": "handoffElectricalHz"},
-      {"index": "6180", "storage": "6605", "profile": "algo-observer.sensorless.startup_acceleration_hz_s", "field": "startupAccelerationHzS"},
-      {"index": "6190", "storage": "6606", "profile": "algo-observer.sensorless.handoff_time_ms", "field": "handoffTimeMs"},
-      {"index": "61A0", "storage": "6607", "profile": "algo-observer.sensorless.hfi_frequency_hz", "field": "hfiFrequencyHz"},
-      {"index": "61B0", "storage": "6608", "profile": "algo-observer.sensorless.hfi_voltage_v", "field": "hfiVoltageV"},
-      {"index": "61C0", "storage": "6609", "profile": "algo-observer.sensorless.hfi_polarity_current_a", "field": "hfiPolarityCurrentA"}
+      {"index": "6130", "storage": "6901", "profile": "algo-observer.sensorless.smoGain", "field": "smo.gain"},
+      {"index": "6140", "storage": "6904", "profile": "algo-observer.sensorless.smoPllBandwidthHz", "field": "smo.pllBandwidthHz"},
+      {"index": "6150", "storage": "6802", "profile": "algo-observer.sensorless.fluxPllBandwidthHz", "field": "flux.pllBandwidthHz"},
+      {"index": "6160", "storage": "6603", "profile": "algo-observer.sensorless.startupCurrentA", "field": "startupCurrentA"},
+      {"index": "6170", "storage": "6604", "profile": "algo-observer.sensorless.handoffElectricalHz", "field": "handoffElectricalHz"},
+      {"index": "6180", "storage": "6605", "profile": "algo-observer.sensorless.startupAccelerationHzS", "field": "startupAccelerationHzS"},
+      {"index": "6190", "storage": "6606", "profile": "algo-observer.sensorless.handoffTimeMs", "field": "handoffTimeMs"},
+      {"index": "61A0", "storage": "6607", "profile": "algo-observer.sensorless.hfiFrequencyHz", "field": "hfiFrequencyHz"},
+      {"index": "61B0", "storage": "6608", "profile": "algo-observer.sensorless.hfiVoltageV", "field": "hfiVoltageV"},
+      {"index": "61C0", "storage": "6609", "profile": "algo-observer.sensorless.hfiPolarityCurrentA", "field": "hfiPolarityCurrentA"}
     ]
   },
   {

@@ -119,7 +119,7 @@ pub(super) fn paint_readout(
             .begin_path()
             .round_rect(rect_bounds(x + 7.0, cy - 3.0, 6.0, 6.0), px(3.0))
             .fill()
-            .font("400 12px 'Microsoft YaHei', sans-serif")
+            .font(&pal::canvas_font_ui(400, 12.0))
             .fill_style(rgb_c(ink[0], ink[1], ink[2]))
             .text_align(CanvasTextAlign::Left)
             .fill_text(&label, x + 18.0, cy)

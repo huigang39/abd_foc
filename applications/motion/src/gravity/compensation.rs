@@ -30,11 +30,11 @@ impl GravityCompRunner {
         speed_rad_s: f64,
     ) -> Result<f64, String> {
         let Some(pos) = pos_rad.filter(|v| v.is_finite()) else {
-            return Err("位置反馈无效，已停止重力补偿".into());
+            return Err("位置反馈无效, 已停止重力补偿".into());
         };
         if !speed_rad_s.is_finite() || speed_rad_s.abs() > self.max_speed_rad_s {
             return Err(format!(
-                "速度超过保护阈值 ({speed_rad_s:.2} rad/s)，已停止重力补偿"
+                "速度超过保护阈值 ({speed_rad_s:.2} rad/s), 已停止重力补偿"
             ));
         }
         self.elapsed_s += dt_s.clamp(0.0, 0.05);

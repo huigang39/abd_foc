@@ -1,4 +1,5 @@
 #include "current_loop.h"
+#include "angle_delay.h"
 #include "fault_flags.h"
 #include "current_feedback.h"
 #include "current_math.h"
@@ -14,11 +15,23 @@ static void off(CurrentLoopState *realtime) {
     realtime->sample.flux_observer = (FluxObserverOutput){0};
     realtime->sample.sliding_mode_observer = (SlidingModeObserverOutput){0};
     realtime->observer_voltage_ready = false;
+    realtime->observer_cmd_lpf_valid = false;
+    realtime->observer_cmd_lpf_alpha_v = 0;
+    realtime->observer_cmd_lpf_beta_v = 0;
+    realtime->observer_v_dc_alpha_v = 0;
+    realtime->observer_v_dc_beta_v = 0;
+    realtime->observer_dt_comp_alpha_v = 0;
+    realtime->observer_dt_comp_beta_v = 0;
+    realtime->observer_v_err_alpha_v = 0;
+    realtime->observer_v_err_beta_v = 0;
     realtime->observer_blending = false;
-    if (realtime->sensorless.elapsed_us || realtime->sensorless.output.error || realtime->sensorless.position_ready)
-        realtime->sensorless = (SensorlessState){0};
-    if (!(realtime->pending_faults & FAULT_SENSORLESS_CONTROL))
+    if (realtime->sensorless.elapsed_us || realtime->sensorless.output.error ||
+        realtime->sensorless.position_ready)
+        sensorless_drive_reset(&realtime->sensorless);
+    if (!(realtime->pending_faults & FAULT_SENSORLESS_CONTROL)) {
         realtime->sample.sensorless = (SensorlessOutput){0};
+        realtime->sample.output.sensorless_stage = 0;
+    }
     realtime->sample.output.sensorless_error = realtime->sample.sensorless.error;
     realtime->voltage_amplitude_v = 0;
     realtime->voltage_current_limit_v = 0;
@@ -52,8 +65,10 @@ bool current_loop_init(CurrentLoopState *state, const CurrentLoopConfig *config)
 #include "composition/current_observer_validate.inc"
 #include "composition/current_sliding_observer_validate.inc"
     if (config->encoder_calibration_observer > ROTOR_OBSERVER_SLIDING_MODE ||
-        (config->encoder_calibration_observer == ROTOR_OBSERVER_FLUX && !config->flux_observer_enabled) ||
-        (config->encoder_calibration_observer == ROTOR_OBSERVER_SLIDING_MODE && !config->sliding_mode_observer_enabled))
+        (config->encoder_calibration_observer == ROTOR_OBSERVER_FLUX &&
+         !config->flux_observer_enabled) ||
+        (config->encoder_calibration_observer == ROTOR_OBSERVER_SLIDING_MODE &&
+         !config->sliding_mode_observer_enabled))
         return false;
     return true;
 }
@@ -62,25 +77,26 @@ static void invalid(CurrentLoopState *realtime, uint32_t event) {
     realtime->monitor.events |= event;
     const uint8_t reason = realtime->pending_sensorless_reason;
     const uint8_t flags = sensorless_reason(reason)
-        ? realtime->config.sensorless_policy[reason - SENSORLESS_LOCK_TIMEOUT] : 0;
+                              ? realtime->config.sensorless_policy[reason - SENSORLESS_LOCK_TIMEOUT]
+                              : 0;
     if (event & FAULT_SENSORLESS_CONTROL)
         realtime->monitor.sensorless_reason = reason;
-    const uint32_t enabled = sensorless_policy_mask(realtime->config.fault_enabled_mask,
-                                                    flags, CAL_POLICY_ENABLED);
-    const uint32_t ignored = sensorless_policy_mask(realtime->config.fault_ignore_mask,
-                                                    flags, CAL_POLICY_REPORT);
-    realtime->pending_faults |= event & enabled & ~ignored &
-                                (FAULT_ADC | FAULT_NUMERIC | FAULT_TIMING | FAULT_SENSORLESS_CONTROL |
-                                 FAULT_ENCODER_TIMEOUT | FAULT_ENCODER_CHECKSUM | FAULT_ENCODER_DEVICE |
-                                 FAULT_HARDWARE | FAULT_CURRENT | FAULT_TORQUE_COMMUNICATION |
-                                 FAULT_TORQUE_SENSOR | FAULT_CALIBRATION);
+    const uint32_t enabled =
+        sensorless_policy_mask(realtime->config.fault_enabled_mask, flags, CAL_POLICY_ENABLED);
+    const uint32_t ignored =
+        sensorless_policy_mask(realtime->config.fault_ignore_mask, flags, CAL_POLICY_REPORT);
+    realtime->pending_faults |=
+        event & enabled & ~ignored &
+        (FAULT_ADC | FAULT_NUMERIC | FAULT_TIMING | FAULT_SENSORLESS_CONTROL |
+         FAULT_ENCODER_TIMEOUT | FAULT_ENCODER_CHECKSUM | FAULT_ENCODER_DEVICE | FAULT_HARDWARE |
+         FAULT_OVERVOLTAGE | FAULT_UNDERVOLTAGE | FAULT_CURRENT | FAULT_TORQUE_COMMUNICATION |
+         FAULT_TORQUE_SENSOR | FAULT_CALIBRATION);
     off(realtime);
-    const uint32_t active = realtime->pending_faults |
-                            (realtime->sample.output.faults & ~ignored);
+    const uint32_t active = realtime->pending_faults | (realtime->sample.output.faults & ~ignored);
     if (!(realtime->pending_faults & FAULT_SENSORLESS_CONTROL))
         realtime->pending_sensorless_reason = 0;
-    const uint32_t brake = sensorless_policy_mask(realtime->config.fault_brake_mask,
-                                                  flags, CAL_POLICY_BRAKE);
+    const uint32_t brake =
+        sensorless_policy_mask(realtime->config.fault_brake_mask, flags, CAL_POLICY_BRAKE);
     if (fault_requests_brake(active, brake) &&
         !(event & (FAULT_ADC | FAULT_NUMERIC | FAULT_TIMING | FAULT_HARDWARE)) &&
         !realtime->sample.frame.hardware_fault && realtime->sample.output.offset_ready &&
@@ -108,6 +124,19 @@ static void measure_current(CurrentLoopState *realtime, float angle) {
     realtime->sample.output.iq_a = -sine * alpha + cosine * beta;
 }
 
+static RotorObserverSource active_rotor_observer(const CurrentLoopConfig *config,
+                                                 const DriveSetpoint *ref) {
+    if (ref->encoder_calibration)
+        return config->encoder_calibration_observer;
+    if (ref->sensorless_config.source)
+        return (RotorObserverSource)ref->sensorless_config.source;
+    if (config->flux_observer_enabled && !config->sliding_mode_observer_enabled)
+        return ROTOR_OBSERVER_FLUX;
+    if (config->sliding_mode_observer_enabled && !config->flux_observer_enabled)
+        return ROTOR_OBSERVER_SLIDING_MODE;
+    return ROTOR_OBSERVER_NONE;
+}
+
 void current_loop_step(CurrentLoopState *realtime,
                        const DriveFrame *sample_frame,
                        const DriveSetpoint *ref) {
@@ -127,18 +156,17 @@ void current_loop_step(CurrentLoopState *realtime,
             runtime->sliding_mode_observer.pll_bandwidth_hz = ref->sliding_pll_hz;
             runtime->sliding_mode_observer.gain_v = ref->sliding_gain_v;
         }
-        observer_motor_parameters(&ref->current,
-                                  runtime->flux_observer_enabled ? &runtime->flux_observer : 0,
-                                  runtime->sliding_mode_observer_enabled ? &runtime->sliding_mode_observer : 0);
+        observer_motor_parameters(
+            &ref->current,
+            runtime->flux_observer_enabled ? &runtime->flux_observer : 0,
+            runtime->sliding_mode_observer_enabled ? &runtime->sliding_mode_observer : 0);
         realtime->sample.parameter_revision = ref->parameter_revision;
     }
     realtime->sample.output = ref->status;
-    position_tracker_update(&realtime->motor_position,
-                            sample_frame->motor_angle_rad,
-                            sample_frame->motor_valid);
-    position_tracker_update(&realtime->output_position,
-                            sample_frame->output_angle_rad,
-                            sample_frame->output_valid);
+    position_tracker_update(
+        &realtime->motor_position, sample_frame->motor_angle_rad, sample_frame->motor_valid);
+    position_tracker_update(
+        &realtime->output_position, sample_frame->output_angle_rad, sample_frame->output_valid);
     realtime->sample.motor_position_rad =
         position_tracker_radians(&realtime->motor_position, ref->encoder_direction);
     realtime->sample.output_position_rad =
@@ -182,9 +210,11 @@ void current_loop_step(CurrentLoopState *realtime,
     realtime->previous_us = sample_frame->now_us;
     realtime->have_time = true;
     realtime->sample.elapsed_us = elapsed;
-    const uint32_t control_elapsed = elapsed >= drive_config->sample_period_us / 2 &&
-        elapsed <= drive_config->sample_period_us + drive_config->sample_period_us / 2
-        ? drive_config->sample_period_us : elapsed;
+    const uint32_t control_elapsed =
+        elapsed >= drive_config->sample_period_us / 2 &&
+                elapsed <= drive_config->sample_period_us + drive_config->sample_period_us / 2
+            ? drive_config->sample_period_us
+            : elapsed;
     if (ref->mode_sequence != realtime->mode_sequence) {
         realtime->mode_sequence = ref->mode_sequence;
         realtime->forced_angle_rad = 0;
@@ -203,10 +233,12 @@ void current_loop_step(CurrentLoopState *realtime,
     diagnostic_monitor->bus_max_v = fmaxf(diagnostic_monitor->bus_max_v, sample_frame->bus_v);
     const bool output_active = ref->enabled || previous.gate_enabled || ref->status.calibrating;
     const uint32_t frame_source_faults =
-        output_active ? sample_frame->source_faults : (sample_frame->source_faults & ~(uint32_t)FAULT_TIMING);
+        output_active ? sample_frame->source_faults
+                      : (sample_frame->source_faults & ~(uint32_t)FAULT_TIMING);
     diagnostic_monitor->events |= frame_source_faults;
     uint32_t encoder_faults = 0;
-    if (ref->enabled && !ref->sensorless && (!ref->forced || (ref->status.calibrating && !ref->encoder_calibration)))
+    if (ref->enabled && !ref->sensorless &&
+        (!ref->forced || (ref->status.calibrating && !ref->encoder_calibration)))
         encoder_faults |= fault_encoder_flags(sample_frame->motor_valid,
                                               sample_frame->motor_angle_rad,
                                               sample_frame->motor_encoder_faults);
@@ -232,7 +264,7 @@ void current_loop_step(CurrentLoopState *realtime,
         }
     }
     if (!isfinite(sample_frame->bus_v) || sample_frame->bus_v <= 0) {
-        invalid(realtime, FAULT_VOLTAGE);
+        invalid(realtime, !isfinite(sample_frame->bus_v) ? FAULT_ADC : FAULT_UNDERVOLTAGE);
         return;
     }
     if (!elapsed || elapsed >= 0x80000000u ||
@@ -300,9 +332,127 @@ void current_loop_step(CurrentLoopState *realtime,
             return;
         }
     }
+    float observer_alpha_a = (2 * realtime->sample.phase_a[0] - realtime->sample.phase_a[1] -
+                              realtime->sample.phase_a[2]) /
+                             3;
+    float observer_beta_a =
+        (realtime->sample.phase_a[1] - realtime->sample.phase_a[2]) * 0.5773502691896258f;
+    float observer_v_alpha_v = 0.0f, observer_v_beta_v = 0.0f;
+    const bool hfi_low_speed_seed =
+        ref->sensorless && ref->sensorless_config.startup && realtime->sensorless.hfi_active &&
+        realtime->sensorless.blend <= 0.0f &&
+        (!realtime->sensorless.output.valid ||
+         (fabsf(realtime->sensorless.hfi.speed_rad_s) <
+              ref->sensorless_config.switch_rad_s * 0.15f &&
+          fabsf(ref->sensorless_speed_rad_s) < ref->sensorless_config.switch_rad_s * 0.8f));
+    const RotorObserverSource active_observer = active_rotor_observer(drive_config, ref);
+    const bool run_flux =
+        drive_config->flux_observer_enabled && active_observer == ROTOR_OBSERVER_FLUX;
+    const bool run_sliding = drive_config->sliding_mode_observer_enabled &&
+                             active_observer == ROTOR_OBSERVER_SLIDING_MODE;
+    if (ref->enabled && (run_flux || run_sliding)) {
+        float v_alpha_offset = 0.0f, v_beta_offset = 0.0f;
+        if (ref->sensorless && ref->sensorless_config.startup && realtime->sensorless.hfi_active) {
+            hfi_observer_fundamental(&realtime->sensorless.hfi,
+                                     observer_alpha_a,
+                                     observer_beta_a,
+                                     &observer_alpha_a,
+                                     &observer_beta_a);
+            v_alpha_offset = realtime->sensorless.output.alpha_v;
+            v_beta_offset = realtime->sensorless.output.beta_v;
+        }
+        if (realtime->observer_voltage_ready && previous.gate_enabled) {
+            const float bus_v = (realtime->observer_bus_v + sample_frame->bus_v) * 0.5f;
+            observer_v_alpha_v =
+                bus_v * (2 * previous.duty[0] - previous.duty[1] - previous.duty[2]) / 3 -
+                v_alpha_offset;
+            observer_v_beta_v =
+                bus_v * (previous.duty[1] - previous.duty[2]) * 0.5773502691896258f - v_beta_offset;
+            if (drive_config->deadtime_fraction > 0.0f && !ref->voltage_mode &&
+                !ref->friction_calibration) {
+                const float v_dt_obs = drive_config->deadtime_fraction * bus_v * 0.55f;
+                const float inv_i_band = 1.0f / 0.45f;
+                const float i_obs[3] = {
+                    observer_alpha_a,
+                    -0.5f * observer_alpha_a + 0.8660254037844386f * observer_beta_a,
+                    -0.5f * observer_alpha_a - 0.8660254037844386f * observer_beta_a,
+                };
+                float vo[3];
+                for (unsigned i = 0; i < 3; ++i) {
+                    const float s = i_obs[i] * inv_i_band;
+                    vo[i] = v_dt_obs * (s > 1.0f ? 1.0f : (s < -1.0f ? -1.0f : s));
+                }
+                observer_v_alpha_v -= (2.0f * vo[0] - vo[1] - vo[2]) * 0.3333333432674408f;
+                observer_v_beta_v -= (vo[1] - vo[2]) * 0.5773502691896258f;
+            }
+            if (sample_frame->terminal_v_valid && drive_config->terminal_rc_s > 0.0f) {
+                const float v_meas_alpha =
+                    (2.0f * sample_frame->terminal_v[0] - sample_frame->terminal_v[1] -
+                     sample_frame->terminal_v[2]) *
+                    0.3333333432674408f;
+                const float v_meas_beta =
+                    (sample_frame->terminal_v[1] - sample_frame->terminal_v[2]) *
+                    0.5773502691896258f;
+                if (realtime->observer_filter_elapsed_us != control_elapsed) {
+                    const float dt_obs = (float)control_elapsed * 1e-6f;
+                    realtime->observer_rc_w = dt_obs / (drive_config->terminal_rc_s + dt_obs);
+                    realtime->observer_dc_w = dt_obs / (0.08f + dt_obs);
+                    realtime->observer_filter_elapsed_us = control_elapsed;
+                }
+                const float rc_w = realtime->observer_rc_w;
+                const float dc_w = realtime->observer_dc_w;
+                if (!realtime->observer_cmd_lpf_valid) {
+                    realtime->observer_cmd_lpf_alpha_v = observer_v_alpha_v;
+                    realtime->observer_cmd_lpf_beta_v = observer_v_beta_v;
+                    realtime->observer_v_dc_alpha_v = v_meas_alpha - observer_v_alpha_v;
+                    realtime->observer_v_dc_beta_v = v_meas_beta - observer_v_beta_v;
+                    realtime->observer_cmd_lpf_valid = true;
+                } else {
+                    realtime->observer_cmd_lpf_alpha_v +=
+                        rc_w * (observer_v_alpha_v - realtime->observer_cmd_lpf_alpha_v);
+                    realtime->observer_cmd_lpf_beta_v +=
+                        rc_w * (observer_v_beta_v - realtime->observer_cmd_lpf_beta_v);
+                    const float raw_alpha = v_meas_alpha - realtime->observer_cmd_lpf_alpha_v;
+                    const float raw_beta = v_meas_beta - realtime->observer_cmd_lpf_beta_v;
+                    realtime->observer_v_dc_alpha_v +=
+                        dc_w * (raw_alpha - realtime->observer_v_dc_alpha_v);
+                    realtime->observer_v_dc_beta_v +=
+                        dc_w * (raw_beta - realtime->observer_v_dc_beta_v);
+                }
+                const float v_err_alpha =
+                    fmaxf(-2.5f,
+                          fminf(2.5f,
+                                v_meas_alpha - realtime->observer_cmd_lpf_alpha_v -
+                                    realtime->observer_v_dc_alpha_v));
+                const float v_err_beta =
+                    fmaxf(-2.5f,
+                          fminf(2.5f,
+                                v_meas_beta - realtime->observer_cmd_lpf_beta_v -
+                                    realtime->observer_v_dc_beta_v));
+                realtime->observer_v_err_alpha_v = v_err_alpha;
+                realtime->observer_v_err_beta_v = v_err_beta;
+                const float obs_speed_abs =
+                    fabsf(run_sliding ? realtime->sliding_mode_observer.speed_rad_s
+                                      : realtime->flux_observer.speed_rad_s);
+                const float term_weight = obs_speed_abs <= 250.0f ? 1.0f
+                                          : obs_speed_abs >= 500.0f
+                                              ? 0.0f
+                                              : (500.0f - obs_speed_abs) * 0.004f;
+                observer_v_alpha_v += term_weight * v_err_alpha;
+                observer_v_beta_v += term_weight * v_err_beta;
+            }
+        }
+    }
+    (void)observer_alpha_a;
+    (void)observer_beta_a;
+    (void)observer_v_alpha_v;
+    (void)observer_v_beta_v;
+    (void)hfi_low_speed_seed;
+    (void)run_flux;
+    (void)run_sliding;
 #include "composition/current_observer_step.inc"
 #include "composition/current_sliding_observer_step.inc"
-    if (ref->enabled && (drive_config->flux_observer_enabled || drive_config->sliding_mode_observer_enabled)) {
+    if (ref->enabled && (run_flux || run_sliding)) {
         realtime->observer_bus_v = sample_frame->bus_v;
         realtime->observer_voltage_ready = true;
     }
@@ -326,12 +476,21 @@ void current_loop_step(CurrentLoopState *realtime,
             friction->tracking = true;
         }
         friction->speed_rad_s += (float)control_elapsed / (8000.f + control_elapsed) *
-            (ref->electrical_speed_rad_s - friction->speed_rad_s);
+                                 (ref->electrical_speed_rad_s - friction->speed_rad_s);
         friction->peak_squared_a = fmaxf(friction->peak_squared_a, squared);
-        friction->samples[friction->count++ % FRICTION_HISTORY] = (FrictionCurrentSample){
-            sample_frame->now_us, sample_frame->motor_sample_us, alpha, beta, ref->iq_a,
-            sample_frame->motor_angle_rad, ref->electrical_speed_rad_s, friction->speed_rad_s,
-            previous.duty[0], previous.duty[1], previous.duty[2], sample_frame->bus_v};
+        friction->samples[friction->count++ % FRICTION_HISTORY] =
+            (FrictionCurrentSample){sample_frame->now_us,
+                                    sample_frame->motor_sample_us,
+                                    alpha,
+                                    beta,
+                                    ref->iq_a,
+                                    sample_frame->motor_angle_rad,
+                                    ref->electrical_speed_rad_s,
+                                    friction->speed_rad_s,
+                                    previous.duty[0],
+                                    previous.duty[1],
+                                    previous.duty[2],
+                                    sample_frame->bus_v};
         if (!(limit > 0 && squared <= limit * limit))
             realtime->sample.friction_overcurrent = true;
     }
@@ -355,9 +514,8 @@ void current_loop_step(CurrentLoopState *realtime,
         return;
     }
     if (ref->observer_blend > 0 &&
-        (!drive_config->encoder_calibration_observer || !ref->forced ||
-         !ref->encoder_calibration || ref->voltage_mode ||
-         ref->short_circuit)) {
+        (!drive_config->encoder_calibration_observer || !ref->forced || !ref->encoder_calibration ||
+         ref->voltage_mode || ref->short_circuit)) {
         invalid(realtime, FAULT_CALIBRATION);
         return;
     }
@@ -383,16 +541,16 @@ void current_loop_step(CurrentLoopState *realtime,
         realtime->have_ref_angle = true;
         realtime->forced_angle_rad = 0;
     } else {
-        realtime->forced_angle_rad = current_wrap_angle(
-            realtime->forced_angle_rad + ref->electrical_speed_rad_s * dt);
+        realtime->forced_angle_rad =
+            current_wrap_angle(realtime->forced_angle_rad + ref->electrical_speed_rad_s * dt);
     }
     const float forced_angle = ref->angle_rad + realtime->forced_angle_rad;
-    float angle = ref->sensorless ? realtime->sensorless.output.angle_rad : ref->forced
-                            ? forced_angle
-                            : current_feedback_electrical_angle(sample_frame->motor_angle_rad,
-                                                                ref->encoder_direction,
-                                                                drive_config->pole_pairs,
-                                                                ref->electrical_offset_rad);
+    float angle = ref->sensorless ? realtime->sensorless.output.angle_rad
+                  : ref->forced   ? forced_angle
+                                  : current_feedback_electrical_angle(sample_frame->motor_angle_rad,
+                                                                    ref->encoder_direction,
+                                                                    drive_config->pole_pairs,
+                                                                    ref->electrical_offset_rad);
     realtime->sample.forced_angle_rad = forced_angle;
     float id_a = ref->id_a, iq_a = ref->iq_a;
     float sensorless_alpha_v = 0, sensorless_beta_v = 0;
@@ -404,9 +562,11 @@ void current_loop_step(CurrentLoopState *realtime,
         const float observed = observed_feedback.angle_rad;
         const float blend = ref->observer_blend;
         const float phase = current_wrap_angle(observed - forced_angle);
-        realtime->observer_phase_delta = realtime->observer_blending
-            ? realtime->observer_phase_delta + current_wrap_angle(
-                phase - realtime->observer_phase_delta) : phase;
+        realtime->observer_phase_delta =
+            realtime->observer_blending
+                ? realtime->observer_phase_delta +
+                      current_wrap_angle(phase - realtime->observer_phase_delta)
+                : phase;
         realtime->observer_blending = true;
         angle = blend >= 1 ? observed : forced_angle + blend * realtime->observer_phase_delta;
         if (blend >= 1) {
@@ -416,10 +576,8 @@ void current_loop_step(CurrentLoopState *realtime,
             float forced_sine, forced_cosine, observer_sine, observer_cosine;
             current_sincos(forced_angle - angle, &forced_sine, &forced_cosine);
             current_sincos(observed - angle, &observer_sine, &observer_cosine);
-            id_a = (1 - blend) * ref->id_a * forced_cosine -
-                   blend * ref->iq_a * observer_sine;
-            iq_a = (1 - blend) * ref->id_a * forced_sine +
-                   blend * ref->iq_a * observer_cosine;
+            id_a = (1 - blend) * ref->id_a * forced_cosine - blend * ref->iq_a * observer_sine;
+            iq_a = (1 - blend) * ref->id_a * forced_sine + blend * ref->iq_a * observer_cosine;
         }
     } else
         realtime->observer_blending = false;
@@ -428,8 +586,11 @@ void current_loop_step(CurrentLoopState *realtime,
         return;
     }
     if (!ref->forced && !ref->sensorless &&
-        !current_feedback_predict(&realtime->encoder_feedback, angle,
-                                   sample_frame->motor_sample_us, sample_frame->now_us, &angle)) {
+        !current_feedback_predict(&realtime->encoder_feedback,
+                                  angle,
+                                  sample_frame->motor_sample_us,
+                                  sample_frame->now_us,
+                                  &angle)) {
         invalid(realtime, FAULT_ENCODER_CHECKSUM);
         return;
     }
@@ -467,22 +628,27 @@ void current_loop_step(CurrentLoopState *realtime,
         } else {
             const float requested_voltage = fminf(
                 ref->voltage_v, modulation_voltage_limit(&ref->modulation, sample_frame->bus_v));
-            const float magnitude = hypotf(realtime->sample.output.id_a, realtime->sample.output.iq_a);
+            const float magnitude =
+                hypotf(realtime->sample.output.id_a, realtime->sample.output.iq_a);
             const float limit = 0.8f * ref->current.current_limit_a;
             const float excess = magnitude - limit;
             const float gain = fmaxf(ref->current.ki, ref->current.kp_d);
-            realtime->voltage_amplitude_v = fminf(requested_voltage, fmaxf(0,
-                realtime->voltage_amplitude_v + gain * limit * dt));
-            realtime->voltage_current_limit_v = fminf(sample_frame->bus_v, fmaxf(0,
-                realtime->voltage_current_limit_v + gain * excess * dt));
+            realtime->voltage_amplitude_v = fminf(
+                requested_voltage, fmaxf(0, realtime->voltage_amplitude_v + gain * limit * dt));
+            realtime->voltage_current_limit_v =
+                fminf(sample_frame->bus_v,
+                      fmaxf(0, realtime->voltage_current_limit_v + gain * excess * dt));
             const float voltage = realtime->voltage_amplitude_v;
-            const float correction = magnitude > 1e-6f
-                ? (realtime->voltage_current_limit_v +
-                   ref->current.kp_d * fmaxf(0, excess)) / magnitude : 0;
-            const float alpha_a = (2 * realtime->sample.phase_a[0] -
-                realtime->sample.phase_a[1] - realtime->sample.phase_a[2]) / 3;
-            const float beta_a = (realtime->sample.phase_a[1] - realtime->sample.phase_a[2]) *
-                                 0.5773502691896258f;
+            const float correction =
+                magnitude > 1e-6f
+                    ? (realtime->voltage_current_limit_v + ref->current.kp_d * fmaxf(0, excess)) /
+                          magnitude
+                    : 0;
+            const float alpha_a = (2 * realtime->sample.phase_a[0] - realtime->sample.phase_a[1] -
+                                   realtime->sample.phase_a[2]) /
+                                  3;
+            const float beta_a =
+                (realtime->sample.phase_a[1] - realtime->sample.phase_a[2]) * 0.5773502691896258f;
             if (!modulation_step(&ref->modulation,
                                  voltage * cosf(angle) - correction * alpha_a,
                                  voltage * sinf(angle) - correction * beta_a,
@@ -492,6 +658,8 @@ void current_loop_step(CurrentLoopState *realtime,
                 return;
             }
         }
+        realtime->observer_dt_comp_alpha_v = 0.0f;
+        realtime->observer_dt_comp_beta_v = 0.0f;
         realtime->sample.output.short_circuit = ref->short_circuit;
         realtime->sample.output.gate_enabled = true;
         return;
@@ -502,24 +670,58 @@ void current_loop_step(CurrentLoopState *realtime,
     float sound_vd_ff_v = 0.0f, sound_vq_ff_v = 0.0f;
 #include "composition/current_sound_step.inc"
     const float electrical_speed = ref->friction_calibration ? friction->speed_rad_s
-        : ref->forced ? ref->electrical_speed_rad_s
-        : ref->sensorless ? realtime->sensorless.output.speed_rad_s
-                          : realtime->encoder_feedback.speed_rad_s;
-    const bool controlled = current_controller_step_with_feedforward(
-        &ref->current, &realtime->current, controller_phase_a, angle, electrical_speed,
-        id_a, iq_a, sound_vd_ff_v, sound_vq_ff_v, voltage_limit, dt, &current);
-    if (!controlled ||
-        !modulation_step(&ref->modulation,
-                         current.alpha_v + sensorless_alpha_v,
-                         current.beta_v + sensorless_beta_v,
-                         sample_frame->bus_v,
-                         realtime->sample.output.duty)) {
+                                   : ref->forced             ? ref->electrical_speed_rad_s
+                                   : ref->sensorless ? realtime->sensorless.output.speed_rad_s
+                                                     : realtime->encoder_feedback.speed_rad_s;
+    const bool controlled = current_controller_step_with_feedforward(&ref->current,
+                                                                     &realtime->current,
+                                                                     controller_phase_a,
+                                                                     angle,
+                                                                     electrical_speed,
+                                                                     id_a,
+                                                                     iq_a,
+                                                                     sound_vd_ff_v,
+                                                                     sound_vq_ff_v,
+                                                                     voltage_limit,
+                                                                     dt,
+                                                                     &current);
+    float dt_comp_alpha_v = 0.0f, dt_comp_beta_v = 0.0f;
+    if (controlled && drive_config->deadtime_fraction > 0.0f && !ref->voltage_mode &&
+        !ref->friction_calibration) {
+        const float v_dt = drive_config->deadtime_fraction * sample_frame->bus_v * 0.55f;
+        const float inv_i_band = 1.0f / 0.45f;
+        const float dt_angle =
+            angle_delay_predict(angle, electrical_speed, dt, ref->current.angle_delay_cycles);
+        float dt_sin, dt_cos;
+        current_sincos(dt_angle, &dt_sin, &dt_cos);
+        const float i_ref_alpha = dt_cos * id_a - dt_sin * iq_a;
+        const float i_ref_beta = dt_sin * id_a + dt_cos * iq_a;
+        const float i_ref[3] = {
+            i_ref_alpha,
+            -0.5f * i_ref_alpha + 0.8660254037844386f * i_ref_beta,
+            -0.5f * i_ref_alpha - 0.8660254037844386f * i_ref_beta,
+        };
+        float vc[3];
+        for (unsigned i = 0; i < 3; ++i) {
+            const float s = i_ref[i] * inv_i_band;
+            vc[i] = v_dt * (s > 1.0f ? 1.0f : (s < -1.0f ? -1.0f : s));
+        }
+        dt_comp_alpha_v = (2.0f * vc[0] - vc[1] - vc[2]) * 0.3333333432674408f;
+        dt_comp_beta_v = (vc[1] - vc[2]) * 0.5773502691896258f;
+    }
+    realtime->observer_dt_comp_alpha_v = dt_comp_alpha_v;
+    realtime->observer_dt_comp_beta_v = dt_comp_beta_v;
+    if (!controlled || !modulation_step(&ref->modulation,
+                                        current.alpha_v + dt_comp_alpha_v + sensorless_alpha_v,
+                                        current.beta_v + dt_comp_beta_v + sensorless_beta_v,
+                                        sample_frame->bus_v,
+                                        realtime->sample.output.duty)) {
         invalid(realtime, FAULT_NUMERIC);
         return;
     }
     if (ref->friction_calibration)
-        realtime->sample.modulation_fraction = voltage_limit > 1 ?
-            hypotf(current.alpha_v, current.beta_v) / voltage_limit : INFINITY;
+        realtime->sample.modulation_fraction =
+            voltage_limit > 1 ? hypotf(current.alpha_v, current.beta_v) / voltage_limit : INFINITY;
     realtime->sample.output.id_a = current.id_a;
     realtime->sample.output.iq_a = current.iq_a;
     realtime->sample.output.gate_enabled = true;

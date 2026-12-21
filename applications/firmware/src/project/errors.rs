@@ -18,7 +18,11 @@ pub(crate) fn number_requirement(
             crate::terminal::tr_format!("{key} must be positive", "{key} 必须大于 0")
         };
     }
-    let kind = if integer { crate::terminal::tr("an integer", "整数") } else { crate::terminal::tr("a number", "数值") };
+    let kind = if integer {
+        crate::terminal::tr("an integer", "整数")
+    } else {
+        crate::terminal::tr("a number", "数值")
+    };
     let lo = if positive { 0.0 } else { min };
     let bound = if positive || exclusive {
         crate::terminal::tr_format!("greater than {lo}", "大于 {lo}")
@@ -26,9 +30,15 @@ pub(crate) fn number_requirement(
         crate::terminal::tr_format!("at least {lo}", "大于等于 {lo}")
     };
     if upper {
-        crate::terminal::tr_format!("{key} must be {kind} {bound} and at most {max}", "{key} 必须是{bound} 且不超过 {max} 的{kind}")
+        crate::terminal::tr_format!(
+            "{key} must be {kind} {bound} and at most {max}",
+            "{key} 必须是{bound} 且不超过 {max} 的{kind}"
+        )
     } else {
-        crate::terminal::tr_format!("{key} must be {kind} {bound}", "{key} 必须是{bound} 的{kind}")
+        crate::terminal::tr_format!(
+            "{key} must be {kind} {bound}",
+            "{key} 必须是{bound} 的{kind}"
+        )
     }
 }
 
@@ -87,5 +97,5 @@ pub fn io_error(action: &str, path: &Path, error: &io::Error) -> String {
 }
 
 pub fn friendly_error(error: &str) -> String {
-    crate::terminal::build_diagnostics::message(error,crate::terminal::Lang::Zh)
+    crate::terminal::build_diagnostics::message(error, crate::terminal::Lang::Zh)
 }

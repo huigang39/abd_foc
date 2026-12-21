@@ -1,6 +1,9 @@
 use super::*;
 mod canvas;
 mod view;
+pub(super) use actuator_motion::gravity::Pendulum;
+use canvas::paint_pendulum;
+use nsh_core::element::canvas;
 use rtstudio_ui::{
     state::live_parameter,
     theme::{dark, pal},
@@ -9,9 +12,6 @@ use rtstudio_ui::{
         make_synced_slider, num_input_box, section_card, status_badge,
     },
 };
-pub(super) use actuator_motion::gravity::Pendulum;
-use canvas::paint_pendulum;
-use nsh_core::element::canvas;
 use view::pendulum_view;
 
 fn model_summary(data: &Value, unit: &str) -> String {
@@ -266,11 +266,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                         .bg(pal::ACCENT_BLUE),
                                 ),
                         )
-                        .child(
-                            text(progress_txt)
-                                .text_xs()
-                                .text_color(pal::TEXT_FAINT),
-                        )
+                        .child(text(progress_txt).text_xs().text_color(pal::TEXT_FAINT))
                         .into_element()
                 }))
                 .child(action_btn_flex(

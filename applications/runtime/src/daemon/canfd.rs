@@ -9,12 +9,22 @@ fn decode_diagnostics(data: &[u8], values: &mut BTreeMap<String, f64>) {
     }
     let slot = u16::from_le_bytes([data[52], data[53]]);
     let failed = data[54] & 0x80 != 0;
-    values.insert("pending_calibration_confirm".into(), f64::from(data[54] & 0x7f));
+    values.insert(
+        "pending_calibration_confirm".into(),
+        f64::from(data[54] & 0x7f),
+    );
     values.insert(
         "calibration_progress".into(),
-        if failed { 0. } else { f64::from(slot & 1023) / 10. },
+        if failed {
+            0.
+        } else {
+            f64::from(slot & 1023) / 10.
+        },
     );
-    values.insert("error_code".into(), if failed { f64::from(slot) } else { 0. });
+    values.insert(
+        "error_code".into(),
+        if failed { f64::from(slot) } else { 0. },
+    );
 }
 
 #[test]
@@ -24,9 +34,9 @@ fn canfd_error_slot_is_never_decoded_as_percent() {
         ("calibration_progress".into(), 0.),
     ]);
     let mut data = [0; 64];
-    data[52..55].copy_from_slice(&[0x5d, 0xc0, 0xdf]);
+    data[52..55].copy_from_slice(&[0x4e, 0xff, 0xdf]);
     decode_diagnostics(&data, &mut values);
-    assert_eq!(values["error_code"], 0xc05d as f64);
+    assert_eq!(values["error_code"], 0xff4e as f64);
     assert_eq!(values["calibration_progress"], 0.);
     assert_eq!(values["pending_calibration_confirm"], 95.);
     data[52..55].copy_from_slice(&[0xe8, 0x43, 94]);
@@ -116,6 +126,7 @@ impl RtlinkDaemonState {
         }
 
         let tx_cob = u32::from(spec.tx_pdo_cob_base + u16::from(self.canfd_node_id));
+        let aux_fault_cob = u32::from(spec.aux_fault_cob_base + u16::from(self.canfd_node_id));
         let sdo_resp_cob = u32::from(spec.sdo_resp_cob_base + u16::from(self.canfd_node_id));
         let mut newest_feedback = None;
         match ch.receive_batch(0) {
@@ -143,6 +154,25 @@ impl RtlinkDaemonState {
                                 self.rxpdo_actual_values.insert(k.clone(), v);
                             }
                             self.txpdo_values.insert(k, v);
+                        }
+                        if self
+                            .txpdo_values
+                            .get("statusword")
+                            .copied()
+                            .filter(|v| v.is_finite())
+                            .is_some_and(|sw| (sw as u16 & 0x0008) == 0)
+                            && self
+                                .txpdo_values
+                                .get("fault_bits")
+                                .copied()
+                                .filter(|v| v.is_finite())
+                                .is_some_and(|bits| bits as u32 == 0)
+                        {
+                            for id in &rt_shared::drive_error::FAULT_WORD_SIGNAL_IDS[1..] {
+                                if self.txpdo_values.contains_key(*id) {
+                                    mailbox::update_value(&mut self.txpdo_values, id, 0.0);
+                                }
+                            }
                         }
                         if let (Some(&m_pos), Some(pp)) = (
                             self.txpdo_values.get("motor_position_rad"),
@@ -174,6 +204,18 @@ impl RtlinkDaemonState {
                         self.can_echo_received();
                         self.record_hardware_sample();
                         self.queue_scope_sample(sample_t);
+                    } else if f.id == aux_fault_cob && f.data.len() >= 40 {
+                        let mut faults = [0u32; rt_shared::drive_error::FAULT_WORD_COUNT];
+                        let mut warnings = [0u32; rt_shared::drive_error::FAULT_WORD_COUNT];
+                        for i in 0..rt_shared::drive_error::FAULT_WORD_COUNT {
+                            faults[i] =
+                                u32::from_le_bytes(f.data[i * 4..i * 4 + 4].try_into().unwrap());
+                            warnings[i] = u32::from_le_bytes(
+                                f.data[20 + i * 4..24 + i * 4].try_into().unwrap(),
+                            );
+                        }
+                        self.update_fault_words_txpdo(&faults);
+                        self.diagnostics.accept_aux_faults(faults, warnings);
                     } else if f.id == sdo_resp_cob && f.data.len() >= 44 && f.data[0] == 0x90 {
                         self.diagnostics.receive_canfd(&f.data);
                     }
@@ -212,7 +254,11 @@ impl RtlinkDaemonState {
         let pulse_ready = self
             .last_pulse_step_at
             .is_none_or(|t| t.elapsed() >= Duration::from_millis(8));
-        if self.can_waiting_for_echo() || (!pulse_ready && !self.pending_ctrl_pulses.is_empty()) {
+        if pulse_ready && self.pending_ctrl_pulses.is_empty() && self.pending_flag_pulses.is_empty()
+        {
+            self.last_pulse_step_at = None;
+        }
+        if self.can_waiting_for_echo() || (self.last_pulse_step_at.is_some() && !pulse_ready) {
             return;
         }
         let (eff_ctrl, eff_flags, force_tx) = if let Some(&pulse_cw) =
@@ -241,7 +287,11 @@ impl RtlinkDaemonState {
             } else {
                 want_cw
             };
-            (self.command_controlword(stepped_cw, cur_statusword), 0u8, false)
+            (
+                self.command_controlword(stepped_cw, cur_statusword),
+                0u8,
+                false,
+            )
         };
 
         let (eff_target, eff_vel_ff, eff_trq_ff) =
@@ -379,7 +429,7 @@ impl RtlinkDaemonState {
                     spec.sdo_req_cob_base,
                     self.canfd_diag_slice,
                 );
-                self.canfd_diag_slice = (self.canfd_diag_slice + 1) & 3;
+                self.canfd_diag_slice = (self.canfd_diag_slice + 1) % 5;
             }
             self.last_diag_poll_at = Some(Instant::now());
         }

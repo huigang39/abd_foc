@@ -224,7 +224,7 @@ fn diagnostic_card(
                 .child(text(label).text_xs().text_color(pal::TEXT_FAINT))
                 .child(action_btn_flex(
                     if pending {
-                        "等待确认…"
+                        "等待确认..."
                     } else {
                         "清除故障"
                     },

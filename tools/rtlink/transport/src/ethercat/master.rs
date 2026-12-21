@@ -45,12 +45,8 @@ use std::{
 };
 
 static LEASE: AtomicBool = AtomicBool::new(false);
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Adapter {
-    pub name: String,
-    pub description: String,
-}
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Slave {
     pub position: u16,
     pub alias: u16,
@@ -84,25 +80,6 @@ impl Slave {
 pub fn available() -> bool {
     unsafe { native::abd_ethercat_available() != 0 }
 }
-pub fn adapters() -> Result<Vec<Adapter>, String> {
-    if !available() {
-        return Err("请安装 Npcap 后重启程序".into());
-    }
-    let mut rows: Vec<native::Adapter> = (0..64).map(|_| unsafe { std::mem::zeroed() }).collect();
-    let count = unsafe { native::abd_ethercat_adapters(rows.as_mut_ptr(), rows.len() as i32) };
-    Ok(rows
-        .iter()
-        .take(count.max(0) as usize)
-        .map(|row| Adapter {
-            name: unsafe { CStr::from_ptr(row.name.as_ptr()) }
-                .to_string_lossy()
-                .into_owned(),
-            description: unsafe { CStr::from_ptr(row.description.as_ptr()) }
-                .to_string_lossy()
-                .into_owned(),
-        })
-        .collect())
-}
 pub fn probe(interface: &str) -> Result<Vec<u16>, String> {
     let (_lease, interface) = Master::acquire(interface)?;
     let mut states = [0u16; 200];
@@ -116,16 +93,16 @@ pub fn probe(interface: &str) -> Result<Vec<u16>, String> {
 }
 fn open_error(result: i32) -> String {
     detail(match result {
-        -2 => "无法打开网卡. 请检查 Npcap 和网卡访问权限",
-        -3 => "未收到从站应答, 请确认所选网卡和链路状态",
-        -5 => "链路正在运行, 请先停止其他主站",
-        -6 => "从站数量超过当前支持范围",
+        -2 => "无法打开网卡. 请检查 Npcap 和网卡访问权限.",
+        -3 => "未收到从站应答, 请确认所选网卡和链路状态.",
+        -5 => "链路正在运行, 请先停止其他主站.",
+        -6 => "从站数量超过当前支持范围.",
         -7 => FOREIGN_TRAFFIC,
-        _ => "无法读取 EtherCAT 链路, 请检查详情",
+        _ => "无法读取 EtherCAT 链路, 请检查详情.",
     })
 }
 const FOREIGN_TRAFFIC: &str =
-    "检测到其他 EtherCAT 通信. 请停止同一网卡上的其他主站或转发程序后重新扫描";
+    "检测到其他 EtherCAT 通信. 请停止同一网卡上的其他主站或转发程序后重新扫描.";
 fn detail(summary: &str) -> String {
     let mut data = [0 as c_char; 512];
     unsafe { native::abd_ethercat_error(data.as_mut_ptr(), data.len() as i32) };
@@ -248,6 +225,13 @@ impl Master {
         if self.running {
             return Err("请先停止周期通信, 再读写 SDO".into());
         }
+        self.sdo_read_raw(slave, index, sub)
+    }
+    pub fn sdo_read_live(&mut self, slave: u16, index: u16, sub: u8) -> Result<Vec<u8>, String> {
+        self.position(slave)?;
+        self.sdo_read_raw(slave, index, sub)
+    }
+    fn sdo_read_raw(&mut self, slave: u16, index: u16, sub: u8) -> Result<Vec<u8>, String> {
         let mut bytes = vec![0; 4096];
         let size = unsafe {
             native::abd_ethercat_sdo_read(slave, index, sub, bytes.as_mut_ptr(), bytes.len() as i32)
@@ -269,6 +253,25 @@ impl Master {
         if self.running {
             return Err("请先停止周期通信, 再读写 SDO".into());
         }
+        self.sdo_write_raw(slave, index, sub, bytes)
+    }
+    pub fn sdo_write_live(
+        &mut self,
+        slave: u16,
+        index: u16,
+        sub: u8,
+        bytes: &[u8],
+    ) -> Result<(), String> {
+        self.position(slave)?;
+        self.sdo_write_raw(slave, index, sub, bytes)
+    }
+    fn sdo_write_raw(
+        &mut self,
+        slave: u16,
+        index: u16,
+        sub: u8,
+        bytes: &[u8],
+    ) -> Result<(), String> {
         if bytes.is_empty() || bytes.len() > 4096 {
             return Err("SDO 数据长度无效".into());
         }

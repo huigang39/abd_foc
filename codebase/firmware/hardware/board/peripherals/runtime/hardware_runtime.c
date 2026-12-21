@@ -22,7 +22,9 @@ static volatile bool started;
 static volatile uint32_t foc_latest_ticks, foc_maximum_ticks, foc_samples, foc_overruns;
 static volatile uint32_t foc_window_max_ticks, foc_window_count;
 static volatile uint64_t foc_window_sum_ticks;
-static uint32_t foc_window_started_us;
+static volatile uint32_t foc_window_started_us;
+static volatile uint32_t foc_reset_sequence;
+static uint32_t foc_snapshot_reset_sequence;
 static FocTiming foc_snapshot;
 static bool foc_timeout;
 
@@ -33,24 +35,27 @@ bool hardware_runtime_set_current_executor(CurrentExecutor execute) {
     return true;
 }
 
-void board_control_timing(uint32_t started_ticks) {
+PLATFORM_RAMFUNC void board_control_timing(uint32_t started_ticks) {
     if (!started)
         return;
     const uint32_t elapsed = platform_counter_read() - started_ticks;
     if (elapsed >= 0x80000000u)
         return;
     foc_latest_ticks = elapsed;
-    if (elapsed > foc_maximum_ticks) foc_maximum_ticks = elapsed;
-    if (elapsed > foc_window_max_ticks) foc_window_max_ticks = elapsed;
-    if (foc_samples != UINT32_MAX) ++foc_samples;
+    if (elapsed > foc_maximum_ticks)
+        foc_maximum_ticks = elapsed;
+    if (elapsed > foc_window_max_ticks)
+        foc_window_max_ticks = elapsed;
+    if (foc_samples != UINT32_MAX)
+        ++foc_samples;
     if (elapsed > foc_snapshot.budget_ticks && foc_overruns != UINT32_MAX)
         ++foc_overruns;
     if (configuration.foc_budget_us && elapsed > foc_snapshot.budget_ticks) {
         foc_timeout = true;
-        if (!(configuration.fault_ignore_mask & FAULT_FOC_TIMEOUT)) {
+        if (!(configuration.fault_ignore_mask & FAULT_TIMING)) {
             const DriveOutput *output = &current_client.feedback.response.sample.output;
             if (output->gate_enabled && output->offset_ready &&
-                fault_requests_brake(output->faults | FAULT_FOC_TIMEOUT,
+                fault_requests_brake(output->faults | FAULT_TIMING,
                                      configuration.fault_brake_mask)) {
                 const float duty[3] = {0, 0, 0};
                 board_apply(duty, true, true);
@@ -70,6 +75,11 @@ static FocTiming foc_statistics(void *context, uint32_t now_us) {
     uint64_t sum = 0;
     uint32_t count = 0;
     const uint32_t key = platform_irq_save();
+    if (foc_snapshot_reset_sequence != foc_reset_sequence) {
+        foc_snapshot_reset_sequence = foc_reset_sequence;
+        foc_snapshot.window_max_ticks = 0;
+        foc_snapshot.average_ticks = 0;
+    }
     foc_snapshot.latest_ticks = foc_latest_ticks;
     foc_snapshot.maximum_ticks = foc_maximum_ticks;
     foc_snapshot.samples = foc_samples;
@@ -145,6 +155,7 @@ bool hardware_runtime_init(CurrentTransport *current,
     foc_window_max_ticks = foc_window_count = 0;
     foc_window_sum_ticks = 0;
     foc_window_started_us = board_now_us();
+    foc_reset_sequence = foc_snapshot_reset_sequence = 0;
     foc_snapshot = (FocTiming){0};
     foc_timeout = false;
     if (!config || !notify || config->foc_budget_us > config->control_budget_us)
@@ -162,7 +173,8 @@ bool hardware_runtime_init(CurrentTransport *current,
     configuration = *config;
     foc_snapshot.period_us = board_config.pwm_hz ? 1000000u / board_config.pwm_hz : 0;
     foc_snapshot.counter_hz = platform_counter_hz();
-    const uint32_t budget_us = config->foc_budget_us ? config->foc_budget_us : config->control_budget_us;
+    const uint32_t budget_us =
+        config->foc_budget_us ? config->foc_budget_us : config->control_budget_us;
     const uint64_t budget_ticks = (uint64_t)budget_us * foc_snapshot.counter_hz / 1000000u;
     if (!foc_snapshot.counter_hz || !budget_ticks || budget_ticks >= 0x80000000u)
         return false;
@@ -179,13 +191,16 @@ bool hardware_runtime_init(CurrentTransport *current,
     }
     UartConfig encoder_port = encoder_uart;
     TorqueSensorUartConfig torque_port = torque_sensor_uart_config;
-    if (config->encoder_baud) encoder_port.baud = config->encoder_baud;
+    if (config->encoder_baud)
+        encoder_port.baud = config->encoder_baud;
     if (config->torque_fresh_us) {
         torque_port.sensor.fresh_us = config->torque_fresh_us;
         torque_port.sensor.checksum_failure_us = config->torque_checksum_us;
     }
-    if (config->torque_baud) torque_port.uart.baud = config->torque_baud;
-    if (config->torque_model) torque_port.sensor.model = (TorqueSensorModel)config->torque_model;
+    if (config->torque_baud)
+        torque_port.uart.baud = config->torque_baud;
+    if (config->torque_model)
+        torque_port.sensor.model = (TorqueSensorModel)config->torque_model;
     if (configuration.encoder_enabled &&
         !encoder_start(&encoder, &encoder_port, board_uart_clock_hz(), board_now_us()))
         return false;
@@ -204,6 +219,7 @@ bool hardware_runtime_start(void) {
     encoder_resume(now);
     torque_sensor_resume(now);
     hardware_service_poll(&hardware_service, board_now_us);
+    platform_counter_start();
     started = true;
     if (!sampling_started && !board_start()) {
         started = false;
@@ -216,11 +232,12 @@ bool hardware_runtime_start(void) {
 void hardware_runtime_stop(void) {
     const uint32_t interrupt_state = platform_irq_save();
     started = false;
+    foc_timeout = false;
     board_gate_off();
     platform_irq_restore(interrupt_state);
 }
 
-static uint32_t encoder_faults(uint32_t errors) {
+PLATFORM_RAMFUNC static uint32_t encoder_faults(uint32_t errors) {
     return ((errors & ENCODER_TIMEOUT) ? FAULT_ENCODER_TIMEOUT : 0u) |
            ((errors & ENCODER_CHECKSUM) ? FAULT_ENCODER_CHECKSUM : 0u) |
            ((errors & ENCODER_GW_OVERSPEED) ? FAULT_GW_OVERSPEED : 0u) |
@@ -228,7 +245,7 @@ static uint32_t encoder_faults(uint32_t errors) {
            ((errors & ENCODER_GW_OVERTEMPERATURE) ? FAULT_GW_OVERTEMPERATURE : 0u);
 }
 
-void board_control_frame(const BoardFrame *raw) {
+PLATFORM_RAMFUNC void board_control_frame(const BoardFrame *raw) {
     if (!started)
         return;
     const uint32_t started_us = board_now_us();
@@ -239,18 +256,22 @@ void board_control_frame(const BoardFrame *raw) {
     const uint32_t torque_errors = torque_sensor_take_errors(raw->now_us);
     const uint32_t torque_faults =
         ((torque_errors & 0x100u) ? FAULT_TORQUE_SENSOR : 0u) |
-        (!(torque_errors & 0x100u) && (torque_errors & TORQUE_SENSOR_TIMEOUT) ? FAULT_TORQUE_TIMEOUT : 0u) |
+        (!(torque_errors & 0x100u) && (torque_errors & TORQUE_SENSOR_TIMEOUT) ? FAULT_TORQUE_TIMEOUT
+                                                                              : 0u) |
         (!(torque_errors & 0x100u) &&
-         (torque_errors & (TORQUE_SENSOR_CHECKSUM | TORQUE_SENSOR_TRANSPORT | TORQUE_SENSOR_INVALID_DATA))
+                 (torque_errors &
+                  (TORQUE_SENSOR_CHECKSUM | TORQUE_SENSOR_TRANSPORT | TORQUE_SENSOR_INVALID_DATA))
              ? FAULT_TORQUE_CHECKSUM
              : 0u);
     DriveFrame frame = {
         .phase_adc = {raw->phase_adc[0], raw->phase_adc[1], raw->phase_adc[2]},
         .bus_v = raw->bus_v,
+        .terminal_v = {raw->terminal_v[0], raw->terminal_v[1], raw->terminal_v[2]},
+        .terminal_v_valid = raw->terminal_v_valid,
         .now_us = raw->now_us,
         .hardware_fault = raw->hardware_fault,
         .source_faults =
-            raw->source_faults | torque_faults | (foc_timeout ? FAULT_FOC_TIMEOUT : 0u) |
+            raw->source_faults | torque_faults | (foc_timeout ? FAULT_TIMING : 0u) |
             (encoder_faults(encoder.motor_errors | encoder.output_errors) & FAULT_ENCODER_DEVICE),
         .motor_angle_rad = encoder.motor_angle_rad,
         .motor_sample_us = encoder.sample_us,
@@ -272,6 +293,15 @@ void board_control_frame(const BoardFrame *raw) {
     DriveOutput output;
     current_client_step(
         &current_client, &frame, board_now_us, current_notify, current_context, &output);
+    if (current_client.reset_sequence != foc_reset_sequence) {
+        foc_reset_sequence = current_client.reset_sequence;
+        foc_maximum_ticks = 0;
+        foc_overruns = 0;
+        foc_window_max_ticks = 0;
+        foc_window_sum_ticks = 0;
+        foc_window_count = 0;
+        foc_window_started_us = raw->now_us;
+    }
     const uint32_t completed_us = board_now_us();
     if ((uint32_t)(completed_us - started_us) > configuration.control_budget_us)
         current_client_stop(&current_client, completed_us, &output);
@@ -304,4 +334,3 @@ void hardware_runtime_temperature_poll(void) {
     if (started)
         board_temperature_poll();
 }
-

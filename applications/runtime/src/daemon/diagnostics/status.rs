@@ -1,33 +1,16 @@
-use crate::daemon::{ELECTRICAL_OFFSET, RtlinkDaemonState, WorkflowPhase};
+use crate::daemon::{RtlinkDaemonState, WorkflowPhase};
+use rt_shared::drive_error::{
+    DEFAULT_INVERTER_TEMP_SLOT, DEFAULT_MOTOR_TEMP_SLOT, FAULT_WORD_COUNT, words_any,
+    words_clear_slot, words_only_slot, words_set_slot,
+};
 use serde_json::{Value, json};
 
 impl RtlinkDaemonState {
-    pub(in crate::daemon) fn compute_status_summary(&self) -> Value {
-        let sw = self.txpdo_values.get("statusword").copied().unwrap_or(0.0) as u32;
-        let (diagnostic_faults, mut warnings) = if self.connected {
-            self.diagnostics.active_masks()
-        } else {
-            (0, 0)
-        };
-        let raw_fault =
-            self.txpdo_values.get("fault_bits").copied().unwrap_or(0.0) as u32 | diagnostic_faults;
-        if sw & 0x0080 != 0 {
-            if sw & 0x4000 != 0 {
-                warnings |= 1 << 19;
-            }
-            if sw & 0x8000 != 0 {
-                warnings |= 1 << 20;
-            }
+    pub(in crate::daemon) fn is_aligning_calibration(&self) -> bool {
+        if self.tchl_active.is_some() {
+            return false;
         }
-        let running = self
-            .workflow_states
-            .values()
-            .any(|p| matches!(p, WorkflowPhase::Running { .. }));
-        let pending = self
-            .workflow_states
-            .values()
-            .any(|p| matches!(p, WorkflowPhase::PendingConfirm));
-        let aligning = self.feedback_calibrating()
+        self.feedback_calibrating()
             || self.profile.workflows.iter().any(|wf| {
                 wf["alignment"] == true
                     && wf["id"].as_str().is_some_and(|id| {
@@ -36,21 +19,54 @@ impl RtlinkDaemonState {
                             Some(WorkflowPhase::Running { .. } | WorkflowPhase::PendingConfirm)
                         )
                     })
-            });
+            })
+    }
+
+    pub(in crate::daemon) fn compute_status_summary(&self) -> Value {
+        let sw = self.txpdo_values.get("statusword").copied().unwrap_or(0.0) as u32;
+        let (raw_fault, mut warnings) = self.effective_fault_and_warning_masks();
+        if self.tchl_active.is_none() && sw & 0x0080 != 0 {
+            if sw & 0x4000 != 0 {
+                let slot = self.fault_slot("motor_overtemperature", DEFAULT_MOTOR_TEMP_SLOT);
+                words_set_slot(&mut warnings, slot);
+            }
+            if sw & 0x8000 != 0 {
+                let slot = self.fault_slot("inverter_overtemperature", DEFAULT_INVERTER_TEMP_SLOT);
+                words_set_slot(&mut warnings, slot);
+            }
+        }
+        let electrical_offset = self.electrical_offset_slot();
+        let running = self
+            .workflow_states
+            .values()
+            .any(|p| matches!(p, WorkflowPhase::Running { .. }));
+        let pending = self
+            .workflow_states
+            .values()
+            .any(|p| matches!(p, WorkflowPhase::PendingConfirm));
+        let aligning = self.is_aligning_calibration();
         let fault = if !self.connected {
-            0
+            [0; FAULT_WORD_COUNT]
         } else if aligning {
-            raw_fault & !ELECTRICAL_OFFSET
+            let mut filtered = raw_fault;
+            words_clear_slot(&mut filtered, electrical_offset);
+            filtered
         } else {
             raw_fault
         };
-        let offset_only =
-            aligning && (raw_fault == ELECTRICAL_OFFSET || self.feedback_calibrating());
+        let offset_only = aligning
+            && (words_only_slot(&raw_fault, electrical_offset)
+                || self.feedback_calibrating()
+                || (self.connected
+                    && !words_any(&raw_fault)
+                    && words_only_slot(&self.diagnostics.active_masks().0, electrical_offset)));
+        let has_fault = words_any(&fault);
+        let has_warning = words_any(&warnings);
         let state = if !self.connected {
             "disconnected"
-        } else if fault != 0 || (sw & 0x0008 != 0 && !offset_only) {
+        } else if has_fault || (sw & 0x0008 != 0 && !offset_only) {
             "fault"
-        } else if warnings != 0 || sw & 0x0080 != 0 {
+        } else if has_warning || sw & 0x0080 != 0 {
             "warning"
         } else if running || self.feedback_calibrating() {
             "calibrating"
@@ -61,7 +77,7 @@ impl RtlinkDaemonState {
         } else {
             "disabled"
         };
-        let error = if self.connected && !(offset_only && fault == 0) {
+        let error = if self.connected && !(offset_only && !has_fault) {
             self.txpdo_values
                 .get("error_code")
                 .copied()
@@ -69,6 +85,13 @@ impl RtlinkDaemonState {
         } else {
             0
         };
-        json!({"state": state, "faultBits": fault, "warningBits": warnings, "errorCode": error})
+        json!({
+            "state": state,
+            "faultBits": fault[0],
+            "warningBits": warnings[0],
+            "faultWords": fault,
+            "warningWords": warnings,
+            "errorCode": error
+        })
     }
 }

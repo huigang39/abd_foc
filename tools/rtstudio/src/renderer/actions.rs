@@ -103,7 +103,8 @@ pub(super) fn render_button_spec_opts(
                 on_active_click.as_ref().unwrap_or(&on_click)
             } else {
                 &on_click
-            }.clone();
+            }
+            .clone();
             action_btn_flex(
                 eff_lbl,
                 eff_ic,

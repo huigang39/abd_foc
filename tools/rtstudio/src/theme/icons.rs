@@ -46,7 +46,7 @@ pub fn animated_tab_icon(
                 .justify_center()
                 .app_class("transition-opacity duration-200 ease-out")
                 .opacity(move || if sel_on() { 1.0_f32 } else { 0.0_f32 })
-                .child(icon_svg(name, size_px).text_color(pal::TEXT_PRIMARY)),
+                .child(icon_svg(name, size_px).text_color(pal::brand_ink())),
         )
         .into_element()
 }
@@ -54,10 +54,16 @@ pub fn animated_tab_icon(
 pub fn icon_svg(name: &str, size_px: f32) -> Svg {
     let name = (crate::extension::current().icon_alias)(name).unwrap_or(name);
     let body = match name {
-        "grip" => r#"<path d="M9 5h.1M15 5h.1M9 12h.1M15 12h.1M9 19h.1M15 19h.1" stroke-width="3" stroke-linecap="round"/>"#,
+        "grip" => {
+            r#"<path d="M9 5h.1M15 5h.1M9 12h.1M15 12h.1M9 19h.1M15 19h.1" stroke-width="3" stroke-linecap="round"/>"#
+        }
         "arrow-right" => r#"<path d="M4 12h16m-7-7 7 7-7 7"/>"#,
-        "sparkles" => r#"<path d="M10 3l2.6 7.4L20 13l-7.4 2.6L10 23l-2.6-7.4L0 13l7.4-2.6zM19 1v6m-3-3h6M21 17v4m-2-2h4"/>"#,
-        "paperclip" => r#"<path d="m20 11-9 9a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.9-2.9l8-8"/>"#,
+        "sparkles" => {
+            r#"<path d="M10.5 5.5l2 5.5L18 13l-5.5 2-2 5.5-2-5.5L3 13l5.5-2zM18 3v5m-2.5-2.5h5M19.5 17v3m-1.5-1.5h3"/>"#
+        }
+        "paperclip" => {
+            r#"<path d="m20 11-9 9a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.9-2.9l8-8"/>"#
+        }
         "grid" => {
             r#"<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>"#
         }
@@ -69,6 +75,12 @@ pub fn icon_svg(name: &str, size_px: f32) -> Svg {
         "guide-click" => r#"<path d="m9 9 12 5-5 2-2 5zM5 3l1 2M3 9h2m4-6v2m5 0-2 2M5 14l2-2"/>"#,
         "circle-check" => {
             r#"<circle cx="12" cy="12" r="9.5"/><path d="m8.5 12.2 2.4 2.4 4.8-5.1"/>"#
+        }
+        "clipboard-check" => {
+            r#"<rect x="8" y="2.5" width="8" height="3.5" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/>"#
+        }
+        "shelf" | "layers" => {
+            r#"<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M8 6h2M14 6h2M8 12h4M8 18h2M14 18h2"/>"#
         }
         "circle-x" => {
             r#"<circle cx="12" cy="12" r="9.5"/><path d="m14.8 9.2-5.6 5.6M9.2 9.2l5.6 5.6"/>"#
@@ -202,6 +214,12 @@ pub fn icon_svg(name: &str, size_px: f32) -> Svg {
         "chevron-right" => r#"<path d="m9 6 6 6-6 6"/>"#,
         "bell" => {
             r#"<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>"#
+        }
+        "camera" => {
+            r#"<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>"#
+        }
+        "video" => {
+            r#"<path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>"#
         }
         "sun" => {
             r#"<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>"#

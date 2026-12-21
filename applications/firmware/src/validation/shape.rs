@@ -377,7 +377,7 @@ pub(super) fn check(project: &Value) -> Result<(), String> {
     exact(
         &project["instances"],
         &modules.iter().map(|m| text(&m["id"])).collect::<Vec<_>>(),
-        "模块列表（instances）",
+        "模块列表 (instances)",
     )?;
     for module in modules {
         let id = text(&module["id"]);
@@ -413,8 +413,7 @@ pub(super) fn check(project: &Value) -> Result<(), String> {
         let parts = path.split('.').collect::<Vec<_>>();
         if parts.len() != 2
             || !modules.iter().any(|m| {
-                m["id"] == parts[0]
-                    && array(&m["params"]).iter().any(|p| p["key"] == parts[1])
+                m["id"] == parts[0] && array(&m["params"]).iter().any(|p| p["key"] == parts[1])
             })
         {
             return Err(format!("provenance 含未知参数路径: {path}"));

@@ -52,20 +52,28 @@ async fn write_group(
         if Session::read(&ctx.link_fast.get_untracked()) != Some(session)
             || Session::read(&reply) != Some(session)
         {
-            return Err("设备或模式已切换，请重新读取 SDO".into());
+            return Err("设备或模式已切换, 请重新读取 SDO".into());
         }
         let ok = change.confirmed(&reply, session);
         ctx.apply_rtlink_payload(reply, None);
         if !ok {
-            return Err(format!("{} 读回值不符，已停止下发", change.key));
+            return Err(format!("{} 读回值不符, 已停止下发", change.key));
         }
         *confirmed += 1;
     }
     Ok(())
 }
 
-fn apply(ctx: &StudioCtx, label: String, session: Session, pdo_changes: Vec<Change>, sdo_changes: Vec<Change>) {
-    if (pdo_changes.is_empty() && sdo_changes.is_empty()) || ctx.sdo_pending.get_untracked().is_some() {
+fn apply(
+    ctx: &StudioCtx,
+    label: String,
+    session: Session,
+    pdo_changes: Vec<Change>,
+    sdo_changes: Vec<Change>,
+) {
+    if (pdo_changes.is_empty() && sdo_changes.is_empty())
+        || ctx.sdo_pending.get_untracked().is_some()
+    {
         return;
     }
     ctx.sdo_pending.set(Some(label.clone()));
@@ -91,12 +99,12 @@ fn apply(ctx: &StudioCtx, label: String, session: Session, pdo_changes: Vec<Chan
                 } else {
                     format!("{confirmed} 项{}", sdo::TEMPORARY_READBACK)
                 };
-                c.push_toast("success", format!("{label}已更新"), detail);
+                c.push_toast("success", format!("\"{label}\"已更新"), detail);
             }
             Err(error) => c.push_toast(
                 "danger",
-                format!("{label}下发未完成"),
-                format!("已确认 {confirmed}/{total} 项。{error}"),
+                format!("\"{label}\"下发未完成"),
+                format!("已确认 {confirmed}/{total} 项. {error}"),
             ),
         }
     });
@@ -325,7 +333,7 @@ fn group_view(
                     let (pdo_list, sdo_list) = pending_changes.get();
                     let count = pdo_list.len() + sdo_list.len();
                     let text = if !preview && busy.get().as_ref() == Some(&label) {
-                        "下发中…".to_owned()
+                        "下发中...".to_owned()
                     } else if !preview && needs_stop.get() {
                         "需失能后下发".to_owned()
                     } else if !preview && !pdo_ready.get() {
@@ -378,43 +386,75 @@ impl Source {
 }
 
 pub(super) fn panel(ctx: &StudioCtx, settings: &Value) -> AnyElement {
-    let groups = Group::parse(settings);
-    if groups.is_empty() {
-        return view().into_element();
-    }
-    let available = groups.clone();
+    let default_groups = Rc::new(Group::parse(settings));
     let full = ctx.link_full;
     let fast = ctx.link_fast;
     let pending = ctx.sdo_pending;
     let connecting = ctx.connection_pending;
+    let groups = computed(move || {
+        let f = full.get();
+        if fast.get()["connected"] == true && f["connected"] == true {
+            let custom = Group::parse(&f["tuningGroups"]);
+            if !custom.is_empty() {
+                return Rc::new(custom);
+            }
+        }
+        Rc::clone(&default_groups)
+    });
     let source = computed(move || Source::resolve(&fast.get(), &full.get()));
     let data_ctx = ctx.clone();
     let indices = computed(move || {
         let Some(src) = source.get() else {
             return Vec::new();
         };
+        let active_groups = groups.get();
         src.data(&data_ctx)
-            .with(|v| available_groups(v, &available, src))
+            .with(|v| available_groups(v, &active_groups, src))
     });
-    let failed = computed(move || full.get()["sdoSource"] == "failed");
-    let has_firmware_sdo = computed(move || full.get()["sdoSource"] == "firmware");
+    let sdo_source = computed(move || full.get()["sdoSource"].as_str().unwrap_or("").to_owned());
+    let syncing_mode = computed(move || {
+        let f = fast.get();
+        let l = full.get();
+        if f["connected"] != true && l["connected"] != true {
+            return None;
+        }
+        let mode = f["effectiveMode"]
+            .as_f64()
+            .or_else(|| MotionMeta::effective_mode(&l).as_f64())?;
+        (mode.fract() == 0.).then_some(mode as i64)
+    });
     let pdo_supported = computed(move || fast.get()["pdoTuningSupported"] == true);
     let reload_rev = signal(0_u64);
     let c = ctx.clone();
     dynamic(move || {
+        let current_groups = groups.get();
+        if current_groups.is_empty() {
+            return view().into_element();
+        }
         let Some(src) = source.get() else {
+            if let Some(mode) = syncing_mode.get()
+                && current_groups.iter().any(|g| g.matches(mode))
+            {
+                let body = text("正在读取设备参数...")
+                    .text_xs()
+                    .text_color(pal::TEXT_MUTED);
+                return section_card("参数", "", None, body.into_element());
+            }
             return view().into_element();
         };
         let preview = matches!(src, Source::Project(_));
-        let read_failed = !preview && failed.get();
+        let sdo_src = sdo_source.get();
+        let read_failed = !preview && sdo_src == "failed";
+        let read_pending = !preview && sdo_src == "pending";
+        let has_sdo = matches!(sdo_src.as_str(), "firmware" | "coe");
         let visible = indices.get();
-        if visible.is_empty() && !(read_failed && groups.iter().any(|g| g.matches(src.mode()))) {
+        let mode_has_groups = current_groups.iter().any(|g| g.matches(src.mode()));
+        if visible.is_empty() && !((read_failed || read_pending) && mode_has_groups) {
             return view().into_element();
         }
         let reader = c.clone();
-        let has_sdo = has_firmware_sdo.get();
         let pdo_avail = pdo_supported.get();
-        let header = (!preview && (has_sdo || pdo_avail)).then(|| {
+        let header = (!preview && (has_sdo || read_failed || pdo_avail)).then(|| {
             dynamic(move || {
                 let reader = reader.clone();
                 action_btn_flex(
@@ -428,10 +468,10 @@ pub(super) fn panel(ctx: &StudioCtx, settings: &Value) -> AnyElement {
                         if source.get_untracked() != Some(src) {
                             return;
                         }
-                        if has_sdo {
-                            reader.call_rtlink("sdo.refresh", json!({}), Some("PDO 参数已读取"));
+                        if has_sdo || read_failed {
+                            reader.call_rtlink("sdo.refresh", json!({}), Some("PDO 已读取"));
                         } else {
-                            reader.call_rtlink("state.get", json!({}), Some("PDO 参数已读取"));
+                            reader.call_rtlink("state.get", json!({}), Some("PDO 已读取"));
                         }
                         reload_rev.set(reload_rev.get_untracked().wrapping_add(1));
                     },
@@ -442,15 +482,21 @@ pub(super) fn panel(ctx: &StudioCtx, settings: &Value) -> AnyElement {
         let mut body = view().flex().flex_col().gap_3().w_full();
         if read_failed {
             body = body.child(
-                text("读取失败，请重新读取 SDO")
+                text("读取失败, 请重新读取 SDO")
                     .text_xs()
                     .text_color(pal::DANGER),
+            );
+        } else if read_pending && visible.is_empty() {
+            body = body.child(
+                text("正在读取设备参数...")
+                    .text_xs()
+                    .text_color(pal::TEXT_MUTED),
             );
         } else {
             let tabs = visible
                 .iter()
                 .map(|&i| {
-                    let label = groups[i].label.as_str();
+                    let label = current_groups[i].label.as_str();
                     (label, label)
                 })
                 .collect::<Vec<_>>();
@@ -463,7 +509,13 @@ pub(super) fn panel(ctx: &StudioCtx, settings: &Value) -> AnyElement {
                 move |key| selected.set(key),
             ));
             for i in visible {
-                body = body.child(group_view(&c, src, &groups[i], selected, reload_rev));
+                body = body.child(group_view(
+                    &c,
+                    src,
+                    &current_groups[i],
+                    selected,
+                    reload_rev,
+                ));
             }
         }
         section_card("参数", "", header, body.into_element())

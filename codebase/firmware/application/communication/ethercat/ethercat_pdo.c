@@ -20,8 +20,8 @@ enum {
     TX_ECHO_OFFSET = 60u,
     TX_ECHO_SIZE = 72u,
     TX_DIAGNOSTICS_OFFSET = 132u,
-    TX_DIAGNOSTICS_SIZE = 148u,
-    TX_MONITOR_OFFSET = 280u,
+    TX_DIAGNOSTICS_SIZE = 180u,
+    TX_MONITOR_OFFSET = 312u,
     TX_MONITOR_SIZE = 148u
 };
 
@@ -51,7 +51,9 @@ static const PdoGroupSpec RX_GROUPS[ETHERCAT_RX_PDO_MAX] = {
 static const PdoGroupSpec TX_GROUPS[ETHERCAT_TX_PDO_MAX] = {
     {ETHERCAT_TX_PDO_FEEDBACK, 0u, TX_FEEDBACK_SIZE, ETHERCAT_TX_GROUP_FEEDBACK},
     {ETHERCAT_TX_PDO_ECHO, TX_ECHO_OFFSET, TX_ECHO_SIZE, ETHERCAT_TX_GROUP_ECHO},
-    {ETHERCAT_TX_PDO_DIAGNOSTICS, TX_DIAGNOSTICS_OFFSET, TX_DIAGNOSTICS_SIZE,
+    {ETHERCAT_TX_PDO_DIAGNOSTICS,
+     TX_DIAGNOSTICS_OFFSET,
+     TX_DIAGNOSTICS_SIZE,
      ETHERCAT_TX_GROUP_DIAGNOSTICS},
     {ETHERCAT_TX_PDO_MONITOR, TX_MONITOR_OFFSET, TX_MONITOR_SIZE, ETHERCAT_TX_GROUP_MONITOR},
 };
@@ -122,8 +124,8 @@ static EthercatPdoStatus assign_write(uint16_t *count,
             *count = 0u;
             return ETHERCAT_PDO_OK;
         }
-        if (!compile_direction(values, next, groups, max_groups, mandatory_bit, NULL, NULL, NULL,
-                               NULL))
+        if (!compile_direction(
+                values, next, groups, max_groups, mandatory_bit, NULL, NULL, NULL, NULL))
             return ETHERCAT_PDO_BAD_VALUE;
         *count = next;
         return ETHERCAT_PDO_OK;
@@ -173,8 +175,16 @@ EthercatPdoStatus ethercat_pdo_assign_write_rx(EthercatRxPdoAssign *assign,
                                                bool locked) {
     if (!assign)
         return ETHERCAT_PDO_UNSUPPORTED;
-    return assign_write(&assign->count, assign->values, RX_GROUPS, ETHERCAT_RX_PDO_MAX,
-                        ETHERCAT_RX_GROUP_CONTROL, subindex, size, data, complete, locked);
+    return assign_write(&assign->count,
+                        assign->values,
+                        RX_GROUPS,
+                        ETHERCAT_RX_PDO_MAX,
+                        ETHERCAT_RX_GROUP_CONTROL,
+                        subindex,
+                        size,
+                        data,
+                        complete,
+                        locked);
 }
 
 EthercatPdoStatus ethercat_pdo_assign_write_tx(EthercatTxPdoAssign *assign,
@@ -185,8 +195,16 @@ EthercatPdoStatus ethercat_pdo_assign_write_tx(EthercatTxPdoAssign *assign,
                                                bool locked) {
     if (!assign)
         return ETHERCAT_PDO_UNSUPPORTED;
-    return assign_write(&assign->count, assign->values, TX_GROUPS, ETHERCAT_TX_PDO_MAX,
-                        ETHERCAT_TX_GROUP_FEEDBACK, subindex, size, data, complete, locked);
+    return assign_write(&assign->count,
+                        assign->values,
+                        TX_GROUPS,
+                        ETHERCAT_TX_PDO_MAX,
+                        ETHERCAT_TX_GROUP_FEEDBACK,
+                        subindex,
+                        size,
+                        data,
+                        complete,
+                        locked);
 }
 
 EthercatPdoCompileStatus ethercat_pdo_compile(const EthercatRxPdoAssign *rx,
@@ -194,14 +212,25 @@ EthercatPdoCompileStatus ethercat_pdo_compile(const EthercatRxPdoAssign *rx,
                                               EthercatPdoPlan *plan) {
     EthercatPdoPlan next = {0};
     if (!rx || !plan ||
-        !compile_direction(rx->values, rx->count, RX_GROUPS, ETHERCAT_RX_PDO_MAX,
-                           ETHERCAT_RX_GROUP_CONTROL, next.rx_slices, &next.rx_count,
-                           &next.rx_bytes, &next.rx_mask))
+        !compile_direction(rx->values,
+                           rx->count,
+                           RX_GROUPS,
+                           ETHERCAT_RX_PDO_MAX,
+                           ETHERCAT_RX_GROUP_CONTROL,
+                           next.rx_slices,
+                           &next.rx_count,
+                           &next.rx_bytes,
+                           &next.rx_mask))
         return ETHERCAT_PDO_COMPILE_BAD_RX;
-    if (!tx ||
-        !compile_direction(tx->values, tx->count, TX_GROUPS, ETHERCAT_TX_PDO_MAX,
-                           ETHERCAT_TX_GROUP_FEEDBACK, next.tx_slices, &next.tx_count,
-                           &next.tx_bytes, &next.tx_mask))
+    if (!tx || !compile_direction(tx->values,
+                                  tx->count,
+                                  TX_GROUPS,
+                                  ETHERCAT_TX_PDO_MAX,
+                                  ETHERCAT_TX_GROUP_FEEDBACK,
+                                  next.tx_slices,
+                                  &next.tx_count,
+                                  &next.tx_bytes,
+                                  &next.tx_mask))
         return ETHERCAT_PDO_COMPILE_BAD_TX;
     *plan = next;
     return ETHERCAT_PDO_COMPILE_OK;

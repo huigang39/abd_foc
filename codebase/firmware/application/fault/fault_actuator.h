@@ -57,7 +57,8 @@ static void phase_check(
         phase_restart(drive_state);
         return;
     }
-    if (fabsf(drive_state->phase_span) < TAU * ABD_PHASE_TURNS || drive_state->phase_elapsed_us < ABD_PHASE_MIN_WINDOW_US ||
+    if (fabsf(drive_state->phase_span) < TAU * ABD_PHASE_TURNS ||
+        drive_state->phase_elapsed_us < ABD_PHASE_MIN_WINDOW_US ||
         drive_state->phase_samples < ABD_PHASE_MIN_SAMPLES)
         return;
     double ac[3], rms[3], maximum = 0.0, total = 0.0;
@@ -76,7 +77,9 @@ static void phase_check(
     if (total >= ABD_PHASE_COVERAGE * (double)fabsf(drive_state->phase_span))
         for (unsigned i = 0; i < 3; ++i) {
             const unsigned j = (i + 1u) % 3u, k = (i + 2u) % 3u;
-            if (rms[j] >= ABD_PHASE_CURRENT_RMS_SQUARED && rms[k] >= ABD_PHASE_CURRENT_RMS_SQUARED && ac[i] < ABD_PHASE_ENERGY_RATIO * maximum &&
+            if (rms[j] >= ABD_PHASE_CURRENT_RMS_SQUARED &&
+                rms[k] >= ABD_PHASE_CURRENT_RMS_SQUARED &&
+                ac[i] < ABD_PHASE_ENERGY_RATIO * maximum &&
                 rms[i] < ABD_PHASE_ENERGY_RATIO * fmin(rms[j], rms[k]))
                 candidate |= 1u << i;
         }
@@ -104,8 +107,8 @@ static void fault_actuator_temperature(DriveState *drive_state) {
                       sample_frame->motor_temperature_valid);
 }
 
-static void fault_actuator_check(DriveState *drive_state, FaultDiagnostics *result,
-    uint32_t elapsed_us) {
+static void
+fault_actuator_check(DriveState *drive_state, FaultDiagnostics *result, uint32_t elapsed_us) {
     const DriveConfig *drive_config = &drive_state->config;
     const DriveFrame *sample_frame = &drive_state->sample.frame;
     const DriveCommand *cmd = &drive_state->command;
@@ -117,17 +120,18 @@ static void fault_actuator_check(DriveState *drive_state, FaultDiagnostics *resu
                 drive_state->sample.phase_a,
                 drive_state->sample.angle_rad,
                 elapsed_us,
-                out->gate_enabled && (cmd->enable || cmd->calibrate || drive_state->torque.zero.active));
+                out->gate_enabled &&
+                    (cmd->enable || cmd->calibrate || drive_state->torque.zero.active));
     if (drive_config->phase_loss_enabled && drive_state->phase_loss_active)
         result->active |= FAULT_PHASE_LOSS;
     if (drive_config->phase_loss_latched)
         result->latched |= FAULT_PHASE_LOSS;
     if (drive_state->torque.zero.active || (cmd->calibrate && !cmd->calibration_kind) ||
-        (cmd->enable && !cmd->sensorless && !control_mode_is_open_loop(cmd->mode) && cmd->mode != CONTROL_MODE_HM &&
-         drive_config->angle_source == ANGLE_ENCODER))
+        (cmd->enable && !cmd->sensorless && !control_mode_is_open_loop(cmd->mode) &&
+         cmd->mode != CONTROL_MODE_HM && drive_config->angle_source == ANGLE_ENCODER))
         result->events |= fault_encoder_flags(sample_frame->motor_valid,
-                                      sample_frame->motor_angle_rad,
-                                      sample_frame->motor_encoder_faults);
+                                              sample_frame->motor_angle_rad,
+                                              sample_frame->motor_encoder_faults);
 }
 
 #endif

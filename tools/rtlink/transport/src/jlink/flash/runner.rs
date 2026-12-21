@@ -9,6 +9,7 @@ pub struct FlashOptions {
     pub transport: Option<crate::DebugInterface>,
     pub address: Option<u32>,
     pub protected_regions: Vec<std::ops::Range<u32>>,
+    pub erase_regions: Vec<std::ops::Range<u32>>,
 }
 impl Default for FlashOptions {
     fn default() -> Self {
@@ -19,14 +20,13 @@ impl Default for FlashOptions {
             transport: None,
             address: None,
             protected_regions: Vec::new(),
+            erase_regions: Vec::new(),
         }
     }
 }
 impl FlashOptions {
     pub fn interface(&self) -> &'static str {
-        self.transport
-            .unwrap_or(crate::DebugInterface::Swd)
-            .name()
+        self.transport.unwrap_or(crate::DebugInterface::Swd).name()
     }
     pub fn is_jtag(&self) -> bool {
         matches!(self.transport, Some(crate::DebugInterface::Jtag))
@@ -99,6 +99,7 @@ fn prepare(
     directory: &Path,
 ) -> Result<PathBuf, String> {
     protect_online_parameters(image, options)?;
+    validate_erase_regions(image, options)?;
     std::fs::create_dir_all(directory)
         .map_err(|e| crate::diagnostics::io_error("创建烧录记录", directory, &e))?;
     if directory.to_string_lossy().contains(['"', '\n', '\r']) {
@@ -134,11 +135,57 @@ fn prepare(
             segment.address
         ));
     }
+    for region in &options.erase_regions {
+        commands.push_str(&format!(
+            "erase 0x{:08X}, 0x{:08X}\n",
+            region.start,
+            region.end - 1
+        ));
+    }
     commands.push_str("r\ng\nqc\n");
     let script = directory.join("flash.jlink");
     std::fs::write(&script, commands)
         .map_err(|e| crate::diagnostics::io_error("保存烧录脚本", &script, &e))?;
     Ok(script)
+}
+
+fn validate_erase_regions(
+    image: &super::image::FirmwareImage,
+    options: &FlashOptions,
+) -> Result<(), String> {
+    for region in &options.erase_regions {
+        if region.end <= region.start {
+            return Err("待清空的存储分区范围无效".into());
+        }
+        for segment in &image.segments {
+            let start = u64::from(segment.address);
+            let end = start + segment.bytes.len() as u64;
+            if start < u64::from(region.end) && end > u64::from(region.start) {
+                return Err(format!(
+                    "待清空分区(0x{:08X}–0x{:08X})与固件镜像重叠, 不能烧录",
+                    region.start,
+                    region.end - 1
+                ));
+            }
+        }
+        for protected in &options.protected_regions {
+            if protected == region {
+                continue;
+            }
+            if u64::from(region.start) < u64::from(protected.end)
+                && u64::from(region.end) > u64::from(protected.start)
+            {
+                return Err(format!(
+                    "待清空分区(0x{:08X}–0x{:08X})与受保护区间(0x{:08X}–0x{:08X})重叠, 不能烧录",
+                    region.start,
+                    region.end - 1,
+                    protected.start,
+                    protected.end - 1
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn protect_online_parameters(
@@ -186,9 +233,10 @@ pub fn flash_checked_with_progress(
     if let Some(expected) = expected_sha256
         && !expected.eq_ignore_ascii_case(&format!("{:x}", Sha256::digest(&image.bytes)))
     {
-        return Err("固件与构建清单的 SHA-256 不一致，已取消烧录".into());
+        return Err("固件与构建清单的 SHA-256 不一致, 已取消烧录".into());
     }
     protect_online_parameters(&image, &options)?;
+    validate_erase_regions(&image, &options)?;
     let executable =
         jlink_executable().ok_or("未找到 J-Link 烧录工具, 请安装 SEGGER J-Link 软件")?;
     static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -212,18 +260,25 @@ pub fn flash_checked_with_progress(
             .iter()
             .map(|segment| segment.bytes.len())
             .collect(),
+        options.erase_regions.len(),
     );
     progress("[连接] 连接 J-Link 与设备");
     let (status, text) =
         super::process::run(&executable, &args, &mut |line| tracker.feed(line, progress))?;
     let text = format!(
-        "J-Link {status}\nExpected verification segments: {}\n\n{text}",
-        image.segments.len()
+        "J-Link {status}\nExpected verification segments: {}\nExpected erase regions: {}\n\n{text}",
+        image.segments.len(),
+        options.erase_regions.len()
     );
     let log = reports.join("flash.log");
     std::fs::write(&log, &text)
         .map_err(|e| crate::diagnostics::io_error("保存烧录日志", &log, &e))?;
-    if !verified(status.success(), &text, &image.segments) {
+    if !verified(
+        status.success(),
+        &text,
+        &image.segments,
+        options.erase_regions.len(),
+    ) {
         return Err(super::diagnostics::failure(&text, &log));
     }
     progress("[完成 1/1] 烧录完成");
@@ -314,7 +369,12 @@ fn erased(success: bool, text: &str) -> bool {
         })
 }
 
-fn verified(success: bool, text: &str, segments: &[super::image::Segment]) -> bool {
+fn verified(
+    success: bool,
+    text: &str,
+    segments: &[super::image::Segment],
+    erase_count: usize,
+) -> bool {
     let echoed = text.split_once("J-Link>loadfile ");
     let Some((_, download)) = echoed.or_else(|| text.split_once("Downloading file [")) else {
         return false;
@@ -333,6 +393,11 @@ fn verified(success: bool, text: &str, segments: &[super::image::Segment]) -> bo
                 .filter(|line| line.starts_with("J-Link>verifybin "))
                 .count()
                 == segments.len()
+                && download
+                    .lines()
+                    .filter(|line| line.starts_with("J-Link>erase "))
+                    .count()
+                    == erase_count
         } else {
             let mut lines = download
                 .lines()
@@ -379,8 +444,8 @@ mod tests {
             Loading binary file C:\\reports\\verify-0.bin\r\r\n\
             Reading 16 bytes data from target memory @ 0x08080000.\r\n\
             Verify successful.\r\nScript processing completed.\n";
-        assert!(verified(true, log, &segments));
-        assert!(!verified(false, log, &segments));
+        assert!(verified(true, log, &segments, 0));
+        assert!(!verified(false, log, &segments, 0));
         for token in [
             "Downloading file [",
             "verify-0.bin",
@@ -390,21 +455,33 @@ mod tests {
             "Script processing completed.",
         ] {
             assert!(
-                !verified(true, &log.replace(token, ""), &segments),
+                !verified(true, &log.replace(token, ""), &segments, 0),
                 "{token}"
             );
         }
         assert!(!verified(
             true,
             &log.replace("O.K.", "Download failed"),
-            &segments
+            &segments,
+            0
         ));
         let echoed = "J-Link>loadfile firmware.hex\nJ-Link>verifybin verify-0.bin, 0x08080000\nVerify successful.\nScript processing completed.";
-        assert!(verified(true, echoed, &segments));
+        assert!(verified(true, echoed, &segments, 0));
         assert!(!verified(
             true,
             &echoed.replace("J-Link>verifybin", ""),
-            &segments
+            &segments,
+            0
+        ));
+        assert!(!verified(true, echoed, &segments, 1));
+        let echoed_with_erase = "J-Link>loadfile firmware.hex\nJ-Link>verifybin verify-0.bin, 0x08080000\nVerify successful.\nJ-Link>erase 0x080C0000, 0x080DFFFF\nErasing done.\nScript processing completed.";
+        assert!(verified(true, echoed_with_erase, &segments, 1));
+        assert!(!verified(true, echoed_with_erase, &segments, 2));
+        assert!(!verified(
+            true,
+            &echoed_with_erase.replace("Erasing done.", "Erasing failed."),
+            &segments,
+            1
         ));
     }
 
@@ -428,6 +505,7 @@ mod tests {
             transport: Some(DebugInterface::Jtag),
             address: Some(0x8000_0400),
             protected_regions: Vec::new(),
+            erase_regions: Vec::new(),
         };
         let dir = std::env::temp_dir().join(format!(
             "rtlink-jtag-test-{}-{}",
@@ -468,6 +546,7 @@ mod tests {
             transport: Some(DebugInterface::Swd),
             address: Some(0x0800_0000),
             protected_regions: Vec::new(),
+            erase_regions: Vec::new(),
         };
         let dir = std::env::temp_dir().join(format!(
             "rtlink-swd-test-{}-{}",
@@ -541,6 +620,77 @@ mod tests {
                 "[擦除 50/100] 擦除 Flash",
                 "[擦除 100/100] 擦除 Flash",
                 "[擦除 100/100] Flash 擦除完成",
+                "[复位 0/1] 复位设备",
+                "[复位 1/1] 启动设备",
+            ]
+        );
+    }
+
+    #[test]
+    fn flash_script_emits_and_validates_extra_erase_regions() {
+        let dir = tempfile::tempdir().unwrap();
+        let options = FlashOptions {
+            probe: Some(123_456_789),
+            speed_khz: 4000,
+            device: "STM32H745II".into(),
+            transport: Some(DebugInterface::Swd),
+            address: Some(0x0802_0000),
+            protected_regions: vec![
+                0x080A_0000..0x080C_0000,
+                0x080C_0000..0x080E_0000,
+                0x080E_0000..0x0810_0000,
+            ],
+            erase_regions: vec![0x080C_0000..0x080E_0000, 0x080E_0000..0x0810_0000],
+        };
+        let image = FirmwareImage {
+            binary: true,
+            bytes: vec![0x11, 0x22, 0x33, 0x44],
+            segments: vec![Segment {
+                address: 0x0802_0000,
+                bytes: vec![0x11, 0x22, 0x33, 0x44],
+            }],
+        };
+        let script = prepare(&image, &options, dir.path()).unwrap();
+        let content = std::fs::read_to_string(&script).unwrap();
+        let verify_pos = content.find("verifybin ").unwrap();
+        let cal_pos = content.find("erase 0x080C0000, 0x080DFFFF\n").unwrap();
+        let log_pos = content.find("erase 0x080E0000, 0x080FFFFF\n").unwrap();
+        let reset_pos = content.rfind("r\ng\nqc\n").unwrap();
+        assert!(verify_pos < cal_pos && cal_pos < log_pos && log_pos < reset_pos);
+
+        let mut bad_segment_overlap = options.clone();
+        bad_segment_overlap.erase_regions = vec![0x0802_0000..0x0804_0000];
+        assert!(prepare(&image, &bad_segment_overlap, dir.path()).is_err());
+
+        let mut bad_partial_protected = options.clone();
+        bad_partial_protected.erase_regions = vec![0x080A_0000..0x080B_0000];
+        assert!(prepare(&image, &bad_partial_protected, dir.path()).is_err());
+
+        let mut tracker = super::super::progress::FlashProgress::new(vec![16], 2);
+        let events = std::sync::Mutex::new(Vec::new());
+        for line in [
+            "J-Link>loadfile firmware.bin, 0x08020000",
+            "J-Link>verifybin verify-0.bin, 0x08020000",
+            "Verify successful.",
+            "J-Link>erase 0x080C0000, 0x080DFFFF",
+            "Erasing flash [050%]",
+            "Erasing done.",
+            "J-Link>erase 0x080E0000, 0x080FFFFF",
+            "Erasing done.",
+            "J-Link>r",
+            "J-Link>g",
+        ] {
+            tracker.feed(line, &|msg| events.lock().unwrap().push(msg.to_owned()));
+        }
+        assert_eq!(
+            *events.lock().unwrap(),
+            vec![
+                "[下载] 写入与校验固件",
+                "[读回校验 0/16] 读回校验 (0/1 段)",
+                "[读回校验 16/16] 读回校验 (1/1 段)",
+                "[清理 0/2] 清理所选分区 (0/2)",
+                "[清理 1/2] 清理所选分区 (1/2)",
+                "[清理 2/2] 清理所选分区 (2/2)",
                 "[复位 0/1] 复位设备",
                 "[复位 1/1] 启动设备",
             ]

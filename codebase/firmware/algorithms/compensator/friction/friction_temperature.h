@@ -4,21 +4,47 @@
 #include "friction.h"
 #include "friction_identification.h"
 
-enum { FT_MEAN_C, FT_COULOMB, FT_VISCOUS, FT_POSITIVE, FT_NEGATIVE,
-       FT_STRIBECK, FT_SIGMA0, FT_SIGMA1, FT_FIELDS };
-enum { FT_POINTS = 4, FT_ALL = 15, FT_COMPLETED_SHIFT = 8 };
+enum {
+    FT_MEAN_C,
+    FT_COULOMB,
+    FT_VISCOUS,
+    FT_POSITIVE,
+    FT_NEGATIVE,
+    FT_STRIBECK,
+    FT_SIGMA0,
+    FT_SIGMA1,
+    FT_FIELDS
+};
+
+enum {
+    FT_POINTS = 4,
+    FT_ALL = 15,
+    FT_COMPLETED_SHIFT = 8
+};
+
 typedef struct {
     float point[FT_POINTS][FT_FIELDS];
     uint8_t mask;
 } FrictionTable;
 
 #define FT_TOLERANCE_C 10.0f
-static inline float friction_target(unsigned index) { return 20.f + 20.f * index; }
+
+static inline float friction_target(unsigned index) {
+    return 20.f + 20.f * index;
+}
+
 bool friction_point_valid(const float point[FT_FIELDS], unsigned index);
 void friction_interpolate(const FrictionTable *table, float temperature_c, FrictionConfig *model);
 
 typedef enum {
-    FT_IDLE, FT_CHECK, FT_WARM, FT_REHEAT, FT_STOP, FT_INTERRUPT, FT_MEASURE, FT_RELEASE
+    FT_IDLE,
+    FT_CHECK,
+    FT_WARM,
+    FT_REHEAT,
+    FT_STOP,
+    FT_INTERRUPT,
+    FT_MEASURE,
+    FT_RELEASE
 } FrictionHeatPhase;
 
 typedef struct {
@@ -46,21 +72,31 @@ typedef struct {
     unsigned requested, index, reheats;
     double window_c_us, total_c_us;
     uint32_t window_us, total_us;
+
     struct {
         FrictionIdentificationResult fit;
         float speed[FRICTION_SPEED_SAMPLES], current[FRICTION_SPEED_SAMPLES];
     } reports[FT_POINTS];
+
     unsigned finished;
 } FrictionThermal;
 
-void friction_thermal_begin(FrictionThermal *thermal, unsigned mask, const FrictionTable *saved,
-                            FrictionIdentificationState *state, const FrictionHeatInput *heat);
-bool friction_thermal_step(FrictionThermal *thermal, const FrictionIdentificationConfig *config,
-                           FrictionIdentificationState *state, const FrictionIdentificationInput *input,
+void friction_thermal_begin(FrictionThermal *thermal,
+                            unsigned mask,
+                            const FrictionTable *saved,
+                            FrictionIdentificationState *state,
+                            const FrictionHeatInput *heat);
+bool friction_thermal_step(FrictionThermal *thermal,
+                           const FrictionIdentificationConfig *config,
+                           FrictionIdentificationState *state,
+                           const FrictionIdentificationInput *input,
                            const FrictionHeatInput *heat);
-uint32_t friction_thermal_progress(const FrictionThermal *thermal, const FrictionIdentificationState *state);
+uint32_t friction_thermal_progress(const FrictionThermal *thermal,
+                                   const FrictionIdentificationState *state);
 void friction_heat_start(FrictionThermal *thermal, const FrictionHeatInput *heat, bool topup);
-uint8_t friction_heat_run(FrictionThermal *thermal, const FrictionIdentificationInput *input,
-                          const FrictionHeatInput *heat, uint32_t elapsed);
+uint8_t friction_heat_run(FrictionThermal *thermal,
+                          const FrictionIdentificationInput *input,
+                          const FrictionHeatInput *heat,
+                          uint32_t elapsed);
 void friction_heat_stop(FrictionThermal *thermal);
 #endif

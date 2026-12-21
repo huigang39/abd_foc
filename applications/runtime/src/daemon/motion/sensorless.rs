@@ -134,7 +134,7 @@ impl RtlinkDaemonState {
                 self.push_log(
                     "warn",
                     "control",
-                    "当前控制模式或启动配置不支持无感运行，已自动关闭无感开关",
+                    "当前控制模式或启动配置不支持无感运行, 已自动关闭\"无感\"开关",
                 );
             }
         }
@@ -149,7 +149,7 @@ impl RtlinkDaemonState {
             && self.device_session.as_ref().map(|s| s.id)
                 != Some(id.as_i64().ok_or("设备会话无效")?)
         {
-            return Err("设备已切换，未修改无感状态".into());
+            return Err("设备已切换, 未修改无感状态".into());
         }
         if self.sensorless_busy() {
             return Err("请先停止正在执行的控制或校准流程".into());
@@ -157,14 +157,15 @@ impl RtlinkDaemonState {
         let enabled = params["enabled"].as_bool().ok_or("缺少无感开关状态")?;
         if enabled {
             if !self.sensorless_supported() {
-                return Err("当前固件未启用无感控制".into());
+                return Err("当前固件未启用\"无感控制\"".into());
             }
             let mode = self.motion_mode();
             if !self.sensorless_mode_supported(mode) {
                 return Err(if matches!(mode, -126 | -125 | -124 | 6) {
                     "当前控制模式不支持无感运行".into()
                 } else {
-                    "强拖启动仅支持 CSV 或 PV 模式，其他闭环模式需将低速启动设为高频注入".into()
+                    "\"强拖\"启动仅支持 CSV 或 PV 模式, 其他闭环模式需将\"零速启动\"设为\"高频注入\""
+                        .into()
                 });
             }
         }
@@ -207,13 +208,15 @@ mod tests {
     fn sensorless_fixture(caps: u32, startup: Option<i64>, mode: i64) -> RtlinkDaemonState {
         let mut s = RtlinkDaemonState::initialize(None, None);
         let mut profile = DeviceProfile::default();
-        profile.panels.push(json!({"widgets":[{"bind":"rxpdo.mode","options":[
-            {"value":9,"quantity":"velocity","unit":"rad/s"},
-            {"value":3,"quantity":"velocity","unit":"rad/s"},
-            {"value":10,"quantity":"effort","unit":"N·m"},
-            {"value":8,"quantity":"position","unit":"rad"},
-            {"value":-126,"quantity":"velocity","unit":"rad/s"}
-        ]}]}));
+        profile
+            .panels
+            .push(json!({"widgets":[{"bind":"rxpdo.mode","options":[
+                {"value":9,"quantity":"velocity","unit":"rad/s"},
+                {"value":3,"quantity":"velocity","unit":"rad/s"},
+                {"value":10,"quantity":"effort","unit":"N·m"},
+                {"value":8,"quantity":"position","unit":"rad"},
+                {"value":-126,"quantity":"velocity","unit":"rad/s"}
+            ]}]}));
         s.apply_profile(profile, None);
         s.connected = true;
         s.rxpdo_values.insert("mode".into(), json!(mode));
@@ -244,15 +247,15 @@ mod tests {
         assert_eq!(s.command_controlword(6, 0x21), 6 | SENSORLESS_CONTROLWORD);
         assert_eq!(s.command_controlword(15, 0x27), 15 | SENSORLESS_CONTROLWORD);
 
-        // Forced startup rejects CST (10) and auto-disables when switching mode.
         assert!(!s.sensorless_mode_supported(10));
         s.apply_neutral_target(10, 0., true);
         assert!(!s.sensorless_enabled);
         assert_eq!(s.command_controlword(15, 0x27), 15);
         assert!(s.set_sensorless(&json!({"enabled": true})).is_err());
 
-        // HFI startup (1) enables closed-loop modes like CST/CSP, still rejects open-loop I/F (-126).
-        s.parameters.entries = Some(vec![json!({"id": "param.6120", "value": 1, "activeValue": null})]);
+        s.parameters.entries = Some(vec![
+            json!({"id": "param.6120", "value": 1, "activeValue": null}),
+        ]);
         assert!(s.sensorless_available());
         s.set_sensorless(&json!({"enabled": true})).unwrap();
         assert_eq!(s.command_controlword(15, 0x27), 15 | SENSORLESS_CONTROLWORD);
@@ -261,10 +264,13 @@ mod tests {
         assert!(!s.sensorless_enabled);
         assert!(s.set_sensorless(&json!({"enabled": true})).is_err());
 
-        // Firmware without V5 sensorless capability rejects toggling.
         let mut unsupported = sensorless_fixture(0x4600_0000 | (1 << 12), Some(1), 9);
         assert!(!unsupported.sensorless_supported());
-        assert!(unsupported.set_sensorless(&json!({"enabled": true})).is_err());
+        assert!(
+            unsupported
+                .set_sensorless(&json!({"enabled": true}))
+                .is_err()
+        );
     }
 
     #[test]

@@ -102,7 +102,9 @@ pub(super) fn check_shape(project: &Value) -> Result<(), String> {
             keys.push("torqueCalibration");
         }
         if let Some(enabled) = actuator.get("torqueCalibrationEnabled") {
-            if !enabled.is_boolean() { return Err("力矩标定启用状态必须是布尔值".into()); }
+            if !enabled.is_boolean() {
+                return Err("力矩标定启用状态必须是布尔值".into());
+            }
             keys.push("torqueCalibrationEnabled");
         }
         for optional in ["sensors", "source"] {
@@ -317,8 +319,8 @@ fn range(
             issues,
             &format!("range-{owner}-{key}"),
             "error",
-            crate::terminal::tr("Parameter out of range","组件参数超出范围"),
-            &crate::core_diagnostics::number_requirement(key,min,max,false,integral),
+            crate::terminal::tr("Parameter out of range", "组件参数超出范围"),
+            &crate::core_diagnostics::number_requirement(key, min, max, false, integral),
             owner,
         );
     }

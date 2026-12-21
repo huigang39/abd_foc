@@ -20,7 +20,7 @@ pub(crate) mod bundle {
             .iter()
             .any(|issue| issue.severity == crate::Severity::Error)
         {
-            return Err("工程配置存在错误，请先在配置检查中修复后再导出".into());
+            return Err("工程配置存在错误, 请先在\"配置检查\"中修复后再导出".into());
         }
         let document = crate::project_document(p);
         let configuration = serde_json::to_string_pretty(&document).map_err(|e| e.to_string())?;
@@ -139,9 +139,7 @@ pub(crate) mod firmware_image {
             if ranges.iter().any(|&(a, b)| start < b && end > a) {
                 return Err("ELF 加载段重叠".into());
             }
-            let data = elf
-                .get(offset..offset + bytes)
-                .ok_or("ELF 加载数据越界")?;
+            let data = elf.get(offset..offset + bytes).ok_or("ELF 加载数据越界")?;
             ranges.push((start, end));
             image.resize(image.len().max(end), 0xff);
             image[start..end].copy_from_slice(data);
@@ -151,8 +149,6 @@ pub(crate) mod firmware_image {
         }
         Ok(image)
     }
-
-
 }
 
 pub mod flash_usage {
@@ -262,8 +258,6 @@ pub mod flash_usage {
             regions,
         })
     }
-
-
 }
 
 pub mod seal {
@@ -336,7 +330,8 @@ pub mod seal {
         for artifact in artifacts.iter_mut() {
             let (path, bytes) = verified_file(&output, artifact)?;
             let digest = sha256(&bytes);
-            if artifact["size"].as_u64() != Some(bytes.len() as u64) || artifact["sha256"] != digest {
+            if artifact["size"].as_u64() != Some(bytes.len() as u64) || artifact["sha256"] != digest
+            {
                 return Err("编译产物大小或摘要不匹配".into());
             }
             let name = path
@@ -360,10 +355,9 @@ pub mod seal {
                 let is_external = dep.is_core_external(core)
                     || (shared_memory && Some(core) == platform.communication_core.as_deref());
                 if is_external {
-                    if artifacts
-                        .iter()
-                        .any(|artifact| artifact["core"] == core && artifact["kind"] != "bootloader-bin")
-                    {
+                    if artifacts.iter().any(|artifact| {
+                        artifact["core"] == core && artifact["kind"] != "bootloader-bin"
+                    }) {
                         return Err("外部保留核构建不能包含该核的烧录产物".into());
                     }
                     continue;
@@ -390,9 +384,7 @@ pub mod seal {
             result["manifest"]["memoryRegions"] =
                 Value::Array(super::memory_usage::collect(&output, &result["manifest"]));
         }
-        let manifest = result["manifest"]
-            .as_object_mut()
-            .ok_or("缺少生成器清单")?;
+        let manifest = result["manifest"].as_object_mut().ok_or("缺少生成器清单")?;
         if let Some(files) = manifest
             .get_mut("generatedFiles")
             .and_then(Value::as_array_mut)

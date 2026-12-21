@@ -89,9 +89,10 @@ fn description(reply: &[u8; 256]) -> Result<Value, String> {
     } else {
         Value::Null
     };
+    let requires_reboot = flags & 32 != 0;
     let section = match flags & 7 {
         f if f & 6 != 0 => "只读",
-        _ if !active.is_null() => "重启生效",
+        _ if requires_reboot => "重启生效",
         1 => "需停机修改",
         _ => "在线调整",
     };
@@ -102,7 +103,8 @@ fn description(reply: &[u8; 256]) -> Result<Value, String> {
         "type":if kind==2 {"bool"}else{"f32"},"unit":text_field(&reply[160..176]),
         "options":if kind==2 {json!({"0":"关闭","1":"开启"})}else{Value::Null},
         "integer":flags&8!=0,"activeValue":active,"savedValue":saved,"modified":modified,
-        "requiresDisabled":flags&1!=0,"writable":flags&6==0,"min":min,"max":max,"value":value,"preview":false
+        "requiresDisabled":flags&1!=0,"requiresReboot":requires_reboot,
+        "writable":flags&6==0,"min":min,"max":max,"value":value,"preview":false
     }))
 }
 
@@ -289,7 +291,7 @@ impl Client {
                     self.entries = None;
                     self.failed = true;
                     self.generation = self.generation.wrapping_add(1);
-                    return Some(Err("等待设备确认校准超时，请重新读取参数".into()));
+                    return Some(Err("等待设备确认校准超时, 请重新读取参数".into()));
                 }
                 let ready = if *wait_confirm_clear { confirmed } else { idle };
                 if ready && !self.running() {
@@ -368,7 +370,7 @@ impl Client {
                             .map(|v| v as f32)
                                 != Some(expected)
                         {
-                            return Err("参数值已变化，请核对后重新调整".into());
+                            return Err("参数值已变化, 请核对后重新调整".into());
                         }
                     }
                     let value = as_f64(&params["value"])
@@ -453,7 +455,10 @@ impl Client {
                 cmd[2] = startup_sound::OP_STARTUP_SOUND;
                 cmd[3] = startup_sound::SUBOP_INFO;
                 cmd[8] = self.boot;
-                self.start_job(cmd, Completion::StartupSound(startup_sound::Op::info(None, true)));
+                self.start_job(
+                    cmd,
+                    Completion::StartupSound(startup_sound::Op::info(None, true)),
+                );
             }
         }
         let Some(mut job) = self.job.take() else {
@@ -656,7 +661,7 @@ impl Job {
         write: impl Fn(u32, &[u8]) -> Result<(), String>,
     ) -> Result<bool, String> {
         if self.started.elapsed() >= TIMEOUT {
-            return Err("设备参数操作超时，请重新读取".into());
+            return Err("设备参数操作超时, 请重新读取".into());
         }
         if let Some((at, crc)) = self.sent {
             let mut reply = [0; 256];
@@ -666,15 +671,15 @@ impl Job {
                 || word(&reply, 45) != crc
                 || word(&reply, 63) != crc32_ieee(&reply[..252])
             {
-                let slow_write = self.command[2] == SAVE
-                    || startup_sound::Op::is_flash_write(&self.command);
+                let slow_write =
+                    self.command[2] == SAVE || startup_sound::Op::is_flash_write(&self.command);
                 if at.elapsed() > Duration::from_secs(if slow_write { 10 } else { 2 }) {
-                    return Err("未收到有效参数应答，请重新读取".into());
+                    return Err("未收到有效参数应答, 请重新读取".into());
                 }
                 return Ok(false);
             }
             if word(&reply, 2) != self.command[8] {
-                return Err("设备已重启，请重新读取".into());
+                return Err("设备已重启, 请重新读取".into());
             }
             if let Completion::History(history) = &mut self.completed {
                 if history.receive(&mut self.command, &reply)? {
@@ -698,10 +703,10 @@ impl Job {
                     return self.send(base, owner, sequence, write);
                 }
                 4 => return Err("设备正忙或需要先停机".into()),
-                5 => return Err("设备参数版本已改变，请重新读取".into()),
+                5 => return Err("设备参数版本已改变, 请重新读取".into()),
                 6 => return Err("设备保存参数失败".into()),
                 7 => return Err("设备参数或存储区只读".into()),
-                _ => return Err("设备会话无效，请重新连接".into()),
+                _ => return Err("设备会话无效, 请重新连接".into()),
             }
             let count = word(&reply, 5) as usize;
             let rev = word(&reply, 3);
@@ -737,7 +742,7 @@ impl Job {
                 }
             } else if self.command[2] == DESCRIBE {
                 if self.command[7] != rev || self.count != count {
-                    return Err("读取期间设备参数已变化，请重新读取".into());
+                    return Err("读取期间设备参数已变化, 请重新读取".into());
                 }
                 let item = description(&reply)?;
                 self.check_value(&reply, &item)?;
@@ -764,7 +769,7 @@ impl Job {
             if (self.readback != Readback::Normal || !matches!(self.command[2], INFO | FRICTION))
                 && boot != self.command[8]
             {
-                return Err("设备已重启，请重新读取".into());
+                return Err("设备已重启, 请重新读取".into());
             }
             self.command[8] = boot;
             if sequence.wrapping_add(1) | 0x8000_0000 == word(&header, 4) {
@@ -846,13 +851,18 @@ pub(super) fn guarded_write(params: &Value) -> bool {
 
 fn check_write_context(state: &RtlinkDaemonState, params: &Value) -> Result<(), String> {
     if let Some(token) = params.get("expectedSdoVersion") {
-        if *token != json!([state.parameters.boot, state.parameters.revision])
+        let current_version = if let Some(tchl) = &state.tchl_active {
+            json!([0, tchl.sdo.generation])
+        } else {
+            json!([state.parameters.boot, state.parameters.revision])
+        };
+        if *token != current_version
             || params["expectedEnabled"].as_bool() != Some(state.is_drive_enabled())
             || state.feedback_calibrating()
             || state.running_calibration().is_some()
             || state.jog_deadline.is_some()
         {
-            return Err("设备状态或 SDO 版本已变化，请重新核对".into());
+            return Err("设备状态或 SDO 版本已变化, 请重新核对".into());
         }
         if params["requireDisabled"] == true && state.disable_available() {
             return Err("请先失能".into());
@@ -861,13 +871,13 @@ fn check_write_context(state: &RtlinkDaemonState, params: &Value) -> Result<(), 
     if let Some(id) = params.get("expectedSessionId") {
         let id = id.as_i64().ok_or("设备会话编号无效")?;
         if state.device_session.as_ref().map(|s| s.id) != Some(id) {
-            return Err("设备会话已切换，请重新调整".into());
+            return Err("设备会话已切换, 请重新调整".into());
         }
     }
     if let Some(mode) = params.get("expectedMode") {
         let mode = mode.as_i64().ok_or("控制模式无效")?;
         if state.motion_mode() != mode {
-            return Err("控制模式已切换，请重新调整".into());
+            return Err("控制模式已切换, 请重新调整".into());
         }
     }
     Ok(())
@@ -879,6 +889,9 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
     let mut run = || -> Result<Value, String> {
         let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
         if method == "sdo.history" {
+            if state.tchl_active.is_some() {
+                return Err("TCHL EtherCAT 设备暂不支持参数历史备份".into());
+            }
             let (rx, device, boot) = history::begin(&mut state, &req["params"])?;
             drop(state);
             let snapshot = rx
@@ -889,7 +902,7 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
                 || state.device_session.as_ref().map(|s| s.id) != Some(device)
                 || state.parameters.boot != boot
             {
-                return Err("设备已切换，请重新读取备份".into());
+                return Err("设备已切换, 请重新读取备份".into());
             }
             let entries = state.parameters.entries.clone().unwrap_or_default();
             drop(state);
@@ -931,7 +944,7 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
                 .map_err(|_| "上电音效操作超时或连接已断开")??;
             let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
             if !state.connected || state.device_session.as_ref().map(|s| s.id) != Some(device) {
-                return Err("设备已切换，请重新连接".into());
+                return Err("设备已切换, 请重新连接".into());
             }
             if let Some(msg) = log_msg {
                 state.push_log("info", "midi", msg);
@@ -939,13 +952,118 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
             state.revision += 1;
             return Ok(json!({"jsonrpc":"2.0","id":req["id"],"result":state.build_full_state()}));
         }
+        if method.starts_with("sdo.") && state.connected && state.tchl_active.is_some() {
+            if state.fault_reset.is_some() && method != "sdo.refresh" {
+                return Err("正在清除故障, 请等待设备确认".into());
+            }
+            if method == "sdo.write" || req["params"].get("expectedSessionId").is_some() {
+                check_write_context(&state, &req["params"])?;
+            }
+            if method == "sdo.write"
+                && let Some(key @ ("tchl.4003" | "tchl.4004")) = req["params"]["key"].as_str()
+            {
+                let value = as_f64(&req["params"]["value"])
+                    .filter(|v| v.is_finite())
+                    .ok_or("参数须为有效数值")?;
+                let (pdo_key, max_val) = if key == "tchl.4003" {
+                    ("pd_kp", 1000.0)
+                } else {
+                    ("pd_kd", 100.0)
+                };
+                if !(0.0..=max_val).contains(&value) {
+                    return Err(format!("参数超出范围 [0, {max_val}]"));
+                }
+                state
+                    .rxpdo_values
+                    .insert(pdo_key.into(), json!(value as f32));
+                let kp = state
+                    .rxpdo_values
+                    .get("pd_kp")
+                    .and_then(as_f64)
+                    .unwrap_or(50.0);
+                let kd = state
+                    .rxpdo_values
+                    .get("pd_kd")
+                    .and_then(as_f64)
+                    .unwrap_or(1.0);
+                if let Some(tchl) = state.tchl_active.as_mut() {
+                    tchl.sdo.sync_mit_gains(kp, kd);
+                }
+                state.push_log(
+                    "info",
+                    "sdo.write",
+                    format!("更新 TCHL MIT 增益 {pdo_key} = {}", value as f32),
+                );
+                state.revision += 1;
+                let mut response = json!({"jsonrpc":"2.0","id":req["id"]});
+                response["result"] = state.build_full_state();
+                state.record_parameters(method, &response["result"]);
+                return Ok(response);
+            }
+            session = state.device_session.as_ref().map(|s| s.id);
+            let disabled_needed = state.disable_available();
+            let description = if method == "sdo.write" {
+                state
+                    .tchl_active
+                    .as_ref()
+                    .and_then(|tchl| {
+                        tchl.sdo
+                            .entries
+                            .iter()
+                            .find(|e| e["id"] == req["params"]["key"])
+                    })
+                    .map(|entry| parameter_log(entry, &req["params"]))
+            } else {
+                None
+            };
+            let rx = {
+                let tchl = state.tchl_active.as_mut().unwrap();
+                match method {
+                    "sdo.refresh" => tchl.sdo.enqueue_refresh(),
+                    "sdo.write" => {
+                        let key = req["params"]["key"].as_str().ok_or("缺少参数 key")?;
+                        let value = as_f64(&req["params"]["value"])
+                            .or_else(|| {
+                                req["params"]["value"]
+                                    .as_bool()
+                                    .map(|flag| f64::from(u8::from(flag)))
+                            })
+                            .ok_or("参数须为有效数值")?;
+                        let (rx, _) = tchl.sdo.enqueue_write(key, value, disabled_needed)?;
+                        rx
+                    }
+                    "sdo.save_flash" => tchl.sdo.enqueue_save_eeprom(disabled_needed)?,
+                    "sdo.restore_defaults" => tchl.sdo.enqueue_restore_defaults(disabled_needed)?,
+                    _ => return Err("未知 CoE SDO 操作".into()),
+                }
+            };
+            drop(state);
+            rx.recv_timeout(TIMEOUT + Duration::from_secs(1))
+                .map_err(|_| "通信已中断或 CoE SDO 操作超时")??;
+            let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
+            if !state.connected
+                || state.tchl_active.is_none()
+                || session != state.device_session.as_ref().map(|s| s.id)
+            {
+                return Err("设备已切换, 请重新读取".into());
+            }
+            if let Some(description) = description {
+                state.push_log("info", "sdo.write", description);
+            }
+            state.revision += 1;
+            let mut response = json!({"jsonrpc":"2.0","id":req["id"]});
+            response["result"] = state.build_full_state();
+            state.record_parameters(method, &response["result"]);
+            return Ok(response);
+        }
         if !method.starts_with("sdo.") || !state.connected || !state.has_seqlock_mailbox() {
             return Ok(handle_rpc_request(&mut state, req));
         }
         if state.fault_reset.is_some() && method != "sdo.refresh" {
-            return Err("正在清除故障，请等待设备确认".into());
+            return Err("正在清除故障, 请等待设备确认".into());
         }
-        if matches!(method, "sdo.save_flash" | "sdo.restore_defaults") && state.disable_available() {
+        if matches!(method, "sdo.save_flash" | "sdo.restore_defaults") && state.disable_available()
+        {
             return Err("请先失能后再写入或重置 SDO".into());
         }
         if method == "sdo.write"
@@ -956,7 +1074,9 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
                 .as_deref()
                 .unwrap_or_default()
                 .iter()
-                .any(|entry| entry["id"] == req["params"]["key"] && entry["requiresDisabled"] == true)
+                .any(|entry| {
+                    entry["id"] == req["params"]["key"] && entry["requiresDisabled"] == true
+                })
         {
             return Err("请先失能后再修改此参数".into());
         }
@@ -985,7 +1105,7 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
         if session != state.device_session.as_ref().map(|s| s.id)
             || state.parameters.entries.is_none()
         {
-            return Err("设备已切换，请重新读取".into());
+            return Err("设备已切换, 请重新读取".into());
         }
         if let Some(description) = description {
             state.push_log("info", "sdo.write", description);

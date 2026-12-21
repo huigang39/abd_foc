@@ -35,40 +35,58 @@ static float ulaw_decode(uint8_t u) {
 }
 
 static const float sine_table[257] = {
-    0.000000000e+00f, 2.454122852e-02f, 4.906767433e-02f, 7.356456360e-02f, 9.801714033e-02f, 1.224106752e-01f, 1.467304745e-01f, 1.709618888e-01f,
-    1.950903220e-01f, 2.191012402e-01f, 2.429801799e-01f, 2.667127575e-01f, 2.902846773e-01f, 3.136817404e-01f, 3.368898534e-01f, 3.598950365e-01f,
-    3.826834324e-01f, 4.052413140e-01f, 4.275550934e-01f, 4.496113297e-01f, 4.713967368e-01f, 4.928981922e-01f, 5.141027442e-01f, 5.349976199e-01f,
-    5.555702330e-01f, 5.758081914e-01f, 5.956993045e-01f, 6.152315906e-01f, 6.343932842e-01f, 6.531728430e-01f, 6.715589548e-01f, 6.895405447e-01f,
-    7.071067812e-01f, 7.242470830e-01f, 7.409511254e-01f, 7.572088465e-01f, 7.730104534e-01f, 7.883464276e-01f, 8.032075315e-01f, 8.175848132e-01f,
-    8.314696123e-01f, 8.448535652e-01f, 8.577286100e-01f, 8.700869911e-01f, 8.819212643e-01f, 8.932243012e-01f, 9.039892931e-01f, 9.142097557e-01f,
-    9.238795325e-01f, 9.329927988e-01f, 9.415440652e-01f, 9.495281806e-01f, 9.569403357e-01f, 9.637760658e-01f, 9.700312532e-01f, 9.757021300e-01f,
-    9.807852804e-01f, 9.852776424e-01f, 9.891765100e-01f, 9.924795346e-01f, 9.951847267e-01f, 9.972904567e-01f, 9.987954562e-01f, 9.996988187e-01f,
-    1.000000000e+00f, 9.996988187e-01f, 9.987954562e-01f, 9.972904567e-01f, 9.951847267e-01f, 9.924795346e-01f, 9.891765100e-01f, 9.852776424e-01f,
-    9.807852804e-01f, 9.757021300e-01f, 9.700312532e-01f, 9.637760658e-01f, 9.569403357e-01f, 9.495281806e-01f, 9.415440652e-01f, 9.329927988e-01f,
-    9.238795325e-01f, 9.142097557e-01f, 9.039892931e-01f, 8.932243012e-01f, 8.819212643e-01f, 8.700869911e-01f, 8.577286100e-01f, 8.448535652e-01f,
-    8.314696123e-01f, 8.175848132e-01f, 8.032075315e-01f, 7.883464276e-01f, 7.730104534e-01f, 7.572088465e-01f, 7.409511254e-01f, 7.242470830e-01f,
-    7.071067812e-01f, 6.895405447e-01f, 6.715589548e-01f, 6.531728430e-01f, 6.343932842e-01f, 6.152315906e-01f, 5.956993045e-01f, 5.758081914e-01f,
-    5.555702330e-01f, 5.349976199e-01f, 5.141027442e-01f, 4.928981922e-01f, 4.713967368e-01f, 4.496113297e-01f, 4.275550934e-01f, 4.052413140e-01f,
-    3.826834324e-01f, 3.598950365e-01f, 3.368898534e-01f, 3.136817404e-01f, 2.902846773e-01f, 2.667127575e-01f, 2.429801799e-01f, 2.191012402e-01f,
-    1.950903220e-01f, 1.709618888e-01f, 1.467304745e-01f, 1.224106752e-01f, 9.801714033e-02f, 7.356456360e-02f, 4.906767433e-02f, 2.454122852e-02f,
-    1.224646799e-16f, -2.454122852e-02f, -4.906767433e-02f, -7.356456360e-02f, -9.801714033e-02f, -1.224106752e-01f, -1.467304745e-01f, -1.709618888e-01f,
-    -1.950903220e-01f, -2.191012402e-01f, -2.429801799e-01f, -2.667127575e-01f, -2.902846773e-01f, -3.136817404e-01f, -3.368898534e-01f, -3.598950365e-01f,
-    -3.826834324e-01f, -4.052413140e-01f, -4.275550934e-01f, -4.496113297e-01f, -4.713967368e-01f, -4.928981922e-01f, -5.141027442e-01f, -5.349976199e-01f,
-    -5.555702330e-01f, -5.758081914e-01f, -5.956993045e-01f, -6.152315906e-01f, -6.343932842e-01f, -6.531728430e-01f, -6.715589548e-01f, -6.895405447e-01f,
-    -7.071067812e-01f, -7.242470830e-01f, -7.409511254e-01f, -7.572088465e-01f, -7.730104534e-01f, -7.883464276e-01f, -8.032075315e-01f, -8.175848132e-01f,
-    -8.314696123e-01f, -8.448535652e-01f, -8.577286100e-01f, -8.700869911e-01f, -8.819212643e-01f, -8.932243012e-01f, -9.039892931e-01f, -9.142097557e-01f,
-    -9.238795325e-01f, -9.329927988e-01f, -9.415440652e-01f, -9.495281806e-01f, -9.569403357e-01f, -9.637760658e-01f, -9.700312532e-01f, -9.757021300e-01f,
-    -9.807852804e-01f, -9.852776424e-01f, -9.891765100e-01f, -9.924795346e-01f, -9.951847267e-01f, -9.972904567e-01f, -9.987954562e-01f, -9.996988187e-01f,
-    -1.000000000e+00f, -9.996988187e-01f, -9.987954562e-01f, -9.972904567e-01f, -9.951847267e-01f, -9.924795346e-01f, -9.891765100e-01f, -9.852776424e-01f,
-    -9.807852804e-01f, -9.757021300e-01f, -9.700312532e-01f, -9.637760658e-01f, -9.569403357e-01f, -9.495281806e-01f, -9.415440652e-01f, -9.329927988e-01f,
-    -9.238795325e-01f, -9.142097557e-01f, -9.039892931e-01f, -8.932243012e-01f, -8.819212643e-01f, -8.700869911e-01f, -8.577286100e-01f, -8.448535652e-01f,
-    -8.314696123e-01f, -8.175848132e-01f, -8.032075315e-01f, -7.883464276e-01f, -7.730104534e-01f, -7.572088465e-01f, -7.409511254e-01f, -7.242470830e-01f,
-    -7.071067812e-01f, -6.895405447e-01f, -6.715589548e-01f, -6.531728430e-01f, -6.343932842e-01f, -6.152315906e-01f, -5.956993045e-01f, -5.758081914e-01f,
-    -5.555702330e-01f, -5.349976199e-01f, -5.141027442e-01f, -4.928981922e-01f, -4.713967368e-01f, -4.496113297e-01f, -4.275550934e-01f, -4.052413140e-01f,
-    -3.826834324e-01f, -3.598950365e-01f, -3.368898534e-01f, -3.136817404e-01f, -2.902846773e-01f, -2.667127575e-01f, -2.429801799e-01f, -2.191012402e-01f,
-    -1.950903220e-01f, -1.709618888e-01f, -1.467304745e-01f, -1.224106752e-01f, -9.801714033e-02f, -7.356456360e-02f, -4.906767433e-02f, -2.454122852e-02f,
-    -2.449293598e-16f
-};
+    0.000000000e+00f,  2.454122852e-02f,  4.906767433e-02f,  7.356456360e-02f,  9.801714033e-02f,
+    1.224106752e-01f,  1.467304745e-01f,  1.709618888e-01f,  1.950903220e-01f,  2.191012402e-01f,
+    2.429801799e-01f,  2.667127575e-01f,  2.902846773e-01f,  3.136817404e-01f,  3.368898534e-01f,
+    3.598950365e-01f,  3.826834324e-01f,  4.052413140e-01f,  4.275550934e-01f,  4.496113297e-01f,
+    4.713967368e-01f,  4.928981922e-01f,  5.141027442e-01f,  5.349976199e-01f,  5.555702330e-01f,
+    5.758081914e-01f,  5.956993045e-01f,  6.152315906e-01f,  6.343932842e-01f,  6.531728430e-01f,
+    6.715589548e-01f,  6.895405447e-01f,  7.071067812e-01f,  7.242470830e-01f,  7.409511254e-01f,
+    7.572088465e-01f,  7.730104534e-01f,  7.883464276e-01f,  8.032075315e-01f,  8.175848132e-01f,
+    8.314696123e-01f,  8.448535652e-01f,  8.577286100e-01f,  8.700869911e-01f,  8.819212643e-01f,
+    8.932243012e-01f,  9.039892931e-01f,  9.142097557e-01f,  9.238795325e-01f,  9.329927988e-01f,
+    9.415440652e-01f,  9.495281806e-01f,  9.569403357e-01f,  9.637760658e-01f,  9.700312532e-01f,
+    9.757021300e-01f,  9.807852804e-01f,  9.852776424e-01f,  9.891765100e-01f,  9.924795346e-01f,
+    9.951847267e-01f,  9.972904567e-01f,  9.987954562e-01f,  9.996988187e-01f,  1.000000000e+00f,
+    9.996988187e-01f,  9.987954562e-01f,  9.972904567e-01f,  9.951847267e-01f,  9.924795346e-01f,
+    9.891765100e-01f,  9.852776424e-01f,  9.807852804e-01f,  9.757021300e-01f,  9.700312532e-01f,
+    9.637760658e-01f,  9.569403357e-01f,  9.495281806e-01f,  9.415440652e-01f,  9.329927988e-01f,
+    9.238795325e-01f,  9.142097557e-01f,  9.039892931e-01f,  8.932243012e-01f,  8.819212643e-01f,
+    8.700869911e-01f,  8.577286100e-01f,  8.448535652e-01f,  8.314696123e-01f,  8.175848132e-01f,
+    8.032075315e-01f,  7.883464276e-01f,  7.730104534e-01f,  7.572088465e-01f,  7.409511254e-01f,
+    7.242470830e-01f,  7.071067812e-01f,  6.895405447e-01f,  6.715589548e-01f,  6.531728430e-01f,
+    6.343932842e-01f,  6.152315906e-01f,  5.956993045e-01f,  5.758081914e-01f,  5.555702330e-01f,
+    5.349976199e-01f,  5.141027442e-01f,  4.928981922e-01f,  4.713967368e-01f,  4.496113297e-01f,
+    4.275550934e-01f,  4.052413140e-01f,  3.826834324e-01f,  3.598950365e-01f,  3.368898534e-01f,
+    3.136817404e-01f,  2.902846773e-01f,  2.667127575e-01f,  2.429801799e-01f,  2.191012402e-01f,
+    1.950903220e-01f,  1.709618888e-01f,  1.467304745e-01f,  1.224106752e-01f,  9.801714033e-02f,
+    7.356456360e-02f,  4.906767433e-02f,  2.454122852e-02f,  1.224646799e-16f,  -2.454122852e-02f,
+    -4.906767433e-02f, -7.356456360e-02f, -9.801714033e-02f, -1.224106752e-01f, -1.467304745e-01f,
+    -1.709618888e-01f, -1.950903220e-01f, -2.191012402e-01f, -2.429801799e-01f, -2.667127575e-01f,
+    -2.902846773e-01f, -3.136817404e-01f, -3.368898534e-01f, -3.598950365e-01f, -3.826834324e-01f,
+    -4.052413140e-01f, -4.275550934e-01f, -4.496113297e-01f, -4.713967368e-01f, -4.928981922e-01f,
+    -5.141027442e-01f, -5.349976199e-01f, -5.555702330e-01f, -5.758081914e-01f, -5.956993045e-01f,
+    -6.152315906e-01f, -6.343932842e-01f, -6.531728430e-01f, -6.715589548e-01f, -6.895405447e-01f,
+    -7.071067812e-01f, -7.242470830e-01f, -7.409511254e-01f, -7.572088465e-01f, -7.730104534e-01f,
+    -7.883464276e-01f, -8.032075315e-01f, -8.175848132e-01f, -8.314696123e-01f, -8.448535652e-01f,
+    -8.577286100e-01f, -8.700869911e-01f, -8.819212643e-01f, -8.932243012e-01f, -9.039892931e-01f,
+    -9.142097557e-01f, -9.238795325e-01f, -9.329927988e-01f, -9.415440652e-01f, -9.495281806e-01f,
+    -9.569403357e-01f, -9.637760658e-01f, -9.700312532e-01f, -9.757021300e-01f, -9.807852804e-01f,
+    -9.852776424e-01f, -9.891765100e-01f, -9.924795346e-01f, -9.951847267e-01f, -9.972904567e-01f,
+    -9.987954562e-01f, -9.996988187e-01f, -1.000000000e+00f, -9.996988187e-01f, -9.987954562e-01f,
+    -9.972904567e-01f, -9.951847267e-01f, -9.924795346e-01f, -9.891765100e-01f, -9.852776424e-01f,
+    -9.807852804e-01f, -9.757021300e-01f, -9.700312532e-01f, -9.637760658e-01f, -9.569403357e-01f,
+    -9.495281806e-01f, -9.415440652e-01f, -9.329927988e-01f, -9.238795325e-01f, -9.142097557e-01f,
+    -9.039892931e-01f, -8.932243012e-01f, -8.819212643e-01f, -8.700869911e-01f, -8.577286100e-01f,
+    -8.448535652e-01f, -8.314696123e-01f, -8.175848132e-01f, -8.032075315e-01f, -7.883464276e-01f,
+    -7.730104534e-01f, -7.572088465e-01f, -7.409511254e-01f, -7.242470830e-01f, -7.071067812e-01f,
+    -6.895405447e-01f, -6.715589548e-01f, -6.531728430e-01f, -6.343932842e-01f, -6.152315906e-01f,
+    -5.956993045e-01f, -5.758081914e-01f, -5.555702330e-01f, -5.349976199e-01f, -5.141027442e-01f,
+    -4.928981922e-01f, -4.713967368e-01f, -4.496113297e-01f, -4.275550934e-01f, -4.052413140e-01f,
+    -3.826834324e-01f, -3.598950365e-01f, -3.368898534e-01f, -3.136817404e-01f, -2.902846773e-01f,
+    -2.667127575e-01f, -2.429801799e-01f, -2.191012402e-01f, -1.950903220e-01f, -1.709618888e-01f,
+    -1.467304745e-01f, -1.224106752e-01f, -9.801714033e-02f, -7.356456360e-02f, -4.906767433e-02f,
+    -2.454122852e-02f, -2.449293598e-16f};
 
 static float sine_lookup(uint32_t phase) {
     const uint32_t index = phase >> 24;
@@ -76,7 +94,8 @@ static float sine_lookup(uint32_t phase) {
     return sine_table[index] + fraction * (sine_table[index + 1] - sine_table[index]);
 }
 
-static float oscillator_sample(uint32_t phase, const SoundOscillatorReference *reference,
+static float oscillator_sample(uint32_t phase,
+                               const SoundOscillatorReference *reference,
                                float *derivative_out) {
     const float s = sine_lookup(phase);
     const float c = sine_lookup(phase + 0x40000000u);
@@ -129,8 +148,10 @@ static float drum_noise(SoundDrumState *d) {
     return fmaxf(-1.0f, fminf(1.0f, hp * 0.75f));
 }
 
-static void drum_trigger(SoundDrumState *d, const SoundDrumReference *ref,
-                         uint32_t now_us, float current_limit_a) {
+static void drum_trigger(SoundDrumState *d,
+                         const SoundDrumReference *ref,
+                         uint32_t now_us,
+                         float current_limit_a) {
     if (d->duck_gain <= 0.0f)
         d->duck_gain = 1.0f;
     if (!ref->sequence || ref->sequence == d->sequence)
@@ -168,6 +189,7 @@ static void drum_trigger(SoundDrumState *d, const SoundDrumReference *ref,
     if (ref->tom_kind > 0u && ref->tom_amp6 > 0u) {
         const float frac = (float)ref->tom_amp6 * (1.0f / 63.0f);
         d->tom_amp = peak * frac;
+        d->tom_kind = ref->tom_kind;
         d->tom_env = 1.0f;
         d->tom_phase = 0u;
         if (ref->tom_kind == SOUND_DRUM_TOM_LOW) {
@@ -189,21 +211,31 @@ static void drum_trigger(SoundDrumState *d, const SoundDrumReference *ref,
     }
 }
 
-static float drum_step(SoundDrumState *d, float dt, float *di_dt_out, float *peak_out) {
+static void drum_step_split(SoundDrumState *d,
+                            float dt,
+                            float *out_low_q,
+                            float *out_high_d,
+                            float *di_dt_low_q,
+                            float *di_dt_high_d,
+                            float *peak_out) {
+    *out_low_q = 0.0f;
+    *out_high_d = 0.0f;
     if (d->duck_gain <= 0.0f)
         d->duck_gain = 1.0f;
     else if (d->duck_gain < 1.0f)
         d->duck_gain = fminf(1.0f, d->duck_gain + dt * 16.0f);
 
     if (dt <= 0.0f || dt > 0.002f)
-        return 0.0f;
+        return;
     const bool any_active = d->kick_env > 1e-4f || d->snare_env > 1e-4f ||
-        d->snare_noise_env > 1e-4f || d->hat_env > 1e-4f || d->tom_env > 1e-4f;
+                            d->snare_noise_env > 1e-4f || d->hat_env > 1e-4f || d->tom_env > 1e-4f;
     if (!any_active)
-        return 0.0f;
+        return;
 
     const float noise = drum_noise(d);
-    float out = 0.0f, di_dt = 0.0f, peak = 0.0f;
+    float low_out = 0.0f, high_out = 0.0f;
+    float low_di_dt = 0.0f, high_di_dt = 0.0f;
+    float peak = 0.0f;
 
     if (d->kick_env > 1e-4f) {
         d->kick_hz = 52.0f + (d->kick_hz - 52.0f) * fmaxf(0.0f, 1.0f - dt * 55.0f);
@@ -211,12 +243,14 @@ static float drum_step(SoundDrumState *d, float dt, float *di_dt_out, float *pea
         const float s = sine_lookup(d->kick_phase);
         const float c = sine_lookup(d->kick_phase + 0x40000000u);
         const float a = d->kick_amp * d->kick_env;
-        out += a * (0.72f * s + 0.28f * (2.0f * s * c)) + d->kick_amp * 0.25f * d->kick_click * noise;
-        di_dt += a * (6.283185307f * d->kick_hz) * (0.72f * c + 0.56f * (2.0f * c * c - 1.0f));
+        low_out +=
+            a * (0.72f * s + 0.28f * (2.0f * s * c)) + d->kick_amp * 0.25f * d->kick_click * noise;
+        low_di_dt += a * (6.283185307f * d->kick_hz) * (0.72f * c + 0.56f * (2.0f * c * c - 1.0f));
         peak += a;
         d->kick_env *= fmaxf(0.0f, 1.0f - dt * 21.0f);
         d->kick_click *= fmaxf(0.0f, 1.0f - dt * 400.0f);
-        if (d->kick_env <= 1e-4f) d->kick_env = 0.0f;
+        if (d->kick_env <= 1e-4f)
+            d->kick_env = 0.0f;
     }
 
     if (d->snare_env > 1e-4f || d->snare_noise_env > 1e-4f) {
@@ -231,9 +265,10 @@ static float drum_step(SoundDrumState *d, float dt, float *di_dt_out, float *pea
                 env = d->snare_noise_env;
             }
             const float a = d->snare_amp * 0.78f * env;
-            out += a * noise;
+            high_out += a * noise;
             peak += a;
-            if (d->snare_noise_env <= 1e-4f) d->snare_noise_env = 0.0f;
+            if (d->snare_noise_env <= 1e-4f)
+                d->snare_noise_env = 0.0f;
         } else {
             float a_body = 0.0f;
             if (d->snare_env > 1e-4f) {
@@ -242,16 +277,18 @@ static float drum_step(SoundDrumState *d, float dt, float *di_dt_out, float *pea
                 const float s = sine_lookup(d->snare_phase);
                 const float c = sine_lookup(d->snare_phase + 0x40000000u);
                 a_body = d->snare_amp * 0.45f * d->snare_env;
-                out += a_body * s;
-                di_dt += a_body * (6.283185307f * d->snare_hz) * c;
+                high_out += a_body * s;
+                high_di_dt += a_body * (6.283185307f * d->snare_hz) * c;
                 d->snare_env *= fmaxf(0.0f, 1.0f - dt * 30.0f);
-                if (d->snare_env <= 1e-4f) d->snare_env = 0.0f;
+                if (d->snare_env <= 1e-4f)
+                    d->snare_env = 0.0f;
             }
             const float a_noise = d->snare_amp * 0.68f * d->snare_noise_env;
-            out += a_noise * noise;
+            high_out += a_noise * noise;
             peak += a_body + a_noise;
             d->snare_noise_env *= fmaxf(0.0f, 1.0f - dt * 16.0f);
-            if (d->snare_noise_env <= 1e-4f) d->snare_noise_env = 0.0f;
+            if (d->snare_noise_env <= 1e-4f)
+                d->snare_noise_env = 0.0f;
         }
     }
 
@@ -262,10 +299,11 @@ static float drum_step(SoundDrumState *d, float dt, float *di_dt_out, float *pea
         d->hat_phase2 += (uint32_t)(f2 * dt * 4294967296.0f);
         const float metal = sine_lookup(d->hat_phase1) * sine_lookup(d->hat_phase2);
         const float a = d->hat_amp * 0.65f * d->hat_env;
-        out += a * (0.72f * noise + 0.28f * metal);
+        high_out += a * (0.72f * noise + 0.28f * metal);
         peak += a;
         d->hat_env *= fmaxf(0.0f, 1.0f - dt * d->hat_decay);
-        if (d->hat_env <= 1e-4f) d->hat_env = 0.0f;
+        if (d->hat_env <= 1e-4f)
+            d->hat_env = 0.0f;
     }
 
     if (d->tom_env > 1e-4f) {
@@ -274,37 +312,72 @@ static float drum_step(SoundDrumState *d, float dt, float *di_dt_out, float *pea
         const float s = sine_lookup(d->tom_phase);
         const float c = sine_lookup(d->tom_phase + 0x40000000u);
         const float a = d->tom_amp * d->tom_env;
-        out += a * (0.80f * s + 0.20f * (2.0f * s * c) + d->tom_noise * noise);
-        di_dt += a * (6.283185307f * d->tom_hz) * (0.80f * c + 0.40f * (2.0f * c * c - 1.0f));
+        const float tom_out = a * (0.80f * s + 0.20f * (2.0f * s * c) + d->tom_noise * noise);
+        const float tom_di_dt =
+            a * (6.283185307f * d->tom_hz) * (0.80f * c + 0.40f * (2.0f * c * c - 1.0f));
+        if (d->tom_kind == SOUND_DRUM_TOM_LOW) {
+            low_out += tom_out;
+            low_di_dt += tom_di_dt;
+        } else {
+            high_out += tom_out;
+            high_di_dt += tom_di_dt;
+        }
         peak += a;
         d->tom_env *= fmaxf(0.0f, 1.0f - dt * d->tom_decay);
-        if (d->tom_env <= 1e-4f) d->tom_env = 0.0f;
+        if (d->tom_env <= 1e-4f)
+            d->tom_env = 0.0f;
     }
 
-    *di_dt_out += di_dt;
+    *out_low_q = low_out;
+    *out_high_d = high_out;
+    *di_dt_low_q += low_di_dt;
+    *di_dt_high_d += high_di_dt;
     *peak_out += peak;
-    return out;
 }
 
-float high_frequency_injection_step_with_feedforward(HighFrequencyInjection *state,
-                                                     const SoundFrame *frame,
-                                                     uint32_t now_us, float current_limit_a,
-                                                     float inductance_h, float voltage_limit_v,
-                                                     float *feedforward_v) {
-    if (feedforward_v)
-        *feedforward_v = 0.0f;
+static float split_axis_q_weight(float omega_rad_s) {
+    const float lo = 1382.3008f;
+    const float hi = 2764.6015f;
+    if (omega_rad_s <= lo)
+        return 1.0f;
+    if (omega_rad_s >= hi)
+        return 0.0f;
+    const float t = (omega_rad_s - lo) * (1.0f / (hi - lo));
+    return 1.0f - t * t * (3.0f - 2.0f * t);
+}
+
+void high_frequency_injection_step_axes(HighFrequencyInjection *state,
+                                        const SoundFrame *frame,
+                                        uint32_t now_us,
+                                        float current_limit_a,
+                                        float inductance_d_h,
+                                        float inductance_q_h,
+                                        float voltage_limit_v,
+                                        float *out_d_a,
+                                        float *out_q_a,
+                                        float *ff_d_v,
+                                        float *ff_q_v) {
+    if (out_d_a)
+        *out_d_a = 0.0f;
+    if (out_q_a)
+        *out_q_a = 0.0f;
+    if (ff_d_v)
+        *ff_d_v = 0.0f;
+    if (ff_q_v)
+        *ff_q_v = 0.0f;
     if (!state || !frame || !isfinite(current_limit_a) || current_limit_a <= 0 ||
         !frame->duration_us) {
-        if (state) *state = (HighFrequencyInjection){0};
-        return 0;
+        if (state)
+            *state = (HighFrequencyInjection){0};
+        return;
     }
     const bool expired = now_us - frame->received_us >= frame->duration_us;
     if (state->sequence != frame->sequence || expired != state->expired) {
-        if (!frame->ramp_samples || frame->ramp_samples > 10000u ||
-            !isfinite(frame->ramp_step) || frame->ramp_step <= 0 || frame->ramp_step > 1 ||
-            frame->duration_us > 30000u || frame->injection > 3u) {
+        if (!frame->ramp_samples || frame->ramp_samples > 10000u || !isfinite(frame->ramp_step) ||
+            frame->ramp_step <= 0 || frame->ramp_step > 1 || frame->duration_us > 30000u ||
+            frame->injection > 7u) {
             *state = (HighFrequencyInjection){0};
-            return 0;
+            return;
         }
         uint32_t prev_main_phase[SOUND_VOICE_COUNT];
         for (unsigned i = 0; i < SOUND_VOICE_COUNT; ++i)
@@ -318,7 +391,8 @@ float high_frequency_injection_step_with_feedforward(HighFrequencyInjection *sta
                     state->body_phase[i] = state->phase[i] >> 1;
                 state->note_id[i] = voice->note_id;
             }
-            if ((state->injection ^ frame->injection) & 1u)
+            if ((state->injection ^ frame->injection) &
+                (SOUND_INJ_TORQUE_AXIS | SOUND_INJ_SPLIT_AXIS))
                 state->amplitude[i] = 0;
             const float target = expired ? 0 : voice->amplitude_a;
             state->amplitude_step[i] = (target - state->amplitude[i]) * frame->ramp_step;
@@ -330,30 +404,54 @@ float high_frequency_injection_step_with_feedforward(HighFrequencyInjection *sta
         state->expired = expired;
         state->remaining_samples = frame->ramp_samples;
     }
-    float peak = 0, peak_sq = 0, output = 0, di_dt = 0;
+    const bool split_axis = (frame->injection & SOUND_INJ_SPLIT_AXIS) != 0u;
+    const bool torque_axis = (frame->injection & SOUND_INJ_TORQUE_AXIS) != 0u;
+    float peak = 0, peak_sq = 0;
+    float output_d = 0, output_q = 0, di_dt_d = 0, di_dt_q = 0;
     for (unsigned i = 0; i < SOUND_OSCILLATOR_COUNT; ++i) {
         const SoundOscillatorReference *voice = &frame->voices[i];
         if (state->remaining_samples)
             state->amplitude[i] = fmaxf(0, state->amplitude[i] + state->amplitude_step[i]);
         state->phase[i] += voice->phase_step;
         const float amplitude = state->amplitude[i];
-        if (amplitude <= 0) continue;
+        if (amplitude <= 0)
+            continue;
         const float voice_peak = amplitude * (1.0f + voice->second + voice->third + voice->fifth);
         peak += voice_peak;
         peak_sq += voice_peak * voice_peak;
         float deriv = 0.0f;
         const float sample = oscillator_sample(state->phase[i], voice, &deriv);
-        output += amplitude * sample;
-        di_dt += amplitude * voice->omega_rad_s * deriv;
-        /* Subtle warm sub-octave (0.5x) body under high notes (>750 Hz) to round off stator shrillness. */
+        const float val = amplitude * sample;
+        const float dv = amplitude * voice->omega_rad_s * deriv;
+        if (split_axis) {
+            const float qw = split_axis_q_weight(voice->omega_rad_s);
+            const float dw = 1.0f - qw;
+            output_q += val * qw;
+            output_d += val * dw;
+            di_dt_q += dv * qw;
+            di_dt_d += dv * dw;
+        } else if (torque_axis) {
+            output_q += val;
+            di_dt_q += dv;
+        } else {
+            output_d += val;
+            di_dt_d += dv;
+        }
         if (i < SOUND_VOICE_COUNT && voice->omega_rad_s > 4712.0f) {
             state->body_phase[i] += voice->phase_step >> 1;
             const float hi_body = fminf(1.0f, (voice->omega_rad_s - 4712.0f) * (1.0f / 6283.0f));
             const float ba = amplitude * (0.16f * hi_body);
             const float bs = sine_lookup(state->body_phase[i]);
             const float bc = sine_lookup(state->body_phase[i] + 0x40000000u);
-            output += ba * bs;
-            di_dt += ba * (voice->omega_rad_s * 0.5f) * bc;
+            const float bval = ba * bs;
+            const float bdv = ba * (voice->omega_rad_s * 0.5f) * bc;
+            if (!split_axis && torque_axis) {
+                output_q += bval;
+                di_dt_q += bdv;
+            } else {
+                output_d += bval;
+                di_dt_d += bdv;
+            }
             peak += ba;
             peak_sq += ba * ba;
         }
@@ -365,19 +463,42 @@ float high_frequency_injection_step_with_feedforward(HighFrequencyInjection *sta
                 state->amplitude[i] = expired ? 0 : frame->voices[i].amplitude_a;
         }
     }
-    float drum_di_dt = 0.0f, drum_peak = 0.0f;
-    const float drum_out = expired ? 0.0f
-        : drum_step(&state->drum, frame->sample_dt_s, &drum_di_dt, &drum_peak);
+    float drum_low_q = 0.0f, drum_high_d = 0.0f;
+    float drum_di_dt_low_q = 0.0f, drum_di_dt_high_d = 0.0f, drum_peak = 0.0f;
+    if (!expired) {
+        drum_step_split(&state->drum,
+                        frame->sample_dt_s,
+                        &drum_low_q,
+                        &drum_high_d,
+                        &drum_di_dt_low_q,
+                        &drum_di_dt_high_d,
+                        &drum_peak);
+    }
     const float duck = state->drum.duck_gain > 0.0f ? state->drum.duck_gain : 1.0f;
-    output *= duck;
-    di_dt *= duck;
+    output_d *= duck;
+    output_q *= duck;
+    di_dt_d *= duck;
+    di_dt_q *= duck;
     peak *= duck;
     peak_sq *= duck * duck;
 
-    if (!isfinite(peak) || !isfinite(peak_sq) || !isfinite(output) || !isfinite(di_dt) ||
-        !isfinite(drum_out) || !isfinite(drum_di_dt)) {
+    if (split_axis) {
+        output_q += drum_low_q;
+        di_dt_q += drum_di_dt_low_q;
+        output_d += drum_high_d;
+        di_dt_d += drum_di_dt_high_d;
+    } else if (torque_axis) {
+        output_q += drum_low_q + drum_high_d;
+        di_dt_q += drum_di_dt_low_q + drum_di_dt_high_d;
+    } else {
+        output_d += drum_low_q + drum_high_d;
+        di_dt_d += drum_di_dt_low_q + drum_di_dt_high_d;
+    }
+
+    if (!isfinite(peak) || !isfinite(peak_sq) || !isfinite(output_d) || !isfinite(output_q) ||
+        !isfinite(di_dt_d) || !isfinite(di_dt_q)) {
         *state = (HighFrequencyInjection){0};
-        return 0;
+        return;
     }
     const float rms_peak = sqrtf(peak_sq) * 1.41421356f;
     const float effective_peak = fminf(peak, fmaxf(rms_peak, peak * 0.65f));
@@ -385,32 +506,87 @@ float high_frequency_injection_step_with_feedforward(HighFrequencyInjection *sta
     const float gain = total_peak > current_limit_a ? current_limit_a / total_peak : 1.0f;
     state->gain = gain < state->gain ? gain : fminf(gain, state->gain + frame->ramp_step * 0.2f);
     state->output_amplitude_a = fminf(current_limit_a, total_peak * state->gain);
-    const float raw_output = (output + drum_out) * state->gain;
-    const float limited_output = soft_limit(raw_output, current_limit_a);
-    float ff_v = 0.0f;
-    if (isfinite(inductance_h) && inductance_h > 0.0f &&
-        isfinite(voltage_limit_v) && voltage_limit_v > 0.0f) {
-        const float compression = fabsf(raw_output) > 1e-6f
-            ? fminf(1.0f, fabsf(limited_output) / fabsf(raw_output))
-            : 1.0f;
-        const float raw_v = 0.88f * inductance_h * (di_dt + drum_di_dt) * state->gain * compression;
-        ff_v = soft_limit(raw_v, 0.45f * voltage_limit_v);
+
+    const float raw_d = output_d * state->gain;
+    const float raw_q = output_q * state->gain;
+    const float lim_d = soft_limit(raw_d, current_limit_a);
+    const float lim_q = soft_limit(raw_q, current_limit_a);
+
+    float v_d = 0.0f, v_q = 0.0f;
+    if (isfinite(voltage_limit_v) && voltage_limit_v > 0.0f) {
+        if (isfinite(inductance_d_h) && inductance_d_h > 0.0f && fabsf(raw_d) > 1e-6f) {
+            const float comp_d = fminf(1.0f, fabsf(lim_d) / fabsf(raw_d));
+            v_d = soft_limit(0.88f * inductance_d_h * di_dt_d * state->gain * comp_d,
+                             0.45f * voltage_limit_v);
+        } else if (isfinite(inductance_d_h) && inductance_d_h > 0.0f && fabsf(di_dt_d) > 1e-6f) {
+            v_d =
+                soft_limit(0.88f * inductance_d_h * di_dt_d * state->gain, 0.45f * voltage_limit_v);
+        }
+        if (isfinite(inductance_q_h) && inductance_q_h > 0.0f && fabsf(raw_q) > 1e-6f) {
+            const float comp_q = fminf(1.0f, fabsf(lim_q) / fabsf(raw_q));
+            v_q = soft_limit(0.88f * inductance_q_h * di_dt_q * state->gain * comp_q,
+                             0.45f * voltage_limit_v);
+        } else if (isfinite(inductance_q_h) && inductance_q_h > 0.0f && fabsf(di_dt_q) > 1e-6f) {
+            v_q =
+                soft_limit(0.88f * inductance_q_h * di_dt_q * state->gain, 0.45f * voltage_limit_v);
+        }
     }
-    state->output_feedforward_v = ff_v;
-    if (feedforward_v)
-        *feedforward_v = ff_v;
-    return limited_output;
+    state->output_feedforward_v = fabsf(v_d) >= fabsf(v_q) ? v_d : v_q;
+    if (out_d_a)
+        *out_d_a = lim_d;
+    if (out_q_a)
+        *out_q_a = lim_q;
+    if (ff_d_v)
+        *ff_d_v = v_d;
+    if (ff_q_v)
+        *ff_q_v = v_q;
 }
 
-float sound_pcm_step(HighFrequencyInjection *state,
-                     float dt_s, float current_limit_a,
-                     float inductance_h, float voltage_limit_v,
-                     float *feedforward_v) {
+float high_frequency_injection_step_with_feedforward(HighFrequencyInjection *state,
+                                                     const SoundFrame *frame,
+                                                     uint32_t now_us,
+                                                     float current_limit_a,
+                                                     float inductance_h,
+                                                     float voltage_limit_v,
+                                                     float *feedforward_v) {
+    float out_d = 0.0f, out_q = 0.0f, ff_d = 0.0f, ff_q = 0.0f;
+    high_frequency_injection_step_axes(state,
+                                       frame,
+                                       now_us,
+                                       current_limit_a,
+                                       inductance_h,
+                                       inductance_h,
+                                       voltage_limit_v,
+                                       &out_d,
+                                       &out_q,
+                                       &ff_d,
+                                       &ff_q);
     if (feedforward_v)
-        *feedforward_v = 0.0f;
-    if (!state || !isfinite(dt_s) || dt_s <= 0.0f || dt_s > 0.01f ||
-        !isfinite(current_limit_a) || current_limit_a <= 0.0f) {
-        return 0.0f;
+        *feedforward_v = ff_d + ff_q;
+    return out_d + out_q;
+}
+
+void sound_pcm_step_axes(HighFrequencyInjection *state,
+                         float dt_s,
+                         float current_limit_a,
+                         float inductance_d_h,
+                         float inductance_q_h,
+                         float voltage_limit_v,
+                         float *out_d_a,
+                         float *out_q_a,
+                         float *ff_d_v,
+                         float *ff_q_v) {
+    if (out_d_a)
+        *out_d_a = 0.0f;
+    if (out_q_a)
+        *out_q_a = 0.0f;
+    if (ff_d_v)
+        *ff_d_v = 0.0f;
+    if (ff_q_v)
+        *ff_q_v = 0.0f;
+    if (!state || !isfinite(dt_s) || dt_s <= 0.0f || dt_s > 0.01f || !isfinite(current_limit_a) ||
+        current_limit_a <= 0.0f) {
+        return;
     }
     if (sound_pcm_stream.magic != SOUND_PCM_MAGIC)
         sound_pcm_stream_init();
@@ -435,21 +611,33 @@ float sound_pcm_step(HighFrequencyInjection *state,
         p->smooth_out = 0.0f;
         p->prev_out_a = 0.0f;
         p->deriv_lpf = 0.0f;
+        p->xover_lp1 = 0.0f;
+        p->xover_lp2 = 0.0f;
+        p->prev_d_a = 0.0f;
+        p->prev_q_a = 0.0f;
+        p->deriv_d_lpf = 0.0f;
+        p->deriv_q_lpf = 0.0f;
         p->fade_gain = 0.0f;
         p->underrun_latched = false;
     }
 
-    const bool want_active = (flags & SOUND_PCM_FLAG_ACTIVE) != 0u &&
-        sample_rate_hz >= 4000u && sample_rate_hz <= 48000u &&
-        isfinite(amplitude_a) && amplitude_a > 0.0f;
+    const bool want_active = (flags & SOUND_PCM_FLAG_ACTIVE) != 0u && sample_rate_hz >= 4000u &&
+                             sample_rate_hz <= 48000u && isfinite(amplitude_a) &&
+                             amplitude_a > 0.0f;
 
     if (!want_active && p->fade_gain <= 1e-4f) {
         p->fade_gain = 0.0f;
         p->prev_out_a = 0.0f;
         p->deriv_lpf = 0.0f;
+        p->xover_lp1 = 0.0f;
+        p->xover_lp2 = 0.0f;
+        p->prev_d_a = 0.0f;
+        p->prev_q_a = 0.0f;
+        p->deriv_d_lpf = 0.0f;
+        p->deriv_q_lpf = 0.0f;
         state->output_amplitude_a = 0.0f;
         state->output_feedforward_v = 0.0f;
-        return 0.0f;
+        return;
     }
 
     uint32_t avail = write_pos - p->read_pos;
@@ -467,14 +655,17 @@ float sound_pcm_step(HighFrequencyInjection *state,
         raw = p->prev_sample + (p->curr_sample - p->prev_sample) * t;
 
         uint32_t step_q16 = (uint32_t)((float)sample_rate_hz * dt_s * 65536.0f + 0.5f);
-        if (step_q16 < 1u) step_q16 = 1u;
-        if (step_q16 > 262144u) step_q16 = 262144u;
+        if (step_q16 < 1u)
+            step_q16 = 1u;
+        if (step_q16 > 262144u)
+            step_q16 = 262144u;
         p->frac_q16 += step_q16;
         while (p->frac_q16 >= 65536u) {
             p->frac_q16 -= 65536u;
             if ((uint32_t)(write_pos - p->read_pos) > 0u) {
                 p->prev_sample = p->curr_sample;
-                p->curr_sample = ulaw_decode(sound_pcm_stream.data[p->read_pos & SOUND_PCM_RING_MASK]);
+                p->curr_sample =
+                    ulaw_decode(sound_pcm_stream.data[p->read_pos & SOUND_PCM_RING_MASK]);
                 p->read_pos += 1u;
             } else {
                 p->prev_sample = p->curr_sample;
@@ -496,38 +687,112 @@ float sound_pcm_step(HighFrequencyInjection *state,
         p->fade_gain = fmaxf(0.0f, p->fade_gain - dt_s * 140.0f);
     }
 
-    /* DC-blocking high-pass (~55 Hz) keeps mean injection strictly zero. */
     const float dc_alpha = fminf(0.5f, dt_s * 345.0f);
     p->dc_est += (raw - p->dc_est) * dc_alpha;
     const float ac = raw - p->dc_est;
 
-    /* Anti-imaging 1-pole LPF (~6.5 kHz) smooths linear-interpolation corners. */
     const float w_dt = dt_s * 40840.0f;
     const float lpf_alpha = w_dt / (1.0f + w_dt);
     p->smooth_out += (ac - p->smooth_out) * lpf_alpha;
 
-    const float amp = fminf(current_limit_a, fmaxf(0.0f, isfinite(amplitude_a) ? amplitude_a : 0.0f));
-    const float out_a = soft_limit(p->smooth_out * amp * p->fade_gain, current_limit_a);
+    const float xover_w_dt = dt_s * 1884.9556f;
+    const float xover_alpha = xover_w_dt / (1.0f + xover_w_dt);
+    p->xover_lp1 += (p->smooth_out - p->xover_lp1) * xover_alpha;
+    p->xover_lp2 += (p->xover_lp1 - p->xover_lp2) * xover_alpha;
 
-    const float raw_di_dt = (out_a - p->prev_out_a) / dt_s;
-    p->prev_out_a = out_a;
-    p->deriv_lpf += (raw_di_dt - p->deriv_lpf) * 0.62f;
+    const float amp =
+        fminf(current_limit_a, fmaxf(0.0f, isfinite(amplitude_a) ? amplitude_a : 0.0f));
+    const float gain_a = amp * p->fade_gain;
+    const bool split_axis = (flags & SOUND_PCM_FLAG_SPLIT_AXIS) != 0u;
+    const bool torque_axis = (flags & SOUND_PCM_FLAG_TORQUE_AXIS) != 0u;
 
-    float ff_v = 0.0f;
-    if (isfinite(inductance_h) && inductance_h > 0.0f &&
-        isfinite(voltage_limit_v) && voltage_limit_v > 0.0f) {
-        ff_v = soft_limit(0.85f * inductance_h * p->deriv_lpf, 0.50f * voltage_limit_v);
+    if (split_axis) {
+        const float low_sig = p->xover_lp2;
+        const float high_sig = p->smooth_out - 2.0f * p->xover_lp1 + p->xover_lp2;
+        const float d_a = soft_limit(high_sig * gain_a, current_limit_a);
+        const float q_a = soft_limit(low_sig * gain_a, current_limit_a);
+
+        const float raw_dd = (d_a - p->prev_d_a) / dt_s;
+        const float raw_dq = (q_a - p->prev_q_a) / dt_s;
+        p->prev_d_a = d_a;
+        p->prev_q_a = q_a;
+        p->deriv_d_lpf += (raw_dd - p->deriv_d_lpf) * 0.62f;
+        p->deriv_q_lpf += (raw_dq - p->deriv_q_lpf) * 0.62f;
+
+        float vd = 0.0f, vq = 0.0f;
+        if (isfinite(voltage_limit_v) && voltage_limit_v > 0.0f) {
+            if (isfinite(inductance_d_h) && inductance_d_h > 0.0f)
+                vd = soft_limit(0.85f * inductance_d_h * p->deriv_d_lpf, 0.50f * voltage_limit_v);
+            if (isfinite(inductance_q_h) && inductance_q_h > 0.0f)
+                vq = soft_limit(0.85f * inductance_q_h * p->deriv_q_lpf, 0.50f * voltage_limit_v);
+        }
+        state->output_amplitude_a = gain_a;
+        state->output_feedforward_v = fabsf(vd) >= fabsf(vq) ? vd : vq;
+        if (out_d_a)
+            *out_d_a = d_a;
+        if (out_q_a)
+            *out_q_a = q_a;
+        if (ff_d_v)
+            *ff_d_v = vd;
+        if (ff_q_v)
+            *ff_q_v = vq;
+    } else {
+        const float out_a = soft_limit(p->smooth_out * gain_a, current_limit_a);
+        const float raw_di_dt = (out_a - p->prev_out_a) / dt_s;
+        p->prev_out_a = out_a;
+        p->deriv_lpf += (raw_di_dt - p->deriv_lpf) * 0.62f;
+        p->prev_d_a = torque_axis ? 0.0f : out_a;
+        p->prev_q_a = torque_axis ? out_a : 0.0f;
+        p->deriv_d_lpf = torque_axis ? 0.0f : p->deriv_lpf;
+        p->deriv_q_lpf = torque_axis ? p->deriv_lpf : 0.0f;
+
+        const float ind = torque_axis ? inductance_q_h : inductance_d_h;
+        float ff_v = 0.0f;
+        if (isfinite(ind) && ind > 0.0f && isfinite(voltage_limit_v) && voltage_limit_v > 0.0f) {
+            ff_v = soft_limit(0.85f * ind * p->deriv_lpf, 0.50f * voltage_limit_v);
+        }
+        state->output_amplitude_a = gain_a;
+        state->output_feedforward_v = ff_v;
+        if (torque_axis) {
+            if (out_q_a)
+                *out_q_a = out_a;
+            if (ff_q_v)
+                *ff_q_v = ff_v;
+        } else {
+            if (out_d_a)
+                *out_d_a = out_a;
+            if (ff_d_v)
+                *ff_d_v = ff_v;
+        }
     }
-    state->output_amplitude_a = amp * p->fade_gain;
-    state->output_feedforward_v = ff_v;
+}
+
+float sound_pcm_step(HighFrequencyInjection *state,
+                     float dt_s,
+                     float current_limit_a,
+                     float inductance_h,
+                     float voltage_limit_v,
+                     float *feedforward_v) {
+    float out_d = 0.0f, out_q = 0.0f, ff_d = 0.0f, ff_q = 0.0f;
+    sound_pcm_step_axes(state,
+                        dt_s,
+                        current_limit_a,
+                        inductance_h,
+                        inductance_h,
+                        voltage_limit_v,
+                        &out_d,
+                        &out_q,
+                        &ff_d,
+                        &ff_q);
     if (feedforward_v)
-        *feedforward_v = ff_v;
-    return out_a;
+        *feedforward_v = ff_d + ff_q;
+    return out_d + out_q;
 }
 
 float high_frequency_injection_step(HighFrequencyInjection *state,
                                     const SoundFrame *frame,
-                                    uint32_t now_us, float current_limit_a) {
+                                    uint32_t now_us,
+                                    float current_limit_a) {
     return high_frequency_injection_step_with_feedforward(
         state, frame, now_us, current_limit_a, 0.0f, 0.0f, 0);
 }

@@ -1,12 +1,12 @@
-pub(super) mod waveform;
 pub(super) mod catalog;
 pub(super) mod gravity;
-mod reset;
 mod jog;
+mod reset;
 pub(super) mod sensorless;
 pub(super) mod tuning;
-pub(super) use reset::PositionEdge;
+pub(super) mod waveform;
 use super::*;
+pub(super) use reset::PositionEdge;
 
 impl RtlinkDaemonState {
     pub(super) fn motion_mode(&self) -> i64 {
@@ -40,7 +40,7 @@ impl RtlinkDaemonState {
         if self.gravity.running() {
             return (base_target, base_vel_ff, base_trq_ff);
         }
-        let (has_vel_ff, has_trq_ff) = self.motion_catalog.feedforward(self.motion_mode());
+        let (has_vel_ff, has_trq_ff) = self.active_motion_catalog().feedforward(self.motion_mode());
         let eff_v_base = if has_vel_ff { base_vel_ff } else { 0.0 };
         let eff_q_base = if has_trq_ff { base_trq_ff } else { 0.0 };
 
@@ -72,7 +72,7 @@ impl RtlinkDaemonState {
                 && self.midi.speed_link == actuator_motion::midi::SpeedLinkMode::MusicToSpeed
                 && matches!(self.motion_mode(), 3 | 9)
             {
-                let span = self.motion_catalog.velocity_span.max(0.1);
+                let span = self.active_motion_catalog().velocity_span.max(0.1);
                 let speed = self.midi.linked_speed_rad_s.clamp(-span, span);
                 return (speed, 0.0, 0.0);
             }
@@ -89,15 +89,16 @@ impl RtlinkDaemonState {
                 .find_map(|k| self.sdo_values.get(*k).and_then(as_f64))
                 .filter(|v| v.is_finite() && *v > 0.0)
         };
-        let motor_peak = sdo_pos(&["actuator.max_current_a", "actuator.motor.maxCurrentA"]);
-        let board_peak = sdo_pos(&["board.max_current_a", "board.maxCurrentA"]);
+        let motor_peak = sdo_pos(&["actuator.maxCurrentA"]);
+        let board_peak = sdo_pos(&["board.maxCurrentA"]);
         let peak = match (motor_peak, board_peak) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (Some(a), None) | (None, Some(a)) => Some(a),
-            (None, None) => sdo_pos(&["actuator.rated_current_a", "actuator.motor.ratedCurrentA"]),
+            (None, None) => sdo_pos(&["actuator.ratedCurrentA"]),
         };
-        let fallback = if self.motion_catalog.effort_unit == "A" {
-            self.motion_catalog.effort_span
+        let catalog = self.active_motion_catalog();
+        let fallback = if catalog.effort_unit == "A" {
+            catalog.effort_span
         } else {
             15.0
         };
@@ -122,7 +123,10 @@ impl RtlinkDaemonState {
         if self.midi.stop_pulse_pending {
             self.last_sound_step_at = Instant::now();
             let curr_lim = self.midi_current_limit_a();
-            if let Some(frame) = self.midi.step_mailbox_sound_with_speed(0.004, curr_lim, None) {
+            if let Some(frame) = self
+                .midi
+                .step_mailbox_sound_with_speed(0.004, curr_lim, None)
+            {
                 self.pending_sound_frame = Some(frame);
                 self.sound_frame_dirty = true;
             }
@@ -130,8 +134,6 @@ impl RtlinkDaemonState {
         }
         if self.midi.playing && !self.midi.paused {
             if !self.is_drive_enabled() {
-                // Hold MIDI settings & playback until the drive reaches Operation Enabled (0x27)
-                // so firmware never discards the initial SOUND_SETTINGS_MAGIC (peak_a) frame.
                 self.midi.settings_dirty = true;
                 self.last_sound_step_at = Instant::now();
                 return;
@@ -171,8 +173,9 @@ impl RtlinkDaemonState {
             if elapsed >= 0.004 || urgent {
                 self.last_sound_step_at = Instant::now();
                 let curr_lim = self.midi_current_limit_a();
-                if let Some(frame) =
-                    self.midi.step_live_mailbox_sound(elapsed.clamp(0.001, 0.05), curr_lim)
+                if let Some(frame) = self
+                    .midi
+                    .step_live_mailbox_sound(elapsed.clamp(0.001, 0.05), curr_lim)
                 {
                     self.pending_sound_frame = Some(frame);
                     self.sound_frame_dirty = true;

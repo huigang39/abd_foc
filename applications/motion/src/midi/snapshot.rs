@@ -47,6 +47,9 @@ impl MidiRuntime {
             })
             .collect();
 
+        let (eff_harmonics, eff_attack_ms, eff_decay_ms, eff_sustain, eff_release_ms) =
+            self.effective_sound_profile();
+
         json!({
             "songName": self.song.name,
             "trackIndex": self.track_index,
@@ -57,17 +60,21 @@ impl MidiRuntime {
             "positionS": self.position_s,
             "durationS": dur_s,
             "activeHz": self.active_hz,
-            "torqueAxis": if self.torque_axis { "q" } else { "d" },
-            "harmonics": if self.harmonics { "harmonic" } else { "sine" },
+            "torqueAxis": self.axis_mode.as_str(),
+            "harmonics": if eff_harmonics { "harmonic" } else { "sine" },
             "polyphony": self.polyphony,
-            "attackMs": self.attack_ms,
-            "decayMs": self.decay_ms,
-            "sustain": self.sustain,
-            "releaseMs": self.release_ms,
+            "attackMs": eff_attack_ms,
+            "decayMs": eff_decay_ms,
+            "sustain": eff_sustain,
+            "releaseMs": eff_release_ms,
             "amplitudeA": self.amplitude_a,
             "rate": self.rate,
             "effectiveRate": self.effective_rate,
             "volumePct": (self.volume * 100.0).round(),
+            "bassDb": (self.tone.bass_db * 10.0).round() / 10.0,
+            "midDb": (self.tone.mid_db * 10.0).round() / 10.0,
+            "trebleDb": (self.tone.treble_db * 10.0).round() / 10.0,
+            "effect": self.tone.effect.as_str(),
             "drumMode": self.drum_mode.as_str(),
             "drumVolumePct": (self.drum_volume * 100.0).round(),
             "hasNativeDrums": !self.song.drums.is_empty(),

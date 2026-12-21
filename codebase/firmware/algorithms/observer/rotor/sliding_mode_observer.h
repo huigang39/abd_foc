@@ -37,8 +37,11 @@ typedef struct {
 bool sliding_mode_observer_validate(const SlidingModeObserverConfig *config);
 void sliding_mode_observer_reset(SlidingModeObserverState *state);
 bool sliding_mode_observer_seed(const SlidingModeObserverConfig *config,
-                                SlidingModeObserverState *state, float alpha_a,
-                                float beta_a, float angle_rad, float speed_rad_s);
+                                SlidingModeObserverState *state,
+                                float alpha_a,
+                                float beta_a,
+                                float angle_rad,
+                                float speed_rad_s);
 bool sliding_mode_observer_step(const SlidingModeObserverConfig *config,
                                 SlidingModeObserverState *state,
                                 const SlidingModeObserverInput *input,

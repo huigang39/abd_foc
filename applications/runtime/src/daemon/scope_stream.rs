@@ -11,14 +11,22 @@ pub(super) enum Item {
 }
 
 #[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EncodedBatch<'a> {
+    source: &'static str,
+    channels: &'a [String],
+    row_stride: usize,
+    rows_b64: String,
+}
+
 pub(super) struct Batch {
-    #[serde(skip)]
     port: u16,
     source: &'static str,
     channels: Vec<String>,
     rows: telemetry::batch::Rows,
 }
 #[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Request<T> {
     jsonrpc: &'static str,
     method: &'static str,
@@ -26,11 +34,7 @@ struct Request<T> {
     params: T,
 }
 
-pub(super) fn enqueue(
-    sender: &SyncSender<Item>,
-    state: &mut RtlinkDaemonState,
-    port: u16,
-) -> bool {
+pub(super) fn enqueue(sender: &SyncSender<Item>, state: &mut RtlinkDaemonState, port: u16) -> bool {
     let batch = Batch {
         port,
         source: "rtlink",
@@ -47,11 +51,7 @@ pub(super) fn enqueue(
     }
 }
 
-pub(super) fn enqueue_rpcs(
-    sender: &SyncSender<Item>,
-    state: &mut RtlinkDaemonState,
-    port: u16,
-) {
+pub(super) fn enqueue_rpcs(sender: &SyncSender<Item>, state: &mut RtlinkDaemonState, port: u16) {
     while let Some((method, params)) = state.pending_scope_rpcs.pop_front() {
         match sender.try_send(Item::Rpc {
             port,
@@ -78,13 +78,20 @@ pub(super) fn spawn(tick_state: Arc<Mutex<RtlinkDaemonState>>) -> SyncSender<Ite
             let port = match item {
                 Item::Batch(batch) => {
                     let port = batch.port;
+                    let (raw, stride) = batch.rows.raw_data();
+                    let encoded = EncodedBatch {
+                        source: batch.source,
+                        channels: &batch.channels,
+                        row_stride: stride,
+                        rows_b64: rt_shared::f64_b64::encode_f64s(raw),
+                    };
                     if serde_json::to_writer(
                         &mut bytes,
                         &Request {
                             jsonrpc: "2.0",
                             method: "scope.ingest_batch",
                             id: 1,
-                            params: batch,
+                            params: encoded,
                         },
                     )
                     .is_err()
@@ -169,7 +176,10 @@ mod tests {
                 let doc: Value = serde_json::from_str(&line).unwrap();
                 assert_eq!(doc["params"]["quiet"], true);
                 methods.push(doc["method"].as_str().unwrap().to_owned());
-                let _ = writeln!(stream, r#"{{"jsonrpc":"2.0","id":1,"result":{{"ok":true}}}}"#);
+                let _ = writeln!(
+                    stream,
+                    r#"{{"jsonrpc":"2.0","id":1,"result":{{"ok":true}}}}"#
+                );
                 let _ = stream.flush();
             }
             methods
@@ -185,6 +195,9 @@ mod tests {
             enqueue_rpcs(&tx, &mut guard, port);
             assert!(guard.pending_scope_rpcs.is_empty());
         }
-        assert_eq!(received.join().unwrap(), vec!["scope.clear", "scope.open_model"]);
+        assert_eq!(
+            received.join().unwrap(),
+            vec!["scope.clear", "scope.open_model"]
+        );
     }
 }

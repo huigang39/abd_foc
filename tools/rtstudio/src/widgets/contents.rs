@@ -152,14 +152,17 @@ impl PageTocRegistry {
     }
 
     pub(crate) fn reveal_title(&self, title: &str) {
-        let Some(item) = self.sorted_items().into_iter().find(|item| item.title == title) else {
+        let Some(item) = self
+            .sorted_items()
+            .into_iter()
+            .find(|item| item.title == title)
+        else {
             return;
         };
         self.active_cache.set(Some(item.id));
         let _ = self.active_id.try_set(Some(item.id));
-        item.el_ref.reveal(
-            RevealOptions::default().animated(!nsh_core::element::reduce_motion()),
-        );
+        item.el_ref
+            .reveal(RevealOptions::default().animated(!nsh_core::element::reduce_motion()));
         let _ = self.jump.try_set(Some((item.id, Instant::now())));
     }
 
@@ -171,32 +174,56 @@ impl PageTocRegistry {
 }
 
 pub fn render_page_toc_rail(toc: PageTocRegistry) -> AnyElement {
-    render_page_toc_rail_guided(toc, None)
+    render_page_toc_rail_responsive(toc, None, None)
 }
 
-pub(crate) fn render_page_toc_rail_guided(
+pub(crate) fn render_page_toc_rail_responsive(
     toc: PageTocRegistry,
+    viewport_width: Option<Signal<f32>>,
     guide: Option<crate::shell::guide::Guide>,
 ) -> AnyElement {
+    let show_toc = computed(move || {
+        let style = crate::theme::live::current();
+        match viewport_width {
+            Some(sig) => style.layout.responsive(sig.get()).show_toc,
+            None => true,
+        }
+    });
     dynamic(move || {
+        if !show_toc.get() {
+            return view().into_element();
+        }
         let _ = toc.version.get();
-        let cur_active = toc.active_id.get();
         let entries = toc.sorted_items();
         if entries.len() < 2 {
             return view().into_element();
         }
-        let eff_active = cur_active.or_else(|| entries.first().map(|e| e.id));
+        let metrics = move || {
+            let style = crate::theme::live::current();
+            match viewport_width {
+                Some(sig) => style.layout.responsive(sig.get()),
+                None => style.layout.responsive(1680.0),
+            }
+        };
+        let first_id = entries.first().map(|e| e.id);
 
-        let mut list_col = view()
+        let mut list_col = tabs()
+            .orientation(Some(nsh_core::geometry::Axis::Vertical))
+            .relative()
             .flex()
             .flex_col()
             .w_full()
             .border_l_1()
             .border_color(pal::BORDER)
-            .gap_0p5();
+            .gap_1()
+            .indicator_class("inset-x-0 rounded-r-[7px]")
+            .indicator_style(|s| {
+                s.bg(pal::brand_soft())
+                    .border_l(px(3.0))
+                    .border_l_color(pal::brand_ink())
+            });
 
         for item in entries {
-            let is_sel = eff_active == Some(item.id);
             let id_click = item.id;
             let ref_click = item.el_ref;
             let active_sig = toc.active_id;
@@ -205,26 +232,34 @@ pub(crate) fn render_page_toc_rail_guided(
             let key = format!("toc:{}", item.title);
             let guide = guide.clone();
 
+            let is_sel = move || active_sig.get().or(first_id) == Some(id_click);
+            let is_sel_hov = is_sel;
+            let is_sel_txt = is_sel;
+
             list_col = list_col.child(
-                button()
+                tab()
                     .selected(is_sel)
+                    .app_class("transition-transform duration-150 ease-out active:scale-[0.98]")
                     .relative()
                     .flex()
                     .flex_row()
                     .items_center()
                     .w_full()
-                    .min_h(px(26.0))
+                    .min_h(move || px(metrics().nav_row_height))
                     .pl_3()
-                    .pr_2()
+                    .pr_2p5()
                     .py_1()
-                    .rounded_r(px(6.0))
+                    .rounded_r(px(7.0))
                     .cursor(Cursor::Pointer)
-                    .bg(if is_sel {
-                        pal::sidebar_active()
-                    } else {
-                        AdaptiveColor::TRANSPARENT
+                    .hover(|h| {
+                        h.bg(move || {
+                            if is_sel_hov() {
+                                pal::HOVER_CLEAR
+                            } else {
+                                pal::HOVER_WHISPER
+                            }
+                        })
                     })
-                    .hover(|h| if !is_sel { h.bg(pal::HOVER_WHISPER) } else { h })
                     .when_some(guide.as_ref().and_then(|g| g.marker(&key)), |b, marker| {
                         b.child(marker)
                     })
@@ -239,41 +274,26 @@ pub(crate) fn render_page_toc_rail_guided(
                             guide.hit(&key);
                         }
                     })
-                    .when(is_sel, |b| {
-                        b.child(
-                            view()
-                                .absolute()
-                                .left(px(-1.0))
-                                .top(px(5.0))
-                                .bottom(px(5.0))
-                                .w(px(2.5))
-                                .rounded_full()
-                                .bg(pal::brand_ink()),
-                        )
-                    })
                     .child(
                         text(item.title)
+                            .app_class("transition-colors duration-200 ease-out")
                             .w_full()
                             .truncate()
-                            .text_xs()
-                            .font_weight(if is_sel {
-                                FontWeight::SEMIBOLD
-                            } else {
-                                FontWeight::NORMAL
-                            })
-                            .text_color(if is_sel {
-                                pal::TEXT_PRIMARY
-                            } else {
-                                pal::TEXT_MUTED
+                            .text_size(move || px(metrics().nav_font_size))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(move || {
+                                if is_sel_txt() {
+                                    pal::brand_ink()
+                                } else {
+                                    pal::TEXT_SECONDARY
+                                }
                             }),
                     ),
             );
         }
 
         scroll()
-            .w(px(f32::from(
-                crate::theme::live::current().layout.toc_width,
-            )))
+            .w(move || px(metrics().toc_width))
             .h_full()
             .flex_shrink_0()
             .bg(pal::app_bg())
@@ -282,17 +302,17 @@ pub(crate) fn render_page_toc_rail_guided(
                     .flex()
                     .flex_col()
                     .w_full()
-                    .pt_4()
-                    .pb_4()
+                    .pt_3()
+                    .pb_3()
                     .pr_3()
-                    .pl_1()
+                    .pl_1p5()
                     .gap_2()
                     .child(
                         text("本页目录")
                             .pl_3()
-                            .text_xs()
+                            .text_size(move || px(metrics().nav_font_size))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(pal::TEXT_FAINT),
+                            .text_color(pal::TEXT_SECONDARY),
                     )
                     .child(list_col),
             )

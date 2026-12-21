@@ -10,7 +10,7 @@ use nsh_core::{
 };
 use rtstudio_ui::{theme::pal, widgets::compact_btn};
 
-pub(super) const INSTRUCTIONS: &str = "对话能显示图片和代码。只有用户明确要求生成图片时才使用可用的图片生成工具，不要把图片编码或本机文件路径贴进正文。实测波形必须来自录波或示波器，禁止用生成图片替代。示例代码使用带语言的 Markdown 代码块，有文件名时写在语言后面，例如 c title=\"motor.c\"。";
+pub(super) const INSTRUCTIONS: &str = "对话能显示图片和代码. 只有用户明确要求生成图片时才使用可用的图片生成工具, 不要把图片编码或本机文件路径贴进正文. 实测波形必须来自录波或示波器, 禁止用生成图片替代. 示例代码使用带语言的 Markdown 代码块, 有文件名时写在语言后面, 例如 c title=\"motor.c\".";
 
 pub(super) fn show_code(
     job: &Job,
@@ -31,7 +31,7 @@ pub(super) fn show_code(
         let raw = edits.read(root, name)?;
         total += raw.len();
         if total > 2 * 1024 * 1024 {
-            return Err("一次最多显示 2 MiB 源码，请分组查看".into());
+            return Err("一次最多显示 2 MiB 源码, 请分组查看".into());
         }
         let staged = staged_paths.iter().any(|p| p == name);
         details.push(json!({"path":name,"lines":raw.lines().count(),"staged":staged}));
@@ -43,7 +43,7 @@ pub(super) fn show_code(
         };
         let mut block = CodeBlock::new(Some(lang.into()), raw);
         block.meta = Some(if staged {
-            format!("{name}（暂存）")
+            format!("{name} (暂存)")
         } else {
             name.to_owned()
         });
@@ -101,7 +101,7 @@ pub(super) fn receive(job: &Job, raw: Option<&str>) {
 pub(super) fn unavailable(job: &Job) {
     let _ = job.events.send(Event::Display(
         "提示",
-        "未能取得可显示的图片，请检查生成结果或图片格式。".into(),
+        "未能取得可显示的图片, 请检查生成结果或图片格式.".into(),
     ));
 }
 
@@ -173,7 +173,7 @@ fn enlarge(src: SharedString) {
                                     note.set(match save_image(save).await {
                                         Ok(true) => "图片已保存".into(),
                                         Ok(false) => String::new(),
-                                        Err(reason) => format!("保存失败，{reason}"),
+                                        Err(reason) => format!("保存失败, {reason}"),
                                     });
                                 });
                             })),

@@ -2,6 +2,7 @@
 #include "actuator.h"
 #include <math.h>
 #include <stdatomic.h>
+#include <string.h>
 
 static uint32_t host_capabilities(const DriveConfig *config) {
     uint32_t capabilities = HOST_CAPABILITIES_V1 | HOST_CAPABILITY_PARAMETERS;
@@ -41,7 +42,8 @@ static uint32_t host_capabilities(const DriveConfig *config) {
     }
 #include "composition/host_feedback_sound.inc"
     if (config->sensorless.source && (config->fault_enabled_mask & FAULT_SENSORLESS_CONTROL))
-        capabilities = (capabilities & 0xffffffu) | HOST_CAPABILITIES_V5 | HOST_CAPABILITY_SENSORLESS;
+        capabilities =
+            (capabilities & 0xffffffu) | HOST_CAPABILITIES_V5 | HOST_CAPABILITY_SENSORLESS;
     return capabilities;
 }
 
@@ -76,18 +78,23 @@ void host_feedback(HostState *host_state,
           isfinite(sample_frame->inverter_temperature_c)));
     ControlMode mode = CONTROL_MODE_CST;
     (void)control_mode_decode(host_state->mode, &mode);
-    const uint32_t faults =
-        out->faults & ~((out->calibrating || out->sensorless || control_mode_is_open_loop(mode) || mode == CONTROL_MODE_HM)
-                            ? (uint32_t)FAULT_ELECTRICAL_OFFSET
-                            : 0u);
-    if (faults || host_state->statusword != 0x27u)
+    const bool bypass_offset = out->calibrating || out->sensorless ||
+                               control_mode_is_open_loop(mode) || mode == CONTROL_MODE_HM;
+    uint32_t canonical_faults[FAULT_WORD_COUNT];
+    for (unsigned i = 0u; i < FAULT_WORD_COUNT; ++i)
+        canonical_faults[i] = out->fault_words[i];
+    if (bypass_offset)
+        fault_words_clear_slot(canonical_faults, FAULT_SLOT_ELECTRICAL_OFFSET);
+    const bool any_fault = fault_words_any(canonical_faults);
+    if (any_fault || host_state->statusword != 0x27u)
         host_state->operation_started = false;
     else if (temperature_ready && (out->gate_enabled || mode == CONTROL_MODE_HM))
         host_state->operation_started = true;
-    feedback.statusword = faults ? 8u :
-        host_state->statusword == 0x27u && !host_state->operation_started
-            ? 0x23u : host_state->statusword;
-    if (!faults && (host_state->statusword == 0x27u || mode == CONTROL_MODE_HM))
+    feedback.statusword = any_fault ? 8u
+                          : host_state->statusword == 0x27u && !host_state->operation_started
+                              ? 0x23u
+                              : host_state->statusword;
+    if (!any_fault && (host_state->statusword == 0x27u || mode == CONTROL_MODE_HM))
         feedback.statusword |= out->mode_status;
 
     if (out->warnings & drive_config->fault_enabled_mask & FAULT_MOTOR_TEMPERATURE)
@@ -113,16 +120,21 @@ void host_feedback(HostState *host_state,
                            isfinite(sample_frame->motor_temperature_c)
                        ? 64u
                        : 0u));
-    feedback.faults = faults;
+    uint32_t wire_faults[FAULT_WORD_COUNT];
+    fault_words_encode(canonical_faults, drive_config->fault_word_bits, wire_faults);
+    feedback.faults = wire_faults[0];
     feedback.calibration_progress = out->calibration_progress & 0x00ffffffu;
-    feedback.error_code = out->fault_reason || (!drive_config->fault_reason_codes &&
-        (out->error_code & 0xff00u) == ERROR_CALIBRATION_BASE)
-        ? out->error_code : fault_error_code(faults, drive_config->fault_error_codes, 0);
+    feedback.error_code = fault_error_code_mapped(
+        canonical_faults, drive_config->fault_error_codes, drive_config->fault_word_bits);
+    if (!feedback.error_code && !fault_words_any(out->fault_words))
+        feedback.error_code = out->error_code;
     feedback.parameter_sequence = host_state->parameter_sequence;
     feedback.parameter_status = (uint16_t)host_state->parameter_status;
     for (unsigned i = 0; i < 8; i++)
         feedback.parameter_values[i] = host_state->parameter_values[i];
     if (!host_state->parameter_sequence) {
+        for (unsigned i = 0u; i < 4u; ++i)
+            memcpy(&feedback.parameter_values[i], &wire_faults[i + 1u], sizeof(uint32_t));
         feedback.parameter_values[6] = (float)(host_state->completed_calibrations & 0xffffu);
         feedback.parameter_values[7] = finite_or_zero(out->id_a);
     }
@@ -139,8 +151,7 @@ void host_feedback(HostState *host_state,
     feedback.iq = finite_or_zero(out->iq_a);
     feedback.load_torque =
         sample_frame->load_torque_valid ? finite_or_zero(sample_frame->load_torque_nm) : 0.0f;
-    if (out->alignment_ready && out->offset_ready &&
-        isfinite(out->id_a) && isfinite(out->iq_a) &&
+    if (out->alignment_ready && out->offset_ready && isfinite(out->id_a) && isfinite(out->iq_a) &&
         isfinite(drive_config->current.flux_wb) && drive_config->current.flux_wb > 0.0f &&
         isfinite(drive_config->current.inductance_d_h) &&
         isfinite(drive_config->current.inductance_q_h)) {
@@ -157,11 +168,15 @@ void host_feedback(HostState *host_state,
     }
     feedback.bus_voltage = finite_or_zero(sample_frame->bus_v);
     feedback.inverter_temperature = low_pass_step(&host_state->inverter_temperature,
-        sample_frame->inverter_temperature_c, sample_frame->inverter_temperature_valid,
-        sample_frame->now_us, drive_config->inverter_temperature_filter_us);
+                                                  sample_frame->inverter_temperature_c,
+                                                  sample_frame->inverter_temperature_valid,
+                                                  sample_frame->now_us,
+                                                  drive_config->inverter_temperature_filter_us);
     feedback.motor_temperature = low_pass_step(&host_state->motor_temperature,
-        sample_frame->motor_temperature_c, sample_frame->motor_temperature_valid,
-        sample_frame->now_us, drive_config->motor_temperature_filter_us);
+                                               sample_frame->motor_temperature_c,
+                                               sample_frame->motor_temperature_valid,
+                                               sample_frame->now_us,
+                                               drive_config->motor_temperature_filter_us);
     const uint32_t publication = mailbox->publication & ~1u;
     mailbox->publication = publication + 1u;
     atomic_thread_fence(memory_order_seq_cst);
@@ -181,9 +196,12 @@ void host_feedback(HostState *host_state,
         .iq_a = host_state->iq_a,
         .controlword = host_state->command_controlword,
         .mode = host_state->mode,
-        .features = HOST_FEATURE_UNIFIED_ERRORS | HOST_FEATURE_TORQUE_LOOP_PDO |
-            (drive_config->friction_identification_enabled ? HOST_FEATURE_FRICTION_TEMPERATURE : 0u) |
-            (drive_config->torque.controller.enabled ? HOST_FEATURE_TORQUE_CLOSED_LOOP : 0u),
+        .features =
+            HOST_FEATURE_UNIFIED_ERRORS | HOST_FEATURE_TORQUE_LOOP_PDO |
+            (drive_config->friction_identification_enabled ? HOST_FEATURE_FRICTION_TEMPERATURE
+                                                           : 0u) |
+            (drive_config->torque.controller.enabled ? HOST_FEATURE_TORQUE_CLOSED_LOOP : 0u) |
+            (out->torque_limited ? HOST_FEATURE_TORQUE_LIMITED : 0u),
         .reserved_word = host_capabilities(drive_config)};
     if (mailbox->version >= 4u)
         mailbox->reserved_out = host_feedback_checksum(mailbox);

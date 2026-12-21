@@ -23,9 +23,21 @@ fn add(
 pub(crate) fn capabilities(project: &Value) -> Value {
     let mut issues = Vec::new();
     for (key, error) in crate::control_loops::validate(project) {
-        let module = if key.starts_with("cia402") { "app-state" } else { "app-control" };
-        add(&mut issues, &format!("topology-{key}"), "控制配置不一致", error,
-            &format!("{module}.{key}"), module, key, None);
+        let module = if key.starts_with("cia402") {
+            "app-state"
+        } else {
+            "app-control"
+        };
+        add(
+            &mut issues,
+            &format!("topology-{key}"),
+            "控制配置不一致",
+            error,
+            &format!("{module}.{key}"),
+            module,
+            key,
+            None,
+        );
     }
     let motion = parameters(project, "app-control");
 
@@ -200,7 +212,7 @@ pub(crate) fn capabilities(project: &Value) -> Value {
                 &mut issues,
                 "speed-axis",
                 "速度反馈来源待选择",
-                "请在速度环中选择电机轴编码器或输出轴编码器",
+                "请在\"速度环\"中选择\"电机轴编码器\"或\"输出轴编码器\"",
                 "app-control.positionFeedback",
                 "app-control",
                 "positionFeedback",
@@ -238,7 +250,7 @@ pub(crate) fn capabilities(project: &Value) -> Value {
             &mut issues,
             "speed-estimation-method",
             "速度计算方式未配置",
-            "请在速度环中选择锁相环或角度差分+滤波, 并填写对应参数",
+            "请在\"速度环\"中选择\"锁相环\"或\"角度差分 + 滤波\", 并填写对应参数",
             &format!("{base}.method"),
             "app-control",
             "speedFeedback",
@@ -366,5 +378,3 @@ pub(crate) fn capabilities(project: &Value) -> Value {
     }
     json!({"ready":issues.is_empty(),"speed":speed,"issues":issues})
 }
-
-

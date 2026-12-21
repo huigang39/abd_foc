@@ -2,8 +2,10 @@
 #include <stddef.h>
 #include <string.h>
 
-bool scheduler_init(TaskScheduler *scheduler, const uint32_t periods[TASK_COUNT],
-                    const uint8_t priorities[TASK_COUNT], uint32_t now) {
+bool scheduler_init(TaskScheduler *scheduler,
+                    const uint32_t periods[TASK_COUNT],
+                    const uint8_t priorities[TASK_COUNT],
+                    uint32_t now) {
     if (!scheduler || !periods || !priorities)
         return false;
     memset(scheduler, 0, sizeof(*scheduler));

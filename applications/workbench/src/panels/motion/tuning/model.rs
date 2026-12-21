@@ -27,14 +27,15 @@ pub(super) enum Source {
 
 pub(super) fn pdo_key(key: &str) -> Option<&'static str> {
     match key {
-        "param.4320" | "param.4340" => Some("pd_kp"),
-        "param.4330" | "param.4350" => Some("pd_kd"),
+        "param.4320" | "param.4340" | "tchl.4003" => Some("pd_kp"),
+        "param.4330" | "param.4350" | "tchl.4004" => Some("pd_kd"),
         "param.4420" | "param.4450" => Some("velocity_kp"),
         "param.4430" | "param.4460" => Some("velocity_ki"),
         "param.4520" => Some("position_kp"),
         "param.4220" => Some("torque_kt"),
         "param.4230" => Some("torque_ks"),
         "param.4240" => Some("torque_kv"),
+        "param.4250" => Some("torque_limit"),
         _ => None,
     }
 }
@@ -55,7 +56,7 @@ fn switch_enabled_in_profile(state: &Value, key: &str) -> bool {
 }
 
 fn enable_key_active(state: &Value, key: &str, fallback_profile: bool) -> bool {
-    if key == "param.42C0" && state["torqueLoop"]["supported"] == true {
+    if matches!(key, "param.42C0" | "tchl.3C01") && state["torqueLoop"]["supported"] == true {
         return state["torqueLoop"]["enabled"] == true;
     }
     if fallback_profile {
@@ -91,7 +92,7 @@ impl Source {
                 group_gains(&state["sdoPreview"], group, true, None)
             }
             Self::Device(session) if Session::read(state) == Some(session) => {
-                if state["sdoSource"] == "firmware" {
+                if matches!(state["sdoSource"].as_str(), Some("firmware" | "coe")) {
                     if group
                         .enable_key
                         .as_deref()
@@ -123,7 +124,7 @@ impl Source {
     }
 }
 
-#[derive(Clone, Debug, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Group {
     pub(super) label: String,
@@ -289,13 +290,29 @@ impl Change {
     }
 
     pub(super) fn confirmed(&self, reply: &Value, session: Session) -> bool {
-        Session::read(reply) == Some(session)
-            && reply["sdoSource"] == "firmware"
-            && reply["sdoEntries"]
-                .as_array()
-                .and_then(|entries| entries.iter().find(|v| v["id"] == self.key))
-                .and_then(Gain::read)
-                .is_some_and(|g| g.value == self.value)
+        if Session::read(reply) != Some(session)
+            || !matches!(reply["sdoSource"].as_str(), Some("firmware" | "coe"))
+        {
+            return false;
+        }
+        let Some(entry) = reply["sdoEntries"]
+            .as_array()
+            .and_then(|entries| entries.iter().find(|v| v["id"] == self.key))
+        else {
+            return false;
+        };
+        let Some(gain) = Gain::read(entry) else {
+            return false;
+        };
+        let step = entry["step"]
+            .as_f64()
+            .filter(|s| s.is_finite() && *s > 0.0)
+            .unwrap_or(0.0) as f32;
+        if step > 0.0 {
+            (gain.value - self.value).abs() <= step * 0.6
+        } else {
+            gain.value == self.value
+        }
     }
 }
 
@@ -318,7 +335,7 @@ mod tests {
             (0x4520, "Kp", 4.),
             (0x4320, "Kp", 20.),
             (0x4330, "Kd", 0.1),
-            (0x4250, "力矩上限", 50.),
+            (0x4250, "力矩限幅", 50.),
         ] {
             state["sdoEntries"].as_array_mut().unwrap().push(json!({
                 "parameterId":id,"id":format!("param.{id:04X}"),"label":label,
@@ -625,5 +642,49 @@ mod tests {
             entry[field] = value;
             assert!(Gain::read(&entry).is_none());
         }
+    }
+
+    #[test]
+    fn coe_source_supports_custom_tchl_groups_mit_pdo_and_quantized_readback() {
+        let groups = Group::parse(&json!([
+            {"label": "位置环", "modes": [8], "keys": ["tchl.3500"], "anchors": {"tchl.3500": 50.0}},
+            {"label": "MIT 阻抗", "modes": [-6], "keys": ["tchl.4003", "tchl.4004"]},
+            {"label": "力矩环", "modes": [-6], "enableKey": "tchl.3C01", "keys": ["tchl.3C04"]}
+        ]));
+        let mut state = json!({
+            "connected": true,
+            "deviceSessionId": 42,
+            "deviceSn": "TC01",
+            "sdoSource": "coe",
+            "pdoTuningSupported": true,
+            "effectiveMode": 8.0,
+            "torqueLoop": {"supported": true, "available": true, "enabled": true},
+            "sdoEntries": [
+                {"id": "tchl.3500", "label": "KPP", "type": "f32", "step": 0.1, "min": 1.0, "max": 2000.0, "value": 50.0, "writable": true, "preview": false},
+                {"id": "tchl.4003", "label": "Kp", "type": "f32", "min": 0.0, "max": 1000.0, "value": 50.0, "writable": true, "preview": false},
+                {"id": "tchl.4004", "label": "Kd", "type": "f32", "min": 0.0, "max": 100.0, "value": 1.0, "writable": true, "preview": false},
+                {"id": "tchl.3C04", "label": "力矩环比例增益", "type": "f32", "step": 1.0, "min": 0.0, "max": 65535.0, "value": 200.0, "writable": true, "preview": false}
+            ]
+        });
+        let src = Source::resolve(&state, &state).unwrap();
+        assert_eq!(available_groups(&state, &groups, src), [0]);
+        let kpp = src.gains(&state, &groups[0]);
+        assert_eq!(kpp.len(), 1);
+        assert_eq!(kpp[0].pdo, None);
+        let edit = kpp[0].change(50.24).unwrap();
+        let mut reply = state.clone();
+        reply["sdoEntries"][0]["value"] = json!(50.2);
+        assert!(edit.confirmed(&reply, Session::read(&state).unwrap()));
+        reply["sdoEntries"][0]["value"] = json!(51.0);
+        assert!(!edit.confirmed(&reply, Session::read(&state).unwrap()));
+
+        state["effectiveMode"] = json!(-6.0);
+        let mit_src = Source::resolve(&state, &state).unwrap();
+        assert_eq!(available_groups(&state, &groups, mit_src), [1, 2]);
+        let mit_gains = mit_src.gains(&state, &groups[1]);
+        assert_eq!(mit_gains[0].pdo, Some("pd_kp"));
+        assert_eq!(mit_gains[1].pdo, Some("pd_kd"));
+        state["torqueLoop"]["enabled"] = json!(false);
+        assert_eq!(available_groups(&state, &groups, mit_src), [1]);
     }
 }

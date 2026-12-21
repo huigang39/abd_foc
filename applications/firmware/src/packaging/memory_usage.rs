@@ -148,7 +148,11 @@ fn physical_ram(definitions: &[Value], sections: Vec<Range<u64>>, core: &str) ->
 
 pub(crate) fn planned_ram(mcu: &str) -> Vec<Value> {
     let definition = crate::configuration::mcu_definition(mcu);
-    let mut rows = physical_ram(crate::configuration::items(&definition["ramRegions"]), vec![], "");
+    let mut rows = physical_ram(
+        crate::configuration::items(&definition["ramRegions"]),
+        vec![],
+        "",
+    );
     for row in &mut rows {
         row["status"] = json!("待编译");
     }

@@ -16,7 +16,8 @@ pub(super) fn build_diagnostics_descriptor(project: &Value, parameters_addr: &st
         .max(1.0);
     let foc_hz = (pwm_hz / divider).round().max(100.0) as u32;
     let period_us = 1_000_000.0 / f64::from(foc_hz);
-    let budget_us = (period_us * 0.80 * 100.0).round() / 100.0;
+    let margin_percent = crate::control_timing::foc_margin_percent(project).unwrap_or(20.0);
+    let budget_us = (period_us * (100.0 - margin_percent) / 100.0 * 100.0).round() / 100.0;
 
     let hw_drv = &project["instances"]["hw-drivers"]["parameters"];
     let enc_v3 = &project["actuator"]["sensors"]["motorEncoder"];
@@ -81,31 +82,66 @@ pub(super) fn build_diagnostics_descriptor(project: &Value, parameters_addr: &st
         .or_else(|| hw_drv["torqueSensorModel"].as_str())
         .unwrap_or("");
     use actuator_model::status::{TORQUE_SENSOR_MODELS, torque_sensor_id};
-    let trq_model_id = torque_sensor_id(trq_model_str).unwrap_or_else(|| match trq_vendor.to_ascii_lowercase().as_str() {
-        "kunwei" => 3,
-        "sanmuhe" => 2,
-        "xinghui" => 4,
-        "landian" => 1,
-        _ => 0,
+    let trq_model_id = torque_sensor_id(trq_model_str).unwrap_or_else(|| {
+        match trq_vendor.to_ascii_lowercase().as_str() {
+            "kunwei" => 3,
+            "sanmuhe" => 2,
+            "xinghui" => 4,
+            "landian" => 1,
+            _ => 0,
+        }
     });
     let mut trq_models = json!({});
     for (id, _, label) in TORQUE_SENSOR_MODELS {
         trq_models[id.to_string()] = json!(format!("{label}力矩传感器"));
     }
-    let trq_name = trq_models[trq_model_id.to_string()].as_str().unwrap_or("力矩传感器");
+    let trq_name = trq_models[trq_model_id.to_string()]
+        .as_str()
+        .unwrap_or("力矩传感器");
     let trq_hz = trq_v3["torqueRateHz"]
         .as_u64()
         .or_else(|| hw_drv["torqueRateHz"].as_u64())
         .unwrap_or(1000);
 
-    let faults: Vec<Value> = crate::firmware_policy::FAULTS
+    let wire_slot = |id: &str| {
+        crate::deployment::fault_codes::wire_slot(project, id)
+            .or_else(|| {
+                crate::deployment::fault_codes::canonical_index(id)
+                    .map(crate::deployment::fault_codes::default_slot)
+            })
+            .unwrap_or(0)
+    };
+    let wire_mask = |id: &str| 1u32 << (wire_slot(id) % 32);
+    let mut faults: Vec<(usize, Value)> = crate::deployment::fault_codes::CANONICAL_FAULTS
         .iter()
-        .map(|(bit, id, title)| {
+        .map(|cf| {
+            let slot = wire_slot(&cf.kind);
+            let word = slot / 32;
+            let bit_index = slot % 32;
+            (
+                slot,
+                json!({
+                    "word": word,
+                    "bitIndex": bit_index,
+                    "bit": 1u32 << bit_index,
+                    "slot": slot,
+                    "id": cf.kind,
+                    "title": cf.title,
+                    "category": cf.category,
+                    "code": cf.code
+                }),
+            )
+        })
+        .collect();
+    faults.sort_by_key(|(slot, _)| *slot);
+    let faults: Vec<Value> = faults.into_iter().map(|(_, v)| v).collect();
+    let fault_words: Vec<Value> = (0..rt_shared::drive_error::FAULT_WORD_COUNT)
+        .map(|i| {
             json!({
-                "bit": *bit,
-                "id": *id,
-                "title": *title,
-                "category": crate::firmware_policy::fault_category(id)
+                "index": i,
+                "key": rt_shared::drive_error::FAULT_WORD_KEYS[i],
+                "title": rt_shared::drive_error::FAULT_WORD_TITLES[i],
+                "signalId": rt_shared::drive_error::FAULT_WORD_SIGNAL_IDS[i]
             })
         })
         .collect();
@@ -134,9 +170,9 @@ pub(super) fn build_diagnostics_descriptor(project: &Value, parameters_addr: &st
             },
             "statusBits": {
                 "1": [
-                    { "mask": 1, "text": "电机超速", "faultMask": 1u32 << 21 },
-                    { "mask": 4, "text": "电机轴气隙异常（过近或过远）", "faultMask": 1u32 << 22 },
-                    { "mask": 16, "text": "编码器过温(超过 125 °C)", "faultMask": 1u32 << 23 }
+                    { "mask": 1, "text": "电机超速", "faultSlot": wire_slot("gw_overspeed"), "faultMask": wire_mask("gw_overspeed") },
+                    { "mask": 4, "text": "电机轴气隙异常 (过近或过远)", "faultSlot": wire_slot("gw_airgap"), "faultMask": wire_mask("gw_airgap") },
+                    { "mask": 16, "text": "编码器过温(超过 125 °C)", "faultSlot": wire_slot("gw_overtemperature"), "faultMask": wire_mask("gw_overtemperature") }
                 ]
             }
         }));
@@ -149,7 +185,8 @@ pub(super) fn build_diagnostics_descriptor(project: &Value, parameters_addr: &st
             "model": trq_model_id,
             "present": true,
             "reportHz": trq_hz,
-            "defaultFaultMask": (1u32 << 26) | (1u32 << 27),
+            "defaultFaultSlots": [wire_slot("torque_timeout"), wire_slot("torque_checksum")],
+            "defaultFaultMask": wire_mask("torque_timeout") | wire_mask("torque_checksum"),
             "models": trq_models,
             "statusBits": {
                 "2": [
@@ -171,7 +208,9 @@ pub(super) fn build_diagnostics_descriptor(project: &Value, parameters_addr: &st
         } else {
             ("torque", trq_model_str, "力矩传感器")
         };
-        for d in crate::config::catalog::extensions().iter().filter_map(|e| e.get("device"))
+        for d in crate::config::catalog::extensions()
+            .iter()
+            .filter_map(|e| e.get("device"))
             .filter(|d| d["category"] == category)
         {
             let wire = d["wireId"].to_string();
@@ -180,13 +219,25 @@ pub(super) fn build_diagnostics_descriptor(project: &Value, parameters_addr: &st
             if d["statusBits"].is_array() {
                 card["statusBits"][&wire] = d["statusBits"].clone();
             }
-            if d["model"] == model || d["aliases"].as_array().is_some_and(|a| a.iter().any(|s|s==model)) {
+            if d["model"] == model
+                || d["aliases"]
+                    .as_array()
+                    .is_some_and(|a| a.iter().any(|s| s == model))
+            {
                 card["name"] = card["models"][&wire].clone();
                 card["model"] = d["wireId"].clone();
-                if d["reportHz"].is_u64() { card["reportHz"] = d["reportHz"].clone(); }
+                if d["reportHz"].is_u64() {
+                    card["reportHz"] = d["reportHz"].clone();
+                }
             }
         }
     }
+    let hw_core = project["execution"]["assignments"]["hw-peripherals"].as_str();
+    let app_core = project["execution"]["assignments"]["app-scheduler"].as_str();
+    let same_core = match (hw_core, app_core) {
+        (Some(a), Some(b)) => a == b,
+        _ => true,
+    };
     json!({
         "modalTitle": "状态",
         "polePairs": crate::model::active_equipment(project, "actuators")["motor"]["polePairs"],
@@ -194,27 +245,38 @@ pub(super) fn build_diagnostics_descriptor(project: &Value, parameters_addr: &st
         "parametersAddress": parameters_addr,
         "ethercatPdoStart": "0x2080",
         "timing": {
-            "title": "FOC 状态",
+            "title": "FOC",
             "frequencyHz": foc_hz,
             "periodUs": (period_us * 100.0).round() / 100.0,
-            "budgetUs": budget_us
+            "budgetUs": budget_us,
+            "sameCore": same_core
         },
         "faultCodeMap": crate::deployment::fault_codes::reverse_map(project),
         "alertCodes": alert_codes,
         "drivers": drivers,
+        "faultWords": fault_words,
         "faults": faults
     })
 }
 
 #[test]
 fn torque_diagnostics_follow_firmware_model_ids() {
-    for (id, key, name) in [(1,"LD","蓝点"), (2,"SMH","三木禾"), (3,"KW","坤维"), (4,"XH","星汇")] {
+    for (id, key, name) in [
+        (1, "LD", "蓝点"),
+        (2, "SMH", "三木禾"),
+        (3, "KW", "坤维"),
+        (4, "XH", "星汇"),
+    ] {
         let project = json!({"actuator":{"sensors":{"torqueSensor":{
             "torqueCapability":"present","torqueSensorModel":format!("MC_TOR_SENSOR_{key}")
         }}}});
         let profile = build_diagnostics_descriptor(&project, "");
-        let driver = profile["drivers"].as_array().unwrap().iter()
-            .find(|v| v["id"] == "torque_sensor").unwrap();
+        let driver = profile["drivers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["id"] == "torque_sensor")
+            .unwrap();
         assert_eq!(driver["model"], id);
         assert_eq!(driver["name"], format!("{name}力矩传感器"));
         assert_eq!(driver["name"], driver["models"][id.to_string()]);

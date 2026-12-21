@@ -407,8 +407,7 @@ pub fn flash(project: &Value, platform: &Platform) -> Result<Value, String> {
         if !matches!(
             id.as_str(),
             "parameters" | "motion-calibration" | "fault-records"
-        )
-        {
+        ) {
             return Err("不支持的存储分区".into());
         }
         backup[id] = range(placement)?;

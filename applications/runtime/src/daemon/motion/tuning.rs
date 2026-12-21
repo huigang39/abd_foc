@@ -2,13 +2,15 @@ use super::*;
 
 pub(in crate::daemon) const CONTROLWORD_TUNING_WRITE: u16 = 0x1000;
 pub(in crate::daemon) const CANFD_TUNING_COB_BASE: u16 = 0x240;
-pub(in crate::daemon) const SLOT_COUNT: usize = 8;
+pub(in crate::daemon) const SLOT_COUNT: usize = 9;
 pub(in crate::daemon) const TUNING_TORQUE_LOOP_ENABLE: u32 = 1 << 8;
 pub(in crate::daemon) const TUNING_TORQUE_LOOP_DISABLE: u32 = 1 << 9;
+pub(in crate::daemon) const TUNING_TORQUE_LIMIT: u32 = 1 << 10;
 pub(in crate::daemon) const TUNING_TORQUE_LOOP_MASK: u32 =
     TUNING_TORQUE_LOOP_ENABLE | TUNING_TORQUE_LOOP_DISABLE;
 pub(in crate::daemon) const HOST_FEATURE_TORQUE_CLOSED_LOOP: u8 = 1 << 2;
 pub(in crate::daemon) const HOST_FEATURE_TORQUE_LOOP_PDO: u8 = 1 << 3;
+pub(in crate::daemon) const HOST_FEATURE_TORQUE_LIMITED: u8 = 1 << 4;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::daemon) struct SlotSpec {
@@ -85,6 +87,14 @@ pub(in crate::daemon) const SLOTS: [SlotSpec; SLOT_COUNT] = [
         min: 0.0,
         max: 1000.0,
     },
+    SlotSpec {
+        slot: 8,
+        bit: TUNING_TORQUE_LIMIT,
+        pdo_key: "torque_limit",
+        sdo_keys: &["param.4250"],
+        min: 0.0,
+        max: 1e6,
+    },
 ];
 
 pub(in crate::daemon) fn find_slot(key: &str) -> Option<&'static SlotSpec> {
@@ -114,6 +124,9 @@ impl RtlinkDaemonState {
     pub(in crate::daemon) fn pdo_tuning_supported(&self) -> bool {
         if !self.connected {
             return false;
+        }
+        if let Some(tchl) = &self.tchl_active {
+            return self.ethercat_pdo_active && tchl.mit_mapped && self.motion_mode() == -6;
         }
         if self.has_seqlock_mailbox() || self.has_canfd_pdo() {
             return true;
@@ -157,10 +170,7 @@ impl RtlinkDaemonState {
         }
         let val64 = f64::from(value);
         if !(min..=max).contains(&val64) {
-            return Err(format!(
-                "参数 {} 超出范围 [{min}, {max}]",
-                spec.pdo_key
-            ));
+            return Err(format!("参数 {} 超出范围 [{min}, {max}]", spec.pdo_key));
         }
         self.pending_tuning_mask |= spec.bit;
         self.pending_tuning_values[spec.slot] = value;
@@ -185,6 +195,21 @@ impl RtlinkDaemonState {
             if updated {
                 self.parameters.generation = self.parameters.generation.wrapping_add(1);
             }
+        }
+        if let Some(tchl) = self.tchl_active.as_mut()
+            && matches!(spec.pdo_key, "pd_kp" | "pd_kd")
+        {
+            let kp = self
+                .rxpdo_values
+                .get("pd_kp")
+                .and_then(as_f64)
+                .unwrap_or(50.0);
+            let kd = self
+                .rxpdo_values
+                .get("pd_kd")
+                .and_then(as_f64)
+                .unwrap_or(1.0);
+            tchl.sdo.sync_mit_gains(kp, kd);
         }
         Ok(())
     }
@@ -221,13 +246,19 @@ impl RtlinkDaemonState {
 
     pub(in crate::daemon) fn apply_pdo_tuning_rpc(&mut self, params: &Value) -> Result<(), String> {
         if !self.connected {
-            return Err("尚未连接关节设备，无法动态修改调参 PDO".into());
+            return Err("尚未连接关节设备, 无法动态修改调参 PDO".into());
+        }
+        if self.tchl_active.is_some() {
+            return self.apply_tchl_pdo_tuning_rpc(params);
         }
         if !self.pdo_tuning_supported() {
-            if self.transport == "ethercat" && self.ethercat_pdo_active && !self.ethercat_has_rx_tuning
+            if self.transport == "ethercat"
+                && self.ethercat_pdo_active
+                && !self.ethercat_has_rx_tuning
             {
                 return Err(
-                    "当前 EtherCAT 精简 PDO 档位未启用 RxPdoTuning，请切换为自动或完整档位".into(),
+                    "当前 EtherCAT \"精简\" PDO 档位未启用 RxPdoTuning, 请切换为\"自动\"或\"完整\"档位"
+                        .into(),
                 );
             }
             return Err("当前连接方式不支持 PDO 动态调参".into());
@@ -235,12 +266,12 @@ impl RtlinkDaemonState {
         if let Some(expected) = params["expectedSessionId"].as_i64()
             && self.device_session.as_ref().map(|s| s.id) != Some(expected)
         {
-            return Err("设备会话已变化，未下发调参".into());
+            return Err("设备会话已变化, 未下发调参".into());
         }
         if let Some(expected) = params["expectedMode"].as_i64()
             && self.motion_mode() != expected
         {
-            return Err("控制模式已切换，未下发调参".into());
+            return Err("控制模式已切换, 未下发调参".into());
         }
         let values = params["values"]
             .as_object()
@@ -249,7 +280,8 @@ impl RtlinkDaemonState {
 
         let mut parsed: Vec<(&'static SlotSpec, f64)> = Vec::with_capacity(values.len());
         for (key, val) in values {
-            let spec = find_slot(key).ok_or_else(|| format!("不支持通过 PDO 动态修改参数 {key}"))?;
+            let spec =
+                find_slot(key).ok_or_else(|| format!("不支持通过 PDO 动态修改参数 {key}"))?;
             let num = as_f64(val).ok_or_else(|| format!("参数 {key} 必须是有效数值"))?;
             let value = num as f32;
             if !num.is_finite() || !value.is_finite() {
@@ -273,6 +305,71 @@ impl RtlinkDaemonState {
             "info",
             "control",
             format!("PDO 动态调参: {}", summary_parts.join(", ")),
+        );
+        Ok(())
+    }
+
+    fn apply_tchl_pdo_tuning_rpc(&mut self, params: &Value) -> Result<(), String> {
+        if !self.pdo_tuning_supported() {
+            return Err("请先切换至 MIT (-6) 模式后再实时调节 Kp / Kd".into());
+        }
+        if let Some(expected) = params["expectedSessionId"].as_i64()
+            && self.device_session.as_ref().map(|s| s.id) != Some(expected)
+        {
+            return Err("设备会话已变化, 未下发调参".into());
+        }
+        if let Some(expected) = params["expectedMode"].as_i64()
+            && self.motion_mode() != expected
+        {
+            return Err("控制模式已切换, 未下发调参".into());
+        }
+        let values = params["values"]
+            .as_object()
+            .filter(|m| !m.is_empty())
+            .ok_or("缺少调参参数 values")?;
+        let mut parsed: Vec<(&'static str, f32)> = Vec::with_capacity(values.len());
+        for (key, val) in values {
+            let bare = key
+                .strip_prefix("rxpdo.")
+                .or_else(|| key.strip_prefix("sdo."))
+                .unwrap_or(key);
+            let (pdo_key, max_val) = match bare {
+                "pd_kp" | "tchl.4003" => ("pd_kp", 1000.0),
+                "pd_kd" | "tchl.4004" => ("pd_kd", 100.0),
+                _ => return Err(format!("TCHL 不支持通过 PDO 动态修改参数 {key}")),
+            };
+            let num = as_f64(val).ok_or_else(|| format!("参数 {key} 必须是有效数值"))?;
+            let v = num as f32;
+            if !num.is_finite() || !v.is_finite() || !(0.0..=max_val).contains(&f64::from(v)) {
+                return Err(format!("参数 {key} 超出范围 [0, {max_val}]"));
+            }
+            parsed.push((pdo_key, v));
+        }
+        let mut summary_parts = Vec::with_capacity(parsed.len());
+        for (pdo_key, v) in parsed {
+            self.rxpdo_values.insert(pdo_key.to_owned(), json!(v));
+            self.rxpdo_actual_values
+                .insert(format!("rx_{pdo_key}"), f64::from(v));
+            summary_parts.push(format!("{pdo_key} = {v}"));
+        }
+        let kp = self
+            .rxpdo_values
+            .get("pd_kp")
+            .and_then(as_f64)
+            .unwrap_or(50.0);
+        let kd = self
+            .rxpdo_values
+            .get("pd_kd")
+            .and_then(as_f64)
+            .unwrap_or(1.0);
+        if let Some(tchl) = self.tchl_active.as_mut() {
+            tchl.sdo.sync_mit_gains(kp, kd);
+        }
+        self.revision += 1;
+        self.push_log(
+            "info",
+            "control",
+            format!("MIT PDO 动态调参: {}", summary_parts.join(", ")),
         );
         Ok(())
     }
@@ -351,13 +448,31 @@ impl RtlinkDaemonState {
     }
 
     pub(in crate::daemon) fn torque_loop_snapshot(&self) -> Value {
+        if let Some(tchl) = &self.tchl_active {
+            let supported =
+                self.connected && tchl.info.torque_sensor_enabled && tchl.info.mit_supported;
+            let available = supported && self.motion_mode() == -6;
+            return json!({
+                "supported": supported,
+                "available": available,
+                "enabled": tchl.info.mit_torque_closed_loop,
+                "limited": false,
+                "busy": self.sensorless_busy() || tchl.sdo.busy(),
+                "pdoReady": available,
+                "requiresDisabled": true
+            });
+        }
         let supported = self.connected && self.torque_loop_capable();
         let available = supported && self.torque_loop_pdo_ready();
         let enabled = self.torque_loop_enabled().unwrap_or(false);
+        let limited = self
+            .host_features
+            .is_some_and(|f| (f & HOST_FEATURE_TORQUE_LIMITED) != 0);
         json!({
             "supported": supported,
             "available": available,
             "enabled": enabled,
+            "limited": limited,
             "busy": self.sensorless_busy(),
             "pdoReady": available
         })
@@ -372,25 +487,55 @@ impl RtlinkDaemonState {
             && self.device_session.as_ref().map(|s| s.id)
                 != Some(id.as_i64().ok_or("设备会话无效")?)
         {
-            return Err("设备已切换，未修改力矩闭环状态".into());
+            return Err("设备已切换, 未修改力矩闭环状态".into());
         }
         if self.sensorless_busy() {
             return Err("请先停止正在执行的控制或校准流程".into());
         }
+        if self.tchl_active.is_some() {
+            let enabled = params["enabled"].as_bool().ok_or("缺少力矩闭环开关状态")?;
+            if self.disable_available() {
+                return Err("请先失能后再切换 TCHL MIT 力矩闭环 (PrC.01)".into());
+            }
+            let Some(tchl) = self.tchl_active.as_mut() else {
+                return Err("TCHL 会话未就绪".into());
+            };
+            if !tchl.info.torque_sensor_enabled {
+                return Err("当前 TCHL 未启用内置力矩传感器 (PrC.00=0)".into());
+            }
+            tchl.sdo
+                .enqueue_raw_u16_nowait(0x3C01, 0, u16::from(enabled));
+            tchl.info.mit_torque_closed_loop = enabled;
+            tchl.rebuild_metadata();
+            self.revision += 1;
+            self.push_log(
+                "info",
+                "control",
+                if enabled {
+                    "写入 TCHL MIT 力矩闭环 (PrC.01) = 开启"
+                } else {
+                    "写入 TCHL MIT 力矩闭环 (PrC.01) = 关闭"
+                },
+            );
+            return Ok(());
+        }
         if !self.torque_loop_capable() {
-            return Err("当前固件未启用力矩闭环".into());
+            return Err("当前固件未启用\"力矩闭环\"".into());
         }
         if !self.pdo_tuning_supported() {
-            if self.transport == "ethercat" && self.ethercat_pdo_active && !self.ethercat_has_rx_tuning
+            if self.transport == "ethercat"
+                && self.ethercat_pdo_active
+                && !self.ethercat_has_rx_tuning
             {
                 return Err(
-                    "当前 EtherCAT 精简 PDO 档位未启用 RxPdoTuning，请切换为自动或完整档位".into(),
+                    "当前 EtherCAT \"精简\" PDO 档位未启用 RxPdoTuning, 请切换为\"自动\"或\"完整\"档位"
+                        .into(),
                 );
             }
             return Err("当前连接方式不支持 PDO 动态切换力矩闭环".into());
         }
         if !self.torque_loop_pdo_ready() {
-            return Err("当前板端固件尚未支持力矩闭环 PDO 动态切换，请重新编译烧录固件".into());
+            return Err("当前板端固件尚未支持力矩闭环 PDO 动态切换, 请重新编译烧录固件".into());
         }
         let enabled = params["enabled"].as_bool().ok_or("缺少力矩闭环开关状态")?;
         let bit = if enabled {
@@ -433,16 +578,21 @@ mod tests {
         assert_eq!(find_slot("torque_kt").unwrap().slot, 5);
         assert_eq!(find_slot("param.4230").unwrap().slot, 6);
         assert_eq!(find_slot("torque_kv").unwrap().slot, 7);
+        assert_eq!(find_slot("torque_limit").unwrap().slot, 8);
+        assert_eq!(find_slot("param.4250").unwrap().bit, TUNING_TORQUE_LIMIT);
         assert!(find_slot("speed_kd").is_none());
         assert!(find_slot("position_ki").is_none());
         assert!(find_slot("position_kd").is_none());
     }
 
     #[test]
-    fn canfd_tuning_frame_packs_mask_and_eight_floats() {
-        let vals = [1.0f32, 0.2, 5.0, 10.0, 20.0, 1.5, 0.01, 30.0];
-        let buf = encode_canfd_tuning_frame(0xA5, &vals);
-        assert_eq!(u32::from_le_bytes(buf[0..4].try_into().unwrap()), 0xA5);
+    fn canfd_tuning_frame_packs_mask_and_nine_floats() {
+        let vals = [1.0f32, 0.2, 5.0, 10.0, 20.0, 1.5, 0.01, 30.0, 15.0];
+        let buf = encode_canfd_tuning_frame(0xA5 | TUNING_TORQUE_LIMIT, &vals);
+        assert_eq!(
+            u32::from_le_bytes(buf[0..4].try_into().unwrap()),
+            0xA5 | TUNING_TORQUE_LIMIT
+        );
         for (i, expected) in vals.iter().enumerate() {
             let off = 4 + i * 4;
             assert_eq!(
@@ -473,9 +623,10 @@ mod tests {
             "requiresDisabled": false
         })]);
 
-        assert!(s
-            .apply_pdo_tuning_rpc(&json!({"values": {"param.4450": 9.25, "torque_ks": 0.015}}))
-            .is_ok());
+        assert!(
+            s.apply_pdo_tuning_rpc(&json!({"values": {"param.4450": 9.25, "torque_ks": 0.015}}))
+                .is_ok()
+        );
         assert_eq!(s.pending_tuning_mask, (1 << 2) | (1 << 6));
         assert_eq!(s.pending_tuning_values[2], 9.25);
         assert_eq!(s.pending_tuning_values[6], 0.015);
@@ -486,17 +637,17 @@ mod tests {
         assert_eq!(entry["value"], json!(5.0));
         assert_eq!(entry["modified"], json!(false));
 
-        // Compact EtherCAT profile without RxPdoTuning must reject PDO tuning
         s.ethercat_has_rx_tuning = false;
-        assert!(s
-            .apply_pdo_tuning_rpc(&json!({"values": {"velocity_kp": 6.0}}))
-            .is_err());
+        assert!(
+            s.apply_pdo_tuning_rpc(&json!({"values": {"velocity_kp": 6.0}}))
+                .is_err()
+        );
 
-        // Out-of-range torque_ks > 100 must fail
         s.ethercat_has_rx_tuning = true;
-        assert!(s
-            .apply_pdo_tuning_rpc(&json!({"values": {"torque_ks": 120.0}}))
-            .is_err());
+        assert!(
+            s.apply_pdo_tuning_rpc(&json!({"values": {"torque_ks": 120.0}}))
+                .is_err()
+        );
     }
 
     #[test]
@@ -518,7 +669,6 @@ mod tests {
             "writable": true,
             "requiresDisabled": false
         })]);
-        // Firmware announces HOST_FEATURE_TORQUE_LOOP_PDO | HOST_FEATURE_TORQUE_CLOSED_LOOP
         s.host_features = Some(HOST_FEATURE_TORQUE_LOOP_PDO | HOST_FEATURE_TORQUE_CLOSED_LOOP);
 
         assert_eq!(s.torque_loop_enabled(), Some(true));
@@ -535,7 +685,6 @@ mod tests {
         assert_eq!(s.pending_tuning_mask, TUNING_TORQUE_LOOP_ENABLE);
         assert_eq!(s.torque_loop_enabled(), Some(true));
 
-        // Firmware without HOST_FEATURE_TORQUE_LOOP_PDO rejects PDO toggle with clear error
         s.host_features = Some(3);
         assert!(s.set_torque_loop(&json!({"enabled": false})).is_err());
     }

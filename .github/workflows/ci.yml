@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       with_gui:
-        description: "Run RTStudio GUI smoke tests in addition to headless checks"
+        description: "Run RTStudio desktop UI & GUI simulation tests in addition to headless checks"
         required: false
         default: false
         type: boolean
@@ -56,6 +56,8 @@ jobs:
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2

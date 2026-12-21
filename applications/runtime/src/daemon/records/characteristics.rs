@@ -16,10 +16,16 @@ pub(in crate::daemon) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value
                 return Err("已切换设备".into());
             }
             let entries = state.parameters.entries.as_deref().unwrap_or_default();
-            let report = if kind == "friction_id" && let Some(target) = req["params"]["targetC"].as_u64() {
-                let view = s.thermal_report(&state.parameters.thermal_models, &state.parameters.friction);
-                view["temperatures"].as_array().and_then(|list| list.iter()
-                    .find(|p| p["targetC"] == target)).cloned().unwrap_or_default()
+            let report = if kind == "friction_id"
+                && let Some(target) = req["params"]["targetC"].as_u64()
+            {
+                let view =
+                    s.thermal_report(&state.parameters.thermal_models, &state.parameters.friction);
+                view["temperatures"]
+                    .as_array()
+                    .and_then(|list| list.iter().find(|p| p["targetC"] == target))
+                    .cloned()
+                    .unwrap_or_default()
             } else if state.parameters.friction.is_null() {
                 s.saved_friction(entries).cloned().unwrap_or_default()
             } else {
@@ -121,10 +127,14 @@ fn load(
             else {
                 continue;
             };
-            let stored = stored["temperatures"].as_array().and_then(|v| v.iter()
-                .find(|p| p["targetC"] == report["targetC"])).unwrap_or(&stored);
-            if stored["targetC"] != report["targetC"] || stored["start"] != report["start"] ||
-                stored["samples"] != report["samples"] {
+            let stored = stored["temperatures"]
+                .as_array()
+                .and_then(|v| v.iter().find(|p| p["targetC"] == report["targetC"]))
+                .unwrap_or(&stored);
+            if stored["targetC"] != report["targetC"]
+                || stored["start"] != report["start"]
+                || stored["samples"] != report["samples"]
+            {
                 continue;
             }
         } else if pending.is_none() {
@@ -189,13 +199,17 @@ fn load(
                 let phase = a[stage] as u32;
                 if friction && report["temperatureMask"] == 15 {
                     let slot = report["targetC"].as_u64().unwrap_or(20).saturating_sub(20) / 20;
-                    if (a[progress] / 25.).floor() as u64 != slot { continue; }
+                    if (a[progress] / 25.).floor() as u64 != slot {
+                        continue;
+                    }
                 }
                 if friction && phase == 81 {
                     done = true;
                     break;
                 }
-                if friction && !matches!(phase, 83 | 84) { continue; }
+                if friction && !matches!(phase, 83 | 84) {
+                    continue;
+                }
                 if [a[0], a[x], a[y], a[stage], a[progress]]
                     .iter()
                     .all(|n| n.is_finite())

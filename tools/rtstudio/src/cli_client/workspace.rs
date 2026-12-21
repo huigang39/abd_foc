@@ -77,11 +77,11 @@ fn stage_tools(output: &Path, config: &ToolPathsConfig) -> Result<TempDir, Strin
     let runtime = tempfile::Builder::new()
         .prefix("session-")
         .tempdir_in(output)
-        .map_err(|e| format!("无法创建配套工具运行目录，{e}"))?;
+        .map_err(|e| format!("无法创建配套工具运行目录, {e}"))?;
     for name in managed_tools(config) {
         let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
         std::fs::copy(output.join(&file), runtime.path().join(&file))
-            .map_err(|e| format!("无法准备配套工具 {file}，{e}"))?;
+            .map_err(|e| format!("无法准备配套工具 {file}, {e}"))?;
     }
     Ok(runtime)
 }
@@ -117,7 +117,7 @@ impl BuildTracker {
             "Blocking" => {
                 self.state.stage = StartupStage::WaitingForCargo;
                 self.state.percent = self.state.percent.max(10);
-                self.state.detail = format!("等待 Cargo 文件锁：{trimmed}");
+                self.state.detail = format!("等待 Cargo 文件锁: {trimmed}");
                 self.record_recent(trimmed);
                 Some(self.state.clone())
             }
@@ -131,8 +131,8 @@ impl BuildTracker {
                 } else {
                     format!("{crate_name} {crate_ver}")
                 };
-                let estimated =
-                    12 + ((self.state.compiled as f64 / (self.state.compiled as f64 + 14.0)) * 74.0)
+                let estimated = 12
+                    + ((self.state.compiled as f64 / (self.state.compiled as f64 + 14.0)) * 74.0)
                         .round() as u8;
                 let tool_boost = match crate_name {
                     "rtcode" | "rtcode-engine" => 78,
@@ -141,7 +141,8 @@ impl BuildTracker {
                     _ => 0,
                 };
                 self.state.percent = self.state.percent.max(estimated).max(tool_boost).min(88);
-                self.state.detail = format!("正在编译 {target}（已编译 {} 项）", self.state.compiled);
+                self.state.detail =
+                    format!("正在编译 {target} (已编译 {} 项)", self.state.compiled);
                 self.record_recent(trimmed);
                 Some(self.state.clone())
             }
@@ -149,9 +150,12 @@ impl BuildTracker {
                 self.state.stage = StartupStage::BuildingTools;
                 self.state.percent = self.state.percent.max(90);
                 self.state.detail = if self.state.compiled > 0 {
-                    format!("编译完成（共 {} 项），正在准备运行环境…", self.state.compiled)
+                    format!(
+                        "编译完成 (共 {} 项), 正在准备运行环境...",
+                        self.state.compiled
+                    )
                 } else {
-                    "配套工具已是最新，正在准备运行环境…".into()
+                    "配套工具已是最新, 正在准备运行环境...".into()
                 };
                 self.record_recent(trimmed);
                 Some(self.state.clone())
@@ -187,7 +191,7 @@ pub(super) fn prepare(
     let mut child = cmd
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("无法启动 Cargo 检查配套工具，{e}"))?;
+        .map_err(|e| format!("无法启动 Cargo 检查配套工具, {e}"))?;
     let mut output = Vec::new();
     let mut tracker = BuildTracker::new();
     if let Some(stderr) = child.stderr.take() {
@@ -206,15 +210,15 @@ pub(super) fn prepare(
                 Err(e) => {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(format!("读取工具构建输出失败，{e}"));
+                    return Err(format!("读取工具构建输出失败, {e}"));
                 }
             }
         }
     }
-    let status = child.wait().map_err(|e| format!("等待工具构建失败，{e}"))?;
+    let status = child.wait().map_err(|e| format!("等待工具构建失败, {e}"))?;
     if !status.success() {
         let detail = String::from_utf8_lossy(&output);
-        return Err(format!("工作区工具构建失败（{status}）\n{}", detail.trim()));
+        return Err(format!("工作区工具构建失败 ({status})\n{}", detail.trim()));
     }
     if cfg!(windows) {
         return stage_tools(&output_dir, config).map(Some);

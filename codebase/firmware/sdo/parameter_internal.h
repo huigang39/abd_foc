@@ -46,7 +46,8 @@ enum {
     PARAMETER_DISABLED = 1,
     PARAMETER_CALIBRATION = 2,
     PARAMETER_READ_ONLY = 4,
-    PARAMETER_INTEGER = 8
+    PARAMETER_INTEGER = 8,
+    PARAMETER_REBOOT = 32
 };
 
 static inline uint32_t parameter_float_bits(float value) {
@@ -88,7 +89,8 @@ bool parameters_prepare_power(Parameters *, bool requested, bool idle);
 void parameter_log_capture(Parameters *, const DriveState *, uint32_t now);
 void parameter_log_service(Parameters *, bool disabled);
 void parameter_log_poll(Parameters *);
-void parameters_respond(Parameters *, const DriveState *,
+void parameters_respond(Parameters *,
+                        const DriveState *,
                         volatile ParameterMailbox *,
                         unsigned client,
                         uint32_t status);

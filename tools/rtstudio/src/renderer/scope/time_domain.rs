@@ -353,15 +353,29 @@ mod tests {
     #[test]
     fn zoom_from_live_overview_advances_and_paused_overview_keeps_its_samples() {
         let mut buf = ScopeSampleBuffer::default();
-        buf.ingest_delta(&json!({"seq":5,"channels":["x"],"rows":[[1,10],[2,20],[3,30],[4,40],[5,50]]}));
+        buf.ingest_delta(
+            &json!({"seq":5,"channels":["x"],"rows":[[1,10],[2,20],[3,30],[4,40],[5,50]]}),
+        );
         let channels = buf.channels.clone();
         let mut params = LocalScopeViewParams {
-            visible: &channels, styles: &Default::default(), is_dark: false,
-            show_value_labels: true, position_view: PositionView::default(),
-            win_s: 5., view_mode: ScopeViewMode::All, scale_mode: "single",
-            trig_mode: "auto", trig_ch: "", trig_edge: "rising", trig_lvl: 0.,
-            frozen_t: None, min_t_cut: None, cursor_a: None, cursor_b: None,
-            px_cols: 256, show_overview: false,
+            visible: &channels,
+            styles: &Default::default(),
+            is_dark: false,
+            show_value_labels: true,
+            position_view: PositionView::default(),
+            win_s: 5.,
+            view_mode: ScopeViewMode::All,
+            scale_mode: "single",
+            trig_mode: "auto",
+            trig_ch: "",
+            trig_edge: "rising",
+            trig_lvl: 0.,
+            frozen_t: None,
+            min_t_cut: None,
+            cursor_a: None,
+            cursor_b: None,
+            px_cols: 256,
+            show_overview: false,
         };
         let full = build_time_plot(&buf, &params).0.x_range();
         (params.view_mode, params.win_s) = wheel_view(params.view_mode, false, full, 0.5, 2.);
@@ -370,13 +384,13 @@ mod tests {
         assert_eq!(params.view_mode, ScopeViewMode::Follow);
         assert_eq!(live.x_range(), (4., 6.));
         assert_eq!(window, 3..6);
-        assert_eq!(live.curves[0].points, [[4.,40.],[5.,50.],[6.,60.]]);
+        assert_eq!(live.curves[0].points, [[4., 40.], [5., 50.], [6., 60.]]);
         params.frozen_t = Some(5.);
         (params.view_mode, params.win_s) = wheel_view(ScopeViewMode::All, true, full, 0.5, 2.);
         let (plot, _, window) = build_time_plot(&buf, &params);
         assert_eq!(plot.x_range(), (2., 4.));
         assert_eq!(window, 1..4);
-        assert_eq!(plot.curves[0].points, [[2.,20.],[3.,30.],[4.,40.]]);
+        assert_eq!(plot.curves[0].points, [[2., 20.], [3., 30.], [4., 40.]]);
         params.frozen_t = None;
         params.view_mode = ScopeViewMode::All;
         assert_eq!(build_time_plot(&buf, &params).0.x_range(), (1., 6.));
@@ -385,15 +399,29 @@ mod tests {
     #[test]
     fn live_zoom_in_and_out_keep_advancing_with_incoming_data() {
         let mut buf = ScopeSampleBuffer::default();
-        buf.ingest_delta(&json!({"seq":5,"channels":["x"],"rows":[[1,10],[2,20],[3,30],[4,40],[5,50]]}));
+        buf.ingest_delta(
+            &json!({"seq":5,"channels":["x"],"rows":[[1,10],[2,20],[3,30],[4,40],[5,50]]}),
+        );
         let channels = buf.channels.clone();
         let mut p = LocalScopeViewParams {
-            visible: &channels, styles: &Default::default(), is_dark: false,
-            show_value_labels: true, position_view: PositionView::default(),
-            win_s: 4., view_mode: ScopeViewMode::Follow, scale_mode: "single",
-            trig_mode: "auto", trig_ch: "", trig_edge: "rising", trig_lvl: 0.,
-            frozen_t: None, min_t_cut: None, cursor_a: None, cursor_b: None,
-            px_cols: 256, show_overview: false,
+            visible: &channels,
+            styles: &Default::default(),
+            is_dark: false,
+            show_value_labels: true,
+            position_view: PositionView::default(),
+            win_s: 4.,
+            view_mode: ScopeViewMode::Follow,
+            scale_mode: "single",
+            trig_mode: "auto",
+            trig_ch: "",
+            trig_edge: "rising",
+            trig_lvl: 0.,
+            frozen_t: None,
+            min_t_cut: None,
+            cursor_a: None,
+            cursor_b: None,
+            px_cols: 256,
+            show_overview: false,
         };
         for (factor, end, span) in [(2., 6., 2.), (0.5, 7., 4.), (10000., 8., MIN_TIME_SPAN_S)] {
             let bounds = build_time_plot(&buf, &p).0.x_range();
@@ -462,7 +490,10 @@ mod tests {
             let (hidden, _, _) = build_time_plot(&buf, &params);
             assert!(hidden.curves.iter().all(|curve| curve.latest.is_none()));
             assert_eq!(plot.curves[0].points, hidden.curves[0].points);
-            assert_eq!(hidden.x_bounds((960., 360.), None).1 - plot.x_bounds((960., 360.), None).1, 102.);
+            assert_eq!(
+                hidden.x_bounds((960., 360.), None).1 - plot.x_bounds((960., 360.), None).1,
+                102.
+            );
             params.show_value_labels = true;
             assert!(build_time_plot(&buf, &params).0 == plot);
             params.show_overview = false;

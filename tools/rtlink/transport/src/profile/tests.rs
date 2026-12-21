@@ -29,12 +29,23 @@ fn profile_overrides_replace_by_key_and_append_unnamed_panels() {
             "panels":[{"id":"status","revision":2}, {}],
             "workflows":[{"id":"zero"}]
         }
-    })).unwrap();
+    }))
+    .unwrap();
     let profile = profile.normalized().normalized();
-    assert_eq!(profile.sdo.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["new", "rate", "bias"]);
+    assert_eq!(
+        profile
+            .sdo
+            .iter()
+            .map(|e| e.name.as_str())
+            .collect::<Vec<_>>(),
+        ["new", "rate", "bias"]
+    );
     assert_eq!(profile.pdo.txpdo[0].unit.as_deref(), Some("rad/s"));
     assert_eq!(profile.pdo.rxpdo[0].key(), "target");
-    assert_eq!(profile.panels, [json!({"id":"status","revision":2}), json!({}), json!({})]);
+    assert_eq!(
+        profile.panels,
+        [json!({"id":"status","revision":2}), json!({}), json!({})]
+    );
     assert_eq!(profile.workflows, [json!({"id":"zero"})]);
 }
 
@@ -80,7 +91,8 @@ fn unified_profile_resolves_dual_jlink_and_ethercat_bindings() {
 
     let kp = profile.find_sdo("kp").unwrap();
     assert_eq!(
-        kp.resolve_for_transport(Some(TransportKind::Jlink), None).unwrap(),
+        kp.resolve_for_transport(Some(TransportKind::Jlink), None)
+            .unwrap(),
         ResolvedBinding::Memory {
             address: 0x2400_0100,
             scalar: ScalarType::F32,
@@ -88,7 +100,8 @@ fn unified_profile_resolves_dual_jlink_and_ethercat_bindings() {
         }
     );
     assert_eq!(
-        kp.resolve_for_transport(Some(TransportKind::Ethercat), None).unwrap(),
+        kp.resolve_for_transport(Some(TransportKind::Ethercat), None)
+            .unwrap(),
         ResolvedBinding::BusObject {
             index: 0x2001,
             subindex: 0x01,

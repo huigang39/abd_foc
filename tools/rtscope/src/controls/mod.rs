@@ -44,7 +44,7 @@ impl ControlLink {
             return udp::send(target, key, value);
         }
         Err(format!(
-            "无法写入 {key}，请指定 --elf、--profile、--udp-tx 或直接地址"
+            "无法写入 {key}, 请指定 --elf, --profile, --udp-tx 或直接地址"
         ))
     }
 }

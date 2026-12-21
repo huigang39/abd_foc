@@ -4,6 +4,7 @@ use nsh_core::element::timer;
 use std::sync::mpsc::{Sender, channel};
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct JobProgress {
     pub method: &'static str,
     pub percent: u8,
@@ -27,7 +28,7 @@ impl StudioCtx {
         let mut current = JobProgress {
             method,
             percent: 0,
-            detail: "正在准备…".into(),
+            detail: "正在准备...".into(),
             seconds: 0,
             started: Instant::now(),
         };

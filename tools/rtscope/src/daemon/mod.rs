@@ -118,6 +118,37 @@ impl RtscopeDaemonState {
         }
     }
 
+    pub(super) fn should_skip_background_path(&self, path: &Path) -> bool {
+        if let Some(current) = &self.profile_path {
+            let norm = |p: &Path| {
+                let resolved = fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+                let raw = resolved.display().to_string();
+                let trimmed = raw
+                    .trim_start_matches(r"\\?\")
+                    .trim_end_matches(['\\', '/']);
+                #[cfg(windows)]
+                {
+                    trimmed.replace('/', "\\").to_ascii_lowercase()
+                }
+                #[cfg(not(windows))]
+                {
+                    trimmed.to_owned()
+                }
+            };
+            if norm(current) != norm(path) {
+                return true;
+            }
+        }
+        !self.samples.is_empty()
+    }
+
+    pub(super) fn should_skip_background_value(&self, raw: &Value) -> bool {
+        let Some(current) = &self.profile else {
+            return false;
+        };
+        raw["name"].as_str().unwrap_or_default() != current.name
+    }
+
     pub fn load_profile_from_path(&mut self, path: &Path) -> Result<(), String> {
         let bytes =
             fs::read(path).map_err(|e| format!("无法读取示波器描述包 {}: {e}", path.display()))?;

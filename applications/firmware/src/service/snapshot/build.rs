@@ -128,10 +128,12 @@ impl ProjectService {
         if platform_id == "stm32h7" && crate::communication::enabled(view, "ethercat") {
             let ssc = crate::compiler::sdk::ssc_sdk(&self.root);
             let ready = ssc.is_ok();
-            let detail = ssc.map(|path| path.display().to_string()).unwrap_or_else(|error| {
-                environment_error.get_or_insert_with(|| error.clone());
-                error
-            });
+            let detail = ssc
+                .map(|path| path.display().to_string())
+                .unwrap_or_else(|error| {
+                    environment_error.get_or_insert_with(|| error.clone());
+                    error
+                });
             env_checks.insert(2, json!({"id":"ssc", "name":"EtherCAT SSC", "status": if ready { "就绪" } else { "待导入" }, "ready": ready, "detail": detail}));
         }
 

@@ -10,15 +10,15 @@ pub(in crate::daemon) enum PositionEdge {
 
 impl RtlinkDaemonState {
     pub(in crate::daemon) fn neutral_target(&self, mode: i64) -> Result<f64, String> {
-        if !self.motion_catalog.position_target(mode) {
+        if !self.active_motion_catalog().position_target(mode) {
             return Ok(0.);
         }
         if !self.connected || !self.fresh_feedback(Instant::now()) {
-            return Err("当前位置反馈缺失或已超时，未修改目标".into());
+            return Err("当前位置反馈缺失或已超时, 未修改目标".into());
         }
         let tx = &self.txpdo_values;
         if self.feedback_calibrating() {
-            return Err("输出轴位置反馈无效，未修改目标".into());
+            return Err("输出轴位置反馈无效, 未修改目标".into());
         }
         if tx
             .get("valid_flags")
@@ -27,19 +27,19 @@ impl RtlinkDaemonState {
             if self.sensorless_active() {
                 return Ok(0.);
             }
-            return Err("输出轴位置反馈无效，未修改目标".into());
+            return Err("输出轴位置反馈无效, 未修改目标".into());
         }
         let position = tx
             .get("output_position_rad")
             .copied()
-            .ok_or("未读取到输出轴位置，未修改目标")?;
-        let target = match self.motion_catalog.target(mode).0 {
+            .ok_or("未读取到输出轴位置, 未修改目标")?;
+        let target = match self.active_motion_catalog().target(mode).0 {
             "rad" | "" => position,
             "deg" => position.to_degrees(),
-            _ => return Err("位置目标与输出轴反馈单位不匹配，未修改目标".into()),
+            _ => return Err("位置目标与输出轴反馈单位不匹配, 未修改目标".into()),
         };
         if !(target as f32).is_finite() {
-            return Err("输出轴位置数值无效，未修改目标".into());
+            return Err("输出轴位置数值无效, 未修改目标".into());
         }
         Ok(target)
     }
@@ -51,7 +51,7 @@ impl RtlinkDaemonState {
         if params["deviceSessionId"] != json!(self.device_session.as_ref().map(|s| s.id))
             || as_f64(&params["expectedMode"]) != Some(self.motion_mode() as f64)
         {
-            return Err("设备或模式已切换，未修改目标".into());
+            return Err("设备或模式已切换, 未修改目标".into());
         }
         if self.gravity_running()
             || self.feedback_calibrating()
@@ -73,26 +73,34 @@ impl RtlinkDaemonState {
                 .filter(|m| m.fract() == 0. && (-128.0..=127.0).contains(m))
                 .ok_or("控制模式无效")?;
             if !self
-                .motion_catalog
+                .active_motion_catalog()
                 .options
                 .iter()
                 .any(|m| as_f64(&m["value"]) == Some(requested))
             {
                 return Err("设备不支持该控制模式".into());
             }
-            requested as i64
+            let next_mode = requested as i64;
+            if let Some(tchl) = &self.tchl_active {
+                let cur_mit = tchl.mit_mapped || self.motion_mode() == -6;
+                let next_mit = next_mode == -6;
+                if cur_mit != next_mit && self.disable_available() {
+                    return Err("切换 MIT 模式需要重映射 EtherCAT PDO, 请先失能后再切换".into());
+                }
+            }
+            next_mode
         };
         let target = self.neutral_target(mode)?;
-        let position = self.motion_catalog.position_target(mode);
+        let position = self.active_motion_catalog().position_target(mode);
         self.apply_neutral_target(mode, target, !params["mode"].is_null());
         self.revision += 1;
         self.motion_reset_revision = self.revision;
         if position {
-            let unit = self.motion_catalog.target(mode).0;
+            let unit = self.active_motion_catalog().target(mode).0;
             self.push_log(
                 "info",
                 "control",
-                format!("目标设为当前位置 {target:.6} {unit}，速度和力矩前馈已清零"),
+                format!("目标设为当前位置 {target:.6} {unit}, 速度和力矩前馈已清零"),
             );
         } else {
             self.push_log("info", "control", "目标与前馈已归零");
@@ -114,7 +122,7 @@ impl RtlinkDaemonState {
         writes.insert("rxpdo.velocity_ff".into(), json!(0.));
         writes.insert("rxpdo.torque_ff".into(), json!(0.));
         let mut edge = PositionEdge::Idle;
-        if mode == 1 && self.motion_catalog.position_target(mode) {
+        if mode == 1 && self.active_motion_catalog().position_target(mode) {
             let word = self
                 .rxpdo_values
                 .get("controlword")
@@ -159,7 +167,10 @@ impl RtlinkDaemonState {
     }
 
     pub(in crate::daemon) fn pp_sent(&mut self, word: u16) {
-        self.pp_hold = match (self.pp_hold, word & !motion::sensorless::SENSORLESS_CONTROLWORD) {
+        self.pp_hold = match (
+            self.pp_hold,
+            word & !motion::sensorless::SENSORLESS_CONTROLWORD,
+        ) {
             (PositionEdge::Lower, 15) => PositionEdge::Raise,
             _ => PositionEdge::Idle,
         };
@@ -346,32 +357,29 @@ mod tests {
         );
         assert!(reply["error"].is_null(), "{reply}");
         assert!(s.midi.playing, "zeroing target must not stop MIDI playback");
-        assert_eq!(
-            s.midi.speed_link,
-            actuator_motion::midi::SpeedLinkMode::Off
-        );
+        assert_eq!(s.midi.speed_link, actuator_motion::midi::SpeedLinkMode::Off);
         assert_eq!(s.rxpdo_values["target"], 0.);
         assert_eq!(s.compute_effective_motion_commands(39, 0.0), (0., 0., 0.));
     }
 
     #[test]
-    fn midi_current_limit_uses_firmware_and_snake_case_sdo_not_torque_span() {
+    fn midi_current_limit_uses_firmware_and_sdo_not_torque_span() {
         let mut s = fixture(9);
         let mut profile = DeviceProfile::default();
-        profile.panels.push(json!({"widgets":[{"bind":"rxpdo.mode","options":[
-            {"value":9,"quantity":"velocity","unit":"rad/s","defaultSpan":5.0},
-            {"value":10,"quantity":"effort","unit":"N·m","defaultSpan":1.05}
-        ]}]}));
+        profile
+            .panels
+            .push(json!({"widgets":[{"bind":"rxpdo.mode","options":[
+                {"value":9,"quantity":"velocity","unit":"rad/s","defaultSpan":5.0},
+                {"value":10,"quantity":"effort","unit":"N·m","defaultSpan":1.05}
+            ]}]}));
         s.apply_profile(profile, None);
-        // Without SDOs and with torque effort_unit ("N·m"), must not clamp to 1.05 A.
         assert_eq!(s.midi_current_limit_a(), 15.0);
         s.sdo_values
-            .insert("actuator.rated_current_a".into(), json!(10.889));
+            .insert("actuator.ratedCurrentA".into(), json!(10.889));
         assert!((s.midi_current_limit_a() - 10.889).abs() < 1e-6);
         s.sdo_values
-            .insert("actuator.max_current_a".into(), json!(33.234));
-        s.sdo_values
-            .insert("board.max_current_a".into(), json!(25.0));
+            .insert("actuator.maxCurrentA".into(), json!(33.234));
+        s.sdo_values.insert("board.maxCurrentA".into(), json!(25.0));
         assert!((s.midi_current_limit_a() - 25.0).abs() < 1e-6);
         s.diagnostics
             .accept(actuator_model::status::DiagnosticFrame {

@@ -14,7 +14,7 @@ pub fn normalize(input: &str) -> Result<Option<&str>, &'static str> {
             .chars()
             .any(|c| c.is_control() || r#"\/:*?"<>|"#.contains(c))
     {
-        return Err("设备 SN 不能含路径分隔符、文件名特殊字符或以点结尾");
+        return Err("设备 SN 不能含路径分隔符, 文件名特殊字符或以点结尾");
     }
     let stem = sn
         .split('.')
@@ -33,7 +33,7 @@ pub fn normalize(input: &str) -> Result<Option<&str>, &'static str> {
         )
         || numbered.is_some_and(|n| n.chars().count() == 1 && "0123456789¹²³".contains(n))
     {
-        return Err("此名称为保留目录名，请更换设备 SN");
+        return Err("此名称为保留目录名, 请更换设备 SN");
     }
     Ok(Some(sn))
 }

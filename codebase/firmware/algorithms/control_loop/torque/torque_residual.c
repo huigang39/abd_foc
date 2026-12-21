@@ -19,8 +19,11 @@ static float clamp_fraction(float x) {
     return fmaxf(-1, fminf(1, x));
 }
 
-float torque_residual_report(const TorqueResidualConfig *c, TorqueResidualState *s,
-                             float step_rad, float angle_rad, float measured_nm) {
+float torque_residual_report(const TorqueResidualConfig *c,
+                             TorqueResidualState *s,
+                             float step_rad,
+                             float angle_rad,
+                             float measured_nm) {
     const float positive_nm = c->model.positive_nm;
     if (!(step_rad > 0) || !isfinite(angle_rad) || !isfinite(positive_nm) || positive_nm == 0) {
         *s = (TorqueResidualState){0};
@@ -49,13 +52,16 @@ float torque_residual_report(const TorqueResidualConfig *c, TorqueResidualState 
     }
     s->active_mode = RESIDUAL_OFF;
     s->applied_nm = 0;
-    if (c->mode == RESIDUAL_OFF) return measured_nm;
+    if (c->mode == RESIDUAL_OFF)
+        return measured_nm;
     if (c->mode == RESIDUAL_MAXWELL && stiffness > 0) {
-        if (s->lower != s->upper) return measured_nm;
+        if (s->lower != s->upper)
+            return measured_nm;
         s->active_mode = RESIDUAL_MAXWELL;
         s->applied_nm = positive_nm * s->lower;
     } else {
-        if (!s->direction) return measured_nm;
+        if (!s->direction)
+            return measured_nm;
         s->active_mode = RESIDUAL_MEMORY;
         s->applied_nm = positive_nm * s->direction;
     }

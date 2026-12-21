@@ -101,7 +101,13 @@ pub(super) fn render_toast_overlay(ctx: &StudioCtx) -> AnyElement {
                                             .child(
                                                 text(it.title.clone())
                                                     .w_full()
-                                                    .when(it.key.as_deref() != Some(crate::state::REBUILD_NOTICE_KEY), |t| t.truncate())
+                                                    .when(
+                                                        it.key.as_deref()
+                                                            != Some(
+                                                                crate::state::REBUILD_NOTICE_KEY,
+                                                            ),
+                                                        |t| t.truncate(),
+                                                    )
                                                     .text_size(px(13.5))
                                                     .font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(pal::TEXT_PRIMARY),
@@ -116,13 +122,9 @@ pub(super) fn render_toast_overlay(ctx: &StudioCtx) -> AnyElement {
                                                         .text_color(pal::TEXT_MUTED),
                                                 )
                                             })
-                                            .when(it.has_details(), |v| {
-                                                v.child(detail_button(
-                                                    c_x.notification_detail,
-                                                    it.clone(),
-                                                    None,
-                                                ))
-                                            })
+                                            .child(render_capture_or_detail_actions(
+                                                &c_x, &it, None,
+                                            ))
                                             .when(it.progress.is_some(), |v| {
                                                 let pct =
                                                     (it.progress.unwrap_or(0.0).clamp(0.0, 1.0)
@@ -203,6 +205,135 @@ pub(super) fn detail_button(
         .into_element()
 }
 
+pub(super) fn render_capture_or_detail_actions(
+    ctx: &StudioCtx,
+    item: &ToastItem,
+    menu: Option<Signal<bool>>,
+) -> AnyElement {
+    let capture_id = capture::capture_id_from_key(item.key.as_deref());
+    let file_path = existing_file_path(&item.detail);
+    let show_detail = item.has_details();
+
+    if let Some(cid) = capture_id {
+        let c_act = ctx.clone();
+        let detail_item = item.clone();
+        return dynamic(move || {
+            let Some(pending) = capture::pending_capture(&c_act, cid) else {
+                let mut row = view().flex().flex_row().items_center().gap_2p5();
+                if let Some(path) = file_path.clone() {
+                    row = row.child(reveal_file_button(path));
+                }
+                if show_detail {
+                    row = row.child(detail_button(
+                        c_act.notification_detail,
+                        detail_item.clone(),
+                        menu,
+                    ));
+                }
+                return row.into_element();
+            };
+
+            let mut row = view().flex().flex_row().items_center().gap_2().mt_1();
+            if let Some(archived) = pending.archived_path.clone() {
+                row = row.child(reveal_file_button(archived.clone()));
+                let open_label = if pending.is_video { "播放" } else { "查看" };
+                row = row.child(open_file_button(open_label, archived));
+            } else {
+                if pending.target.is_some() {
+                    let c_confirm = c_act.clone();
+                    row = row.child(
+                        button()
+                            .app_class("transition duration-150 ease-out active:scale-95")
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .h(px(22.0))
+                            .px_2()
+                            .rounded(px(5.5))
+                            .bg(pal::primary())
+                            .border_1()
+                            .border_color(pal::primary_border())
+                            .cursor(Cursor::Pointer)
+                            .hover(|h| h.bg(pal::primary_hover()))
+                            .on_press(move || capture::confirm_archive(&c_confirm, cid))
+                            .child(
+                                text("存至货架")
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(pal::primary_fg()),
+                            ),
+                    );
+                }
+                let open_label = if pending.is_video { "播放" } else { "查看" };
+                row = row.child(open_file_button(open_label, pending.staged_path.clone()));
+            }
+            row.into_element()
+        })
+        .into_element();
+    }
+
+    if !show_detail && file_path.is_none() {
+        return view().into_element();
+    }
+
+    view()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .when_some(file_path, |r, path| r.child(reveal_file_button(path)))
+        .when(show_detail, |r| {
+            r.child(detail_button(ctx.notification_detail, item.clone(), menu))
+        })
+        .into_element()
+}
+
+fn open_file_button(label: &'static str, path: PathBuf) -> AnyElement {
+    button()
+        .flex()
+        .flex_row()
+        .items_center()
+        .self_start()
+        .h(px(22.))
+        .cursor(Cursor::Pointer)
+        .on_press(move || capture::open_file(&path))
+        .child(
+            text(label)
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(pal::TEXT_SECONDARY),
+        )
+        .into_element()
+}
+
+fn existing_file_path(detail: &str) -> Option<PathBuf> {
+    let trimmed = detail.trim();
+    if trimmed.is_empty() || trimmed.contains(['\n', '\r']) {
+        return None;
+    }
+    let path = PathBuf::from(trimmed);
+    path.is_file().then_some(path)
+}
+
+fn reveal_file_button(path: PathBuf) -> AnyElement {
+    button()
+        .flex()
+        .flex_row()
+        .items_center()
+        .self_start()
+        .h(px(22.))
+        .cursor(Cursor::Pointer)
+        .on_press(move || capture::reveal_file(&path))
+        .child(
+            text("打开目录")
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(pal::ACCENT_BLUE),
+        )
+        .into_element()
+}
+
 pub(super) fn render_notification_detail(ctx: &StudioCtx) -> AnyElement {
     let selected = ctx.notification_detail;
     dynamic(move || {
@@ -233,13 +364,14 @@ pub(super) fn render_notification_detail(ctx: &StudioCtx) -> AnyElement {
                     spawn(async move {
                         let outcome = set_clipboard_text(data.as_ref().clone()).await;
                         copy_label.set(match outcome {
-                            nsh_core::element::ClipboardWrite::Failed => "复制失败，重试",
+                            nsh_core::element::ClipboardWrite::Failed => "复制失败, 重试",
                             _ => "已复制",
                         });
                     });
                 },
             )
         });
+        let reveal_path = existing_file_path(&item.detail);
         overlay()
             .left_0()
             .right_0()
@@ -278,6 +410,15 @@ pub(super) fn render_notification_detail(ctx: &StudioCtx) -> AnyElement {
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(pal::TEXT_PRIMARY),
                             )
+                            .when_some(reveal_path, |r, path| {
+                                r.child(action_btn(
+                                    "打开目录",
+                                    Some("folder"),
+                                    BtnTone::Outline,
+                                    false,
+                                    move || capture::reveal_file(&path),
+                                ))
+                            })
                             .child(copy)
                             .child(action_btn(
                                 "关闭",

@@ -53,20 +53,20 @@ void drive_state_setpoint(DriveState *drive_state, DriveSetpoint *ref) {
                            .mode_sequence = drive_state->mode_sequence,
                            .electrical_offset_rad = drive_state->electrical_offset_rad,
                            .encoder_direction = drive_state->encoder_direction};
-    ref->capture_offset = drive_config->offset_on_enable && (
-        (cmd->valid && (cmd->enable || (cmd->controlword & 0x8fu) == 15u || cmd->calibrate)) ||
-        drive_state->torque.zero.active ||
-        drive_state->startup_sound.capturing_offset ||
-        drive_state->startup_sound.active);
-    const uint32_t blocking = (drive_state->faults | drive_state->policy_faults) &
-                              ~((drive_state->calibrating || cmd->sensorless || control_mode_is_open_loop(cmd->mode) ||
-                                 cmd->mode == CONTROL_MODE_HM || drive_state->startup_sound.active)
-                                    ? (uint32_t)FAULT_ELECTRICAL_OFFSET
-                                    : 0u);
+    ref->capture_offset =
+        drive_config->offset_on_enable &&
+        ((cmd->valid && (cmd->enable || (cmd->controlword & 0x8fu) == 15u || cmd->calibrate)) ||
+         drive_state->torque.zero.active || drive_state->startup_sound.capturing_offset ||
+         drive_state->startup_sound.active);
+    const uint32_t blocking =
+        (drive_state->faults | drive_state->policy_faults) &
+        ~((drive_state->calibrating || cmd->sensorless || control_mode_is_open_loop(cmd->mode) ||
+           cmd->mode == CONTROL_MODE_HM || drive_state->startup_sound.active)
+              ? (uint32_t)FAULT_ELECTRICAL_OFFSET
+              : 0u);
     if (blocking) {
-        if (fault_requests_brake(blocking, drive_brake_mask(drive_state)) &&
-            !drive_state->reset_pending && !drive_state->sample.frame.hardware_fault &&
-            drive_state->sample.output.offset_ready) {
+        if (drive_requests_brake(drive_state, blocking) && !drive_state->reset_pending &&
+            !drive_state->sample.frame.hardware_fault && drive_state->sample.output.offset_ready) {
             ref->enabled = ref->forced = ref->short_circuit = true;
         }
         return;
@@ -75,12 +75,12 @@ void drive_state_setpoint(DriveState *drive_state, DriveSetpoint *ref) {
         !drive_state->reset_pending && !drive_state->calibrating &&
         !drive_state->torque.zero.active &&
         !(cmd->valid && (cmd->enable || cmd->calibrate || cmd->zero_torque))) {
-        const bool use_encoder =
-            drive_state->aligned && drive_config->angle_source == ANGLE_ENCODER &&
-            drive_state->sample.frame.motor_valid &&
-            isfinite(drive_state->sample.frame.motor_angle_rad) &&
-            !(drive_state->sample.frame.motor_encoder_faults &
-              (FAULT_ENCODER_TIMEOUT | FAULT_ENCODER_CHECKSUM));
+        const bool use_encoder = drive_state->aligned &&
+                                 drive_config->angle_source == ANGLE_ENCODER &&
+                                 drive_state->sample.frame.motor_valid &&
+                                 isfinite(drive_state->sample.frame.motor_angle_rad) &&
+                                 !(drive_state->sample.frame.motor_encoder_faults &
+                                   (FAULT_ENCODER_TIMEOUT | FAULT_ENCODER_CHECKSUM));
         ref->id_a = 0.0f;
         ref->iq_a = 0.0f;
         if (!use_encoder) {
@@ -107,25 +107,30 @@ void drive_state_setpoint(DriveState *drive_state, DriveSetpoint *ref) {
     if (drive_state->calibrating && cmd->calibrate) {
         if (drive_state->calibration_kind == 5u) {
             ref->iq_a = drive_state->calibration_iq_a;
-            ref->enabled = drive_state->aligned && drive_state->torque_ripple_identification.active &&
+            ref->enabled =
+                drive_state->aligned && drive_state->torque_ripple_identification.active &&
                 drive_state->torque_ripple_identification.stage < 4u && isfinite(ref->iq_a);
             return;
         }
         if (drive_state->calibration_kind == 4u) {
             ref->friction_calibration = true;
-            ref->electrical_speed_rad_s = drive_state->torque.motor_speed * drive_config->pole_pairs;
+            ref->electrical_speed_rad_s =
+                drive_state->torque.motor_speed * drive_config->pole_pairs;
             const FrictionThermal *thermal = &drive_state->thermal;
             if (thermal->requested && thermal->phase == FT_RELEASE) {
                 ref->enabled = false;
                 return;
             }
             const bool heating = thermal->requested && thermal->phase != FT_MEASURE;
-            ref->current.current_limit_a = fminf(ref->current.current_limit_a,
-                heating ? thermal->heater.vector_limit : drive_config->friction_identification.current_a);
+            ref->current.current_limit_a =
+                fminf(ref->current.current_limit_a,
+                      heating ? thermal->heater.vector_limit
+                              : drive_config->friction_identification.current_a);
             ref->id_a = heating ? drive_state->calibration_id_a : 0;
             ref->iq_a = drive_state->calibration_iq_a;
-            ref->enabled = drive_state->aligned && drive_state->friction_identification.active && isfinite(ref->id_a) &&
-                           isfinite(ref->iq_a) && isfinite(ref->electrical_speed_rad_s);
+            ref->enabled = drive_state->aligned && drive_state->friction_identification.active &&
+                           isfinite(ref->id_a) && isfinite(ref->iq_a) &&
+                           isfinite(ref->electrical_speed_rad_s);
             return;
         }
         ref->forced = true;
@@ -149,11 +154,17 @@ void drive_state_setpoint(DriveState *drive_state, DriveSetpoint *ref) {
         ref->sensorless = cmd->sensorless && drive_config->sensorless.source;
         ref->sensorless_config = drive_config->sensorless;
         ref->sensorless_speed_rad_s = ((cmd->controlword & 0x100u) ? 0 : cmd->speed_rad_s) *
-            drive_config->pole_pairs * drive_config->ratio;
+                                      drive_config->pole_pairs * drive_config->ratio;
         if (ref->sensorless && drive_config->sensorless.startup) {
-            const float target = drive_state->torque.motion_reference_valid ? drive_state->torque.reference_speed_rad_s :
-                drive_state->sample.sensorless.speed_rad_s / (drive_config->pole_pairs * drive_config->ratio);
-            ref->sensorless_speed_rad_s = target * drive_config->pole_pairs * drive_config->ratio;
+            const float target = drive_state->torque.motion_reference_valid
+                                     ? drive_state->torque.reference_speed_rad_s
+                                     : drive_state->sample.sensorless.speed_rad_s /
+                                           (drive_config->pole_pairs * drive_config->ratio);
+            float electrical = target * drive_config->pole_pairs * drive_config->ratio;
+            if ((cmd->mode == CONTROL_MODE_PV || cmd->mode == CONTROL_MODE_CSV) &&
+                fabsf(ref->sensorless_speed_rad_s) < fabsf(electrical))
+                electrical = ref->sensorless_speed_rad_s;
+            ref->sensorless_speed_rad_s = electrical;
         }
         ref->forced = drive_config->angle_source == ANGLE_FORCED;
         ref->angle_rad = cmd->forced_angle_rad;
@@ -175,12 +186,27 @@ void drive_state_setpoint(DriveState *drive_state, DriveSetpoint *ref) {
             }
         } else if (cmd->mode == CONTROL_MODE_CST) {
             ref->id_a = cmd->id_a;
-            ref->iq_a = (cmd->controlword & 0x100u) ? 0
-                        : (!drive_config->loop_dividers.torque &&
-                           !drive_config->torque.controller.enabled &&
-                           drive_config->torque.friction.gain == 0)
-                            ? cmd->iq_a
-                            : drive_state->held_iq_a;
+            if (cmd->controlword & 0x100u) {
+                ref->iq_a = 0;
+            } else if (!drive_config->loop_dividers.torque &&
+                       !drive_config->torque.controller.enabled &&
+                       drive_config->torque.friction.gain == 0) {
+                if (drive_config->torque.controller.limit_nm > 0.0f && isfinite(cmd->effort)) {
+                    const float limit_nm = drive_config->torque.controller.limit_nm;
+                    const float clamped = fmaxf(-limit_nm, fminf(limit_nm, cmd->effort));
+                    float iq = NAN;
+                    ref->iq_a = actuator_effort_to_current(&drive_config->torque_calibration,
+                                                           clamped,
+                                                           drive_config->current.current_limit_a,
+                                                           &iq)
+                                    ? iq
+                                    : NAN;
+                } else {
+                    ref->iq_a = cmd->iq_a;
+                }
+            } else {
+                ref->iq_a = drive_state->held_iq_a;
+            }
             if (!isfinite(cmd->iq_a) || !isfinite(cmd->effort))
                 ref->iq_a = NAN;
         } else if (cmd->mode == CONTROL_MODE_PT) {
@@ -192,10 +218,11 @@ void drive_state_setpoint(DriveState *drive_state, DriveSetpoint *ref) {
     } else
         return;
     if (cmd->enable && !drive_state->calibrating && drive_config->torque.controller.enabled &&
-         !control_mode_is_open_loop(cmd->mode) && !drive_state->torque.valid && !cmd->sensorless)
+        !control_mode_is_open_loop(cmd->mode) && !drive_state->torque.valid && !cmd->sensorless)
         return;
     ref->enabled =
         isfinite(ref->id_a) && isfinite(ref->iq_a) && (!ref->forced || isfinite(ref->angle_rad));
-    if (ref->enabled && !ref->forced && !drive_state->calibrating && !drive_state->torque.zero.active)
+    if (ref->enabled && !ref->forced && !drive_state->calibrating &&
+        !drive_state->torque.zero.active)
         ref->sound = drive_state->sound;
 }

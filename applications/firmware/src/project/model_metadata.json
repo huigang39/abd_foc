@@ -431,7 +431,7 @@
     },
     {
       "id": "smo.speed",
-      "label": "滑模速度（按转子极对数换算）",
+      "label": "滑模速度 (按转子极对数换算)",
       "quantity": "motor-speed",
       "unit": "rad/s",
       "child": "smo"
@@ -445,7 +445,7 @@
     },
     {
       "id": "flux.speed",
-      "label": "磁链速度（按转子极对数换算）",
+      "label": "磁链速度 (按转子极对数换算)",
       "quantity": "motor-speed",
       "unit": "rad/s",
       "child": "flux"
@@ -510,7 +510,7 @@
         "position",
         "impedance"
       ],
-      "description": "电机轴机械角度按执行器减速比，方向及零位换算；输出轴机械角度直接使用。电角度不能作为机械位置"
+      "description": "电机轴机械角度按执行器减速比, 方向及零位换算; 输出轴机械角度直接使用. 电角度不能作为机械位置"
     },
     {
       "moduleId": "app-control",
@@ -525,7 +525,7 @@
         "position",
         "impedance"
       ],
-      "description": "电机轴机械速度按执行器减速比与方向换算为输出轴速度；输出轴机械速度直接使用"
+      "description": "电机轴机械速度按执行器减速比与方向换算为输出轴速度; 输出轴机械速度直接使用"
     },
     {
       "moduleId": "app-control",
@@ -537,7 +537,7 @@
       "requiredModes": [
         "torque_feedback"
       ],
-      "description": "使用已换算为 N·m 的力矩传感器信号；电机轴扰动力矩不能代替传感器测量值"
+      "description": "使用已换算为 N·m 的力矩传感器信号; 电机轴扰动力矩不能代替传感器测量值"
     }
   ],
   "mcuFamilies": [
@@ -657,7 +657,7 @@
       "label": "MCU 型号",
       "type": "text",
       "phase": "compile",
-      "description": "选择已维护的 MCU 型号；生成支持范围由构建检查确认",
+      "description": "选择已维护的 MCU 型号; 生成支持范围由构建检查确认",
       "required": true,
       "defaultValue": ""
     },
@@ -666,7 +666,7 @@
       "label": "版本",
       "type": "text",
       "phase": "init",
-      "description": "填写驱动器版本字符串，例如 V1.0 或 Rev.A",
+      "description": "填写驱动器版本字符串, 例如 V1.0 或 Rev.A",
       "required": true,
       "defaultValue": ""
     }

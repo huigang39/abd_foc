@@ -119,12 +119,15 @@ impl ScopeToolbar {
                 let m = cmd["value"]
                     .as_str()
                     .filter(|m| matches!(*m, "dual" | "single" | "normalized"))
-                    .ok_or("请选择 dual、single 或 normalized")?;
+                    .ok_or("请选择 dual, single 或 normalized")?;
                 controls.scale_mode_sig.set(m.into());
             }
             "toggle_channel" | "add_channel" => {
-                let id = cmd["channel"].as_str().filter(|id| !id.is_empty())
-                    .ok_or("缺少通道标识")?.to_owned();
+                let id = cmd["channel"]
+                    .as_str()
+                    .filter(|id| !id.is_empty())
+                    .ok_or("缺少通道标识")?
+                    .to_owned();
                 let add = cmd["op"] == "add_channel";
                 if add && !channel_exists(&id) {
                     return Err(format!("未找到通道 {id}"));
@@ -142,7 +145,7 @@ impl ScopeToolbar {
                     let id = entry.as_str().ok_or("通道标识无效")?.to_owned();
                     if !channel_exists(&id) {
                         return Err(format!(
-                            "找不到通道 {id}，可用 rtstudio list channels 查看通道"
+                            "找不到通道 {id}, 可用 rtstudio list channels 查看通道"
                         ));
                     }
                     if !channels.contains(&id) {
@@ -157,7 +160,7 @@ impl ScopeToolbar {
                 let mode = cmd["value"]
                     .as_str()
                     .filter(|m| matches!(*m, "auto" | "normal" | "single"))
-                    .ok_or("请选择 auto、normal 或 single")?;
+                    .ok_or("请选择 auto, normal 或 single")?;
                 let ch = cmd["channel"].as_str();
                 if let Some(ch) = ch
                     && !channel_exists(ch)
@@ -214,11 +217,11 @@ impl ScopeToolbar {
 fn dropping_a_channel_is_idempotent_and_unhides_an_existing_trace() {
     let mut channels = vec!["speed".into()];
     let mut hidden = std::collections::BTreeSet::from(["speed".into()]);
-    for name in ["speed","speed","torque","torque"] {
-        apply_channel(&mut channels,&mut hidden,name.to_owned(),true);
+    for name in ["speed", "speed", "torque", "torque"] {
+        apply_channel(&mut channels, &mut hidden, name.to_owned(), true);
     }
-    assert_eq!(channels,["speed","torque"]);
+    assert_eq!(channels, ["speed", "torque"]);
     assert!(hidden.is_empty());
-    apply_channel(&mut channels,&mut hidden,"speed".into(),false);
-    assert_eq!(channels,["torque"]);
+    apply_channel(&mut channels, &mut hidden, "speed".into(), false);
+    assert_eq!(channels, ["torque"]);
 }

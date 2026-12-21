@@ -80,10 +80,17 @@ fn filter_sdo_rows(
             d.title.to_ascii_lowercase().contains(&q)
                 || d.fields.iter().any(|f| field_matches_sdo_query(f, sdo, &q))
         });
-        let header_matched = ["codeHex", "displayName", "reason", "group", "subgroup"]
-            .into_iter()
-            .filter_map(|k| row[k].as_str())
-            .any(|s| s.to_ascii_lowercase().contains(&q));
+        let header_matched = [
+            "codeHex",
+            "bitLabel",
+            "displayName",
+            "reason",
+            "group",
+            "subgroup",
+        ]
+        .into_iter()
+        .filter_map(|k| row[k].as_str())
+        .any(|s| s.to_ascii_lowercase().contains(&q));
         if header_matched || detail_matched {
             matched_rows.push(row.clone());
             if detail_matched && !id.is_empty() {
@@ -130,7 +137,11 @@ fn build_sdo_detail_param_table(
     parameter_table(
         rows,
         ParameterColumns::Indexed { compact },
-        if reference_only { "参考值" } else { "数值" },
+        if reference_only {
+            "参考值"
+        } else {
+            "数值"
+        },
     )
 }
 
@@ -222,6 +233,10 @@ fn render_data_table_inner(
     let subgroup_by = block["subgroupBy"].as_str().map(str::to_owned);
     let saved_toc = use_context::<PageTocRegistry>();
     let reorder = block["reorderable"] == true;
+    let reorder_op = block["reorderOp"]
+        .as_str()
+        .unwrap_or("move_fault_bit")
+        .to_owned();
     let min_width = block["minWidth"].as_f64().unwrap_or_default() as f32;
     let detail_compact = sdo.as_ref().is_some_and(|s| s.compact) && min_width <= 0.0;
 
@@ -245,7 +260,7 @@ fn render_data_table_inner(
                     &c,
                     &cols,
                     rows,
-                    allow_reorder,
+                    allow_reorder.then_some(reorder_op.as_str()),
                     details.as_ref(),
                     sdo.as_ref(),
                     &auto_expand,
@@ -254,20 +269,28 @@ fn render_data_table_inner(
             };
             let mut groups = view().flex().flex_col().w_full().gap_3();
             for group in rows.chunk_by(|a, b| a[key] == b[key]) {
-                let mut section = view().flex().flex_col().w_full().gap_1p5()
-                    .child(text(group[0][key].as_str().unwrap_or("其他").to_owned())
-                        .text_xs().font_weight(FontWeight::SEMIBOLD).text_color(pal::TEXT_PRIMARY));
+                let mut section = view().flex().flex_col().w_full().gap_1p5().child(
+                    text(group[0][key].as_str().unwrap_or("其他").to_owned())
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(pal::TEXT_PRIMARY),
+                );
                 if let Some(sub) = subgroup_by.as_deref() {
                     for part in group.chunk_by(|a, b| a[sub] == b[sub]) {
                         if let Some(title) = part[0][sub].as_str() {
-                            section = section.child(text(title.to_owned()).text_xs().pt_1()
-                                .font_weight(FontWeight::MEDIUM).text_color(pal::TEXT_SECONDARY));
+                            section = section.child(
+                                text(title.to_owned())
+                                    .text_xs()
+                                    .pt_1()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(pal::TEXT_SECONDARY),
+                            );
                         }
                         section = section.child(build_table_view(
                             &c,
                             &cols,
                             part,
-                            allow_reorder,
+                            allow_reorder.then_some(reorder_op.as_str()),
                             details.as_ref(),
                             sdo.as_ref(),
                             &auto_expand,
@@ -279,7 +302,7 @@ fn render_data_table_inner(
                         &c,
                         &cols,
                         group,
-                        allow_reorder,
+                        allow_reorder.then_some(reorder_op.as_str()),
                         details.as_ref(),
                         sdo.as_ref(),
                         &auto_expand,
@@ -307,7 +330,7 @@ pub(super) fn render_searchable_table_block(ctx: &StudioCtx, block: &Value) -> A
     let rows_path = block["rowsPath"].as_str().unwrap_or("").to_owned();
     let ph = block["searchPlaceholder"]
         .as_str()
-        .unwrap_or("搜索…")
+        .unwrap_or("搜索...")
         .to_owned();
     let cols = block["columns"].as_array().cloned().unwrap_or_default();
     let search_sig = ctx.table_search;
@@ -393,7 +416,17 @@ pub(super) fn render_searchable_table_block(ctx: &StudioCtx, block: &Value) -> A
                                 .is_some_and(|s| s.to_ascii_lowercase().contains(&q))
                         })
                 });
-                build_flat_rows_view(&c, &cols, rows, None, None, None, &BTreeSet::new(), false, false)
+                build_flat_rows_view(
+                    &c,
+                    &cols,
+                    rows,
+                    None,
+                    None,
+                    None,
+                    &BTreeSet::new(),
+                    false,
+                    false,
+                )
             })
         })))
         .into_element()
@@ -402,10 +435,7 @@ pub(super) fn render_searchable_table_block(ctx: &StudioCtx, block: &Value) -> A
 fn substitute_row_placeholders(template: &Value, row: &Value) -> Value {
     match template {
         Value::String(s) => {
-            if let Some(rk) = s
-                .strip_prefix("{{$row/")
-                .and_then(|t| t.strip_suffix("}}"))
-            {
+            if let Some(rk) = s.strip_prefix("{{$row/").and_then(|t| t.strip_suffix("}}")) {
                 row.get(rk).cloned().unwrap_or(Value::Null)
             } else {
                 Value::String(s.clone())
@@ -431,13 +461,13 @@ fn build_table_view(
     ctx: &StudioCtx,
     cols: &[Value],
     rows: &[Value],
-    reorder: bool,
+    reorder_op: Option<&str>,
     details: Option<&HashMap<String, DetailCard>>,
     sdo: Option<&SdoInlineTable>,
     auto_expand: &BTreeSet<String>,
     detail_compact: bool,
 ) -> AnyElement {
-    let drag = reorder.then(|| FaultDrag::new(rows));
+    let drag = reorder_op.map(|op| FaultDrag::new(rows, op));
     let has_any_details = details.is_some_and(|map| {
         rows.iter()
             .any(|r| r["id"].as_str().is_some_and(|id| map.contains_key(id)))
@@ -452,19 +482,22 @@ fn build_table_view(
         .border_b_1()
         .border_color(pal::BORDER);
 
-    if reorder {
+    if reorder_op.is_some() {
         hdr = hdr.child(view().w(px(26.)).flex_shrink_0());
     }
-    for col in cols {
+    let col_count = cols.len();
+    for (col_idx, col) in cols.iter().enumerate() {
+        let is_last = col_idx + 1 == col_count;
         let title = col["title"].as_str().unwrap_or("").to_owned();
         let is_flex = col["flex"].as_bool().unwrap_or(false);
         let w = col["width"].as_f64().unwrap_or(120.0) as f32;
         let t = text(title)
             .text_xs()
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(pal::TEXT_MUTED);
+            .text_color(pal::TEXT_MUTED)
+            .when(!is_last, |el| el.pr_3());
         hdr = hdr.child(if is_flex {
-            t.flex_1()
+            t.flex_1().min_w(px(0.0))
         } else {
             t.w(px(w)).flex_shrink_0()
         });
@@ -542,12 +575,19 @@ fn render_expandable_name_cell(
                 .gap_1()
                 .child(
                     view().flex_shrink_0().child(
-                        icon_svg(if open { "chevron-down" } else { "chevron-right" }, 13.0)
-                            .text_color(if open {
-                                pal::brand_ink()
+                        icon_svg(
+                            if open {
+                                "chevron-down"
                             } else {
-                                pal::TEXT_MUTED
-                            }),
+                                "chevron-right"
+                            },
+                            13.0,
+                        )
+                        .text_color(if open {
+                            pal::brand_ink()
+                        } else {
+                            pal::TEXT_MUTED
+                        }),
                     ),
                 )
                 .child(
@@ -645,6 +685,15 @@ fn render_inline_detail_panel(
     .into_element()
 }
 
+fn column_control_width(col: &Value, col_width: f32, is_last: bool) -> f32 {
+    let min_gutter = if is_last { 0.0 } else { 16.0 };
+    let default_width = (col_width - min_gutter).max(72.0);
+    match col["controlWidth"].as_f64() {
+        Some(cw) => (cw as f32).clamp(64.0, default_width.max(64.0)),
+        None => default_width,
+    }
+}
+
 fn build_flat_rows_view<'a>(
     ctx: &StudioCtx,
     cols: &[Value],
@@ -659,7 +708,10 @@ fn build_flat_rows_view<'a>(
     let mut body = view().flex().flex_col().w_full();
     let mut rows = rows.peekable();
     let mut index = 0;
+    let mut row_idx = 0usize;
     while let Some(r) = rows.next() {
+        let zebra = row_idx % 2 == 1;
+        row_idx += 1;
         let row_id = r["id"].as_str().unwrap_or("");
         let force_open = auto_expand.contains(row_id);
         let row_details = details
@@ -677,7 +729,8 @@ fn build_flat_rows_view<'a>(
             .flex_row()
             .items_center()
             .px_3()
-            .py_1p5();
+            .py_1p5()
+            .when(zebra, |v| v.bg(pal::TABLE_ZEBRA));
         if let Some(drag) = &drag {
             let heights = drag.heights.clone();
             let main_heights = drag.main_heights.clone();
@@ -692,7 +745,9 @@ fn build_flat_rows_view<'a>(
                 .child(drag.handle(ctx, i));
             index += 1;
         }
-        for col in cols {
+        let col_count = cols.len();
+        for (col_idx, col) in cols.iter().enumerate() {
+            let is_last = col_idx + 1 == col_count;
             let key = col["key"].as_str().unwrap_or("");
             let is_flex = col["flex"].as_bool().unwrap_or(false);
             let w = col["width"].as_f64().unwrap_or(120.0) as f32;
@@ -737,19 +792,36 @@ fn build_flat_rows_view<'a>(
                 && let Some(toc) = use_context::<PageTocRegistry>()
             {
                 let target = title.to_owned();
-                button().flex().flex_row().items_center().gap_1().cursor(Cursor::Pointer)
-                    .rounded(px(4.)).py_1()
+                button()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_1()
+                    .cursor(Cursor::Pointer)
+                    .rounded(px(4.))
+                    .py_1()
                     .hover(|h| h.bg(pal::HOVER_WHISPER))
-                    .tooltip(view().px_2().py_1().rounded(px(5.)).bg(pal::POPOVER_BG)
-                        .child(text("查看检测参数").text_xs().text_color(pal::TEXT_PRIMARY)))
+                    .tooltip(
+                        view()
+                            .px_2()
+                            .py_1()
+                            .rounded(px(5.))
+                            .bg(pal::POPOVER_BG)
+                            .child(text("查看检测参数").text_xs().text_color(pal::TEXT_PRIMARY)),
+                    )
                     .on_press(move || toc.reveal_title(&target))
-                    .child(text(title.to_owned()).text_xs().font_weight(FontWeight::MEDIUM).text_color(fg))
+                    .child(
+                        text(title.to_owned())
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(fg),
+                    )
                     .child(text("↓").text_xs().text_color(pal::primary_border()))
                     .into_element()
             } else if !control.is_empty() && !row_readonly {
                 let row_act = substitute_row_placeholders(&col["onChange"], r);
                 let c_act = ctx.clone();
-                let ctrl_w = (w - 10.0).max(72.0);
+                let ctrl_w = column_control_width(col, w, is_last);
                 match control {
                     "select" => {
                         let mut opts = col["rowOptionsKey"]
@@ -764,16 +836,38 @@ fn build_flat_rows_view<'a>(
                                 })
                             })
                             .unwrap_or_default();
-                        if let Some(start) = col["rangeStartKey"].as_str().and_then(|k|r[k].as_str())
+                        if let Some(start) =
+                            col["rangeStartKey"].as_str().and_then(|k| r[k].as_str())
                             && let Some((bank, _)) = start.split_once(':')
                             && let Some(first) = opts.iter().position(|opt| opt["value"] == start)
                         {
                             opts.drain(..first);
-                            opts.retain(|opt| opt["value"].as_str().and_then(|s|s.split_once(':')).is_some_and(|(b,_)|b==bank));
+                            opts.retain(|opt| {
+                                opt["value"]
+                                    .as_str()
+                                    .and_then(|s| s.split_once(':'))
+                                    .is_some_and(|(b, _)| b == bank)
+                            });
                         }
-                        dropdown_select(&r[key], &opts, "-", ctrl_w, move |v| {
-                            c_act.execute_action(&row_act, v, None);
-                        })
+                        let is_static_opts = col["rowOptionsKey"].is_null()
+                            && col["optionsPath"].is_null()
+                            && col["options"].is_array();
+                        if is_static_opts {
+                            choice_or_dropdown_select(
+                                &r[key],
+                                &opts,
+                                "-",
+                                ctrl_w,
+                                false,
+                                move |v| {
+                                    c_act.execute_action(&row_act, v, None);
+                                },
+                            )
+                        } else {
+                            dropdown_select(&r[key], &opts, "-", ctrl_w, move |v| {
+                                c_act.execute_action(&row_act, v, None);
+                            })
+                        }
                     }
                     "number" | "integer" => {
                         let unit = col["unit"].as_str().unwrap_or("");
@@ -787,7 +881,8 @@ fn build_flat_rows_view<'a>(
                             .or_else(|| col["max"].as_f64());
                         let excl = col["exclusiveMin"].as_bool().unwrap_or(false);
                         view()
-                            .w(px(ctrl_w))
+                            .w_full()
+                            .max_w(px(ctrl_w))
                             .child(num_input_box(
                                 r[key].as_f64(),
                                 unit,
@@ -804,7 +899,8 @@ fn build_flat_rows_view<'a>(
                     "text" => {
                         let val_txt = value_to_plain_str(&r[key]);
                         view()
-                            .w(px(ctrl_w))
+                            .w_full()
+                            .max_w(px(ctrl_w))
                             .child(text_input_box(&val_txt, "", false, move |s| {
                                 c_act.execute_action(&row_act, json!(s), None);
                             }))
@@ -834,6 +930,9 @@ fn build_flat_rows_view<'a>(
                     val_txt
                 })
                 .text_xs()
+                .when(col["monospace"] == true, |t| {
+                    t.font_family(pal::FONT_MONO).app_class("tabular-nums")
+                })
                 .font_weight(if tone == "primary" {
                     FontWeight::MEDIUM
                 } else {
@@ -844,9 +943,17 @@ fn build_flat_rows_view<'a>(
             };
 
             row_v = row_v.child(if is_flex {
-                view().flex_1().min_w(px(0.0)).pr_2().child(cell_el)
+                view()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .when(!is_last, |v| v.pr_3())
+                    .child(cell_el)
             } else {
-                view().w(px(w)).flex_shrink_0().pr_2().child(cell_el)
+                view()
+                    .w(px(w))
+                    .flex_shrink_0()
+                    .when(!is_last, |v| v.pr_3())
+                    .child(cell_el)
             });
         }
         row_item = row_item.child(row_v);
@@ -874,6 +981,7 @@ fn build_flat_rows_view<'a>(
 
 #[derive(Clone)]
 struct FaultDrag {
+    op: Rc<str>,
     ids: Rc<Vec<String>>,
     heights: Rc<RefCell<Vec<f32>>>,
     main_heights: Rc<RefCell<Vec<f32>>>,
@@ -903,9 +1011,14 @@ fn fault_target_with_handles(
 }
 
 impl FaultDrag {
-    fn new(rows: &[Value]) -> Self {
+    fn new(rows: &[Value], op: &str) -> Self {
         Self {
-            ids: Rc::new(rows.iter().map(|r| r["id"].as_str().unwrap_or_default().to_owned()).collect()),
+            op: Rc::from(op),
+            ids: Rc::new(
+                rows.iter()
+                    .map(|r| r["id"].as_str().unwrap_or_default().to_owned())
+                    .collect(),
+            ),
             heights: Rc::new(RefCell::new(vec![42.; rows.len()])),
             main_heights: Rc::new(RefCell::new(vec![42.; rows.len()])),
             selection: signal(None),
@@ -913,8 +1026,14 @@ impl FaultDrag {
     }
 
     fn handle(&self, ctx: &StudioCtx, index: usize) -> AnyElement {
-        let handle = view().w(px(26.)).h(px(28.)).flex_shrink_0().justify_center();
-        if self.ids.len() < 2 { return handle.into_element(); }
+        let handle = view()
+            .w(px(26.))
+            .h(px(28.))
+            .flex_shrink_0()
+            .justify_center();
+        if self.ids.len() < 2 {
+            return handle.into_element();
+        }
         let selected = self.selection;
         let heights = self.heights.clone();
         let main_heights = self.main_heights.clone();
@@ -949,7 +1068,7 @@ impl FaultDrag {
                 if let Some(to) = target.filter(|&to| to != index) {
                     c.execute_action(&json!({
                         "action":"rpc","service":"rtcode","method":"project.mutate",
-                        "params":{"op":"move_fault","faultId":drop.ids[index],"targetId":drop.ids[to]}
+                        "params":{"op":drop.op.as_ref(),"faultId":drop.ids[index],"targetId":drop.ids[to]}
                     }), Value::Null, None);
                 }
             })
@@ -989,7 +1108,10 @@ mod tests {
         assert_eq!(fault_target_with_handles(&totals, &mains, 0, 30.), Some(1));
         assert_eq!(fault_target_with_handles(&totals, &mains, 0, 270.), Some(2));
         assert_eq!(fault_target_with_handles(&totals, &mains, 2, -30.), Some(1));
-        assert_eq!(fault_target_with_handles(&totals, &mains, 2, -270.), Some(0));
+        assert_eq!(
+            fault_target_with_handles(&totals, &mains, 2, -270.),
+            Some(0)
+        );
     }
 
     #[test]
@@ -1029,6 +1151,7 @@ mod tests {
                                 field: text("80").text_xs().into_element(),
                                 range: "[-50, 300]".into(),
                                 disabled: false,
+                                span_range: false,
                             }],
                             ParameterColumns::Indexed { compact: false },
                             "数值",
@@ -1041,9 +1164,9 @@ mod tests {
         let root = Root::new::<TestFaultRow>(TestFaultRowProps::default);
         core.mount_root(&root);
         let has_text = |items: &[MountItem], wanted: &str| {
-            items
-                .iter()
-                .any(|item| matches!(item, MountItem::Text { text, .. } if text.text.as_str() == wanted))
+            items.iter().any(
+                |item| matches!(item, MountItem::Text { text, .. } if text.text.as_str() == wanted),
+            )
         };
 
         let batch0 = core.commit().expect("initial mount");
@@ -1086,8 +1209,8 @@ mod tests {
     #[test]
     fn sdo_table_search_filters_faults_and_auto_expands_matching_details() {
         let rows = vec![
-            json!({"id": "fault-phase_loss", "codeHex": "0x4001", "displayName": "电机缺相", "reason": "缺相"}),
-            json!({"id": "fault-motor_overtemperature", "codeHex": "0x4002", "displayName": "电机过温", "reason": "温度过高"}),
+            json!({"id": "fault-phase_loss", "codeHex": "0x2320", "displayName": "电机缺相", "reason": "缺相"}),
+            json!({"id": "fault-motor_overtemperature", "codeHex": "0x4310", "displayName": "电机过温", "reason": "温度过高"}),
         ];
         let details = collect_detail_cards(&[
             json!({
@@ -1119,21 +1242,38 @@ mod tests {
             query: q.into(),
         };
 
-        let (matched, expanded, filtered) = filter_sdo_rows(&rows, Some(&details), &overlay("0xd310"));
+        let (matched, expanded, filtered) =
+            filter_sdo_rows(&rows, Some(&details), &overlay("0xd310"));
         assert!(filtered);
         assert_eq!(matched.len(), 1);
         assert_eq!(matched[0]["id"], "fault-motor_overtemperature");
         assert!(expanded.contains("fault-motor_overtemperature"));
 
-        let (matched, expanded, filtered) = filter_sdo_rows(&rows, Some(&details), &overlay("最少采样点数"));
+        let (matched, expanded, filtered) =
+            filter_sdo_rows(&rows, Some(&details), &overlay("最少采样点数"));
         assert!(filtered);
         assert_eq!(matched.len(), 1);
         assert_eq!(matched[0]["id"], "fault-phase_loss");
         assert!(expanded.contains("fault-phase_loss"));
 
-        let (matched, expanded, filtered) = filter_sdo_rows(&rows, Some(&details), &overlay("故障表"));
+        let (matched, expanded, filtered) =
+            filter_sdo_rows(&rows, Some(&details), &overlay("故障表"));
         assert!(!filtered);
         assert_eq!(matched.len(), 2);
         assert!(expanded.is_empty());
+    }
+
+    #[test]
+    fn column_control_width_preserves_gutter_and_respects_explicit_control_width() {
+        let plain = json!({ "key": "priority", "width": 116 });
+        assert_eq!(column_control_width(&plain, 116.0, false), 100.0);
+        assert_eq!(column_control_width(&plain, 116.0, true), 116.0);
+
+        let compact = json!({ "key": "priority", "width": 116, "controlWidth": 80 });
+        assert_eq!(column_control_width(&compact, 116.0, false), 80.0);
+
+        let oversized = json!({ "key": "priority", "width": 116, "controlWidth": 140 });
+        assert_eq!(column_control_width(&oversized, 116.0, false), 100.0);
+        assert_eq!(column_control_width(&oversized, 116.0, true), 116.0);
     }
 }

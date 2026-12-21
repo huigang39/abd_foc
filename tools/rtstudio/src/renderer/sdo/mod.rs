@@ -4,7 +4,7 @@ mod device;
 mod groups;
 pub(super) use device::parameter_row;
 use device::render_device_table;
-pub use device::render_backup_table;
+pub use device::{render_backup_table, render_sdo_snapshot_table};
 use groups::*;
 
 use crate::state::sdo::{is_live_entry, visible_sdo_entry};
@@ -43,7 +43,7 @@ pub(super) fn render_sdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
         .child(dynamic(move || {
             let current = source.get();
             let (title, read) = match current.as_str() {
-                "pending" => ("正在读取 SDO…", false),
+                "pending" => ("正在读取 SDO...", false),
                 "failed" => ("读取 SDO 失败", true),
                 "profile"
                     if !full.get()["sdoEntries"]
@@ -52,7 +52,7 @@ pub(super) fn render_sdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                 {
                     ("读取在线参数", true)
                 }
-                "offline" | "profile" | "firmware" => {
+                "offline" | "profile" | "firmware" | "coe" => {
                     return render_device_table(&panel, &spec, compact.get(), &current);
                 }
                 _ => ("当前连接不支持在线调参", false),

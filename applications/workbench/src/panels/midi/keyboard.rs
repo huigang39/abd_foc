@@ -13,7 +13,7 @@ use rtstudio_ui::{
 };
 use std::collections::{BTreeSet, HashMap};
 
-const SPAN_SEMITONES: u8 = 32; // C..G (2.5+ octaves = 19 white + 13 black keys)
+const SPAN_SEMITONES: u8 = 32;
 const MIN_OCTAVE: i32 = 2;
 const MAX_OCTAVE: i32 = 5;
 
@@ -30,10 +30,8 @@ pub(super) fn note_label(pitch: u8) -> String {
     format!("{n}{oct}")
 }
 
-/// Maps physical DOM `code` (immune to IME/CapsLock) or fallback `key` to semitone offset `0..=31`.
 pub(super) fn key_to_offset(code: &str, key: &str) -> Option<u8> {
     let by_code = match code {
-        // Lower octave row (C..E+1)
         "KeyZ" => Some(0),
         "KeyS" => Some(1),
         "KeyX" => Some(2),
@@ -51,7 +49,6 @@ pub(super) fn key_to_offset(code: &str, key: &str) -> Option<u8> {
         "Period" => Some(14),
         "Semicolon" => Some(15),
         "Slash" => Some(16),
-        // Upper octave row (C+1..G+2)
         "KeyQ" => Some(12),
         "Digit2" => Some(13),
         "KeyW" => Some(14),
@@ -205,14 +202,42 @@ fn paint_piano_keyboard(
     let white_w = w / whites.len() as f32;
     let black_h = h * 0.58;
 
-    let bg = if is_dark { [18, 21, 27] } else { [229, 232, 238] };
-    let wk_fill = if is_dark { [238, 241, 246] } else { [255, 255, 255] };
-    let wk_border = if is_dark { [56, 62, 74] } else { [198, 203, 212] };
-    let wk_press = if is_dark { [186, 232, 92] } else { [154, 210, 42] };
-    let wk_sust = if is_dark { [132, 186, 94] } else { [204, 235, 138] };
+    let bg = if is_dark {
+        [18, 21, 27]
+    } else {
+        [229, 232, 238]
+    };
+    let wk_fill = if is_dark {
+        [238, 241, 246]
+    } else {
+        [255, 255, 255]
+    };
+    let wk_border = if is_dark {
+        [56, 62, 74]
+    } else {
+        [198, 203, 212]
+    };
+    let wk_press = if is_dark {
+        [186, 232, 92]
+    } else {
+        [154, 210, 42]
+    };
+    let wk_sust = if is_dark {
+        [132, 186, 94]
+    } else {
+        [204, 235, 138]
+    };
     let bk_fill = if is_dark { [26, 30, 38] } else { [34, 38, 46] };
-    let bk_press = if is_dark { [162, 218, 56] } else { [124, 178, 20] };
-    let bk_sust = if is_dark { [96, 148, 62] } else { [112, 160, 58] };
+    let bk_press = if is_dark {
+        [162, 218, 56]
+    } else {
+        [124, 178, 20]
+    };
+    let bk_sust = if is_dark {
+        [96, 148, 62]
+    } else {
+        [112, 160, 58]
+    };
     let wk_txt = [82, 88, 100];
     let wk_cap = [42, 48, 60];
     let bk_cap = [214, 220, 230];
@@ -221,7 +246,6 @@ fn paint_piano_keyboard(
         .fill_style(rgb_c(bg[0], bg[1], bg[2]))
         .fill_rect(0.0, 0.0, w, h);
 
-    // White keys
     for (idx, &off) in whites.iter().enumerate() {
         let pitch = base_midi.saturating_add(off);
         let x = idx as f32 * white_w;
@@ -237,12 +261,18 @@ fn paint_piano_keyboard(
         p = p
             .fill_style(rgb_c(fill[0], fill[1], fill[2]))
             .begin_path()
-            .round_rect(rect_bounds(x + 0.8, 1.0, (white_w - 1.6).max(2.0), h - 2.0), px(3.0))
+            .round_rect(
+                rect_bounds(x + 0.8, 1.0, (white_w - 1.6).max(2.0), h - 2.0),
+                px(3.0),
+            )
             .fill()
             .stroke_style(rgb_c(wk_border[0], wk_border[1], wk_border[2]))
             .line_width(1.0)
             .begin_path()
-            .round_rect(rect_bounds(x + 0.8, 1.0, (white_w - 1.6).max(2.0), h - 2.0), px(3.0))
+            .round_rect(
+                rect_bounds(x + 0.8, 1.0, (white_w - 1.6).max(2.0), h - 2.0),
+                px(3.0),
+            )
             .stroke();
 
         let cap = keycap_for_offset(off);
@@ -266,7 +296,6 @@ fn paint_piano_keyboard(
         }
     }
 
-    // Black keys on top
     for (off, bx, bw) in black_key_layout(white_w) {
         let pitch = base_midi.saturating_add(off);
         let active = pressed.contains(&pitch);
@@ -341,7 +370,7 @@ pub(super) fn render(
     local: LocalMidi,
     live_pitches: Signal<BTreeSet<u8>>,
 ) -> AnyElement {
-    let octave = signal(4i32); // C4..G6 by default
+    let octave = signal(4i32);
     let sustain = signal(false);
     let focused = signal(true);
     let pressed = signal(BTreeSet::<u8>::new());
@@ -352,12 +381,10 @@ pub(super) fn render(
         live_pitches.set(active);
     });
     let kb_size = signal((640.0_f32, 92.0_f32));
-    // Track which pitch each physical key code triggered (so shifting octave mid-hold still releases cleanly).
     let code_map = Rc::new(std::cell::RefCell::new(HashMap::<String, u8>::new()));
     let mouse_pitch = Rc::new(std::cell::Cell::new(None::<u8>));
     let focus_ref = element_ref();
 
-    // Auto-focus keyboard surface right after mount so user can play immediately.
     {
         let fr = focus_ref;
         ctx.spawn_task(async move {
@@ -685,12 +712,12 @@ mod tests {
 
     #[test]
     fn daw_keyboard_mapping_covers_two_octaves_and_chords() {
-        assert_eq!(key_to_offset("KeyZ", "z"), Some(0)); // C4
-        assert_eq!(key_to_offset("KeyC", "c"), Some(4)); // E4
-        assert_eq!(key_to_offset("KeyB", "b"), Some(7)); // G4
-        assert_eq!(key_to_offset("KeyQ", "q"), Some(12)); // C5
-        assert_eq!(key_to_offset("Digit2", "2"), Some(13)); // C#5
-        assert_eq!(key_to_offset("BracketRight", "]"), Some(31)); // G6
+        assert_eq!(key_to_offset("KeyZ", "z"), Some(0));
+        assert_eq!(key_to_offset("KeyC", "c"), Some(4));
+        assert_eq!(key_to_offset("KeyB", "b"), Some(7));
+        assert_eq!(key_to_offset("KeyQ", "q"), Some(12));
+        assert_eq!(key_to_offset("Digit2", "2"), Some(13));
+        assert_eq!(key_to_offset("BracketRight", "]"), Some(31));
         assert_eq!(note_label(60), "C4");
         assert_eq!(note_label(69), "A4");
     }

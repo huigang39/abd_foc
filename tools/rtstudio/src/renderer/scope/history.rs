@@ -7,9 +7,25 @@ pub(crate) struct HistoryPlot {
     cursors: [Option<f64>; 2],
 }
 
-fn definition(live: &ScopeSampleBuffer, id: &str) -> Value {
-    if id == "fault_bits" {
-        return json!({"id":id,"label":"故障字","unit":"","color":"#ED4040"});
+fn definition(live: &ScopeSampleBuffer, id: &str, custom_label: Option<&str>) -> Value {
+    if let Some(word) = rt_shared::drive_error::FAULT_WORD_SIGNAL_IDS
+        .iter()
+        .position(|&s| s == id)
+    {
+        let title = rt_shared::drive_error::FAULT_WORD_TITLES[word];
+        return json!({"id":id,"label":format!("故障字 · {title}"),"unit":"","color":"#ED4040"});
+    }
+    if let Some(raw) = custom_label.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(pos) = raw.rfind('(')
+            && raw.ends_with(')')
+        {
+            let label = raw[..pos].trim();
+            let unit = raw[pos + 1..raw.len() - 1].trim();
+            if !label.is_empty() {
+                return json!({"id": id, "label": label, "unit": unit});
+            }
+        }
+        return json!({"id": id, "label": raw, "unit": ""});
     }
     if let Some(def) = live
         .channels
@@ -24,6 +40,11 @@ fn definition(live: &ScopeSampleBuffer, id: &str) -> Value {
         "bus_voltage_v" => ("母线电压", "V"),
         "iq_a" => ("q 轴电流", "A"),
         "id_a" => ("d 轴电流", "A"),
+        "iq_ref_a" => ("q 轴目标电流", "A"),
+        "id_ref_a" => ("d 轴目标电流", "A"),
+        "electrical_angle_rad" => ("电角度", "rad"),
+        "motor_position_rad" => ("电机轴位置", "rad"),
+        "motor_speed_rad_s" => ("电机轴速度", "rad/s"),
         "warning_bits" => ("警告字", ""),
         "output_position_rad" => ("输出轴位置", "rad"),
         "output_speed_rad_s" => ("输出轴速度", "rad/s"),
@@ -45,7 +66,7 @@ impl HistoryPlot {
             || rows_ref.len() > 200_000
             || data["samples"].as_u64() != Some(rows_ref.len() as u64)
         {
-            return Err("绘图需要 2 至 200000 个连续原始采样点，建议调整时间范围".into());
+            return Err("绘图需要 2 至 200000 个连续原始采样点, 建议调整时间范围".into());
         }
         let channels: Vec<_> = data["columns"]
             .as_array()
@@ -59,7 +80,7 @@ impl HistoryPlot {
         }
         let defs = channels
             .iter()
-            .map(|id| definition(live, id))
+            .map(|id| definition(live, id, data["channelLabels"][*id].as_str()))
             .collect::<Vec<_>>();
         let count = rows_ref.len();
         let origin = rows_ref[0][0].as_f64().ok_or("缺少采样时间")?;

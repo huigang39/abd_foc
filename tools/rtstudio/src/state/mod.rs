@@ -1,6 +1,5 @@
 mod actions;
 mod components;
-pub mod workflow;
 mod device;
 mod jobs;
 mod layout;
@@ -12,19 +11,22 @@ mod samples;
 mod scope;
 pub mod sdo;
 mod telemetry;
+pub mod workflow;
 
 mod position;
-pub(crate) use position::PositionView;
 pub use jobs::JobProgress;
 pub use layout::*;
 pub use notifications::*;
 pub use parameters::live_parameter;
+pub(crate) use playback::{SCOPE_CLEAR_SHORTCUT_LABEL, collect_visible_scope_panels};
+pub(crate) use position::PositionView;
 pub use samples::*;
 pub(crate) use scope::*;
 pub use sdo::live_switch;
 pub(crate) use telemetry::path_needs_fast_link;
 pub use telemetry::with_tracked_data;
 
+pub use crate::cli_client::{AppearanceMode, StudioPreferences};
 use crate::{
     cli_client::{SharedOrchestrator, StartupProgress, StartupStage, ToolPathsConfig},
     data_bind::DataContext,
@@ -67,12 +69,16 @@ pub struct StudioCtx {
     pub workbench: Signal<Rc<Value>>,
     pub design: Signal<Rc<crate::theme::live::Style>>,
     pub preview_design: Signal<Option<Rc<crate::theme::live::Style>>>,
-    pub(crate) page_columns: Rc<std::cell::Cell<(f32,f32)>>,
+    pub viewport_width: Signal<f32>,
+    pub nav_collapsed: Signal<std::collections::BTreeSet<String>>,
+    pub(crate) page_columns: Rc<std::cell::Cell<(f32, f32)>>,
     pub workbench_path: Signal<Option<PathBuf>>,
     pub active_workspace: Signal<String>,
     pub active_pages: Signal<BTreeMap<String, String>>,
     pub ui_state: Signal<Value>,
-    pub appearance_pref: Signal<Appearance>,
+    pub appearance_pref: Signal<AppearanceMode>,
+    pub developer_mode: Signal<bool>,
+    pub show_developer_prompt: Signal<bool>,
 
     pub code_state: Signal<Rc<Value>>,
     pub(crate) rebuild_pending: Signal<bool>,
@@ -97,6 +103,7 @@ pub struct StudioCtx {
     pub(crate) scope_groups: Rc<RefCell<BTreeMap<String, (Vec<u32>, bool)>>>,
     pub(crate) scope_selections: Rc<RefCell<BTreeMap<String, ScopeSelection>>>,
     pub active_scope_channels: Signal<Vec<String>>,
+    pub scope_channels_rev: Signal<u64>,
     pub media_panel: Signal<String>,
 
     pub active_job: Signal<Option<String>>,
@@ -117,6 +124,7 @@ pub struct StudioCtx {
     pub show_exit_modal: Signal<bool>,
     pub show_tools_modal: Signal<bool>,
     pub show_components: Signal<bool>,
+    pub show_updates: Signal<bool>,
     pub(crate) component_jobs: Signal<components::ComponentJobs>,
     pub(crate) guide: crate::shell::guide::Guide,
 
@@ -135,9 +143,21 @@ pub struct StudioCtx {
     pub toast_stack_state: ToastStackState,
     pub next_toast_id: Rc<RefCell<u64>>,
     pub unread_count: Signal<u32>,
+    pub screen_recording: Signal<crate::shell::capture::ScreenRecordingPhase>,
+    pub(crate) active_recording: Rc<RefCell<Option<crate::shell::capture::ActiveRecording>>>,
+    pub(crate) pending_captures: Signal<BTreeMap<u64, crate::shell::capture::PendingCapture>>,
+    pub(crate) next_capture_id: Rc<RefCell<u64>>,
 }
 
 impl StudioCtx {
+    pub fn responsive(&self) -> crate::theme::live::ResponsiveMetrics {
+        let style = self
+            .preview_design
+            .get()
+            .unwrap_or_else(|| self.design.get());
+        style.layout.responsive(self.viewport_width.get())
+    }
+
     pub(crate) fn is_booting(&self) -> bool {
         self.startup.get_untracked() != StartupStage::Ready
     }
@@ -157,8 +177,86 @@ impl StudioCtx {
         self.show_exit_modal.get_untracked()
             || self.show_tools_modal.get_untracked()
             || self.show_components.get_untracked()
+            || self.show_updates.get_untracked()
+            || self.show_developer_prompt.get_untracked()
             || self.notification_detail.get_untracked().is_some()
             || self.connection_prompt.get_untracked().is_some()
+    }
+
+    pub fn save_preferences(&self) {
+        StudioPreferences {
+            developer_mode: self.developer_mode.get_untracked(),
+            appearance: self.appearance_pref.get_untracked(),
+        }
+        .save();
+    }
+
+    pub fn set_appearance_mode(&self, mode: AppearanceMode) {
+        self.appearance_pref.set(mode);
+        set_color_scheme(mode.resolve_now());
+        self.save_preferences();
+    }
+
+    pub fn workspace_allowed(&self, ws_id: &str) -> bool {
+        if self.developer_mode.get_untracked() {
+            return true;
+        }
+        self.workbench.get_untracked()["workspaces"]
+            .as_array()
+            .and_then(|arr| arr.iter().find(|w| w["id"].as_str() == Some(ws_id)))
+            .is_none_or(|w| w["developerOnly"] != true)
+    }
+
+    pub fn first_allowed_workspace(&self) -> String {
+        let dev = self.developer_mode.get_untracked();
+        self.workbench.get_untracked()["workspaces"]
+            .as_array()
+            .and_then(|arr| {
+                arr.iter()
+                    .find(|w| dev || w["developerOnly"] != true)
+                    .or_else(|| arr.first())
+            })
+            .and_then(|w| w["id"].as_str())
+            .unwrap_or("operate")
+            .to_owned()
+    }
+
+    pub fn set_developer_mode(&self, enabled: bool) {
+        self.show_developer_prompt.set(false);
+        self.developer_mode.set(enabled);
+        self.save_preferences();
+        if !enabled {
+            self.show_components.set(false);
+            let active = self.active_workspace.get_untracked();
+            if !self.workspace_allowed(&active) {
+                self.active_workspace.set(self.first_allowed_workspace());
+            }
+        }
+    }
+
+    pub fn request_developer_mode(&self, enable: bool) {
+        if enable == self.developer_mode.get_untracked() {
+            return;
+        }
+        if enable {
+            if crate::extension::current().developer_prompt.is_some() {
+                self.show_developer_prompt.set(true);
+            } else {
+                self.set_developer_mode(true);
+            }
+        } else {
+            if crate::extension::current()
+                .before_exit_developer
+                .is_some_and(|guard| !guard(self))
+            {
+                return;
+            }
+            self.set_developer_mode(false);
+        }
+    }
+
+    pub fn toggle_developer_mode(&self) {
+        self.request_developer_mode(!self.developer_mode.get_untracked());
     }
 
     pub fn has_unsaved_changes(&self) -> bool {
@@ -191,13 +289,16 @@ impl StudioCtx {
     }
 
     pub fn shutdown_and_quit(&self) {
+        if crate::shell::capture::stop_recording_before_quit(self) {
+            return;
+        }
         if let Some(path) = self.code_state.get_untracked()["projectPath"].as_str()
             && let Err(error) = crate::workbench::remember_project(
                 &ToolPathsConfig::last_project_file(),
                 Path::new(path),
             )
         {
-            eprintln!("未能记录上次工程，{error}");
+            eprintln!("未能记录上次工程, {error}");
         }
         self.orch.shutdown();
         let info = std::env::temp_dir().join("rtstudio/rtstudio-ui.json");
@@ -213,6 +314,33 @@ impl StudioCtx {
 
 impl StudioCtx {
     pub fn paint_counter(&self, name: &'static str) -> Rc<std::cell::Cell<u64>> {
-        self.panel_paints.borrow_mut().entry(name).or_default().clone()
+        self.panel_paints
+            .borrow_mut()
+            .entry(name)
+            .or_default()
+            .clone()
+    }
+
+    pub fn focus_floating_panel(&self, panel_id: &str) -> bool {
+        if let Some(win) = self.floating_panels.get_untracked().get(panel_id) {
+            win.focus();
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn is_panel_floating(&self, panel_id: &str) -> bool {
+        self.floating_panels
+            .with(|open| open.contains_key(panel_id))
+    }
+
+    pub fn tracked_floating_panel_ids(&self) -> Vec<String> {
+        self.floating_panels
+            .with(|open| open.keys().cloned().collect())
+    }
+
+    pub fn pdo_drag_indicator(&self) -> AnyElement {
+        self.pdo_drag.indicator()
     }
 }

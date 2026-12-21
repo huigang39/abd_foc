@@ -1,5 +1,7 @@
 use super::*;
-use actuator_model::status::{ChannelStatistics, InterruptTiming, SubsystemAlert};
+use actuator_model::status::{
+    ChannelStatistics, CpuLoadDiagnostics, InterruptTiming, SubsystemAlert,
+};
 
 #[test]
 fn builds_cards_from_profile_and_effective_status() {
@@ -24,7 +26,7 @@ fn builds_cards_from_profile_and_effective_status() {
         ]
     });
     let sample = DiagnosticFrame {
-        faults: 1 << 22,
+        faults: [1 << 22, 0, 0, 0, 0],
         channels: vec![
             ChannelStatistics {
                 model: 1,
@@ -56,7 +58,7 @@ fn builds_cards_from_profile_and_effective_status() {
         alert: Some(SubsystemAlert { stage: 1, code: 9 }),
         ..Default::default()
     };
-    let mut data = json!({"connected":true, "statusSummary":{"state":"fault","faultBits":sample.faults}, "diagnostics":{"sample":sample, "stale":false}});
+    let mut data = json!({"connected":true, "statusSummary":{"state":"fault","faultBits":sample.faults[0],"faultWords":sample.faults}, "diagnostics":{"sample":sample, "stale":false}});
     decorate(&mut data);
     let payload = build(&data, &profile);
     assert_eq!(payload["buttonTone"], "danger");
@@ -89,4 +91,72 @@ fn builds_cards_from_profile_and_effective_status() {
     assert_eq!(disconnected["cards"][0]["metrics"][0]["value"], "-");
     assert_eq!(disconnected["cards"][2]["badgeLabel"], "未连接");
     assert_eq!(disconnected["alert"], "");
+}
+
+#[test]
+fn timing_card_computes_single_and_dual_core_cpu_load_metrics() {
+    let single_profile = json!({
+        "timing": { "title": "FOC", "frequencyHz": 20000, "budgetUs": 40.0, "sameCore": true }
+    });
+    let timing = InterruptTiming {
+        latest_us: 15.0,
+        window_max_us: 20.0,
+        maximum_us: 22.0,
+        average_ns: 15_000,
+        period_us: 50,
+        budget_us: 40.0,
+        samples: 20_000,
+        overruns: 0,
+    };
+    let legacy_sample = DiagnosticFrame {
+        timing: Some(timing.clone()),
+        ..Default::default()
+    };
+    let legacy_data = json!({
+        "connected": true,
+        "statusSummary": { "state": "ready", "faultBits": 0, "shortLabel": "就绪", "tone": "success" },
+        "diagnostics": { "sample": legacy_sample, "stale": false }
+    });
+    let legacy_card = &build(&legacy_data, &single_profile)["cards"][0];
+    assert_eq!(legacy_card["metrics"][6]["label"], "中断平均负载");
+    assert_eq!(legacy_card["metrics"][6]["value"], "30.0%");
+    assert_eq!(legacy_card["metrics"][7]["label"], "中断峰值负载");
+    assert_eq!(legacy_card["metrics"][7]["value"], "40.0%");
+    assert_eq!(legacy_card["metrics"][8]["label"], "总 CPU 负载");
+    assert_eq!(legacy_card["metrics"][8]["value"], "-");
+
+    let cpu = CpuLoadDiagnostics {
+        background_busy_bp: 5000,
+        background_peak_us: 42,
+        background_skipped: 3,
+        communication_skipped: 1,
+        communication_hz: 10_000,
+    };
+    let full_sample = DiagnosticFrame {
+        timing: Some(timing),
+        cpu: Some(cpu),
+        ..Default::default()
+    };
+    let full_data = json!({
+        "connected": true,
+        "statusSummary": { "state": "ready", "faultBits": 0, "shortLabel": "就绪", "tone": "success" },
+        "diagnostics": { "sample": full_sample, "stale": false }
+    });
+    let single_card = &build(&full_data, &single_profile)["cards"][0];
+    assert_eq!(single_card["meta"], "20000 Hz · 通信 10000 Hz");
+    assert_eq!(single_card["metrics"][8]["label"], "总 CPU 负载");
+    assert_eq!(single_card["metrics"][8]["value"], "65.0%");
+    assert_eq!(single_card["metrics"][9]["label"], "后台任务负载");
+    assert_eq!(single_card["metrics"][9]["value"], "35.0%");
+    assert_eq!(single_card["metrics"][10]["value"], "42 μs");
+    assert_eq!(single_card["metrics"][11]["value"], "3");
+    assert_eq!(single_card["metrics"][11]["problem"], true);
+
+    let dual_profile = json!({
+        "timing": { "title": "FOC", "frequencyHz": 20000, "budgetUs": 40.0, "sameCore": false }
+    });
+    let dual_card = &build(&full_data, &dual_profile)["cards"][0];
+    assert_eq!(dual_card["metrics"][8]["label"], "应用核负载");
+    assert_eq!(dual_card["metrics"][8]["value"], "50.0%");
+    assert_eq!(dual_card["metrics"][9]["value"], "50.0%");
 }

@@ -9,7 +9,7 @@ pub(crate) const V3_BASELINE_FAULT_KINDS: &[&str] = &[
     "adc",
     "motor_overtemperature",
     "inverter_overtemperature",
-    "foc_interrupt_timeout",
+    "timing",
     "encoder_timeout",
     "encoder_checksum",
     "gate_driver",
@@ -52,15 +52,24 @@ pub(crate) fn instantiate_catalog_fault(
         uniq_id = format!("{base_id}-{n}");
         n += 1;
     }
-    let next_code = (0x4001u64..)
-        .find(|c| {
-            !reserved_codes.contains(c)
-                && !crate::deployment::fault_codes::reserved(project, *c)
-                && !existing.iter().any(|f| f["code"].as_u64() == Some(*c))
+    let next_code = crate::deployment::fault_codes::default_code(kind)
+        .map(u64::from)
+        .filter(|c| {
+            !reserved_codes.contains(c) && !existing.iter().any(|f| f["code"].as_u64() == Some(*c))
         })
-        .unwrap_or(0x4001);
+        .unwrap_or_else(|| {
+            (0x2001u64..)
+                .find(|c| {
+                    !reserved_codes.contains(c)
+                        && !existing.iter().any(|f| f["code"].as_u64() == Some(*c))
+                })
+                .unwrap_or(0x2001)
+        });
     let title = crate::deployment::calibration_faults::title(
-        kind, crate::configuration::label(&preset["title"])).to_owned();
+        kind,
+        crate::configuration::label(&preset["title"]),
+    )
+    .to_owned();
     let mut uniq_name = title.clone();
     let mut nm_idx = 2u32;
     while existing
@@ -71,10 +80,12 @@ pub(crate) fn instantiate_catalog_fault(
         nm_idx += 1;
     }
     tpl["id"] = json!(uniq_id);
-    tpl["code"] = json!(crate::deployment::fault_codes::saved(project, kind)
-        .unwrap_or_else(|| reason.map_or(next_code, |r| u64::from(r.code))));
+    tpl["code"] = json!(reason.map_or(next_code, |r| u64::from(r.code)));
     tpl["name"] = json!(uniq_name);
-    tpl["description"] = json!(reason.map_or_else(|| crate::firmware_policy::fault_description(kind), |r| r.message));
+    tpl["description"] = json!(reason.map_or_else(
+        || crate::firmware_policy::fault_description(kind),
+        |r| r.message
+    ));
 
     let drv = crate::model::active_equipment(project, "drivers");
     let act = crate::model::active_equipment(project, "actuators");

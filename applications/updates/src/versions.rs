@@ -8,11 +8,13 @@ pub(super) fn parse_tag(tag: &str) -> Option<Version> {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
 struct Asset {
     name: String,
     state: String,
 }
 #[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
 struct Listing {
     tag_name: String,
     draft: bool,
@@ -22,11 +24,17 @@ struct Listing {
 impl Listing {
     fn version(&self) -> Option<Version> {
         let v = parse_tag(&self.tag_name)?;
-        let has = |name: &str| self.assets.iter().any(|a| a.name == name && a.state == "uploaded");
-        (!self.draft && self.tag_name.starts_with('v') && self.prerelease == !v.pre.is_empty()
+        let has = |name: &str| {
+            self.assets
+                .iter()
+                .any(|a| a.name == name && a.state == "uploaded")
+        };
+        (!self.draft
+            && self.tag_name.starts_with('v')
+            && self.prerelease == !v.pre.is_empty()
             && has(FEED)
             && has(&package::archive_name(&v)))
-            .then_some(v)
+        .then_some(v)
     }
 }
 
@@ -48,20 +56,27 @@ impl Store {
 
     pub fn online_versions(&self) -> Result<BTreeSet<Version>> {
         let tmp = tempfile::tempdir().map_err(err)?;
-        self.list_releases(&tmp.path().join("releases.json")).or_else(|_| {
-            let (_, stable) = self.stable_manifest(tmp.path())?;
-            Ok(BTreeSet::from([stable.version]))
-        })
+        self.list_releases(&tmp.path().join("releases.json"))
+            .or_else(|_| {
+                let (_, stable) = self.stable_manifest(tmp.path())?;
+                Ok(BTreeSet::from([stable.version]))
+            })
     }
 
     fn list_releases(&self, file: &Path) -> Result<BTreeSet<Version>> {
         let mut versions = BTreeSet::new();
         for page in 1..=32 {
-            let url = format!("https://api.github.com/repos/{}/releases?per_page=30&page={page}", self.repository());
+            let url = format!(
+                "https://api.github.com/repos/{}/releases?per_page=30&page={page}",
+                self.repository()
+            );
             download(&url, file, MAX_FEED)?;
-            let list: Vec<Listing> = serde_json::from_slice(&limited(file, MAX_FEED)?).map_err(err)?;
+            let list: Vec<Listing> =
+                serde_json::from_slice(&limited(file, MAX_FEED)?).map_err(err)?;
             versions.extend(list.iter().filter_map(Listing::version));
-            if list.len() < 30 { break; }
+            if list.len() < 30 {
+                break;
+            }
         }
         if versions.is_empty() {
             return Err("未找到兼容的 Windows 版本".into());
@@ -76,10 +91,15 @@ mod tests {
     #[test]
     fn only_complete_matching_public_releases_are_selectable() {
         let mut listing = Listing {
-            tag_name: "v0.2.1-rc.1".into(), draft: false, prerelease: true,
-            assets: [FEED,"ABD-FOC-0.2.1-rc.1-windows-x64.zip"].map(|name| Asset {
-                name:name.into(), state:"uploaded".into()
-            }).into(),
+            tag_name: "v0.2.1-rc.1".into(),
+            draft: false,
+            prerelease: true,
+            assets: [FEED, "ABD-FOC-0.2.1-rc.1-windows-x64.zip"]
+                .map(|name| Asset {
+                    name: name.into(),
+                    state: "uploaded".into(),
+                })
+                .into(),
         };
         assert_eq!(listing.version(), parse_tag("0.2.1-rc.1"));
         listing.draft = true;

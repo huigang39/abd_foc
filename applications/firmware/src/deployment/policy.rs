@@ -2,49 +2,53 @@ pub mod firmware_policy {
     use serde_json::{Value, json};
 
     pub const FAULTS: &[(u32, &str, &str)] = &[
-        (1073741824, "sensorless", rt_shared::drive_error::SENSORLESS_CONTROL_TITLE),
-        (1, "adc", rt_shared::drive_error::PHASE_SAMPLING_TITLE),
-        (2, "phase_current", "相电流过流"),
-        (536870912, "foc_interrupt_timeout", "FOC 中断超时"),
-        (4, "bus_voltage", "母线欠压/过压"),
-        (8, "bus_undervoltage", "母线欠压"),
-        (268435456, "bus_overvoltage", "母线过压"),
-        (4096, "encoder_timeout", "编码器通信超时"),
-        (8192, "encoder_checksum", "编码器数据校验失败"),
-        (2097152, "gw_overspeed", "电机超速"),
-        (4194304, "gw_airgap", "电机轴气隙异常"),
-        (8388608, "gw_overtemperature", "编码器过温"),
-        (16777216, "overspeed", "超速保护"),
-        (2147483648, "control_oscillation", "振荡保护"),
-        (33554432, "torque_zero", "力矩传感器标零失败"),
-        (67108864, "torque_timeout", "力矩传感器通信超时"),
-        (134217728, "torque_checksum", "力矩传感器数据校验失败"),
-        (16, "command", "控制指令超时或无效"),
-        (32, "numeric", "控制数值异常"),
-        (64, "timing", "控制周期异常"),
-        (128, "calibration", "校准检查未通过（设备未返回具体原因）"),
-        (256, "gate_driver", "栅极驱动故障"),
-        (512, "phase_current_offset", rt_shared::drive_error::PHASE_OFFSET_TITLE),
-        (1024, "phase_loss", "电机缺相"),
-        (2048, "encoder_electrical_offset", "电角度零位未校准"),
-        (16384, "calibration_travel", "校准转动反馈无效"),
-        (32768, "calibration_direction", "校准编码器方向不一致"),
-        (65536, "calibration_angle", "校准电角度偏差超限"),
-        (131072, "calibration_output", "校准输出轴运动不匹配"),
-        (262144, "calibration_coherence", "校准测量结果过于分散"),
+        (1 << 0, "phase_loss", "电机缺相"),
         (
             crate::temperature::MOTOR_FAULT,
             "motor_overtemperature",
             "电机过温",
         ),
+        (1 << 2, "encoder_electrical_offset", "电角度零位未校准"),
+        (1 << 3, "encoder_timeout", "编码器通信超时"),
+        (1 << 4, "encoder_checksum", "编码器数据校验失败"),
+        (1 << 5, "torque_timeout", "力矩传感器通信超时"),
+        (1 << 6, "torque_checksum", "力矩传感器数据校验失败"),
+        (1 << 7, "gw_overspeed", "电机超速"),
+        (1 << 8, "gw_airgap", "电机轴气隙异常"),
+        (1 << 9, "gw_overtemperature", "编码器过温"),
+        (
+            1 << 10,
+            "phase_current_offset",
+            rt_shared::drive_error::PHASE_OFFSET_TITLE,
+        ),
+        (1 << 11, "phase_current", "相电流过流"),
+        (1 << 12, "bus_overvoltage", "母线过压"),
+        (1 << 13, "bus_undervoltage", "母线欠压"),
         (
             crate::temperature::INVERTER_FAULT,
             "inverter_overtemperature",
             "驱动板过温",
         ),
+        (1 << 15, "adc", rt_shared::drive_error::PHASE_SAMPLING_TITLE),
+        (1 << 16, "gate_driver", "栅极驱动故障"),
+        (1 << 17, "numeric", "控制数值异常"),
+        (1 << 18, "timing", "控制周期异常"),
+        (1 << 19, "command", "控制指令超时或无效"),
+        (1 << 20, "overspeed", "超速保护"),
+        (1 << 21, "control_oscillation", "振荡保护"),
     ];
+    pub const SENSORLESS_INTERNAL_MASK: u32 = 1 << 22;
 
-    pub const FAULT_CATEGORIES: [&str; 4] = ["执行器", "驱动板", "软件", "校准"];
+    pub const FAULT_CATEGORIES: [&str; 8] = [
+        "电流",
+        "电压",
+        "温度",
+        "硬件",
+        "软件",
+        "传感器",
+        "监控",
+        "校准",
+    ];
     pub const CALIBRATION_FAULTS: &[(u8, &str)] = &[
         (1, "calibration_travel"),
         (2, "calibration_direction"),
@@ -55,15 +59,25 @@ pub mod firmware_policy {
 
     pub fn fault_category(kind: &str) -> &'static str {
         match kind {
-            "phase_loss" | "motor_overtemperature" | "encoder_timeout" | "encoder_checksum"
-            | "torque_timeout" | "torque_checksum"
-            | "gw_overspeed" | "gw_airgap" | "gw_overtemperature" => "执行器",
-            "phase_current" | "phase_current_offset" | "adc" | "bus_voltage"
-            | "bus_undervoltage" | "bus_overvoltage" | "gate_driver" | "hardware"
-            | "predriver" | "inverter_overtemperature" => "驱动板",
-            "encoder_electrical_offset" | "torque_zero" => "校准",
+            "phase_current_offset" | "phase_current" | "phase_loss" => "电流",
+            "bus_overvoltage" | "bus_undervoltage" => "电压",
+            "inverter_overtemperature" | "motor_overtemperature" => "温度",
+            "adc" | "gate_driver" | "hardware" | "predriver" => "硬件",
+            "numeric" | "timing" => "软件",
+            "encoder_electrical_offset"
+            | "encoder_timeout"
+            | "encoder_checksum"
+            | "torque_timeout"
+            | "torque_checksum"
+            | "gw_overspeed"
+            | "gw_airgap"
+            | "gw_overtemperature" => "传感器",
+            "command" | "overspeed" | "control_oscillation" => "监控",
             id if crate::deployment::calibration_faults::reason(id)
-                .is_some_and(|r| r.project == rt_shared::drive_error::SOFTWARE) => "软件",
+                .is_some_and(|r| r.project == rt_shared::drive_error::SOFTWARE) =>
+            {
+                "软件"
+            }
             id if id.starts_with("calibration") => "校准",
             _ => "软件",
         }
@@ -71,90 +85,80 @@ pub mod firmware_policy {
 
     pub fn fault_description(kind: &str) -> &'static str {
         match kind {
-            "sensorless" => rt_shared::drive_error::SENSORLESS_CONTROL_TITLE,
-            "gate_driver" => "栅极驱动器上报故障，或寄存器通信、配置校验失败。功率输出已关闭",
+            "gate_driver" => "栅极驱动器上报故障, 或寄存器通信, 配置校验失败. 功率输出已关闭",
             "torque_timeout" => {
-                "启动等待结束后，力矩传感器未在规定时限内提供有效数据。请检查供电、接线和通信；恢复后手动清除"
+                "启动等待结束后, 力矩传感器未在规定时限内提供有效数据. 请检查供电, 接线和通信; 恢复后手动清除"
             }
             "torque_checksum" => {
-                "力矩传感器数据帧的 CRC、异或校验或帧尾检查失败。请检查通信干扰与接线；收到正常数据后手动清除"
-            }
-            "torque_zero" => {
-                "力矩传感器标零期间执行器发生运动、采样超时或数据不稳定。原零位保持不变，请卸载并保持静止后重试"
+                "力矩传感器数据帧的 CRC, 异或校验或帧尾检查失败. 请检查通信干扰与接线; 收到正常数据后手动清除"
             }
             "gw_overspeed" => {
-                "弓望编码器上报电机超速（状态帧 0x3B bit0）。请检查转速限制与反馈，异常消除后手动清除"
+                "弓望编码器上报电机超速 (状态帧 0x3B bit0). 请检查转速限制与反馈, 异常消除后手动清除"
             }
             "gw_airgap" => {
-                "弓望编码器上报电机轴安装气隙过近或过远（状态帧 0x3B bit2）。请检查编码器安装间隙，异常消除后手动清除"
+                "弓望编码器上报电机轴安装气隙过近或过远 (状态帧 0x3B bit2). 请检查编码器安装间隙, 异常消除后手动清除"
             }
             "gw_overtemperature" => {
-                "弓望编码器温度超过 125 °C（状态帧 0x3B bit4）。请检查散热，异常消除后手动清除"
+                "弓望编码器温度超过 125 °C (状态帧 0x3B bit4). 请检查散热, 异常消除后手动清除"
             }
             "motor_overtemperature" => {
-                "电机有效温度达到预警温度时提示，达到过温阈值时执行配置的故障动作。降至恢复温度后才允许解除；无效温度也会触发故障"
+                "电机有效温度达到预警温度时提示, 达到过温阈值时执行配置的故障动作. 降至恢复温度后才允许解除; 无效温度也会触发故障"
             }
             "inverter_overtemperature" => {
-                "驱动板有效温度达到预警温度时提示，达到过温阈值时执行配置的故障动作。降至恢复温度后才允许解除；无效温度也会触发故障"
+                "驱动板有效温度达到预警温度时提示, 达到过温阈值时执行配置的故障动作. 降至恢复温度后才允许解除; 无效温度也会触发故障"
             }
             "adc" => {
-                "电流 ADC 转换未完成、发生溢出，或采样值无效、达到配置的量程边界。请检查采样通道、采样时序和电流检测电路"
+                "电流 ADC 转换未完成, 发生溢出, 或采样值无效, 达到配置的量程边界. 请检查采样通道, 采样时序和电流检测电路"
             }
             "phase_current" => {
-                "任一相采样电流的绝对值超过有效电流上限。上限取电机、驱动板和电流采样可测范围中的最小值"
-            }
-            "bus_voltage" => {
-                "母线采样电压低于驱动板电压下限或高于上限；采样值无效或不大于 0 也会触发。当前欠压与过压共用此故障位"
+                "任一相采样电流的绝对值超过有效电流上限. 上限取电机, 驱动板和电流采样可测范围中的最小值"
             }
             "bus_undervoltage" => "母线电压低于欠压阈值",
             "bus_overvoltage" => "母线电压高于过压阈值",
             "phase_current_offset" => {
-                "上电自动测量电流零偏时，任一相 ADC 平均值偏离半量程的幅度超过零偏容差。请检查零电流状态、传感器偏置和采样电路"
+                "上电自动测量电流零偏时, 任一相 ADC 平均值偏离半量程的幅度超过零偏容差. 请检查零电流状态, 传感器偏置和采样电路"
             }
             "phase_loss" => {
-                "输出使能且电机转动时，某相电流能量持续明显低于其余两相，达到配置的检测时间后报错。检测需要完整电角周期和足够电流，不能用于判断静止堵转"
+                "输出使能且电机转动时, 某相电流能量持续明显低于其余两相, 达到配置的检测时间后报错. 检测需要完整电角周期和足够电流, 不能用于判断静止堵转"
             }
             "encoder_timeout" => {
-                "控制或校准所需的编码器未在规定时间内返回有效反馈，或反馈数据超过有效期。请检查编码器供电、接线及通信"
+                "控制或校准所需的编码器未在规定时间内返回有效反馈, 或反馈数据超过有效期. 请检查编码器供电, 接线及通信"
             }
             "encoder_checksum" => {
-                "控制或校准所需的编码器数据帧校验失败、状态字段不符或角度数值无效。请检查通信干扰、帧格式与编码器状态"
+                "控制或校准所需的编码器数据帧校验失败, 状态字段不符或角度数值无效. 请检查通信干扰, 帧格式与编码器状态"
             }
             "encoder_electrical_offset" => {
-                "使用编码器电角度反馈时，尚未完成有效的电角度零位校准，或校准偏置、方向数据无效。请完成校准或恢复同设备的有效校准备份"
+                "使用编码器电角度反馈时, 尚未完成有效的\"电角度零位校准\", 或校准偏置, 方向数据无效. 请完成校准或恢复同设备的有效校准备份"
             }
             "command" => {
-                "使能或校准期间控制指令超过配置的有效期，或请求了无效的控制模式、互相冲突的使能与校准操作。请检查指令更新周期及请求状态"
+                "使能或校准期间控制指令超过配置的有效期, 或请求了无效的控制模式, 互相冲突的使能与校准操作. 请检查指令更新周期及请求状态"
             }
             "numeric" => {
-                "指令、采样换算、电流环、速度环或调制运算出现无效数值（NaN、无穷大），或 PWM 占空比超出允许范围。请检查参数、输入数据和计算结果"
+                "指令, 采样换算, 电流环, 速度环或调制运算出现无效数值 (NaN, 无穷大), 或 PWM 占空比超出允许范围. 请检查参数, 输入数据和计算结果"
             }
             "timing" => {
-                "执行预算限制一次控制中断的处理耗时；最大间隔限制相邻两次控制中断的间隔。100% 为一个 PWM 触发的采样中断周期，不乘电流环分频"
-            }
-            "foc_interrupt_timeout" => {
-                "整次 FOC 中断耗时超过配置上限。上限为采样中断周期乘以（100% − 裕量百分比），含采样处理、算法计算和 PWM 更新"
+                "整次 FOC 中断耗时超过周期乘以 (100% − 裕量百分比), 或相邻控制中断间隔超限, 控制与通信数据过期. 触发后执行配置的保护动作, 排查后手动复位"
             }
             "overspeed" => {
-                "输出轴或电机换算转速持续超过配置的超速阈值达到触发时间，立即执行配置的保护动作（默认主动短路制动），请检查控制极性、反馈或指令后手动复位"
+                "输出轴或电机换算转速持续超过配置的超速阈值达到触发时间, 立即执行配置的保护动作 (默认主动短路制动), 请检查控制极性, 反馈或指令后手动复位"
             }
             "control_oscillation" => {
-                "使能运行期间，q 轴电流指令或采样电流在检测窗口内发生超过配置幅值与周数的高频往复振荡，立即执行配置的保护动作（默认主动短路制动），请适当降低控制环增益后手动复位"
+                "使能运行期间, q 轴电流指令或采样电流在检测窗口内发生超过配置幅值与周数的高频往复振荡, 立即执行配置的保护动作 (默认主动短路制动), 请适当降低控制环增益后手动复位"
             }
             "calibration_travel" => {
-                "校准扫角时，电机未转动或角度反馈无效。请检查轴是否受阻、校准电流、极对数及编码器反馈"
+                "校准扫角时, 电机未转动或角度反馈无效. 请检查轴是否受阻, 校准电流, 极对数及编码器反馈"
             }
             "calibration_direction" => {
-                "不同扫角周期测得的电机轴编码器方向不一致。请检查编码器反馈和电机跟随情况"
+                "不同扫角周期测得的电机轴编码器方向不一致. 请检查编码器反馈和电机跟随情况"
             }
             "calibration_angle" => {
-                "同向重复测量或正反向测量的电角度偏差超过允许范围。请检查编码器反馈、机械回差和扫角跟随情况"
+                "同向重复测量或正反向测量的电角度偏差超过允许范围. 请检查编码器反馈, 机械回差和扫角跟随情况"
             }
             "calibration_output" => {
-                "使用输出轴速度反馈时，输出轴反馈无效、转动行程与减速比不符或方向不一致。请检查传动连接、减速比和输出轴编码器"
+                "使用输出轴速度反馈时, 输出轴反馈无效, 转动行程与减速比不符或方向不一致. 请检查传动连接, 减速比和输出轴编码器"
             }
             "calibration_coherence" => {
-                "多轮电角度测量的集中程度不足，无法得到可靠零位。请检查反馈噪声和运动重复性"
+                "多轮电角度测量的集中程度不足, 无法得到可靠零位. 请检查反馈噪声和运动重复性"
             }
             _ => "",
         }
@@ -163,7 +167,7 @@ pub mod firmware_policy {
     pub fn fault_unavailable_reason(kind: &str) -> Option<&'static str> {
         match kind {
             "hardware" | "predriver" => {
-                Some("当前固件未接入对应的硬件保护输入，此条目无法检测实际运行故障，请移除")
+                Some("当前固件未接入对应的硬件保护输入, 此条目无法检测实际运行故障, 请移除")
             }
             _ => None,
         }
@@ -190,7 +194,8 @@ pub mod firmware_policy {
             || (dependency.get("vendorKey").is_some()
                 && parameters[string(&dependency["vendorKey"])] != dependency["vendor"])
             || (dependency.get("models").is_some()
-                && !items(&dependency["models"]).contains(&parameters[string(&dependency["modelKey"])]))
+                && !items(&dependency["models"])
+                    .contains(&parameters[string(&dependency["modelKey"])]))
         {
             return Some("此故障需要已启用的对应器件驱动");
         }
@@ -215,51 +220,63 @@ pub mod firmware_policy {
                     .is_some_and(|mask| mask & dependency["statusBits"].as_u64().unwrap_or(0) == 0)
             });
         if !matches_protocol {
-            return Some("当前驱动协议不提供此故障状态, 或状态校验掩码屏蔽了故障位. 请检查驱动配置");
+            return Some(
+                "当前驱动协议不提供此故障状态, 或状态校验掩码屏蔽了故障位. 请检查驱动配置",
+            );
         }
         None
     }
 
     pub fn manual_recovery_required(kind: &str) -> bool {
-        crate::deployment::calibration_faults::reason(kind).is_some() || matches!(
-            kind,
-            "adc"
-                | "encoder_timeout"
-                | "encoder_checksum"
-                | "gw_overspeed"
-                | "gw_airgap"
-                | "gw_overtemperature"
-                | "torque_timeout"
-                | "torque_checksum"
-                | "torque_zero"
-                | "command"
-                | "numeric"
-                | "timing"
-                | "calibration"
-                | "calibration_travel"
-                | "calibration_direction"
-                | "calibration_angle"
-                | "calibration_output"
-                | "calibration_coherence"
-                | "hardware"
-                | "gate_driver"
-                | "phase_loss"
-                | "overspeed"
-                | "control_oscillation"
-        )
+        crate::deployment::calibration_faults::reason(kind).is_some()
+            || matches!(
+                kind,
+                "adc"
+                    | "encoder_timeout"
+                    | "encoder_checksum"
+                    | "gw_overspeed"
+                    | "gw_airgap"
+                    | "gw_overtemperature"
+                    | "torque_timeout"
+                    | "torque_checksum"
+                    | "torque_zero"
+                    | "command"
+                    | "numeric"
+                    | "timing"
+                    | "calibration"
+                    | "calibration_travel"
+                    | "calibration_direction"
+                    | "calibration_angle"
+                    | "calibration_output"
+                    | "calibration_coherence"
+                    | "hardware"
+                    | "gate_driver"
+                    | "phase_loss"
+                    | "overspeed"
+                    | "control_oscillation"
+            )
     }
 
     pub fn migrate_configuration(project: &mut Value) {
         use crate::configuration::{items, string};
         let catalog = &project["catalog"];
-        let assembly = items(&catalog["assemblies"]).iter()
+        let assembly = items(&catalog["assemblies"])
+            .iter()
             .find(|a| a["id"] == catalog["activeAssemblyId"]);
-        let driver_id = catalog["activeDriverId"].as_str().filter(|id| !id.is_empty())
+        let driver_id = catalog["activeDriverId"]
+            .as_str()
+            .filter(|id| !id.is_empty())
             .or_else(|| assembly.and_then(|a| a["driverId"].as_str()));
-        let driver = items(&catalog["drivers"]).iter().find(|d| d["id"].as_str() == driver_id);
-        let actuator_id = catalog["activeActuatorId"].as_str().filter(|id| !id.is_empty())
+        let driver = items(&catalog["drivers"])
+            .iter()
+            .find(|d| d["id"].as_str() == driver_id);
+        let actuator_id = catalog["activeActuatorId"]
+            .as_str()
+            .filter(|id| !id.is_empty())
             .or_else(|| assembly.and_then(|a| a["actuatorId"].as_str()));
-        let actuator = items(&catalog["actuators"]).iter().find(|a| a["id"].as_str() == actuator_id);
+        let actuator = items(&catalog["actuators"])
+            .iter()
+            .find(|a| a["id"].as_str() == actuator_id);
         let default_overspeed_rad_s = actuator
             .and_then(|a| {
                 let rpm = a["motor"]["maxSpeedRpm"].as_f64()?;
@@ -275,14 +292,89 @@ pub mod firmware_policy {
             .filter(|i| i.is_finite() && *i > 0.0)
             .map(|i| ((i * 0.15 * 10.0).round() / 10.0).max(1.5))
             .unwrap_or(3.0);
-        let range = driver.and_then(|d| d["busVoltageRangeV"].as_str())
+        let range = driver
+            .and_then(|d| d["busVoltageRangeV"].as_str())
             .and_then(|range| range.split_once('-'))
-            .and_then(|(min, max)| Some((min.trim().parse::<f64>().ok()?, max.trim().parse::<f64>().ok()?)));
-        let minimum = driver.and_then(|d| d["busVoltageMinV"].as_f64()).or(range.map(|r| r.0));
-        let maximum = driver.and_then(|d| d["busVoltageMaxV"].as_f64()).or(range.map(|r| r.1));
-        let Some(faults) = project.pointer_mut("/design/faults").and_then(Value::as_array_mut) else { return; };
+            .and_then(|(min, max)| {
+                Some((
+                    min.trim().parse::<f64>().ok()?,
+                    max.trim().parse::<f64>().ok()?,
+                ))
+            });
+        let minimum = driver
+            .and_then(|d| d["busVoltageMinV"].as_f64())
+            .or(range.map(|r| r.0));
+        let maximum = driver
+            .and_then(|d| d["busVoltageMaxV"].as_f64())
+            .or(range.map(|r| r.1));
+        if project
+            .pointer("/design/faultWord")
+            .is_some_and(Value::is_array)
+            && let Some(design) = project
+                .pointer_mut("/design")
+                .and_then(Value::as_object_mut)
+        {
+            design.remove("faultWord");
+        }
+        let default_margin = project
+            .pointer("/instances/app-fault/parameters/controlIrqBudgetPercent")
+            .and_then(Value::as_f64)
+            .filter(|v| v.is_finite() && *v > 0.0 && *v <= 100.0)
+            .map(|v| ((100.0 - v) * 100.0).round() / 100.0)
+            .unwrap_or(20.0);
+        let Some(faults) = project
+            .pointer_mut("/design/faults")
+            .and_then(Value::as_array_mut)
+        else {
+            return;
+        };
+        let foc_margin = faults
+            .iter()
+            .find(|f| string(&f["detection"]["kind"]) == "foc_interrupt_timeout")
+            .and_then(|f| f["detection"]["marginPercent"].as_f64());
+        let has_timing = faults
+            .iter()
+            .any(|f| string(&f["detection"]["kind"]) == "timing");
+        if has_timing {
+            faults.retain(|f| string(&f["detection"]["kind"]) != "foc_interrupt_timeout");
+        } else if let Some(foc) = faults
+            .iter_mut()
+            .find(|f| string(&f["detection"]["kind"]) == "foc_interrupt_timeout")
+        {
+            foc["id"] = json!("fault-timing");
+            foc["code"] = json!(0x6102u32);
+            foc["name"] = json!("TIMING");
+            foc["latched"] = json!(true);
+            if foc["recovery"] == "automatic" {
+                foc["recovery"] = json!("command");
+            }
+            foc["detection"]["kind"] = json!("timing");
+            if foc["detection"]["marginPercent"].is_null() {
+                foc["detection"]["marginPercent"] = json!(default_margin);
+            }
+        }
+        faults.retain(|f| {
+            !matches!(
+                string(&f["detection"]["kind"]),
+                "bus_voltage" | "sensorless" | "calibration" | "torque_zero"
+            )
+        });
         for fault in faults {
             match string(&fault["detection"]["kind"]) {
+                "timing" => {
+                    if let Some(detection) = fault["detection"].as_object_mut()
+                        && detection.get("marginPercent").is_none_or(Value::is_null)
+                    {
+                        detection.insert(
+                            "marginPercent".into(),
+                            json!(foc_margin.unwrap_or(default_margin)),
+                        );
+                    }
+                    if fault["recovery"] == "automatic" {
+                        fault["recovery"] = json!("command");
+                    }
+                    fault["latched"] = json!(true);
+                }
                 "bus_undervoltage" => {
                     if fault["detection"]["thresholdV"].is_null() {
                         fault["detection"]["thresholdV"] = json!(minimum);
@@ -351,13 +443,14 @@ pub mod firmware_policy {
             "calibration":{"sweepsPerPolePair":2},
             "ethercat":{"qspiPrescaler":19,"accessTimeoutMs":2,"resetLowMs":20,"resetWaitMs":100,"startupTimeoutMs":200,
                 "mailboxAddress":0x38000400u32,"statusAddress":0x38000600u32},
-            "mailboxLeaseRangeUs":[20000,1000000],"faultCodes":"fixed-bitmask-configurable-report-code"
+            "mailboxLeaseRangeUs":[20000,1000000],"faultCodes":"cia402-code-user-configurable-fault-word"
         })
     }
 
     pub fn initialize(project: &mut Value) {
         crate::core_policy::initialize(project);
         crate::fault_timing::initialize(project);
+        migrate_configuration(project);
         if project.get("firmwarePolicy").is_none() {
             project["firmwarePolicy"] = defaults();
         }
@@ -390,7 +483,8 @@ pub mod firmware_policy {
             }
         };
         update_dividers(project.pointer_mut("/instances/hw-peripherals/parameters/resources"));
-        for driver in project.pointer_mut("/catalog/drivers")
+        for driver in project
+            .pointer_mut("/catalog/drivers")
             .and_then(Value::as_array_mut)
             .into_iter()
             .flatten()
@@ -457,16 +551,13 @@ pub mod firmware_policy {
         }
         Ok(value.clone())
     }
-
-
 }
 
 pub mod execution {
     use crate::configuration::{catalog, items, string};
     use serde_json::{Value, json};
 
-    pub const LAYERS: [(&str, &str); 3] =
-        [("hw", "硬件层"), ("algo", "算法层"), ("app", "应用层")];
+    pub const LAYERS: [(&str, &str); 3] = [("hw", "硬件层"), ("algo", "算法层"), ("app", "应用层")];
 
     pub fn layer_core(project: &Value, layer: &str) -> String {
         let mut cores = items(&catalog()["modules"])
@@ -483,9 +574,11 @@ pub mod execution {
 
     pub fn assign_layer(project: &mut Value, layer: &str, core: &str) -> bool {
         if !LAYERS.iter().any(|(id, _)| *id == layer)
-            || !items(&crate::configuration::mcu_definition(string(&project["target"]["mcu"]))["cores"])
-                .iter()
-                .any(|entry| entry["id"] == core)
+            || !items(
+                &crate::configuration::mcu_definition(string(&project["target"]["mcu"]))["cores"],
+            )
+            .iter()
+            .any(|entry| entry["id"] == core)
         {
             return false;
         }
@@ -497,8 +590,6 @@ pub mod execution {
         }
         true
     }
-
-
 }
 
 pub mod fault_timing {
@@ -562,8 +653,6 @@ pub mod fault_timing {
             }
         }
     }
-
-
 }
 
 pub mod communication {
@@ -601,10 +690,7 @@ pub mod communication {
         if project["build"]["bootloader"]["enabled"] == true {
             return Err("存在外部保留核时不能同时启用 ABD 生成的整片双核 Bootloader".into());
         }
-        let primary = spec
-            .primary_core()
-            .map(|c| c.id.as_str())
-            .unwrap_or("cm7");
+        let primary = spec.primary_core().map(|c| c.id.as_str()).unwrap_or("cm7");
         if string(&project["execution"]["assignments"]["app-communication"]) != primary {
             return Err(format!("共享内存通信接口须在主托管核 ({primary}) 运行"));
         }
@@ -615,7 +701,9 @@ pub mod communication {
                 .flatten()
                 .any(|(_, core)| spec.is_core_external(string(core)))
         {
-            return Err("启用外部保留核时, ABD 生成的硬件, 算法与应用模块须全部在托管核运行".into());
+            return Err(
+                "启用外部保留核时, ABD 生成的硬件, 算法与应用模块须全部在托管核运行".into(),
+            );
         }
         if items(&project["instances"]["app-communication"]["parameters"]["buses"]).len() != 1 {
             return Err("共享内存通信须独占主通信通道".into());

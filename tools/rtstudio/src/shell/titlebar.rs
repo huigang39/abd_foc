@@ -1,8 +1,10 @@
 use super::*;
 
-const TITLEBAR_OUTER_INSET_X: f32 = 8.0; // matches outer `px_2()` in shell/mod.rs
+const TITLEBAR_OUTER_INSET_X: f32 = 8.0;
 
-fn titlebar_control_insets(area: nsh_core::geometry::Edges<nsh_core::geometry::Points>) -> (f32, f32) {
+fn titlebar_control_insets(
+    area: nsh_core::geometry::Edges<nsh_core::geometry::Points>,
+) -> (f32, f32) {
     (
         (area.left.0 - TITLEBAR_OUTER_INSET_X).max(0.0),
         (area.right.0 - TITLEBAR_OUTER_INSET_X).max(0.0),
@@ -41,7 +43,7 @@ fn render_titlebar_shell(
                 .h_full()
                 .on_layout(
                     move |bounds: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
-                        let narrow = bounds.size.width.0 < 1090.;
+                        let narrow = bounds.size.width.0 < 1160.;
                         if compact_search.get_untracked() != narrow {
                             compact_search.set(narrow);
                         }
@@ -84,8 +86,15 @@ fn render_inline_menubar_and_title(ctx: &StudioCtx) -> AnyElement {
         .window_drag(false)
         .child(dynamic(move || {
             let wb = c_menus.workbench.get();
+            let dev_mode = c_menus.developer_mode.get();
             let topbar = &wb["topbar"];
-            let menus = topbar["menus"].as_array().cloned().unwrap_or_default();
+            let menus: Vec<Value> = topbar["menus"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|m| dev_mode || m["developerOnly"] != true)
+                .cloned()
+                .collect();
             let ws_proj_path = topbar["workspaceProjectsPath"]
                 .as_str()
                 .unwrap_or("$code/workspaceProjects")
@@ -109,7 +118,8 @@ fn render_inline_menubar_and_title(ctx: &StudioCtx) -> AnyElement {
                 let mkind = menu_spec["kind"].as_str().unwrap_or("items").to_owned();
                 let mut mitems = menu_spec["items"].as_array().cloned().unwrap_or_default();
                 if mid == "help"
-                    && let Some(heading) = mitems.iter_mut().find(|item| item["heading"].is_string())
+                    && let Some(heading) =
+                        mitems.iter_mut().find(|item| item["heading"].is_string())
                 {
                     heading["showVersion"] = Value::Bool(true);
                 }
@@ -196,9 +206,10 @@ fn render_inline_menubar_and_title(ctx: &StudioCtx) -> AnyElement {
                 .as_str()
                 .unwrap_or("{{$code/projectName}}");
             let disp_title = dc.interpolate(label_tpl);
-            let dirty = topbar["dirtyPath"]
-                .as_str()
-                .is_some_and(|p| dc.resolve(p).as_bool() == Some(true));
+            let dirty = c_title.developer_mode.get()
+                && topbar["dirtyPath"]
+                    .as_str()
+                    .is_some_and(|p| dc.resolve(p).as_bool() == Some(true));
             let c_qsave = c_title.clone();
 
             view()
@@ -240,6 +251,8 @@ fn render_declarative_menu_popover_reactive(
     let items_vec = items.to_vec();
     dynamic(move || {
         let st = c.code_state.get();
+        let _ = c.appearance_pref.get();
+        let _ = c.developer_mode.get();
         let wb = c.workbench.get_untracked();
         let lf = c.link_full.get_untracked();
         let lfast = c.link_fast.get_untracked();
@@ -279,35 +292,63 @@ fn render_declarative_menu_popover(
         .border_1()
         .border_color(pal::BORDER_STRONG);
 
+    let dev_mode = ctx.developer_mode.get_untracked();
     for item in items {
+        if !dev_mode && item["developerOnly"] == true {
+            continue;
+        }
         if item["separator"].as_bool() == Some(true) {
             col = col.child(view().h(px(1.0)).my_1().bg(pal::BORDER));
             continue;
         }
         if let Some(hdr) = item["heading"].as_str() {
             col = col.child(
-                view().flex().flex_row().items_center().gap_2().px_2p5().py_1().child(
-                    text(hdr.to_owned())
-                        .flex_1()
-                        .min_w(px(0.))
-                        .truncate()
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(pal::TEXT_MUTED),
-                ).when(item["showVersion"] == true, |row| {
-                    row.child(text(format!("v{}", crate::APP_VERSION))
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(pal::brand_ink()))
-                }),
+                view()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .px_2p5()
+                    .py_1()
+                    .child(
+                        text(hdr.to_owned())
+                            .flex_1()
+                            .min_w(px(0.))
+                            .truncate()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(pal::TEXT_MUTED),
+                    )
+                    .when(item["showVersion"] == true, |row| {
+                        row.child(
+                            text(format!("v{}", crate::APP_VERSION))
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(pal::brand_ink()),
+                        )
+                    }),
             );
             continue;
         }
         let lbl = item["label"].as_str().unwrap_or("").to_owned();
-        let sc = item["shortcut"].as_str().unwrap_or("").to_owned();
+        let mut sc = item["shortcut"].as_str().unwrap_or("").to_owned();
         let on_clk = item["onClick"].clone();
+        let selected = match on_clk["action"].as_str() {
+            Some("set_appearance") => {
+                AppearanceMode::from_action_str(on_clk["mode"].as_str().unwrap_or("system"))
+                    == ctx.appearance_pref.get_untracked()
+            }
+            Some("toggle_developer_mode") => {
+                let enabled = ctx.developer_mode.get_untracked();
+                if sc.is_empty() {
+                    sc = if enabled { "已开启" } else { "已关闭" }.to_owned();
+                }
+                enabled
+            }
+            _ => false,
+        };
         let c_act = ctx.clone();
-        col = col.child(menu_row(&lbl, &sc, false, move || {
+        col = col.child(menu_row(&lbl, &sc, selected, move || {
             open_sig.set(None);
             c_act.execute_action(&on_clk, Value::Null, None);
         }));
@@ -377,8 +418,10 @@ pub(super) fn render_window_menu_popover(
             .border_1()
             .border_color(pal::BORDER_STRONG);
 
-        let is_dock = ws_spec.is_some_and(|w| w["kind"].as_str() == Some("dock_area"));
-        if !is_dock {
+        let mut panels = ws_spec
+            .map(|w| crate::workbench::panels::dock_panels(&wb, w))
+            .unwrap_or_default();
+        if panels.is_empty() {
             let target_dock_ws = wb["workspaces"]
                 .as_array()
                 .and_then(|arr| arr.iter().find(|w| w["kind"].as_str() == Some("dock_area")))
@@ -396,7 +439,6 @@ pub(super) fn render_window_menu_popover(
 
         let ws_spec = ws_spec.unwrap();
         let cur_layout = layouts.get(&ws_id);
-        let mut panels = ws_spec["panels"].as_array().cloned().unwrap_or_default();
         if let Some(layout) = cur_layout {
             for pid in collect_layout_panels(layout) {
                 if !panels.iter().any(|panel| panel["id"] == pid)
@@ -426,7 +468,7 @@ pub(super) fn render_window_menu_popover(
                 row = row.child(window_menu_item(icon, title, Some(shown), move || {
                     if shown && closable {
                         if let Some(api) = area.api::<DockAreaApi>() {
-                            api.close_panel(PanelId::new(pid_click.clone()));
+                            api.remove_panel(PanelId::new(pid_click.clone()));
                         }
                     } else {
                         target.focus_or_open_dock_panel(None, &pid_click);
@@ -568,11 +610,17 @@ fn menu_row(
         .rounded(px(5.0))
         .cursor(Cursor::Pointer)
         .bg(if selected {
-            pal::sidebar_active()
+            pal::brand_soft()
         } else {
             AdaptiveColor::TRANSPARENT
         })
-        .hover(|h| h.bg(pal::HOVER_SURFACE))
+        .hover(move |h| {
+            h.bg(if selected {
+                pal::brand_soft()
+            } else {
+                pal::HOVER_SURFACE
+            })
+        })
         .on_press(on_click)
         .child(
             text(lbl)
@@ -582,10 +630,30 @@ fn menu_row(
                 } else {
                     FontWeight::NORMAL
                 })
-                .text_color(pal::TEXT_PRIMARY),
+                .text_color(if selected {
+                    pal::brand_ink()
+                } else {
+                    pal::TEXT_PRIMARY
+                }),
         )
-        .when(!sc.is_empty(), |r| {
-            r.child(text(sc).text_xs().text_color(pal::TEXT_FAINT))
+        .when(!sc.is_empty() || selected, |r| {
+            r.child(
+                view()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_1p5()
+                    .when(!sc.is_empty(), |v| {
+                        v.child(text(sc).text_xs().text_color(if selected {
+                            pal::brand_ink()
+                        } else {
+                            pal::TEXT_FAINT
+                        }))
+                    })
+                    .when(selected, |v| {
+                        v.child(icon_svg("check", 12.5).text_color(pal::brand_ink()))
+                    }),
+            )
         })
         .into_element()
 }
@@ -683,7 +751,6 @@ mod tests {
         let left_x = left_x.expect("left title measured");
         let right_edge = right_edge.expect("right toolbar measured");
         assert!(left_x < 40.0, "left title should stay on left: {left_x}");
-        // Right edge should sit just inside outer px_2 (8) + pr (139) + inner px_3 (12) + border (1) = 160
         let expected_right = viewport_w - 160.0;
         assert!(
             (right_edge - expected_right).abs() < 4.0,

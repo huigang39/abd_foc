@@ -22,7 +22,9 @@ bool current_service_init(CurrentService *service,
                           uint32_t deadline_us,
                           uint32_t budget_us);
 bool current_service_poll(CurrentService *service, uint32_t (*clock_us)(void));
-bool current_service_execute(CurrentService *service, const CurrentRequest *request,
-                              CurrentResponse *response, uint32_t (*clock_us)(void));
+bool current_service_execute(CurrentService *service,
+                             const CurrentRequest *request,
+                             CurrentResponse *response,
+                             uint32_t (*clock_us)(void));
 
 #endif

@@ -15,7 +15,12 @@ pub struct BootCore {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
 pub enum BootEntry {
     OptionBytes { alignment: u32 },
     Fixed { address: u32 },
@@ -291,10 +296,7 @@ pub fn resolve(project: &Value) -> Result<Option<BootConfiguration>, String> {
     if let Some(pair) = occupied.windows(2).find(|pair| {
         u64::from(pair[0].1.address) + u64::from(pair[0].1.bytes) > u64::from(pair[1].1.address)
     }) {
-        return Err(format!(
-            "{} 与 {} 的 Flash 分区重叠",
-            pair[0].0, pair[1].0
-        ));
+        return Err(format!("{} 与 {} 的 Flash 分区重叠", pair[0].0, pair[1].0));
     }
     if regions[3].bytes < 512 * (1 + applications.len() as u32)
         || regions[4].bytes < 512 * (1 + applications.len() as u32)
@@ -324,5 +326,3 @@ pub fn resolve(project: &Value) -> Result<Option<BootConfiguration>, String> {
         data_versions,
     }))
 }
-
-

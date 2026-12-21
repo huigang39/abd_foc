@@ -1,6 +1,6 @@
 # ABD-FOC 目录说明
 
-从 [固件与主机测试](tests/l1/firmware/README.md)、[测试体系与发版门禁](docs/testing-and-release-gate.md)、[RTCode 工程服务](applications/firmware/README.md) 或 [RTStudio 面板](tools/rtstudio/README.md) 进入具体模块。
+从 [固件与主机测试](tests/sil/firmware/README.md)、[SIL / HIL 测试体系与实机验收](docs/testing-and-release-gate.md)、[RTCode 工程服务](applications/firmware/README.md) 或 [RTStudio 面板](tools/rtstudio/README.md) 进入具体模块。
 
 ## 安装与组件管理
 
@@ -40,7 +40,7 @@ PSC3 iGaN 预设使用两个 RS-485 端口。当前 PSC3 平台尚未实现参�
 
 读取和显示操作直接执行。工程修改、保存、导出、构建、连接、清故障、重启、标定、写入、运动及烧录等操作均需逐次在「操作确认」窗中核对。倒计时 90 秒，确认只对当前请求有效。用户拒绝、换设备或控制模式改变后需要重新发起。烧录会使用当前工程的构建产物和指定的 J-Link，包含工程参数，操作前须断开连接。
 
-限时试转要求设备处于 CSV 模式，已使能，目标与前馈均为零。单次 0.1 至 60 秒，由 RTLink 在计时结束或反馈异常时撤销使能。执行前请确认行程和现场停机条件。持续手动指令没有试转计时，目标保持至新指令或失能。「停止回答」只取消对话请求，已经下发的运动请使用「失能停机」。
+限时试转要求设备处于 CSV 模式，已使能，目标与前馈均为零。单次 0.1 至 60 秒，由 RTLink 在计时结束或反馈异常时撤销使能。执行前请确认行程和现场停机条件。持续手动指令没有试转计时，目标保持至新指令或失能。「停止回答」只取消对话请求，已经下发的运动请使用「失能」。
 
 ### 修改后如何生效
 
@@ -63,7 +63,7 @@ PSC3 iGaN 预设使用两个 RS-485 端口。当前 PSC3 平台尚未实现参�
 | 导入波形、查找触发与分析频谱 | [rtscope 命令行](applications/workbench/scope/src/main.rs) | [数据输入](tools/rtscope/src/input/) · [触发与统计](tools/rtscope/src/daemon/frame/) · [共享 FFT](tools/shared/src/spectrum_math.rs) |
 | 修改运动与激励算法 | [运动库](applications/motion/src/lib.rs) | [摩擦辨识](applications/motion/src/friction/) · [重力补偿](applications/motion/src/gravity/) · [MIDI 节拍换算](applications/motion/src/midi/tempo.rs) |
 
-在仓库根目录运行 `python3 tests/run.py` 执行完整 L1–L4 回归与发版前检查（包含依赖边界、主机侧 C 固件逻辑、Rust 工作区测试、17 工程矩阵、契约快照、SDO 代码生成与集成、无头/桌面虚拟执行器 SIL E2E 及台架冒烟干跑）。日常快速回归可运行 `python3 tests/run.py --quick`，无头 CI 环境使用 `python3 tests/run.py --ci`。也可以分别运行 `cargo test --workspace --locked`、`python3 tests/l1/architecture.py` 和 `python3 tests/l1/firmware/run.py`。
+在仓库根目录运行 `python3 tests/run.py` 执行全部 SIL 自动化回归（`tests/sil/` 下的上位机、固件、虚拟执行器仿真；`tests/hil/` 实机测试请在 RTStudio 左侧栏「测试」工作区连接真机后人工逐项验收）。可按子域执行 `python3 tests/run.py --layer host|firmware|sim`，日常快速回归运行 `python3 tests/run.py --quick`，无头 CI 环境使用 `python3 tests/run.py --ci`。也可以分别运行 `cargo test --workspace --locked`、`python3 tests/sil/host/architecture.py` 和 `python3 tests/sil/firmware/run.py`。
 
 ## 工程与固件
 
@@ -106,7 +106,7 @@ PSC3 iGaN 预设使用两个 RS-485 端口。当前 PSC3 平台尚未实现参�
 | [assets/](assets/) | 图标、字体、界面文案和 MIDI 资源 |
 | [vendor/](vendor/) | 第三方板级支持文件和来源记录 |
 | [scripts/](scripts/) | 台架测试、数据分析、目录维护和 Windows 打包脚本 |
-| [tests/](tests/) | 架构、固件和工作台测试 |
+| [tests/](tests/) | `sil/`（全自动上位机/固件/仿真测试）与 `hil/`（实机人工验收） |
 | [Cargo.toml](Cargo.toml)、[.cargo/](.cargo/) | Rust 工作区和构建配置 |
 | `.tools/`、`target/`、`dist/` | 本地工具链与 SDK、构建产物、发布包 |
 

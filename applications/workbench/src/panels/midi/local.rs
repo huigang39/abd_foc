@@ -73,7 +73,12 @@ impl LocalMidi {
         let drums_arr = m["drums"].as_array();
         let drums_len = drums_arr.map_or(0, Vec::len);
         let drum_mode = m["drumMode"].as_str().unwrap_or("track").to_owned();
-        let key = (song_name.clone(), track_idx, notes_len, (dur_s * 1000.0).round() as u64);
+        let key = (
+            song_name.clone(),
+            track_idx,
+            notes_len,
+            (dur_s * 1000.0).round() as u64,
+        );
         let d_key = (song_name, drum_mode, drums_len);
 
         let params = SynthParams {
@@ -86,6 +91,15 @@ impl LocalMidi {
             decay_ms: m["decayMs"].as_f64().unwrap_or(50.0),
             sustain: m["sustain"].as_f64().unwrap_or(0.78),
             release_ms: m["releaseMs"].as_f64().unwrap_or(60.0),
+            tone: actuator_motion::midi::ToneSettings {
+                bass_db: m["bassDb"].as_f64().unwrap_or(0.0),
+                mid_db: m["midDb"].as_f64().unwrap_or(0.0),
+                treble_db: m["trebleDb"].as_f64().unwrap_or(0.0),
+                effect: m["effect"]
+                    .as_str()
+                    .and_then(actuator_motion::midi::SoundEffect::from_str)
+                    .unwrap_or_default(),
+            },
         };
 
         let parse_drums = || {
@@ -119,7 +133,8 @@ impl LocalMidi {
                 *self.audio_key.borrow_mut() = audio_path.clone();
                 self.output.borrow_mut().take();
                 if let Some(p) = audio_path.as_deref()
-                    && let Ok(track) = actuator_motion::midi::decode_audio_file(std::path::Path::new(p))
+                    && let Ok(track) =
+                        actuator_motion::midi::decode_audio_file(std::path::Path::new(p))
                 {
                     let pcm: Vec<f32> = track
                         .ulaw_samples
@@ -127,7 +142,11 @@ impl LocalMidi {
                         .map(|&u| actuator_motion::midi::ulaw_decode(u))
                         .collect();
                     if let Ok(mut synth) = self.synth.lock() {
-                        synth.set_audio(Some(Arc::new(pcm)), track.sample_rate_hz, track.duration_s);
+                        synth.set_audio(
+                            Some(Arc::new(pcm)),
+                            track.sample_rate_hz,
+                            track.duration_s,
+                        );
                         synth.set_params(params);
                         self.state.set(synth.telemetry());
                     }

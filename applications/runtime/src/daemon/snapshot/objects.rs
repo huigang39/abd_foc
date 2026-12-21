@@ -4,6 +4,12 @@ impl RtlinkDaemonState {
     fn sdo_source(&self) -> &'static str {
         if !self.connected {
             "offline"
+        } else if let Some(tchl) = &self.tchl_active {
+            if tchl.sdo.failed && tchl.sdo.entries.is_empty() {
+                "failed"
+            } else {
+                "coe"
+            }
         } else if self.has_canfd_pdo() || self.has_ethercat_pdo() {
             "unsupported"
         } else if !self.has_seqlock_mailbox() {
@@ -70,7 +76,9 @@ impl RtlinkDaemonState {
 
     pub(super) fn add_objects(&self, snapshot: &mut Value) {
         let source = self.sdo_source();
-        let sdo_entries = if source == "firmware" {
+        let sdo_entries = if let Some(tchl) = &self.tchl_active {
+            tchl.sdo.entries.clone()
+        } else if source == "firmware" {
             self.parameters.entries.clone().unwrap_or_default()
         } else {
             self.profile
@@ -79,10 +87,12 @@ impl RtlinkDaemonState {
                 .map(|entry| self.profile_sdo(entry, source))
                 .collect()
         };
-        if source == "firmware" && !self.parameters.thermal_models.is_empty()
+        if source == "firmware"
+            && !self.parameters.thermal_models.is_empty()
             && let Some(session) = &self.device_session
         {
-            let view = session.thermal_report(&self.parameters.thermal_models, &self.parameters.friction);
+            let view =
+                session.thermal_report(&self.parameters.thermal_models, &self.parameters.friction);
             if self.parameters.friction.is_null() {
                 snapshot["savedFrictionResult"] = view;
             } else if self.parameters.friction["temperatures"].is_array() {
@@ -96,8 +106,20 @@ impl RtlinkDaemonState {
             snapshot["savedFrictionResult"] = report.clone();
         }
         let pdo = &self.profile.pdo;
-        let txpdo_entries = visible_pdos(&pdo.txpdo, "反馈");
-        let rxpdo_entries = visible_pdos(&pdo.rxpdo, "指令");
+        let (txpdo_entries, rxpdo_entries, host_command_entries) =
+            if let Some(tchl) = &self.tchl_active {
+                (
+                    tchl.txpdo_entries.clone(),
+                    tchl.rxpdo_entries.clone(),
+                    tchl.host_command_entries.clone(),
+                )
+            } else {
+                (
+                    visible_pdos(&pdo.txpdo, "反馈"),
+                    visible_pdos(&pdo.rxpdo, "指令"),
+                    visible_pdos(&pdo.host_commands, "指令"),
+                )
+            };
 
         let elf_symbols: Vec<Value> = self
             .elf_symbols
@@ -129,11 +151,15 @@ impl RtlinkDaemonState {
         };
 
         snapshot["sdoSource"] = source.into();
-        snapshot["sdoVersion"] = json!([self.parameters.boot, self.parameters.revision]);
+        snapshot["sdoVersion"] = if let Some(tchl) = &self.tchl_active {
+            json!([0, tchl.sdo.generation])
+        } else {
+            json!([self.parameters.boot, self.parameters.revision])
+        };
         snapshot["sdoEntries"] = Value::Array(sdo_entries);
         snapshot["txpdoEntries"] = Value::Array(txpdo_entries);
         snapshot["rxpdoEntries"] = Value::Array(rxpdo_entries);
-        snapshot["hostCommandEntries"] = Value::Array(visible_pdos(&pdo.host_commands, "指令"));
+        snapshot["hostCommandEntries"] = Value::Array(host_command_entries);
         snapshot["elfSymbols"] = Value::Array(elf_symbols);
         snapshot["watchVariables"] = Value::Array(watch_variables);
     }

@@ -24,7 +24,6 @@ pub fn required_option(args: &[String], name: &str) -> Result<String, String> {
     })
 }
 
-
 pub fn has_flag(args: &[String], name: &str) -> bool {
     args.iter().any(|item| item == name)
 }

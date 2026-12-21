@@ -43,15 +43,22 @@ fn signed_channel_requires_matching_repository() {
     let out = tmp.path().join("other");
     let dir = tmp.path().join("payload");
     fs::create_dir(&dir).unwrap();
-    zip::ZipArchive::new(fs::File::open(tmp.path().join("base/ABD-FOC-0.2.0-windows-x64.zip")).unwrap())
-        .unwrap().extract(&dir).unwrap();
+    zip::ZipArchive::new(
+        fs::File::open(tmp.path().join("base/ABD-FOC-0.2.0-windows-x64.zip")).unwrap(),
+    )
+    .unwrap()
+    .extract(&dir)
+    .unwrap();
     let repo = "huigang39/ABD-FOC-Releases";
     publish(&dir, &out, repo, "0.2.2", &tmp.path().join("private.key")).unwrap();
     let bytes = fs::read(out.join(FEED)).unwrap();
     assert!(store.decode_release(&bytes).is_err());
     store.root.repository = repo.to_string();
     assert_eq!(store.repository(), repo);
-    assert_eq!(store.decode_release(&bytes).unwrap().version.to_string(), "0.2.2");
+    assert_eq!(
+        store.decode_release(&bytes).unwrap().version.to_string(),
+        "0.2.2"
+    );
 }
 
 #[test]
@@ -64,20 +71,25 @@ fn signed_archive_name_must_match_release_version() {
     let release = store.decode_release(&data).unwrap();
     assert_eq!(release.archive_name(), "ABD-FOC-0.2.1-rc.1-windows-x64.zip");
     let signed: serde_json::Value = serde_json::from_slice(&data).unwrap();
-    let mut body: serde_json::Value = serde_json::from_slice(
-        &STANDARD.decode(signed["body"].as_str().unwrap()).unwrap(),
-    ).unwrap();
-    let key = Ed25519KeyPair::from_pkcs8(
-        &fs::read(tmp.path().join("private.key")).unwrap(),
-    ).unwrap();
+    let mut body: serde_json::Value =
+        serde_json::from_slice(&STANDARD.decode(signed["body"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let key =
+        Ed25519KeyPair::from_pkcs8(&fs::read(tmp.path().join("private.key")).unwrap()).unwrap();
     let sign = |value: &serde_json::Value| {
         let raw = serde_json::to_vec(value).unwrap();
         serde_json::to_vec(&serde_json::json!({
             "body": STANDARD.encode(&raw),
             "signature": STANDARD.encode(key.sign(&raw).as_ref())
-        })).unwrap()
+        }))
+        .unwrap()
     };
-    for bad in ["../elsewhere.zip", "ABD-FOC-0.2.2-windows-x64.zip", "RTStudio-0.2.1-rc.1-windows-x64.zip", "https://example.org/other.zip"] {
+    for bad in [
+        "../elsewhere.zip",
+        "ABD-FOC-0.2.2-windows-x64.zip",
+        "RTStudio-0.2.1-rc.1-windows-x64.zip",
+        "https://example.org/other.zip",
+    ] {
         body["archive"] = bad.into();
         assert!(store.decode_release(&sign(&body)).is_err());
     }
@@ -149,7 +161,14 @@ fn choose_a_cached_version_beyond_the_previous_pair_without_network() {
     s.select(true).unwrap();
     s.accept(&second).unwrap();
     let out = tmp.path().join("latest");
-    publish(&tmp.path().join("copy"), &out, s.repository(), "0.2.3", &tmp.path().join("private.key")).unwrap();
+    publish(
+        &tmp.path().join("copy"),
+        &out,
+        s.repository(),
+        "0.2.3",
+        &tmp.path().join("private.key"),
+    )
+    .unwrap();
     let last = s.import(&out.join(FEED)).unwrap();
     s.select(true).unwrap();
     s.accept(&last).unwrap();
@@ -190,7 +209,13 @@ fn actual_transfer_progress_and_cleanup_after_errors() {
             if n > 0 {
                 fs::write(&file, vec![0; n]).unwrap();
             }
-            assert_eq!(observer.progress().unwrap().phase, Phase::Download { received: n as u64, total: 8 });
+            assert_eq!(
+                observer.progress().unwrap().phase,
+                Phase::Download {
+                    received: n as u64,
+                    total: 8
+                }
+            );
         }
         s.tracker.phase(Phase::VerifyArchive);
         assert_eq!(observer.progress().unwrap().phase, Phase::VerifyArchive);
@@ -218,10 +243,18 @@ fn remote_switch_reuses_only_matching_verified_files() {
     s.cancel().unwrap();
     let cache = s.home.join(v.to_string());
     fs::write(cache.join(FEED), b"other").unwrap();
-    assert!(s.stage_remote(&data, &doc, tmp.path(), false).unwrap_err().contains("不一致"));
+    assert!(
+        s.stage_remote(&data, &doc, tmp.path(), false)
+            .unwrap_err()
+            .contains("不一致")
+    );
     fs::write(cache.join(FEED), &data).unwrap();
     fs::write(cache.join("rtcode.exe"), b"tampered").unwrap();
-    assert!(s.stage_remote(&data, &doc, tmp.path(), false).unwrap_err().contains("校验"));
+    assert!(
+        s.stage_remote(&data, &doc, tmp.path(), false)
+            .unwrap_err()
+            .contains("校验")
+    );
     assert!(s.stage_tag(&v.to_string()).is_err());
     assert!(s.progress().is_none());
     assert!(s.status().unwrap().pending.is_none());

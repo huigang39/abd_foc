@@ -21,9 +21,12 @@ typedef struct {
 
 void host_fast_torque_init(volatile HostFastTorque *mailbox);
 uint32_t host_fast_torque_checksum(const HostFastTorqueSlot *slot);
-bool host_fast_torque_read(volatile HostFastTorque *mailbox, uint32_t session,
-                          uint32_t full_commit, bool enabled, float limit_nm,
-                          HostFastTorqueSlot *result);
+bool host_fast_torque_read(volatile HostFastTorque *mailbox,
+                           uint32_t session,
+                           uint32_t full_commit,
+                           bool enabled,
+                           float limit_nm,
+                           HostFastTorqueSlot *result);
 void host_fast_torque_accepted(volatile HostFastTorque *mailbox, uint32_t now_us);
 
 #endif

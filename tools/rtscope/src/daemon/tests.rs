@@ -336,17 +336,67 @@ fn invalid_channel_names_do_not_shift_columns_during_ingestion() {
 }
 
 #[test]
+fn background_profile_sync_ignores_foreign_project_and_live_capture() {
+    let dir = tempfile::tempdir().unwrap();
+    let main_path = dir.path().join("main.rtscope.json");
+    let other_path = dir.path().join("other.rtscope.json");
+    fs::write(
+        &main_path,
+        json!({"name": "main", "channels": [{"id": "a", "label": "A"}]}).to_string(),
+    )
+    .unwrap();
+    fs::write(
+        &other_path,
+        json!({"name": "other", "channels": [{"id": "b", "label": "B"}]}).to_string(),
+    )
+    .unwrap();
+
+    let mut s = RtscopeDaemonState::default();
+    s.load_profile_from_path(&main_path).unwrap();
+    s.ingest(0.1, &["a".to_owned()], &[3.5]);
+
+    let res = handle_rpc_request(
+        &mut s,
+        &json!({
+            "method": "scope.apply_profile",
+            "params": {
+                "background": true,
+                "profile": {"name": "other", "channels": [{"id": "b", "label": "B"}]}
+            }
+        }),
+    );
+    assert!(res.get("error").is_none());
+    assert_eq!(s.profile.as_ref().unwrap().name, "main");
+    assert_eq!(s.channels, ["a"]);
+    assert_eq!(s.samples.len(), 1);
+
+    let res = handle_rpc_request(
+        &mut s,
+        &json!({
+            "method": "scope.load_profile",
+            "params": {"path": other_path.display().to_string(), "background": true}
+        }),
+    );
+    assert!(res.get("error").is_none());
+    assert_eq!(s.profile.as_ref().unwrap().name, "main");
+    assert_eq!(s.samples.len(), 1);
+}
+
+#[test]
 #[ignore = "timing harness, run with --ignored --nocapture"]
 fn perf_scope_trigger() {
     let mut state = RtscopeDaemonState::new(200_000, 2.);
     state.channels.push("iq".into());
-    state.samples.extend((0..100_000).map(|n| {
-        vec![n as f64 / 20_000., (n % 200) as f64 - 100.]
-    }));
+    state
+        .samples
+        .extend((0..100_000).map(|n| vec![n as f64 / 20_000., (n % 200) as f64 - 100.]));
     let start = std::time::Instant::now();
     for _ in 0..500 {
         let hit = std::hint::black_box(&state).find_recent_trigger_crossing("iq", 5.);
         assert_eq!(hit, Some(4.495));
     }
-    eprintln!("500 normal triggers over 100000 samples in {:?}", start.elapsed());
+    eprintln!(
+        "500 normal triggers over 100000 samples in {:?}",
+        start.elapsed()
+    );
 }

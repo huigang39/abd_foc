@@ -4,7 +4,8 @@
 static bool valid(const BootPark *park) {
     return park && park->initialized && park->shared &&
            atomic_load_explicit(&park->shared->tag, memory_order_acquire) == BOOT_PARK_TAG &&
-           atomic_load_explicit(&park->shared->owner, memory_order_acquire) == park->plan.coordinator &&
+           atomic_load_explicit(&park->shared->owner, memory_order_acquire) ==
+               park->plan.coordinator &&
            atomic_load_explicit(&park->shared->ticket, memory_order_acquire) == park->ticket;
 }
 
@@ -12,7 +13,8 @@ bool boot_park_quiescent(void *context) {
     const BootPark *park = context;
     return valid(park) &&
            atomic_load_explicit(&park->shared->command, memory_order_acquire) == BOOT_PARK_WAIT &&
-           atomic_load_explicit(&park->shared->peer_state, memory_order_acquire) == BOOT_PARK_READY &&
+           atomic_load_explicit(&park->shared->peer_state, memory_order_acquire) ==
+               BOOT_PARK_READY &&
            atomic_load_explicit(&park->shared->peer_ticket, memory_order_acquire) == park->ticket;
 }
 
@@ -31,8 +33,8 @@ bool boot_park_begin(BootPark *park,
         return false;
     *park = (BootPark){0};
     if (!boot_flash_io_read(plan.parking.address, words, sizeof(words)) ||
-        !boot_start_validate_entry(plan.peer, plan.parking.address, plan.parking.bytes, words,
-                                   &entry))
+        !boot_start_validate_entry(
+            plan.peer, plan.parking.address, plan.parking.bytes, words, &entry))
         return false;
     atomic_init(&shared->tag, 0);
     atomic_init(&shared->ticket, ticket);
@@ -47,8 +49,12 @@ bool boot_park_begin(BootPark *park,
         boot_park_io_notify();
         return false;
     }
-    *park = (BootPark){.shared = shared, .plan = plan, .ticket = ticket,
-                      .started_us = now_us, .timeout_us = timeout_us, .initialized = true};
+    *park = (BootPark){.shared = shared,
+                       .plan = plan,
+                       .ticket = ticket,
+                       .started_us = now_us,
+                       .timeout_us = timeout_us,
+                       .initialized = true};
     for (unsigned i = 0; i < configuration->image_count; ++i)
         if (configuration->applications[i].core == plan.peer)
             park->peer_application = configuration->applications[i].region;
@@ -62,7 +68,8 @@ bool boot_park_poll(BootPark *park, uint32_t now_us) {
         return false;
     if (atomic_load_explicit(&park->shared->command, memory_order_acquire) == BOOT_PARK_WAIT &&
         ((uint32_t)(now_us - park->started_us) >= park->timeout_us ||
-         atomic_load_explicit(&park->shared->peer_state, memory_order_acquire) == BOOT_PARK_FAILED)) {
+         atomic_load_explicit(&park->shared->peer_state, memory_order_acquire) ==
+             BOOT_PARK_FAILED)) {
         atomic_store_explicit(&park->shared->command, BOOT_PARK_ABORT, memory_order_release);
         boot_park_io_notify();
     }
@@ -79,8 +86,9 @@ bool boot_park_release(BootPark *park,
         return false;
     const uint32_t words[2] = {entry->stack, entry->entry};
     BootStartEntry validated;
-    if (!boot_start_validate_entry(entry->core, entry->vector, entry->image_bytes, words,
-                                   &validated) || !shutdown(context) || !boot_park_quiescent(park))
+    if (!boot_start_validate_entry(
+            entry->core, entry->vector, entry->image_bytes, words, &validated) ||
+        !shutdown(context) || !boot_park_quiescent(park))
         return false;
     park->shared->entry = validated;
     atomic_store_explicit(&park->shared->command, BOOT_PARK_RELEASE, memory_order_release);

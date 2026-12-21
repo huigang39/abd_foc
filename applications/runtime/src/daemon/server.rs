@@ -49,6 +49,7 @@ pub fn run_daemon(
         .is_some_and(|v| matches!(v.to_str(), Some("1" | "true" | "yes")))
     {
         initial_state.transport = "virtual".into();
+        initial_state.transport_user_set = true;
         let _ = initial_state.ensure_virtual_device();
     }
     let state = Arc::new(Mutex::new(initial_state));
@@ -66,7 +67,6 @@ pub fn run_daemon(
     let tick_state = Arc::clone(&state);
     thread::spawn(move || {
         let mut live_canfd: Option<crate::canfd::ZlgCanFdChannel> = None;
-        let mut live_ethercat: Option<ethercat_pdo::LiveEthercatSession> = None;
         let scope_tx = scope_stream::spawn(Arc::clone(&tick_state));
         let mut last_scope_flush = Instant::now();
         let mut last_owner_check = Instant::now();
@@ -84,9 +84,10 @@ pub fn run_daemon(
                 {
                     if let Ok(mut state) = tick_state.lock() {
                         state.live_jlink = None;
+                        let mut live_ecat = state.live_ethercat.take();
+                        state.close_ethercat_session(&mut live_ecat);
                     }
                     drop(live_canfd);
-                    drop(live_ethercat);
                     std::process::exit(0);
                 }
             }
@@ -106,21 +107,45 @@ pub fn run_daemon(
             let mut target_hz = 100.0_f64;
             if let Ok(mut guard) = tick_state.lock() {
                 idle = !guard.connected;
-                target_hz = if guard.connected {
-                    guard.configured_sample_hz.clamp(10.0, 50_000.0)
-                } else {
-                    25.0
-                };
                 let mut live_jlink = guard.live_jlink.take();
+                let mut live_ethercat = guard.live_ethercat.take();
                 guard.tick_hardware(&mut live_jlink, &mut live_canfd, &mut live_ethercat);
                 guard.live_jlink = live_jlink;
+                guard.live_ethercat = live_ethercat;
                 guard.track_device_faults();
 
+                let high_rate = guard.high_rate_burst_active();
+                target_hz = if !guard.connected {
+                    25.0
+                } else if let Some(tchl) = &guard.tchl_active {
+                    if tchl.dc_enabled && tchl.dc_period_us > 0 {
+                        (1_000_000.0 / f64::from(tchl.dc_period_us)).clamp(100.0, 1_000.0)
+                    } else {
+                        guard.configured_sample_hz.clamp(100.0, 1_000.0)
+                    }
+                } else if high_rate {
+                    400.0
+                } else {
+                    guard.configured_sample_hz.clamp(10.0, 50_000.0)
+                };
+
                 let has_rpcs = !guard.pending_scope_rpcs.is_empty();
+                let flush_threshold = if high_rate && guard.configured_sample_hz >= 10_000.0 {
+                    2048
+                } else if high_rate {
+                    512
+                } else {
+                    128
+                };
+                let flush_interval = if high_rate {
+                    Duration::from_millis(16)
+                } else {
+                    Duration::from_millis(8)
+                };
                 let flush_rows = !guard.pending_scope_rows.is_empty()
                     && (has_rpcs
-                        || last_scope_flush.elapsed() >= Duration::from_millis(8)
-                        || guard.pending_scope_rows.len() >= 128);
+                        || last_scope_flush.elapsed() >= flush_interval
+                        || guard.pending_scope_rows.len() >= flush_threshold);
                 if flush_rows || has_rpcs {
                     if let Some(port) = guard.resolve_scope_port() {
                         if flush_rows && scope_stream::enqueue(&scope_tx, &mut guard, port) {
@@ -181,6 +206,8 @@ fn handle_client(stream: TcpStream, state: Arc<Mutex<RtlinkDaemonState>>) {
                         guard.mbox_release_requested = true;
                         let mut live = guard.live_jlink.take();
                         guard.release_jlink(&mut live);
+                        let mut live_ecat = guard.live_ethercat.take();
+                        guard.close_ethercat_session(&mut live_ecat);
                         guard.finish_records();
                     }
                     let ack = json!({"jsonrpc": "2.0", "id": req["id"], "result": {"ok": true}});

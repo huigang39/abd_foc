@@ -26,11 +26,19 @@ static inline void current_sincos(float angle, float *sine, float *cosine) {
         sign = -1;
     }
     const float squared = x * x;
-    *sine = x * (1 + squared * (-1.0f / 6 + squared * (1.0f / 120 +
-        squared * (-1.0f / 5040 + squared * (1.0f / 362880 - squared / 39916800)))));
-    *cosine = sign * (1 + squared * (-0.5f + squared * (1.0f / 24 +
-        squared * (-1.0f / 720 + squared * (1.0f / 40320 +
-        squared * (-1.0f / 3628800 + squared / 479001600))))));
+    *sine =
+        x * (1 + squared * (-1.0f / 6 +
+                            squared * (1.0f / 120 +
+                                       squared * (-1.0f / 5040 + squared * (1.0f / 362880 -
+                                                                            squared / 39916800)))));
+    *cosine =
+        sign *
+        (1 + squared *
+                 (-0.5f +
+                  squared * (1.0f / 24 + squared * (-1.0f / 720 +
+                                                    squared * (1.0f / 40320 +
+                                                               squared * (-1.0f / 3628800 +
+                                                                          squared / 479001600))))));
 }
 
 #endif

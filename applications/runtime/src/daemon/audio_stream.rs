@@ -1,19 +1,20 @@
 use super::mic_capture::{AudioInputDevice, AudioSourceKind, MicCapture, list_input_devices};
 use actuator_motion::midi::{
-    AudioTrack, SOUND_PCM_FLAG_ACTIVE, SOUND_PCM_FLAG_TORQUE_AXIS, SOUND_PCM_HEADER_BYTES,
-    SOUND_PCM_MAGIC, SOUND_PCM_RING_MASK, SOUND_PCM_RING_SIZE, SOUND_PCM_SAMPLE_RATE_HZ,
-    SOUND_PCM_VERSION, SPECTRUM_BANDS, SPECTRUM_FFT_SIZE, compute_ulaw_spectrum,
+    AudioTrack, SOUND_PCM_FLAG_ACTIVE, SOUND_PCM_HEADER_BYTES, SOUND_PCM_MAGIC,
+    SOUND_PCM_RING_MASK, SOUND_PCM_RING_SIZE, SOUND_PCM_SAMPLE_RATE_HZ, SOUND_PCM_VERSION,
+    SPECTRUM_BANDS, SPECTRUM_FFT_SIZE, SoundAxisMode, ToneProcessor, ToneSettings,
+    compute_pcm_spectrum, compute_ulaw_spectrum, ulaw_decode, ulaw_encode,
 };
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
-const PREFILL_BYTES: usize = 1536; // 96 ms @ 16 kHz (keeps J-Link prefill burst well under command timeout)
+const PREFILL_BYTES: usize = 1536;
 const REFILL_LOW_WATER: usize = 2800;
-const MIC_PREFILL_BYTES: usize = 640; // 40 ms @ 16 kHz
-const MIC_TARGET_BUFFERED: usize = 1280; // 80 ms @ 16 kHz
+const MIC_PREFILL_BYTES: usize = 640;
+const MIC_TARGET_BUFFERED: usize = 1280;
 const MIC_PUSH_INTERVAL: Duration = Duration::from_millis(8);
 const RING_GUARD_BYTES: usize = 64;
-const MAX_CHUNK_PER_TICK: usize = 640; // 40 ms @ 16 kHz per J-Link write burst
+const MAX_CHUNK_PER_TICK: usize = 640;
 const PUSH_MIN_INTERVAL: Duration = Duration::from_millis(12);
 
 pub struct AudioStreamHost {
@@ -43,6 +44,8 @@ pub struct AudioStreamHost {
     needs_stop_flush: bool,
     needs_reseek: bool,
     last_push_at: Option<Instant>,
+    tone: ToneSettings,
+    tone_proc: ToneProcessor,
 }
 
 impl Default for AudioStreamHost {
@@ -76,14 +79,27 @@ impl Default for AudioStreamHost {
             needs_stop_flush: false,
             needs_reseek: false,
             last_push_at: None,
+            tone: ToneSettings::default(),
+            tone_proc: ToneProcessor::new(SOUND_PCM_SAMPLE_RATE_HZ),
         }
     }
 }
 
 impl AudioStreamHost {
+    pub fn set_tone(&mut self, tone: ToneSettings) {
+        let clamped = tone.clamped();
+        self.tone = clamped;
+        self.tone_proc.update(clamped);
+        if let Some(mic) = &self.mic {
+            mic.shared.set_tone(clamped);
+        }
+    }
+
     pub fn load_track(&mut self, track: AudioTrack) {
         self.stop_mic();
         self.stop_and_clear_hw();
+        self.tone_proc = ToneProcessor::new(track.sample_rate_hz.max(8000));
+        self.tone_proc.update(self.tone);
         self.track = Some(track);
         self.playing = false;
         self.paused = false;
@@ -130,6 +146,7 @@ impl AudioStreamHost {
         self.sample_cursor = 0;
         self.start_sample = 0;
         self.needs_reseek = false;
+        self.tone_proc.reset();
         self.stop_and_clear_hw();
     }
 
@@ -151,6 +168,7 @@ impl AudioStreamHost {
         self.position_s = clamped;
         self.sample_cursor = idx;
         self.start_sample = idx;
+        self.tone_proc.reset();
         if self.playing && !self.paused {
             self.needs_reseek = true;
             self.stream_active_on_hw = false;
@@ -198,6 +216,7 @@ impl AudioStreamHost {
             &self.live_device_id,
             self.mic_gain,
             self.mic_noise_gate,
+            self.tone,
         )?;
         let label = cap.active_label.clone();
         self.live_label = label.clone();
@@ -256,7 +275,8 @@ impl AudioStreamHost {
         if restart_needed && self.mic_active {
             self.start_mic(None, None)?;
         } else if let Some(mic) = &self.mic {
-            mic.shared.set_params(Some(self.mic_gain), Some(self.mic_noise_gate));
+            mic.shared
+                .set_params(Some(self.mic_gain), Some(self.mic_noise_gate));
         }
         Ok(())
     }
@@ -280,11 +300,20 @@ impl AudioStreamHost {
             && !track.ulaw_samples.is_empty()
         {
             let sr = track.sample_rate_hz.max(1);
-            let center = ((self.position_s * f64::from(sr)).round() as usize)
-                .min(track.ulaw_samples.len());
+            let center =
+                ((self.position_s * f64::from(sr)).round() as usize).min(track.ulaw_samples.len());
             let end = (center + SPECTRUM_FFT_SIZE / 2).min(track.ulaw_samples.len());
             let start = end.saturating_sub(SPECTRUM_FFT_SIZE);
-            return compute_ulaw_spectrum(&track.ulaw_samples[start..end], sr);
+            if self.tone.is_neutral() {
+                return compute_ulaw_spectrum(&track.ulaw_samples[start..end], sr);
+            }
+            let mut proc = ToneProcessor::new(sr);
+            proc.update(self.tone);
+            let mut pcm = Vec::with_capacity(end - start);
+            for &u in &track.ulaw_samples[start..end] {
+                pcm.push(proc.process_sample(ulaw_decode(u)));
+            }
+            return compute_pcm_spectrum(&pcm, sr);
         }
         [0u8; SPECTRUM_BANDS]
     }
@@ -304,6 +333,7 @@ impl AudioStreamHost {
         let idx = ((self.position_s * sr).round() as usize).min(track.ulaw_samples.len());
         self.sample_cursor = idx;
         self.start_sample = idx;
+        self.tone_proc.reset();
         self.playing = true;
         self.paused = false;
         self.last_error = None;
@@ -405,15 +435,13 @@ impl AudioStreamHost {
         }
     }
 
-    /// Services the firmware `sound_pcm_stream` ring buffer over J-Link RAM R/W.
-    /// Returns `Ok(true)` if playback state changed (e.g. finished or errored) so caller bumps revision.
     #[allow(clippy::too_many_arguments)]
     pub fn tick_jlink(
         &mut self,
         pcm_addr: Option<u32>,
         drive_enabled: bool,
         amplitude_a: f64,
-        torque_axis: bool,
+        axis_mode: SoundAxisMode,
         loop_enabled: bool,
         current_limit_a: f64,
         read: impl Fn(u32, &mut [u8]) -> Result<(), String>,
@@ -436,7 +464,7 @@ impl AudioStreamHost {
                 pcm_addr,
                 drive_enabled,
                 amplitude_a,
-                torque_axis,
+                axis_mode,
                 current_limit_a,
                 read,
                 write,
@@ -472,7 +500,7 @@ impl AudioStreamHost {
         let Some(addr) = pcm_addr else {
             self.playing = false;
             self.paused = false;
-            self.last_error = Some("当前固件暂不支持 MP3 音频流，请重新编译并烧录固件".into());
+            self.last_error = Some("当前固件暂不支持 MP3 音频流, 请重新编译并烧录固件".into());
             return Ok(true);
         };
 
@@ -488,20 +516,14 @@ impl AudioStreamHost {
             {
                 self.playing = false;
                 self.paused = false;
-                self.last_error =
-                    Some("当前固件暂不支持 MP3 音频流，请重新编译并烧录固件".into());
+                self.last_error = Some("当前固件暂不支持 MP3 音频流, 请重新编译并烧录固件".into());
                 return Ok(true);
             }
             self.verified_addr = Some(addr);
         }
 
         let amp_a = amplitude_a.clamp(0.0, current_limit_a.max(0.05)) as f32;
-        let flags = SOUND_PCM_FLAG_ACTIVE
-            | if torque_axis {
-                SOUND_PCM_FLAG_TORQUE_AXIS
-            } else {
-                0
-            };
+        let flags = SOUND_PCM_FLAG_ACTIVE | axis_mode.pcm_flags();
 
         if !self.stream_active_on_hw || self.needs_reseek {
             self.needs_reseek = false;
@@ -516,12 +538,10 @@ impl AudioStreamHost {
                 self.paused = false;
                 return Ok(true);
             }
-            // Disarm first while loading initial ring contents so firmware waits cleanly.
             write(addr + 16, &0u32.to_le_bytes())?;
             write_ring_bytes(addr, 0, &chunk, &write)?;
             self.write_pos = chunk.len() as u32;
 
-            // Write header fields [sample_rate_hz, flags=0, generation, write_pos, read_pos=0, amp, underruns=0, seek_pos=0]
             let mut hdr = [0u8; 32];
             hdr[0..4].copy_from_slice(&sample_rate_hz.to_le_bytes());
             hdr[4..8].copy_from_slice(&0u32.to_le_bytes());
@@ -532,7 +552,6 @@ impl AudioStreamHost {
             hdr[24..28].copy_from_slice(&0u32.to_le_bytes());
             hdr[28..32].copy_from_slice(&0u32.to_le_bytes());
             write(addr + 12, &hdr)?;
-            // Activate stream once ring and header are committed.
             write(addr + 16, &flags.to_le_bytes())?;
             self.last_amp_sent = amp_a;
             self.last_flags_sent = flags;
@@ -542,7 +561,6 @@ impl AudioStreamHost {
             return Ok(false);
         }
 
-        // Update live amplitude / axis immediately if changed.
         if (amp_a - self.last_amp_sent).abs() > 1e-4 {
             write(addr + 32, &amp_a.to_le_bytes())?;
             self.last_amp_sent = amp_a;
@@ -622,7 +640,7 @@ impl AudioStreamHost {
         pcm_addr: Option<u32>,
         drive_enabled: bool,
         amplitude_a: f64,
-        torque_axis: bool,
+        axis_mode: SoundAxisMode,
         current_limit_a: f64,
         read: impl Fn(u32, &mut [u8]) -> Result<(), String>,
         write: impl Fn(u32, &[u8]) -> Result<(), String>,
@@ -651,7 +669,7 @@ impl AudioStreamHost {
         }
         let Some(addr) = pcm_addr else {
             self.stop_mic();
-            self.last_error = Some("当前固件暂不支持音频流，请重新编译并烧录固件".into());
+            self.last_error = Some("当前固件暂不支持音频流, 请重新编译并烧录固件".into());
             return Ok(true);
         };
         if self.verified_addr != Some(addr) {
@@ -665,19 +683,14 @@ impl AudioStreamHost {
                 || capacity as usize != SOUND_PCM_RING_SIZE
             {
                 self.stop_mic();
-                self.last_error = Some("当前固件暂不支持音频流，请重新编译并烧录固件".into());
+                self.last_error = Some("当前固件暂不支持音频流, 请重新编译并烧录固件".into());
                 return Ok(true);
             }
             self.verified_addr = Some(addr);
         }
 
         let amp_a = amplitude_a.clamp(0.0, current_limit_a.max(0.05)) as f32;
-        let flags = SOUND_PCM_FLAG_ACTIVE
-            | if torque_axis {
-                SOUND_PCM_FLAG_TORQUE_AXIS
-            } else {
-                0
-            };
+        let flags = SOUND_PCM_FLAG_ACTIVE | axis_mode.pcm_flags();
 
         if !self.stream_active_on_hw || self.needs_reseek {
             if mic.shared.available() < MIC_PREFILL_BYTES {
@@ -741,7 +754,6 @@ impl AudioStreamHost {
         let buffered = (self.write_pos.wrapping_sub(read_pos) as usize).min(SOUND_PCM_RING_SIZE);
         self.buffer_pct = (buffered as f64 / SOUND_PCM_RING_SIZE as f64) * 100.0;
 
-        // Keep latency tight: if host queue fell behind, trim to the latest ~80 ms.
         if buffered >= MIC_TARGET_BUFFERED + 320 {
             mic.shared.trim_to_latest(MIC_PREFILL_BYTES);
             return Ok(false);
@@ -779,6 +791,7 @@ impl AudioStreamHost {
         if samples.is_empty() {
             return;
         }
+        let neutral = self.tone.is_neutral();
         while out.len() < max_bytes {
             if self.sample_cursor >= samples.len() {
                 if loop_enabled {
@@ -788,7 +801,15 @@ impl AudioStreamHost {
                 }
             }
             let take = (max_bytes - out.len()).min(samples.len() - self.sample_cursor);
-            out.extend_from_slice(&samples[self.sample_cursor..self.sample_cursor + take]);
+            let slice = &samples[self.sample_cursor..self.sample_cursor + take];
+            if neutral {
+                out.extend_from_slice(slice);
+            } else {
+                for &u in slice {
+                    let y = self.tone_proc.process_sample(ulaw_decode(u));
+                    out.push(ulaw_encode(y));
+                }
+            }
             self.sample_cursor += take;
         }
     }
@@ -856,32 +877,60 @@ mod tests {
         host.load_track(make_test_track(5000));
         host.resume_or_start().unwrap();
 
-        // First tick prefills PREFILL_BYTES and activates stream.
-        host.tick_jlink(Some(base), true, 1.5, false, false, 10.0, read, write)
-            .unwrap();
+        host.tick_jlink(
+            Some(base),
+            true,
+            1.5,
+            SoundAxisMode::D,
+            false,
+            10.0,
+            read,
+            write,
+        )
+        .unwrap();
         assert!(host.playing);
         assert_eq!(host.write_pos as usize, PREFILL_BYTES);
         let flags = u32::from_le_bytes(mem.borrow()[16..20].try_into().unwrap());
         assert_eq!(flags, SOUND_PCM_FLAG_ACTIVE);
 
-        // Pump chunks across the 4096-byte ring boundary until all 5000 samples are written.
         while (host.write_pos as usize) < 5000 {
             let consumed = host.write_pos.saturating_sub(256);
             mem.borrow_mut()[28..32].copy_from_slice(&consumed.to_le_bytes());
             host.last_push_at = None;
-            host.tick_jlink(Some(base), true, 1.5, false, false, 10.0, read, write)
-                .unwrap();
+            host.tick_jlink(
+                Some(base),
+                true,
+                1.5,
+                SoundAxisMode::Split,
+                false,
+                10.0,
+                read,
+                write,
+            )
+            .unwrap();
         }
         assert_eq!(host.write_pos, 5000);
-        // Verify wrapped byte at ring[0] equals sample[4096] == (4096 & 0xff) == 0.
+        let split_flags = u32::from_le_bytes(mem.borrow()[16..20].try_into().unwrap());
+        assert_eq!(
+            split_flags,
+            SOUND_PCM_FLAG_ACTIVE | actuator_motion::midi::SOUND_PCM_FLAG_SPLIT_AXIS
+        );
         assert_eq!(mem.borrow()[SOUND_PCM_HEADER_BYTES], 0u8);
         assert_eq!(mem.borrow()[SOUND_PCM_HEADER_BYTES + 1], 1u8);
 
-        // Simulate firmware finishing all 5000 bytes -> host stops and disarms flags.
         mem.borrow_mut()[28..32].copy_from_slice(&5000u32.to_le_bytes());
         host.last_push_at = None;
         let changed = host
-            .tick_jlink(Some(base), true, 1.5, false, false, 10.0, read, write)
+            .tick_jlink(
+                Some(base),
+                true,
+                1.5,
+                SoundAxisMode::Split,
+                false,
+                10.0,
+                read,
+                write,
+            )
             .unwrap();
         assert!(changed);
         assert!(!host.playing);

@@ -356,8 +356,6 @@ pub(crate) fn write_identity(root: &Path, build_id: &str) -> Result<PathBuf, Str
     Ok(source)
 }
 
-
-
 #[cfg(test)]
 mod ownership {
     use super::module_layer;

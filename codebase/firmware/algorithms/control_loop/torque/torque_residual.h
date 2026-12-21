@@ -3,7 +3,11 @@
 
 #include "torque_zero.h"
 
-enum { RESIDUAL_OFF, RESIDUAL_MEMORY, RESIDUAL_MAXWELL };
+enum {
+    RESIDUAL_OFF,
+    RESIDUAL_MEMORY,
+    RESIDUAL_MAXWELL
+};
 
 typedef struct {
     uint32_t mode;
@@ -19,7 +23,10 @@ typedef struct {
 } TorqueResidualState;
 
 bool torque_residual_validate(const TorqueResidualConfig *config, float step_rad, float gap_nm);
-float torque_residual_report(const TorqueResidualConfig *config, TorqueResidualState *state,
-                             float step_rad, float angle_rad, float measured_nm);
+float torque_residual_report(const TorqueResidualConfig *config,
+                             TorqueResidualState *state,
+                             float step_rad,
+                             float angle_rad,
+                             float measured_nm);
 
 #endif

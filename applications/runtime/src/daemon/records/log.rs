@@ -11,5 +11,8 @@ pub struct LogEntry {
 
 pub(in crate::daemon) fn format_local_wall_clock() -> (String, String) {
     let now = chrono::Local::now();
-    (now.format("%Y-%m-%d").to_string(), now.format("%H:%M:%S%.3f").to_string())
+    (
+        now.format("%Y-%m-%d").to_string(),
+        now.format("%H:%M:%S%.3f").to_string(),
+    )
 }

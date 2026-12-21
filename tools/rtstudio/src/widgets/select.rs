@@ -2,6 +2,20 @@ use super::*;
 
 fn option_caption(label: SharedString, note: &str, weight: FontWeight, muted: bool) -> AnyElement {
     let note = note.trim();
+    if note.is_empty() {
+        return text(label)
+            .flex_1()
+            .min_w(px(0.))
+            .truncate()
+            .text_xs()
+            .font_weight(weight)
+            .text_color(if muted {
+                pal::TEXT_FAINT
+            } else {
+                pal::TEXT_PRIMARY
+            })
+            .into_element();
+    }
     view()
         .flex()
         .flex_row()
@@ -11,7 +25,6 @@ fn option_caption(label: SharedString, note: &str, weight: FontWeight, muted: bo
         .gap_2()
         .child(
             text(label)
-                .flex_1()
                 .min_w(px(0.))
                 .truncate()
                 .text_xs()
@@ -22,16 +35,15 @@ fn option_caption(label: SharedString, note: &str, weight: FontWeight, muted: bo
                     pal::TEXT_PRIMARY
                 }),
         )
-        .when(!note.is_empty(), |row| {
-            row.child(
-                text(note.to_owned())
-                    .max_w(relative(0.6))
-                    .min_w(px(0.))
-                    .truncate()
-                    .text_size(px(11.))
-                    .text_color(pal::TEXT_FAINT),
-            )
-        })
+        .child(
+            text(note.to_owned())
+                .flex_1()
+                .min_w(px(0.))
+                .truncate()
+                .text_right()
+                .text_size(px(11.))
+                .text_color(pal::TEXT_FAINT),
+        )
         .into_element()
 }
 
@@ -73,6 +85,227 @@ pub fn readonly_dropdown(
         .into_element()
 }
 
+fn filter_selectable_options(options: &[Value]) -> Vec<Value> {
+    options
+        .iter()
+        .filter(|o| {
+            !matches!(o["value"].as_str(), Some("unselected" | "unconfirmed"))
+                && !matches!(
+                    o["label"].as_str(),
+                    Some(
+                        "尚未确定"
+                            | "待确定"
+                            | "尚未确认"
+                            | "未确认"
+                            | "未选择"
+                            | "待选择"
+                            | "请选择"
+                    )
+                )
+        })
+        .cloned()
+        .collect()
+}
+
+fn estimate_label_width(label: &str) -> f32 {
+    label
+        .chars()
+        .map(|c| if c.is_ascii() { 7.5 } else { 12.0 })
+        .sum::<f32>()
+        .ceil()
+}
+
+fn binary_choice_pad(max_width: f32) -> f32 {
+    if max_width > 0.0 && max_width.is_finite() && max_width <= 110.0 {
+        6.0
+    } else {
+        10.0
+    }
+}
+
+fn binary_choice_eligible(opts: &[Value], max_width: f32) -> bool {
+    if opts.len() != 2 {
+        return false;
+    }
+    let pad = binary_choice_pad(max_width);
+    let min_seg = if pad <= 6.0 { 32.0 } else { 36.0 };
+    let mut total = 7.0;
+    for opt in opts {
+        let Some(label) = opt["label"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            return false;
+        };
+        if opt["note"].as_str().is_some_and(|s| !s.trim().is_empty())
+            || opt["group"].as_str().is_some_and(|s| !s.trim().is_empty())
+        {
+            return false;
+        }
+        total += (estimate_label_width(label) + pad * 2.0).max(min_seg);
+    }
+    let limit = if max_width > 0.0 && max_width.is_finite() {
+        max_width
+    } else {
+        320.0
+    };
+    total <= limit
+}
+
+fn binary_choice_select_filtered(
+    current: &Value,
+    opts: &[Value],
+    max_width: f32,
+    readonly: bool,
+    on_select: impl Fn(Value) + 'static,
+) -> AnyElement {
+    let selected_idx = opts
+        .iter()
+        .position(|opt| values_loose_eq(&opt["value"], current));
+    let chosen_sig = signal(selected_idx);
+    let pad = binary_choice_pad(max_width);
+    let min_seg = if pad <= 6.0 { 32.0 } else { 36.0 };
+    let on_sel = Rc::new(on_select);
+
+    let mut strip = tabs()
+        .relative()
+        .flex()
+        .flex_row()
+        .items_center()
+        .h(px(30.0))
+        .flex_shrink_0()
+        .p(px(2.0))
+        .gap(px(1.0))
+        .rounded(px(8.0))
+        .bg(if readonly {
+            pal::MUTED_BG
+        } else {
+            pal::field_bg()
+        })
+        .border_1()
+        .border_color(if readonly {
+            pal::BORDER
+        } else {
+            pal::FIELD_BORDER
+        })
+        .when(readonly, |s| s.opacity(0.65))
+        .indicator_class("inset-y-[2px] shadow-2xs")
+        .indicator_style(move |s| s.bg(pal::primary()).rounded(px(6.0)));
+
+    for (idx, opt) in opts.iter().enumerate() {
+        let label = opt["label"].as_str().unwrap_or("-").to_owned();
+        let value = opt["value"].clone();
+        let item_disabled = readonly || opt["disabled"].as_bool() == Some(true);
+        let selected = move || chosen_sig.get() == Some(idx);
+        let check = selected;
+        let hover = selected;
+        let color = move || {
+            if check() {
+                pal::primary_fg()
+            } else {
+                pal::TEXT_MUTED
+            }
+        };
+        let cb = Rc::clone(&on_sel);
+        let button = tab()
+            .selected(selected)
+            .disabled(item_disabled)
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_center()
+            .h_full()
+            .min_w(px(min_seg))
+            .px(px(pad))
+            .rounded(px(6.0))
+            .flex_shrink_0()
+            .when(item_disabled && !readonly, |s| s.opacity(0.5))
+            .when(!item_disabled, |s| {
+                s.cursor(Cursor::Pointer)
+                    .hover(|h| {
+                        h.bg(move || {
+                            if hover() {
+                                pal::HOVER_CLEAR
+                            } else {
+                                pal::HOVER_WHISPER
+                            }
+                        })
+                    })
+                    .active(|a| a.opacity(0.78))
+            })
+            .on_press(move || {
+                if !item_disabled && chosen_sig.get_untracked() != Some(idx) {
+                    chosen_sig.set(Some(idx));
+                    cb(value.clone());
+                }
+            })
+            .child(
+                text(label)
+                    .app_class("transition-colors duration-200 ease-out")
+                    .text_size(px(12.0))
+                    .whitespace_nowrap()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(color),
+            );
+        strip = strip.child(button);
+    }
+
+    let has_max_w = max_width > 0.0 && max_width.is_finite();
+    view()
+        .flex()
+        .flex_row()
+        .items_center()
+        .when(has_max_w, |s| s.max_w(px(max_width)))
+        .child(strip)
+        .into_element()
+}
+
+pub fn binary_choice_select(
+    current: &Value,
+    options: &[Value],
+    max_width: f32,
+    readonly: bool,
+    on_select: impl Fn(Value) + 'static,
+) -> AnyElement {
+    let opts = filter_selectable_options(options);
+    binary_choice_select_filtered(current, &opts, max_width, readonly, on_select)
+}
+
+pub fn choice_or_dropdown_select(
+    current: &Value,
+    options: &[Value],
+    placeholder: &str,
+    max_width: f32,
+    readonly: bool,
+    on_select: impl Fn(Value) + 'static,
+) -> AnyElement {
+    let opts_vec = filter_selectable_options(options);
+    if binary_choice_eligible(&opts_vec, max_width) {
+        return binary_choice_select_filtered(current, &opts_vec, max_width, readonly, on_select);
+    }
+    if readonly {
+        let cur_str = match current {
+            Value::String(s) => s.clone(),
+            Value::Bool(b) => b.to_string(),
+            Value::Number(n) => n.to_string(),
+            _ => String::new(),
+        };
+        readonly_dropdown(
+            current,
+            options,
+            if cur_str.is_empty() {
+                placeholder
+            } else {
+                &cur_str
+            },
+            max_width,
+        )
+    } else {
+        dropdown_select(current, options, placeholder, max_width, on_select)
+    }
+}
+
 pub fn dropdown_select(
     current: &Value,
     options: &[Value],
@@ -80,7 +313,33 @@ pub fn dropdown_select(
     max_width: f32,
     on_select: impl Fn(Value) + 'static,
 ) -> AnyElement {
-    dropdown_with_commit(current, options, placeholder, max_width, true, on_select)
+    dropdown_with_options(
+        current,
+        options,
+        placeholder,
+        max_width,
+        true,
+        None,
+        on_select,
+    )
+}
+
+pub fn dropdown_select_plain(
+    current: &Value,
+    options: &[Value],
+    placeholder: &str,
+    max_width: f32,
+    on_select: impl Fn(Value) + 'static,
+) -> AnyElement {
+    dropdown_with_options(
+        current,
+        options,
+        placeholder,
+        max_width,
+        true,
+        Some(false),
+        on_select,
+    )
 }
 
 pub(crate) fn dropdown_with_commit(
@@ -91,18 +350,28 @@ pub(crate) fn dropdown_with_commit(
     optimistic: bool,
     on_select: impl Fn(Value) + 'static,
 ) -> AnyElement {
+    dropdown_with_options(
+        current,
+        options,
+        placeholder,
+        max_width,
+        optimistic,
+        None,
+        on_select,
+    )
+}
+
+fn dropdown_with_options(
+    current: &Value,
+    options: &[Value],
+    placeholder: &str,
+    max_width: f32,
+    optimistic: bool,
+    searchable_override: Option<bool>,
+    on_select: impl Fn(Value) + 'static,
+) -> AnyElement {
     let is_open = signal(false);
-    let opts_vec: Vec<Value> = options
-        .iter()
-        .filter(|o| {
-            !matches!(o["value"].as_str(), Some("unselected" | "unconfirmed"))
-                && !matches!(
-                    o["label"].as_str(),
-                    Some("尚未确定" | "待确定" | "尚未确认" | "未确认" | "未选择" | "待选择" | "请选择")
-                )
-        })
-        .cloned()
-        .collect();
+    let opts_vec = filter_selectable_options(options);
 
     let mut select_items: Vec<SelectItem> = Vec::with_capacity(opts_vec.len());
     let mut key_to_val: Vec<(String, Value, String, String)> = Vec::with_capacity(opts_vec.len());
@@ -124,15 +393,25 @@ pub(crate) fn dropdown_with_commit(
         key_to_val.push((key, opt["value"].clone(), lbl, note));
     }
 
-    let fallback_label = current
-        .as_str()
-        .filter(|s| !s.is_empty() && !matches!(*s, "unselected" | "unconfirmed"))
-        .map(str::to_owned);
+    let fallback_label = match current {
+        Value::String(s)
+            if !s.is_empty() && !matches!(s.as_str(), "unselected" | "unconfirmed") =>
+        {
+            Some(s.clone())
+        }
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    };
     let ph_owned = placeholder.to_owned();
 
     let chosen_sig = signal(selected_key);
-    let searchable = select_items.len() > 7;
-    let hide_trigger_note = opts_vec.first().is_some_and(|v| v["hideNoteInTrigger"] == true);
+    let searchable = searchable_override.unwrap_or(select_items.len() > 7);
+    let hide_trigger_note = opts_vec
+        .first()
+        .is_some_and(|v| v["hideNoteInTrigger"] == true);
+    let has_notes = key_to_val
+        .iter()
+        .any(|(_, _, _, note)| !note.trim().is_empty());
     let meta_rc: Rc<Vec<(String, Value, String, String)>> = Rc::new(key_to_val);
     let meta_for_trig = Rc::clone(&meta_rc);
     let meta_for_item = Rc::clone(&meta_rc);
@@ -170,7 +449,12 @@ pub(crate) fn dropdown_with_commit(
                     .iter()
                     .find(|(key, _, _, _)| key == ck.as_str())
             {
-                return option_caption(label.clone().into(), if hide_trigger_note { "" } else { note }, FontWeight::MEDIUM, false);
+                return option_caption(
+                    label.clone().into(),
+                    if hide_trigger_note { "" } else { note },
+                    FontWeight::MEDIUM,
+                    false,
+                );
             }
             option_caption(
                 fallback_label.as_ref().unwrap_or(&ph_owned).clone().into(),
@@ -208,8 +492,14 @@ pub(crate) fn dropdown_with_commit(
                 .into_element(),
             query,
             is_open,
-            "搜索选项…".into(),
-            if hide_trigger_note { 304. } else if has_max_w { max_width } else { 296. },
+            "搜索选项...".into(),
+            if hide_trigger_note {
+                304.
+            } else if has_max_w {
+                max_width
+            } else {
+                296.
+            },
             None,
             move || {
                 let selected = chosen_sig.get();
@@ -248,11 +538,11 @@ pub(crate) fn dropdown_with_commit(
         .popup_class(
             "shadow-xl transition duration-150 ease-out starting:opacity-0 starting:scale-95",
         )
-        .popup_style(|s| {
+        .popup_style(move |s| {
             s.flex()
                 .flex_col()
-                .min_w(px(if hide_trigger_note { 304. } else { 148. }))
-                .max_h(px(320.0))
+                .min_w(px(if hide_trigger_note || has_notes { 304. } else { 148. }))
+                .max_h(px(380.0))
                 .p(px(5.0))
                 .gap(px(4.0))
                 .rounded(px(10.0))
@@ -261,7 +551,7 @@ pub(crate) fn dropdown_with_commit(
                 .border_color(pal::control_border())
                 .overflow_hidden()
         })
-        .list_style(|s| s.max_h(px(264.0)))
+        .list_style(|s| s.max_h(px(360.0)))
         .group_style(|s| s.px(px(8.0)).pt(px(6.0)).pb(px(3.0)))
         .item_class(
             "group transition-colors duration-100 ease-out focus:bg-[#E4F2C3] dark:focus:bg-[#27321E] selected:bg-[#EBF5D0] dark:selected:bg-[#232D1B]",
@@ -391,5 +681,225 @@ mod tests {
             assert_eq!((labels.len(), notes.len()), (2, 2));
             assert!(labels.iter().zip(notes).all(|(end, start)| *end < start));
         }
+    }
+
+    #[test]
+    fn binary_choice_eligibility_handles_notes_placeholders_and_width() {
+        let swd_jtag = [
+            json!({"value": "swd", "label": "SWD"}),
+            json!({"value": "jtag", "label": "JTAG"}),
+        ];
+        assert!(binary_choice_eligible(&swd_jtag, 150.0));
+
+        let with_notes = [
+            json!({"value": "csv", "label": "CSV", "note": "周期同步速度"}),
+            json!({"value": "csp", "label": "CSP", "note": "周期同步位置"}),
+        ];
+        assert!(!binary_choice_eligible(&with_notes, 220.0));
+
+        let with_placeholder = filter_selectable_options(&[
+            json!({"value": "unselected", "label": "尚未确定"}),
+            json!({"value": "coulomb", "label": "库仑 + 黏滞摩擦"}),
+        ]);
+        assert!(!binary_choice_eligible(&with_placeholder, 360.0));
+
+        let narrow_long = [
+            json!({"value": "a", "label": "高电平有效"}),
+            json!({"value": "b", "label": "低电平有效"}),
+        ];
+        assert!(!binary_choice_eligible(&narrow_long, 96.0));
+        assert!(binary_choice_eligible(&narrow_long, 360.0));
+
+        let severity = [
+            json!({"value": "error", "label": "错误"}),
+            json!({"value": "warning", "label": "警告"}),
+        ];
+        assert!(binary_choice_eligible(&severity, 86.0));
+    }
+
+    #[test]
+    fn two_option_choice_switches_in_single_click_without_dropdown() {
+        use nsh_core::{EventKind, EventPayload, NodeId, PressEvent, ViewKind};
+        use std::sync::Mutex;
+
+        static SELECTED: Mutex<Vec<Value>> = Mutex::new(Vec::new());
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+        struct BinaryChoiceProps {}
+
+        #[component]
+        fn BinaryChoiceView(_props: BinaryChoiceProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+            let opts = [
+                json!({"value": "swd", "label": "SWD"}),
+                json!({"value": "jtag", "label": "JTAG"}),
+            ];
+            view()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(choice_or_dropdown_select(
+                    &json!("swd"),
+                    &opts,
+                    "-",
+                    160.0,
+                    false,
+                    move |v| {
+                        if let Ok(mut guard) = SELECTED.lock() {
+                            guard.push(v);
+                        }
+                    },
+                ))
+        }
+
+        if let Ok(mut guard) = SELECTED.lock() {
+            guard.clear();
+        }
+
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(400.0), px(200.0)));
+        core.mount_root(&Root::new::<BinaryChoiceView>(BinaryChoiceProps::default));
+        let mount = core.commit().unwrap();
+        let texts: Vec<&str> = mount
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                MountItem::Text { text, .. } => Some(text.text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(texts.contains(&"SWD"));
+        assert!(texts.contains(&"JTAG"));
+
+        let pressables: Vec<NodeId> = mount
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                MountItem::Create {
+                    id,
+                    kind: ViewKind::View,
+                    ..
+                } if core.listens(*id, EventKind::Press) => Some(*id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(pressables.len(), 2);
+
+        assert!(core.component_event(
+            pressables[0],
+            EventKind::Press,
+            &EventPayload::Press(PressEvent::default()),
+        ));
+        assert!(SELECTED.lock().unwrap().is_empty());
+
+        assert!(core.component_event(
+            pressables[1],
+            EventKind::Press,
+            &EventPayload::Press(PressEvent::default()),
+        ));
+        assert_eq!(SELECTED.lock().unwrap().as_slice(), &[json!("jtag")]);
+    }
+
+    #[test]
+    fn trigger_label_keeps_full_width_beside_long_note() {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+        struct PresetTriggerProps {}
+
+        #[component]
+        fn PresetTrigger(_props: PresetTriggerProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+            let opts = [json!({
+                "value": "neo_75h_kw",
+                "label": "NEO_75H_KW",
+                "note": "STM32H745 · 48V · DRV8353 · 75A"
+            })];
+            view().w(px(220.0)).child(dropdown_select(
+                &json!("neo_75h_kw"),
+                &opts,
+                "-",
+                220.0,
+                |_| {},
+            ))
+        }
+
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(220.0), px(80.0)));
+        core.mount_root(&Root::new::<PresetTrigger>(PresetTriggerProps::default));
+        let mount = core.commit().unwrap();
+        let mut label_w = None;
+        let mut note_bounds = None;
+        let mut note_align = None;
+        for item in &mount.items {
+            let MountItem::Text { id, text, .. } = item else {
+                continue;
+            };
+            let bounds = core.measure(*id).unwrap();
+            match text.text.as_str() {
+                "NEO_75H_KW" => label_w = Some(bounds.frame.size.width.0),
+                "STM32H745 · 48V · DRV8353 · 75A" => {
+                    note_bounds = Some(bounds);
+                    note_align = Some(text.align);
+                }
+                _ => {}
+            }
+        }
+        let label_w = label_w.expect("label measured");
+        let note_bounds = note_bounds.expect("note measured");
+        assert!(label_w >= 65.0, "label width too small: {label_w}");
+        assert!(
+            note_bounds.frame.size.width.0 > 0.0,
+            "note should use remaining width"
+        );
+        assert_eq!(note_align, Some(nsh_core::TextAlign::Right));
+    }
+
+    #[test]
+    fn plain_dropdown_omits_search_input_even_with_many_options() {
+        use nsh_core::{EventKind, EventPayload, PressEvent, ViewKind};
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+        struct PlainDropdownProps {}
+
+        #[component]
+        fn PlainDropdown(_props: PlainDropdownProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+            let opts = (0..10)
+                .map(|v| json!({"value": v, "label": format!("Mode {v}"), "note": "模式"}))
+                .collect::<Vec<_>>();
+            view().w(px(260.0)).child(dropdown_select_plain(
+                &json!(1),
+                &opts,
+                "选择控制模式",
+                0.0,
+                |_| {},
+            ))
+        }
+
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(320.0), px(420.0)));
+        core.mount_root(&Root::new::<PlainDropdown>(PlainDropdownProps::default));
+        let mount = core.commit().unwrap();
+        let trigger = mount
+            .items
+            .iter()
+            .find_map(|item| match item {
+                MountItem::Create {
+                    id,
+                    kind: ViewKind::View,
+                    ..
+                } if core.listens(*id, EventKind::Press) => Some(*id),
+                _ => None,
+            })
+            .expect("dropdown trigger");
+        core.component_event(
+            trigger,
+            EventKind::Press,
+            &EventPayload::Press(PressEvent::default()),
+        );
+        let opened = core.commit().unwrap();
+        let has_input = opened.items.iter().any(|item| {
+            matches!(
+                item,
+                MountItem::Create {
+                    kind: ViewKind::Input,
+                    ..
+                }
+            )
+        });
+        assert!(!has_input, "plain dropdown must not render a search input");
     }
 }

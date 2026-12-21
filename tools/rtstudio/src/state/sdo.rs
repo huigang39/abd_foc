@@ -64,7 +64,9 @@ pub fn visible_sdo_entry(entry: &Value, offline: bool) -> bool {
 }
 
 pub fn live_switch<'a>(state: &'a Value, key: &str) -> Option<(&'a Value, bool)> {
-    if state["connected"] != true || state["sdoSource"] != "firmware" {
+    if state["connected"] != true
+        || !matches!(state["sdoSource"].as_str(), Some("firmware" | "coe"))
+    {
         return None;
     }
     let entry = state["sdoEntries"].as_array()?.iter().find(|item| {
@@ -73,7 +75,11 @@ pub fn live_switch<'a>(state: &'a Value, key: &str) -> Option<(&'a Value, bool)>
             && item["preview"] == false
             && item["hidden"] != true
     })?;
-    let checked = match if entry["activeValue"].is_null() { &entry["value"] } else { &entry["activeValue"] } {
+    let checked = match if entry["activeValue"].is_null() {
+        &entry["value"]
+    } else {
+        &entry["activeValue"]
+    } {
         Value::Bool(b) => *b,
         v if v == 0 => false,
         v if v == 1 => true,
@@ -107,6 +113,12 @@ mod tests {
             assert!(!is_live_entry(&excluded));
         }
         assert!(!is_live_entry(&json!({"writable":true})));
+        let coe = json!({
+            "connected": true,
+            "sdoSource": "coe",
+            "sdoEntries": [{"id": "tchl.3C01", "type": "bool", "value": 1, "preview": false, "hidden": false}]
+        });
+        assert_eq!(live_switch(&coe, "tchl.3C01").map(|(_, b)| b), Some(true));
     }
 }
 

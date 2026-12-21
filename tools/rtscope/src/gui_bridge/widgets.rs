@@ -2,13 +2,14 @@ use rt_shared::gui::normalize_controls_json;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GuiControlOption {
     pub value: Value,
     pub label: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum GuiControlWidgetKind {
     Switch,
     Slider,
@@ -17,6 +18,7 @@ pub enum GuiControlWidgetKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GuiControlSpec {
     pub key: String,
     pub label: String,

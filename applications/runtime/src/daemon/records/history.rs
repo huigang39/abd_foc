@@ -10,6 +10,8 @@ struct Query {
     #[serde(default)]
     session: i64,
     #[serde(default)]
+    calibration: i64,
+    #[serde(default)]
     channels: Vec<String>,
     #[serde(default)]
     start_s: f64,
@@ -126,7 +128,7 @@ fn channels(db: &Connection, session: i64) -> Result<Vec<String>> {
         }
     }
     if names.is_empty() {
-        return Err("该连接没有已落盘的采样点，请检查设备与连接编号".into());
+        return Err("该连接没有已落盘的采样点, 请检查设备与连接编号".into());
     }
     Ok(names)
 }
@@ -138,7 +140,7 @@ fn samples(db: &Connection, q: &Query, names: &[String]) -> Result<Value> {
             .enumerate()
             .any(|(i, k)| !names.contains(k) || q.channels[..i].contains(k))
     {
-        return Err("请先查询 channels，再选取 1 至 6 个不同的原始通道".into());
+        return Err("请先查询 channels, 再选取 1 至 6 个不同的原始通道".into());
     }
     let tail = q.action == "plot" && q.start_s < 0. && q.end_s == 0.;
     if (!tail && q.start_s < 0.)
@@ -146,7 +148,7 @@ fn samples(db: &Connection, q: &Query, names: &[String]) -> Result<Value> {
         || !q.end_s.is_finite()
         || !q.start_s.is_finite()
     {
-        return Err("时间范围应从本段首个采样点起算，结束秒数须大于起始秒数".into());
+        return Err("时间范围应从本段首个采样点起算, 结束秒数须大于起始秒数".into());
     }
     let origin: f64 = db.query_row(
         "SELECT start_s FROM blocks WHERE session_id=? ORDER BY first_row LIMIT 1",
@@ -169,7 +171,7 @@ fn samples(db: &Connection, q: &Query, names: &[String]) -> Result<Value> {
         return Err("该时间段没有采样点".into());
     };
     if first < 0 || end <= first || end - first > MAX_ROWS {
-        return Err("单次最多解码 20 万点，请缩短时间段分次查询".into());
+        return Err("单次最多解码 20 万点, 请缩短时间段分次查询".into());
     }
     let mut rows = Vec::<Vec<f64>>::new();
     let n = export::sample_blocks(db, q.session, first, end, |keys, block| {
@@ -229,6 +231,149 @@ fn samples(db: &Connection, q: &Query, names: &[String]) -> Result<Value> {
     Ok(data)
 }
 
+fn plot_calibration(dir: &Path, scope_db: &Connection, cal_id: i64) -> Result<Value> {
+    let cal_db = database(dir, 2)?;
+    let (session_id, recorded_at, workflow, first_row, end_row, curve_raw): (
+        i64,
+        String,
+        String,
+        i64,
+        i64,
+        Option<String>,
+    ) = cal_db.query_row(
+        "SELECT session_id, recorded_at, workflow, first_row, end_row, curve_json FROM runs WHERE id=?",
+        [cal_id],
+        |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            ))
+        },
+    )?;
+    if first_row < 0 || end_row <= first_row {
+        return Err("该校准记录缺少有效采样区间".into());
+    }
+    let scope_names = channels(scope_db, session_id)?;
+    let curve_doc = curve_raw
+        .as_deref()
+        .and_then(|s| serde_json::from_str::<Value>(s).ok());
+    let title = curve_doc
+        .as_ref()
+        .and_then(|d| d["title"].as_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(workflow.as_str())
+        .to_owned();
+
+    let mut selected = Vec::new();
+    let mut label_map = serde_json::Map::new();
+    if let Some(cols) = curve_doc.as_ref().and_then(|d| d["columns"].as_array()) {
+        for col in cols {
+            let Some(id) = col["id"].as_str().filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            if scope_names.iter().any(|n| n == id) && !selected.iter().any(|s| s == id) {
+                selected.push(id.to_owned());
+                if let Some(lbl) = col["label"].as_str().filter(|s| !s.is_empty()) {
+                    label_map.insert(id.to_owned(), Value::String(lbl.to_owned()));
+                }
+                if selected.len() == 6 {
+                    break;
+                }
+            }
+        }
+    }
+    if selected.is_empty() {
+        for key in [
+            "electrical_angle_rad",
+            "motor_position_rad",
+            "output_position_rad",
+            "output_speed_rad_s",
+            "iq_a",
+            "load_torque_nm",
+        ] {
+            if scope_names.iter().any(|n| n == key) && !selected.iter().any(|s| s == key) {
+                selected.push(key.to_owned());
+                if selected.len() == 4 {
+                    break;
+                }
+            }
+        }
+        if selected.is_empty() {
+            selected.extend(scope_names.iter().take(4).cloned());
+        }
+    }
+
+    let total_rows = (end_row - first_row) as usize;
+    let stride = total_rows.div_ceil(MAX_ROWS as usize).max(1);
+    let mut seen = 0usize;
+    let mut origin = None::<f64>;
+    let mut last_t = 0.0_f64;
+    let mut rows = Vec::<Vec<f64>>::new();
+    let count = export::sample_blocks(scope_db, session_id, first_row, end_row, |keys, block| {
+        let columns = selected
+            .iter()
+            .map(|k| keys.iter().position(|c| c == k))
+            .collect::<Vec<_>>();
+        for row in block.chunks_exact(keys.len() + 1) {
+            let idx = seen;
+            seen += 1;
+            if idx % stride != 0 && idx + 1 != total_rows {
+                continue;
+            }
+            let t = row[0];
+            let orig = *origin.get_or_insert(t);
+            last_t = t;
+            let mut point = vec![t - orig];
+            point.extend(
+                columns
+                    .iter()
+                    .map(|col| col.map_or(f64::NAN, |j| row[1 + j])),
+            );
+            rows.push(point);
+        }
+        Ok(())
+    })?;
+    if count != end_row - first_row || rows.len() < 2 {
+        return Err("校准采样记录不完整或点数不足".into());
+    }
+    let orig = origin.unwrap_or(0.0);
+    let mut stats = json!({});
+    for (i, key) in selected.iter().enumerate() {
+        let mut cnt = 0usize;
+        let (mut min, mut max, mut sum, mut squares) = (f64::INFINITY, f64::NEG_INFINITY, 0., 0.);
+        for value in rows.iter().map(|row| row[i + 1]).filter(|v| v.is_finite()) {
+            cnt += 1;
+            min = min.min(value);
+            max = max.max(value);
+            sum += value;
+            squares += value * value;
+        }
+        stats[key] = if cnt == 0 {
+            json!({"count": 0})
+        } else {
+            json!({"count": cnt, "min": min, "max": max, "mean": sum / cnt as f64, "rms": (squares / cnt as f64).sqrt(), "peakToPeak": max - min})
+        };
+    }
+    Ok(json!({
+        "session": session_id,
+        "calibration": cal_id,
+        "title": title,
+        "startedAt": format!("{title} · {recorded_at}"),
+        "originTimeS": orig,
+        "rangeS": [0.0, (last_t - orig).max(0.0)],
+        "samples": rows.len(),
+        "stats": stats,
+        "columns": std::iter::once("elapsed_s").chain(selected.iter().map(String::as_str)).collect::<Vec<_>>(),
+        "channelLabels": Value::Object(label_map),
+        "subsampled": false,
+        "points": rows,
+    }))
+}
+
 fn query(root: &Path, mut q: Query) -> Result<Value> {
     if q.action == "devices" {
         return devices(root, q.offset);
@@ -238,19 +383,24 @@ fn query(root: &Path, mut q: Query) -> Result<Value> {
         match list["total"].as_u64() {
             Some(1) => q.sn = list["devices"][0].as_str().unwrap().to_owned(),
             Some(0) => return Err("当前工程没有历史录波".into()),
-            _ => return Err("当前工程有多个设备，请在对话中指定 SN 或未填写 SN".into()),
+            _ => return Err("当前工程有多个设备, 请在对话中指定 SN 或未填写 SN".into()),
         }
     }
     let sn = if q.sn == device_sn::UNASSIGNED {
         device_sn::UNASSIGNED
     } else {
-        device_sn::normalize(&q.sn)?.ok_or("请先查询 devices，未填写 SN 的设备使用 _unassigned")?
+        device_sn::normalize(&q.sn)?.ok_or("请先查询 devices, 未填写 SN 的设备使用 _unassigned")?
     };
     let dir = root.join(sn);
     checked(root, true)?;
     checked(&dir, true)?;
     let mut db = database(&dir, 3)?;
     let tx = db.transaction()?;
+    if q.action == "plot" && q.calibration > 0 {
+        let mut v = plot_calibration(&dir, &tx, q.calibration)?;
+        v["sn"] = sn.into();
+        return Ok(v);
+    }
     if q.action == "plot" && q.session == 0 {
         q.session = tx
             .query_row(
@@ -299,5 +449,5 @@ fn query(root: &Path, mut q: Query) -> Result<Value> {
 }
 pub fn recording_history(root: &Path, input: &str) -> std::result::Result<Value, String> {
     let q = serde_json::from_str(input).map_err(|_| "历史记录查询格式错误".to_owned())?;
-    query(root, q).map_err(|e| format!("读取历史录波失败，{e}"))
+    query(root, q).map_err(|e| format!("读取历史录波失败, {e}"))
 }

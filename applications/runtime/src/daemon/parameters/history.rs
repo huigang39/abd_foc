@@ -63,13 +63,13 @@ pub(super) fn begin(
     }
     let device = state.device_session.as_ref().ok_or("请先连接设备")?.id;
     if params["session"].as_i64() != Some(device) {
-        return Err("设备已切换，请重新读取".into());
+        return Err("设备已切换, 请重新读取".into());
     }
     if state.fault_reset.is_some()
         || state.parameters.running()
         || state.parameters.calibration_refresh.is_some()
     {
-        return Err("设备正在读写，请稍后重试".into());
+        return Err("设备正在读写, 请稍后重试".into());
     }
     let client = &mut state.parameters;
     if client.entries.is_none() {
@@ -125,8 +125,8 @@ impl Read {
         match word(reply, 1) {
             1 => {}
             2 => return Err("设备未提供此分区或不支持备份读取".into()),
-            4 => return Err("设备正忙，请稍后重新读取".into()),
-            5 => return Err("备份版本已变化，请重新读取".into()),
+            4 => return Err("设备正忙, 请稍后重新读取".into()),
+            5 => return Err("备份版本已变化, 请重新读取".into()),
             6 => return Err("设备读取备份失败".into()),
             _ => return Err("设备未确认备份读取".into()),
         }
@@ -195,7 +195,7 @@ impl Read {
                 .find(|slot| self.wanted.is_none_or(|v| slot.seq == v))
             else {
                 if self.wanted.is_some() {
-                    return Err("此版本已被覆盖，请刷新备份".into());
+                    return Err("此版本已被覆盖, 请刷新备份".into());
                 }
                 return Ok(true);
             };
@@ -220,7 +220,7 @@ impl Read {
             || count != (slot.len - offset).min(112)
             || word(reply, 15) != slot.crc
         {
-            return Err("备份分页不匹配，请重新读取".into());
+            return Err("备份分页不匹配, 请重新读取".into());
         }
         s.bytes.extend_from_slice(&reply[64..64 + count]);
         cmd[5] = s.bytes.len() as u32;

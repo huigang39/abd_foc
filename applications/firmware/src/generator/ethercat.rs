@@ -500,7 +500,7 @@ pub fn generate(root: &Path, ssc: &Path, build_id: &str, project: &Value) -> Res
     schema["deviceName"] = device.into();
     schema["buildId"] = build_id.into();
     schema["synchronization"] = "SM2, minimum 1 ms; no DC".into();
-    schema["units"] = "rad、rad/s、A、N·m、V".into();
+    schema["units"] = "rad, rad/s, A, N·m, V".into();
     write_json(&schema_path, &schema)
 }
 
@@ -542,10 +542,9 @@ mod tests {
     #[test]
     fn dynamic_pdo_groups_partition_protocol_and_generate_preop_assign() {
         let p = protocol();
-        for (entries_key, groups_key, bytes_key) in [
-            ("rx", "rxGroups", "rxBytes"),
-            ("tx", "txGroups", "txBytes"),
-        ] {
+        for (entries_key, groups_key, bytes_key) in
+            [("rx", "rxGroups", "rxBytes"), ("tx", "txGroups", "txBytes")]
+        {
             let entries = array(&p[entries_key]);
             let groups = array(&p[groups_key]);
             let mut cursor = 0usize;
@@ -567,17 +566,37 @@ mod tests {
         }
 
         let xml = esi_for(p, "NEO_TEST");
-        assert!(xml.contains(r#"<CoE SdoInfo="1" PdoAssign="1" PdoConfig="0" CompleteAccess="0"/>"#));
+        assert!(
+            xml.contains(r#"<CoE SdoInfo="1" PdoAssign="1" PdoConfig="0" CompleteAccess="0"/>"#)
+        );
         assert!(xml.contains(r#"<RxPdo Fixed="1" Mandatory="1" Sm="2"><Index>#x1600</Index><Name>RxPdoControl</Name>"#));
-        assert!(xml.contains(r#"<RxPdo Fixed="1" Sm="2"><Index>#x1601</Index><Name>RxPdoTuning</Name>"#));
-        assert!(xml.contains(r#"<RxPdo Fixed="1" Sm="2"><Index>#x1602</Index><Name>RxPdoMonitor</Name>"#));
+        assert!(
+            xml.contains(
+                r#"<RxPdo Fixed="1" Sm="2"><Index>#x1601</Index><Name>RxPdoTuning</Name>"#
+            )
+        );
+        assert!(
+            xml.contains(
+                r#"<RxPdo Fixed="1" Sm="2"><Index>#x1602</Index><Name>RxPdoMonitor</Name>"#
+            )
+        );
         assert!(xml.contains(r#"<TxPdo Fixed="1" Mandatory="1" Sm="3"><Index>#x1A00</Index><Name>TxPdoFeedback</Name>"#));
-        assert!(xml.contains(r#"<TxPdo Fixed="1" Sm="3"><Index>#x1A01</Index><Name>TxPdoEcho</Name>"#));
-        assert!(xml.contains(r#"<TxPdo Fixed="1" Sm="3"><Index>#x1A02</Index><Name>TxPdoDiagnostics</Name>"#));
-        assert!(xml.contains(r#"<TxPdo Fixed="1" Sm="3"><Index>#x1A03</Index><Name>TxPdoMonitor</Name>"#));
+        assert!(
+            xml.contains(r#"<TxPdo Fixed="1" Sm="3"><Index>#x1A01</Index><Name>TxPdoEcho</Name>"#)
+        );
+        assert!(xml.contains(
+            r#"<TxPdo Fixed="1" Sm="3"><Index>#x1A02</Index><Name>TxPdoDiagnostics</Name>"#
+        ));
+        assert!(
+            xml.contains(
+                r#"<TxPdo Fixed="1" Sm="3"><Index>#x1A03</Index><Name>TxPdoMonitor</Name>"#
+            )
+        );
 
         let dict = dictionary_source(p, "0");
-        assert!(dict.contains("EthercatRxPdoAssign ethercat_rx_pdo_assign = {3, {0x1600u, 0x1601u, 0x1602u}};"));
+        assert!(dict.contains(
+            "EthercatRxPdoAssign ethercat_rx_pdo_assign = {3, {0x1600u, 0x1601u, 0x1602u}};"
+        ));
         assert!(dict.contains("EthercatTxPdoAssign ethercat_tx_pdo_assign = {4, {0x1a00u, 0x1a01u, 0x1a02u, 0x1a03u}};"));
         assert!(dict.contains("ACCESS_READ | ACCESS_WRITE_PREOP"));
         assert!(dict.contains("ethercat_pdo_assign_write"));

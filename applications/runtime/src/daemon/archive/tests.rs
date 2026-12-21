@@ -4,7 +4,8 @@ fn setup() -> (tempfile::TempDir, RtlinkDaemonState) {
     let dir = tempfile::tempdir().unwrap();
     let source = include_bytes!("../../../../../projects/NEO_75H_LD/NEO_75H_LD.rtcode.json");
     let raw = serde_json::from_slice(source).unwrap();
-    let project = actuator_firmware::build_view(&actuator_firmware::project_v3::expand_v3_to_internal(&raw));
+    let project =
+        actuator_firmware::build_view(&actuator_firmware::project_v3::expand_v3_to_internal(&raw));
     let mut profile = actuator_firmware::rtlink_profile::build_rtlink_profile(&project, None);
     profile["baseDir"] = json!(dir.path());
     let mut state = RtlinkDaemonState::initialize(None, None);
@@ -161,12 +162,16 @@ fn friction_failure_quotes_the_title_and_explains_the_device_code() {
     let (root, mut s) = setup();
     s.start_workflow("friction_id", None).unwrap();
     sample(&mut s, 1., true, 81., 20.);
-    s.txpdo_values.insert("error_code".into(), 0xc052 as f64);
+    s.txpdo_values.insert("error_code".into(), 0xff43 as f64);
     sample(&mut s, 2., false, 0., 0.);
-    let failure = s.logs.iter().find(|row| row.source == "calibration" && row.level == "error").unwrap();
+    let failure = s
+        .logs
+        .iter()
+        .find(|row| row.source == "calibration" && row.level == "error")
+        .unwrap();
     assert_eq!(
         failure.message,
-        "「摩擦辨识」失败, 故障码 0xC052, 电流或速度超过辨识限制"
+        "\"摩擦辨识\"失败, 故障码 0xFF43, 电流或速度超过辨识限制."
     );
     assert!(exports(root.path(), &mut s).is_empty());
 }
@@ -240,13 +245,13 @@ fn observer_handoff_timeout_is_logged_and_does_not_save_a_curve() {
     let (root, mut s) = setup();
     s.start_workflow("encoder_joint", Some("all")).unwrap();
     sample(&mut s, 0., true, 0., 0.);
+    s.txpdo_values.insert("error_code".into(), 0x6201 as f64);
     s.txpdo_values
-        .insert("error_code".into(), 0xc0f5 as f64);
-    s.txpdo_values.insert("fault_bits".into(), 0x800 as f64);
+        .insert("fault_bits".into(), (1u32 << ELECTRICAL_OFFSET_SLOT) as f64);
     sample(&mut s, 9.2, false, 0., 0.);
     assert_eq!(s.workflow_states["encoder_joint"], WorkflowPhase::Idle);
     let message = &s.logs.back().unwrap().message;
-    assert!(message.contains("0xC0F5") && message.contains("无感控制锁定超时"));
+    assert!(message.contains("0x6201") && message.contains("无感控制锁定超时"));
     assert!(exports(root.path(), &mut s).is_empty());
 }
 
@@ -256,10 +261,15 @@ fn encoder_failure_stage_identifies_axis_independently_of_reason() {
         let (root, mut s) = setup();
         s.start_workflow("encoder_joint", Some("all")).unwrap();
         sample(&mut s, 0., true, 0., 0.);
-        s.txpdo_values.insert("error_code".into(), 0xc0f3 as f64);
+        s.txpdo_values.insert("error_code".into(), 0xff0b as f64);
         sample(&mut s, 9.2, false, stage as f64, 0.);
         let message = &s.logs.back().unwrap().message;
-        assert!(message.contains(axis) && message.contains("0xC0F3") && message.contains("标定应答异常"), "{message}");
+        assert!(
+            message.contains(axis)
+                && message.contains("0xFF0B")
+                && message.contains("标定应答异常"),
+            "{message}"
+        );
         assert!(exports(root.path(), &mut s).is_empty());
     }
 }
@@ -267,7 +277,10 @@ fn encoder_failure_stage_identifies_axis_independently_of_reason() {
 #[test]
 fn torque_workflows_record_their_own_channels() {
     for (id, expected) in [
-        ("torque_ripple", "time_s,motor_position_rad,output_position_rad,load_torque_nm"),
+        (
+            "torque_ripple",
+            "time_s,motor_position_rad,output_position_rad,load_torque_nm",
+        ),
         (
             "load_torque_zero",
             "time_s,load_torque_nm,output_position_rad",
@@ -340,19 +353,34 @@ fn friction_waits_for_the_device_report_and_exports_fit_and_measurements() {
 fn friction_temperature_buttons_match_individual_device_bits() {
     let (_root, mut state) = setup();
     for mask in 0..=15u32 {
-        state.txpdo_values.insert("completed_calibrations".into(), f64::from(16 | (mask << 8)));
-        let row = state.serialize_workflows().into_iter().find(|w| w["id"] == "friction_id").unwrap();
+        state
+            .txpdo_values
+            .insert("completed_calibrations".into(), f64::from(16 | (mask << 8)));
+        let row = state
+            .serialize_workflows()
+            .into_iter()
+            .find(|w| w["id"] == "friction_id")
+            .unwrap();
         assert_eq!(row["hasResult"], true);
         assert_eq!(row["calibrated"], mask == 15);
         assert_eq!(row["variants"][0]["calibrated"], mask == 15);
         if mask == 0 {
             assert_eq!(row["completedLabel"], "普通模型 · 0/4");
         } else {
-            assert_eq!(row["completedLabel"], format!("已辨识 {}/4", mask.count_ones()));
+            assert_eq!(
+                row["completedLabel"],
+                format!("已辨识 {}/4", mask.count_ones())
+            );
         }
     }
-    state.txpdo_values.insert("completed_calibrations".into(), 1040.);
-    let row = state.serialize_workflows().into_iter().find(|w| w["id"] == "friction_id").unwrap();
+    state
+        .txpdo_values
+        .insert("completed_calibrations".into(), 1040.);
+    let row = state
+        .serialize_workflows()
+        .into_iter()
+        .find(|w| w["id"] == "friction_id")
+        .unwrap();
     assert_eq!(row["completedLabel"], "已辨识 1/4");
     assert_eq!(row["variants"].as_array().unwrap().len(), 5);
     for v in row["variants"].as_array().unwrap() {
@@ -364,7 +392,13 @@ fn friction_temperature_buttons_match_individual_device_bits() {
 
 #[test]
 fn friction_start_checks_the_winding_before_sending_any_pulses() {
-    for (point, high) in [("all",30.),("20",30.),("40",50.),("60",70.),("80",90.)] {
+    for (point, high) in [
+        ("all", 30.),
+        ("20", 30.),
+        ("40", 50.),
+        ("60", 70.),
+        ("80", 90.),
+    ] {
         let (_root, mut s) = setup();
         s.txpdo_values.insert("valid_flags".into(), 239.);
         s.txpdo_values.insert("statusword".into(), 33.);
@@ -389,19 +423,20 @@ fn friction_early_rejection_distinguishes_stale_and_fresh_codes() {
     let (root, mut s) = setup();
     s.txpdo_values.insert("valid_flags".into(), 239.);
     s.txpdo_values.insert("motor_temp_c".into(), 29.98);
-    s.txpdo_values.insert("error_code".into(), 0xc05d as f64);
+    s.txpdo_values.insert("error_code".into(), 0xff4e as f64);
     s.start_workflow("friction_id", Some("20")).unwrap();
     sample(&mut s, 1., false, 95., 0.);
     assert_eq!(s.running_calibration(), Some("friction_id"));
     s.txpdo_values.insert("error_code".into(), 0.);
     sample(&mut s, 2., false, 0., 0.);
     s.txpdo_values.insert("motor_temp_c".into(), 30.222263);
-    s.txpdo_values.insert("error_code".into(), 0xc05d as f64);
+    s.txpdo_values.insert("error_code".into(), 0xff4e as f64);
     sample(&mut s, 3., false, 95., 0.);
     assert!(s.running_calibration().is_none());
     assert_eq!(s.rxpdo_values["cal_command"], 0x83);
-    assert!(s.logs.iter().any(|row| row.message.contains("0xC05D")
-        && row.message.contains("30.22") && row.message.contains("冷却")));
+    assert!(s.logs.iter().any(|row| row.message.contains("0xFF4E")
+        && row.message.contains("30.22")
+        && row.message.contains("冷却")));
     assert!(!s.logs.iter().any(|row| row.message.contains("超时")));
     assert!(exports(root.path(), &mut s).is_empty());
 }

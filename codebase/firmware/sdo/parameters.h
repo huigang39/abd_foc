@@ -4,8 +4,10 @@
 #include "drive.h"
 #include "parameter_store.h"
 #define PARAMETER_MAGIC 0x31524150u
+#define PARAMETER_CPU_LOAD_MAGIC 0x31555043u
 #define PARAMETER_MAX 192u
 #define PARAMETER_LOG_QUEUE 32u
+#define DIAGNOSTICS_WORDS 45u
 
 typedef struct {
     uint32_t magic, version, boot, size;
@@ -25,20 +27,33 @@ typedef struct {
 
 typedef struct {
     uint64_t uptime_us, powered_us, enabled_us;
-    uint32_t boot, faults, warnings, faults_added, faults_cleared;
-    uint16_t error_code, error_identity;
-    uint32_t warnings_added, warnings_cleared, unexpected, gaps, dropped, kind, torque_reason;
+    uint32_t boot;
+    uint32_t faults[FAULT_WORD_COUNT], warnings[FAULT_WORD_COUNT];
+    uint32_t faults_added[FAULT_WORD_COUNT], faults_cleared[FAULT_WORD_COUNT];
+    uint16_t error_code;
+    uint32_t warnings_added[FAULT_WORD_COUNT], warnings_cleared[FAULT_WORD_COUNT];
+    uint32_t unexpected, gaps, dropped, kind, torque_reason;
 } ParameterLogEntry;
 
 typedef struct {
+    uint32_t background_busy_bp;
+    uint32_t background_peak_us;
+    uint32_t background_skipped;
+    uint32_t communication_skipped;
+    uint32_t communication_hz;
+    bool valid;
+} ParameterCpuLoad;
+
+typedef struct {
     ParameterStore store, calibration_store, fault_store;
-    uint32_t backup_faults, backup_warnings, backup_error, backup_context;
+    uint32_t backup_faults[FAULT_WORD_COUNT], backup_warnings[FAULT_WORD_COUNT];
+    uint32_t backup_error, backup_context;
     uint32_t completed_calibrations;
     uint64_t backup_uptime_us, backup_powered_us, backup_enabled_us, backup_log_saved_us;
     uint32_t backup_uptime_sample_us;
     uint32_t backup_unexpected, backup_time_gaps, backup_log_dropped;
     uint32_t backup_torque_reason;
-    uint16_t backup_error_code, backup_error_identity;
+    uint16_t backup_error_code;
     ParameterLogEntry backup_log_queue[PARAMETER_LOG_QUEUE];
     unsigned backup_log_head, backup_log_count;
     bool backup_log_enabled, backup_log_requested, backup_log_armed;
@@ -60,7 +75,8 @@ typedef struct {
     uint32_t review_faults, review_policy_faults, review_completed;
     bool review_hold, review_awaiting, review_snapshot_valid, review_position_zero;
     bool review_commit_pending, review_discard_pending;
-    uint32_t diagnostics[37];
+    uint32_t diagnostics[DIAGNOSTICS_WORDS];
+    ParameterCpuLoad cpu_load;
     ParameterDefinition definitions[PARAMETER_MAX];
     float saved[PARAMETER_MAX];
     float values[PARAMETER_MAX];

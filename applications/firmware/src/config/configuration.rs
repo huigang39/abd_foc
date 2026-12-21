@@ -1,10 +1,10 @@
+pub(crate) use super::catalog::load_empty_template;
+pub use super::catalog::{catalog, reload_workspace_schemas, schema};
 use crate::{
     AngleDomain, BoardPreset, ControlMode, Direction, EncoderProtocol, Modulation, Project,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-pub use super::catalog::{catalog, reload_workspace_schemas, schema};
-pub(crate) use super::catalog::load_empty_template;
 
 #[cfg(test)]
 mod tests {
@@ -40,9 +40,18 @@ mod tests {
         assert!(platform_ids.contains(&"stm32h7"));
         assert!(platform_ids.contains(&"hpm5e"));
         assert!(platform_ids.contains(&"psc3"));
-        assert_eq!(crate::platforms::for_mcu("STM32H745").map(|p| p.id.as_str()), Some("stm32h7"));
-        assert_eq!(crate::platforms::for_mcu("HPM5E3Y").map(|p| p.id.as_str()), Some("hpm5e"));
-        assert_eq!(crate::platforms::for_mcu("PSC3M5").map(|p| p.id.as_str()), Some("psc3"));
+        assert_eq!(
+            crate::platforms::for_mcu("STM32H745").map(|p| p.id.as_str()),
+            Some("stm32h7")
+        );
+        assert_eq!(
+            crate::platforms::for_mcu("HPM5E3Y").map(|p| p.id.as_str()),
+            Some("hpm5e")
+        );
+        assert_eq!(
+            crate::platforms::for_mcu("PSC3M5").map(|p| p.id.as_str()),
+            Some("psc3")
+        );
 
         let board_ids: Vec<&str> = items(&cat["boardPresets"])
             .iter()
@@ -53,12 +62,20 @@ mod tests {
         assert!(board_ids.contains(&"psc3-igan"));
         let actuator_ids: Vec<&str> = items(&cat["actuatorPresets"])
             .iter()
-            .filter_map(|a| a.pointer("/asset/id").or_else(|| a.get("id")).and_then(Value::as_str))
+            .filter_map(|a| {
+                a.pointer("/asset/id")
+                    .or_else(|| a.get("id"))
+                    .and_then(Value::as_str)
+            })
             .collect();
         assert_eq!(actuator_ids.len(), 17);
         assert!(actuator_ids.contains(&"yita-100p"));
 
-        assert!(items(&cat["modules"]).iter().all(|entry| entry.get("legacyIds").is_none()));
+        assert!(
+            items(&cat["modules"])
+                .iter()
+                .all(|entry| entry.get("legacyIds").is_none())
+        );
     }
 
     #[test]
@@ -121,7 +138,10 @@ pub fn normalize_project(value: &mut Value) {
         *value = crate::project_v3::expand_v3_to_internal(value);
     }
     crate::sensorless::migrate(value);
-    if let Some(children) = value.pointer_mut("/instances/algo-observer/parameters/children").and_then(Value::as_array_mut) {
+    if let Some(children) = value
+        .pointer_mut("/instances/algo-observer/parameters/children")
+        .and_then(Value::as_array_mut)
+    {
         for child in children {
             if child["type"] == "torque_dob"
                 && let Some(parameters) = child["parameters"].as_object_mut()
@@ -782,5 +802,3 @@ impl Project {
         }
     }
 }
-
-

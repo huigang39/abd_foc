@@ -7,9 +7,7 @@ use catalog::run_catalog;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
-use crate::{
-    build_review, driver_integration, driver_registration, generator, seal, toolchains,
-};
+use crate::{build_review, driver_integration, driver_registration, generator, seal, toolchains};
 
 mod schema;
 pub use schema::schema;
@@ -54,14 +52,16 @@ fn changing_compiler_clears_only_the_obsolete_selection() {
     assert!(apply_compiler_options(&mut build, Some("invalid"), None).is_err());
 }
 
-use rt_shared::terminal::options::{find_option, required_option, collect_options, has_flag};
+use rt_shared::terminal::options::{collect_options, find_option, has_flag, required_option};
 
 fn working_catalog_root() -> Option<PathBuf> {
     let cwd = std::env::current_dir().ok()?;
     if !cwd.join("catalog/project_options.json").is_file() {
         return None;
     }
-    if cwd.join(actuator_updates::ROOT_FILE).is_file() && actuator_updates::installed_base().is_some() {
+    if cwd.join(actuator_updates::ROOT_FILE).is_file()
+        && actuator_updates::installed_base().is_some()
+    {
         return None;
     }
     Some(cwd)
@@ -164,13 +164,13 @@ fn load_project_configuration(
         if error.kind() == std::io::ErrorKind::NotFound {
             tr_format!(
                 "Project file not found: {}",
-                "找不到工程文件：{}",
+                "找不到工程文件: {}",
                 path.display()
             )
         } else {
             tr_format!(
                 "Could not read project {} ({error})",
-                "无法读取工程文件 {}（{error}）",
+                "无法读取工程文件 {} ({error})",
                 path.display()
             )
         }
@@ -228,7 +228,7 @@ pub fn run(
             | "contracts"
             | "inspect"
             | "init"
-                | "generate"
+            | "generate"
             | "build"
             | "toolchains"
             | "bootloader"
@@ -519,5 +519,6 @@ pub fn run(
         resolve_toolchain: toolchain.is_none(),
         source: (!has_cli_mut).then_some(raw_bytes),
         drivers: driver_bytes,
-    }.execute(project, progress)
+    }
+    .execute(project, progress)
 }

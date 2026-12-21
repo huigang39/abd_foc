@@ -17,14 +17,21 @@ pub(crate) fn stage_description(wf: &Value, full: &Value) -> String {
     } else {
         None
     };
-    if id == "friction_id" && let Some(choice) = wf["activeVariant"].as_str().filter(|v| !v.is_empty()) {
+    if id == "friction_id"
+        && let Some(choice) = wf["activeVariant"].as_str().filter(|v| !v.is_empty())
+    {
         let (target, local) = if choice == "all" {
             let point = ((pct / 25.) as usize).min(3);
             (20 + 20 * point, (pct - point as f64 * 25.) * 4.)
-        } else { (choice.parse().unwrap_or_default(), pct) };
+        } else {
+            (choice.parse().unwrap_or_default(), pct)
+        };
         if let Some(text) = stage_detail(id, spec, stage, local, ceiling) {
-            let measured = full["txpdoValues"]["motor_temp_c"].as_f64().filter(|v| v.is_finite())
-                .map(|t| format!("绕组 {t:.1} °C / ")).unwrap_or_default();
+            let measured = full["txpdoValues"]["motor_temp_c"]
+                .as_f64()
+                .filter(|v| v.is_finite())
+                .map(|t| format!("绕组 {t:.1} °C / "))
+                .unwrap_or_default();
             return format!("{measured}{target} °C · {text}");
         }
     }
@@ -69,7 +76,7 @@ fn stage_detail(
             }
             let k = tick.saturating_sub(preload);
             match stage {
-                83 if k == 6 => Some("静摩擦启动测试完成，等待静止".into()),
+                83 if k == 6 => Some("静摩擦启动测试完成, 等待静止".into()),
                 83 | 84 => Some(format!(
                     "{}静摩擦启动 · 第 {}/3 次 · {}",
                     direction(k),
@@ -101,10 +108,10 @@ fn stage_detail(
                 97 => Some("旋转预热".into()),
                 98 => Some("等待绕组温度稳定".into()),
                 99 => Some("补充预热后继续测量".into()),
-                100 => Some("停止通电，等待停稳".into()),
+                100 => Some("停止通电, 等待停稳".into()),
                 101 => Some("等待功率级退出".into()),
-                93 => Some("平滑减速，等待静止".into()),
-                85 => Some("拟合稳态与动态摩擦（LuGre）参数".into()),
+                93 => Some("平滑减速, 等待静止".into()),
+                85 => Some("拟合稳态与动态摩擦 (LuGre) 参数".into()),
                 _ => None,
             }
         }
@@ -113,7 +120,7 @@ fn stage_detail(
                 let fraction = if stage == 1 { pct } else { pct - 45. };
                 let label = if stage == 1 { "正向" } else { "反向" };
                 if fraction <= 0. {
-                    Some(format!("{label}加速，等待稳速"))
+                    Some(format!("{label}加速, 等待稳速"))
                 } else {
                     Some(format!(
                         "{label}整圈采集 · {:.0}%",
@@ -121,8 +128,8 @@ fn stage_detail(
                     ))
                 }
             }
-            2 => Some("减速至静止，准备反转".into()),
-            4 => Some("反向采集完成，等待静止".into()),
+            2 => Some("减速至静止, 准备反转".into()),
+            4 => Some("反向采集完成, 等待静止".into()),
             5 => Some("联合拟合各阶力矩分量".into()),
             _ => None,
         },
@@ -137,7 +144,7 @@ fn stage_detail(
             let action = match stage {
                 2 => "移至回程起点",
                 3 => "返回起始位置",
-                4 => "关闭 PWM，等待停稳",
+                4 => "关闭 PWM, 等待停稳",
                 5 => "采集静态力矩",
                 _ => return None,
             };

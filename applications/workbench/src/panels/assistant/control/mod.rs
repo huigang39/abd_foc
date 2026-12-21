@@ -44,7 +44,11 @@ pub(super) struct Request {
     created: Instant,
 }
 #[derive(serde::Deserialize, Debug)]
-#[serde(deny_unknown_fields)]
+#[serde(
+    deny_unknown_fields,
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
 enum Operation {
     #[serde(rename = "studio_workbench")]
     Workbench { name: String, arguments: String },
@@ -61,8 +65,7 @@ enum Operation {
         action: String,
         index: String,
         value: f64,
-        #[serde(rename = "durationMs")]
-        ms: u64,
+        duration_ms: u64,
     },
 }
 pub(super) struct Pending {
@@ -104,7 +107,7 @@ pub(super) fn request(
     let data = reply.to_string();
     if data.len() > 48 * 1024 {
         return Err(
-            "返回内容过大，请按字段或分页读取。已发出的操作请核对状态，不要重复执行".into(),
+            "返回内容过大, 请按字段或分页读取. 已发出的操作请核对状态, 不要重复执行".into(),
         );
     }
     Ok(data)
@@ -130,7 +133,7 @@ fn exchange(
         .map_err(|_| "工作台窗口已关闭")?;
     loop {
         if job.cancel.load(Ordering::Acquire) {
-            return Err("已停止等待，已执行的动作请在工作台核对".into());
+            return Err("已停止等待, 已执行的动作请在工作台核对".into());
         }
         match rx.recv_timeout(Duration::from_millis(100)) {
             Ok(v) if v["ok"] == true => return Ok(v),
@@ -146,7 +149,7 @@ fn exchange(
                 if alive() && start.elapsed() < Duration::from_secs(450) => {}
             _ => {
                 job.cancel.store(true, Ordering::Release);
-                return Err("无法取得操作结果，请人工核对，禁止重新下发".into());
+                return Err("无法取得操作结果, 请人工核对, 禁止重新下发".into());
             }
         }
     }
@@ -301,10 +304,10 @@ fn history_query(
                 .map_err(|_| "无法启动 RTLink")?;
             let limit = if plot { 40 * 1024 * 1024 } else { 48 * 1024 };
             if output.stdout.len() > limit {
-                return Err("结果过大，请缩小查询范围".into());
+                return Err("结果过大, 请缩小查询范围".into());
             }
             let data: Value = serde_json::from_slice(&output.stdout)
-                .map_err(|_| "历史查询不可用，请检查 RTLink 版本")?;
+                .map_err(|_| "历史查询不可用, 请检查 RTLink 版本")?;
             if !output.status.success() || data["ok"] == false {
                 return Err(data["error"]
                     .as_str()
@@ -370,7 +373,7 @@ pub(super) fn receive(ctx: &StudioCtx, chat: Chat, req: Request) {
                     }
                     let seconds = req.seconds_left(Instant::now());
                     if seconds == 0 {
-                        return req.reject("确认已过期，未执行");
+                        return req.reject("确认已过期, 未执行");
                     }
                     chat.approval_seconds.set(seconds);
                     chat.status.set("等待操作确认".into());
@@ -389,7 +392,7 @@ pub(super) fn tick_approval(chat: Chat) {
     let seconds = p.request.seconds_left(Instant::now());
     if seconds == 0 {
         chat.approval.set(None);
-        p.request.reject("确认已过期，未执行");
+        p.request.reject("确认已过期, 未执行");
     } else if seconds != chat.approval_seconds.get_untracked() {
         chat.approval_seconds.set(seconds);
     }
@@ -402,7 +405,7 @@ fn consume(p: &Rc<Pending>, slot: &mut Option<Rc<Pending>>, approve: bool) -> bo
     slot.take();
     if !approve || !p.request.valid() {
         p.request
-            .reject("用户拒绝或确认已过期，未执行。停止本项操作，不要自动重试");
+            .reject("用户拒绝或确认已过期, 未执行. 停止本项操作, 不要自动重试");
         return false;
     }
     true
@@ -417,15 +420,15 @@ fn decide(ctx: &StudioCtx, chat: Chat, p: &Rc<Pending>, approve: bool) {
     }
     let req = &p.request;
     let Ok(now) = plan::prepare(ctx, &req.operation) else {
-        return req.reject("操作条件已改变，未执行");
+        return req.reject("操作条件已改变, 未执行");
     };
     if now != p.plan || !req.valid() {
-        return req.reject("设备、工程或目标值已改变，未执行");
+        return req.reject("设备, 工程或目标值已改变, 未执行");
     }
-    chat.status.set(format!("正在执行「{}」", now.title));
+    chat.status.set(format!("正在执行\"{}\"", now.title));
     let title = &now.title;
     chat.history
-        .update(|h| h.push(Message::new("ABD-FOC", format!("已确认「{title}」"))));
+        .update(|h| h.push(Message::new("ABD-FOC", format!("已确认\"{title}\""))));
     execute(ctx, req, now);
 }
 
@@ -440,7 +443,7 @@ fn execute(ctx: &StudioCtx, req: &Request, now: plan::Plan) {
     }
     if now.command["cmd"] == "connection_prompt" {
         ctx.call_rtlink("conn.toggle", json!({}), None);
-        let _=reply.send(json!({"ok":true,"message":"已请求连接，请在设备编号窗口完成选择。请查询状态，不能视为已连接。"}));
+        let _=reply.send(json!({"ok":true,"message":"已请求连接, 请在设备编号窗口完成选择. 请查询状态, 不能视为已连接."}));
         return;
     }
     let method = now.command["method"].as_str().unwrap_or("");
@@ -462,7 +465,7 @@ fn execute(ctx: &StudioCtx, req: &Request, now: plan::Plan) {
                 Err(mpsc::TryRecvError::Empty) => {
                     nsh_core::element::timer(Duration::from_millis(40)).await
                 }
-                Err(_) => break json!({"ok":false,"error":"执行结果未知，请人工核对"}),
+                Err(_) => break json!({"ok":false,"error":"执行结果未知, 请人工核对"}),
             }
         };
         if sdo {
@@ -477,7 +480,7 @@ fn execute(ctx: &StudioCtx, req: &Request, now: plan::Plan) {
 }
 
 fn countdown(seconds: Signal<u64>) -> AnyElement {
-    text(move || format!("仅本次有效，剩余 {} 秒", seconds.get()))
+    text(move || format!("仅本次有效, 剩余 {} 秒", seconds.get()))
         .text_xs()
         .text_color(move || {
             if seconds.get() <= 10 {

@@ -1,5 +1,6 @@
 #include "../../../../application/fault/detection_limits.h"
 #include "encoder.h"
+#include "platform.h"
 #include <string.h>
 
 static struct {
@@ -72,12 +73,12 @@ static void receive(uint8_t byte) {
     } else if (stage <= 0x10u) {
         const unsigned output_step =
             calibration.target == 2u ? (stage >= 9u ? stage - 8u : stage) : 0u;
-        calibration.status.stage =
-            (calibration.target == 2u && stage >= 1u && stage <= 8u)
-                ? (uint8_t)(stage + 8u)
-                : stage;
-        unsigned progress = calibration.target == 2u ? output_step * 100u
-                            : calibration.target == 1u ? stage * 100u : stage * 55u;
+        calibration.status.stage = (calibration.target == 2u && stage >= 1u && stage <= 8u)
+                                       ? (uint8_t)(stage + 8u)
+                                       : stage;
+        unsigned progress = calibration.target == 2u   ? output_step * 100u
+                            : calibration.target == 1u ? stage * 100u
+                                                       : stage * 55u;
         if (progress > 900u)
             progress = 900u;
         if (progress > calibration.status.progress)
@@ -91,7 +92,8 @@ static void receive(uint8_t byte) {
 static void calibration_service(uint8_t instance, uint32_t now_us) {
     if (!calibration.status.active)
         return;
-    const uint32_t timeout_us = calibration.target == 0u ? ABD_ENCODER_BOTH_US : ABD_ENCODER_SINGLE_US;
+    const uint32_t timeout_us =
+        calibration.target == 0u ? ABD_ENCODER_BOTH_US : ABD_ENCODER_SINGLE_US;
     if (now_us - calibration.started_us >= timeout_us) {
         fail(0xf7u);
         return;
@@ -117,12 +119,12 @@ static void calibration_service(uint8_t instance, uint32_t now_us) {
         }
         return;
     }
-    if (uart_busy(instance) ||
-        (calibration.started && calibration.operation != 0x0au &&
-         now_us - calibration.sent_us < 1000000u))
+    if (uart_busy(instance) || (calibration.started && calibration.operation != 0x0au &&
+                                now_us - calibration.sent_us < 1000000u))
         return;
-    const uint8_t operation = !calibration.started ? 0u
-                               : calibration.operation == 0x0au ? 0x0au : 1u;
+    const uint8_t operation = !calibration.started             ? 0u
+                              : calibration.operation == 0x0au ? 0x0au
+                                                               : 1u;
     uint8_t request[5] = {0x76u, operation, 0u, operation ? 0u : calibration.target, 0u};
     for (unsigned i = 0; i < 4u; ++i)
         request[4] ^= request[i];
@@ -137,7 +139,7 @@ static void calibration_service(uint8_t instance, uint32_t now_us) {
     uart_service(instance, now_us);
 }
 
-static uint32_t status_errors(const EncoderConfig *config, uint8_t status) {
+PLATFORM_RAMFUNC static uint32_t status_errors(const EncoderConfig *config, uint8_t status) {
     if (config->request_byte != 0x3bu || config->header_byte != 0x3bu ||
         !((config->frame_bytes == 9u && config->status_offset == 7u) ||
           (config->frame_bytes == 10u && config->status_offset == 8u &&
@@ -148,7 +150,10 @@ static uint32_t status_errors(const EncoderConfig *config, uint8_t status) {
            ((status & 0x10u) ? ENCODER_GW_OVERTEMPERATURE : 0u);
 }
 
-const EncoderDriver encoder_driver = {
-    .vendor = "gw", .dual_axis = true, .status_errors = status_errors,
-    .calibration_start = calibration_start, .calibration_service = calibration_service,
-    .calibration_cancel = calibration_cancel, .calibration_status = calibration_status};
+const EncoderDriver encoder_driver = {.vendor = "gw",
+                                      .dual_axis = true,
+                                      .status_errors = status_errors,
+                                      .calibration_start = calibration_start,
+                                      .calibration_service = calibration_service,
+                                      .calibration_cancel = calibration_cancel,
+                                      .calibration_status = calibration_status};

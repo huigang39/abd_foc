@@ -5,7 +5,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { BOOT_FLASH_SECTOR_BYTES = 131072, BOOT_FLASH_WORD_BYTES = 32 };
+enum {
+    BOOT_FLASH_SECTOR_BYTES = 131072,
+    BOOT_FLASH_WORD_BYTES = 32
+};
 
 bool boot_flash_io_initialize(void);
 unsigned boot_flash_io_core(void);

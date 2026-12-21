@@ -28,10 +28,19 @@ fn default_document() -> Value {
 }
 
 pub fn presentation(path: &Path) -> Result<Value, String> {
-    let doc = assemble_workbench(load_and_resolve_extends(path, 0)?, Some(path.to_owned()), None, None).doc;
+    let doc = assemble_workbench(
+        load_and_resolve_extends(path, 0)?,
+        Some(path.to_owned()),
+        None,
+        None,
+    )
+    .doc;
     if doc["schema"] != SCHEMA_RTSTUDIO_V1
-        || !doc["workspaces"].as_array().is_some_and(|w| !w.is_empty() && w.iter().all(|a| a["id"].is_string())) {
-        return Err("工作台缺少有效页面，已保留当前布局".into());
+        || !doc["workspaces"]
+            .as_array()
+            .is_some_and(|w| !w.is_empty() && w.iter().all(|a| a["id"].is_string()))
+    {
+        return Err("工作台缺少有效页面, 已保留当前布局".into());
     }
     Ok(doc)
 }

@@ -4,8 +4,13 @@
 #include <string.h>
 
 void platform_ram_init(void) {
+    static bool initialized;
+    if (initialized)
+        return;
 #if __CORTEX_M == 7U
     SCB->ITCMCR |= SCB_ITCMCR_EN_Msk | SCB_ITCMCR_RMW_Msk;
+    __DSB();
+    __ISB();
 #if !defined(__ARMCC_VERSION)
     extern uint8_t _siramfunc[], _sramfunc[], _eramfunc[];
     memcpy(_sramfunc, _siramfunc, (size_t)(_eramfunc - _sramfunc));
@@ -13,6 +18,7 @@ void platform_ram_init(void) {
 #endif
     __DSB();
     __ISB();
+    initialized = true;
 }
 
 __attribute__((section(".ramfunc"), noinline)) int

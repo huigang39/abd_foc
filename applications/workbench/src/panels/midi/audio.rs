@@ -105,9 +105,8 @@ mod platform {
         if buf.audio_data.is_null() || buf.audio_data_bytes_capacity < byte_len {
             return;
         }
-        let slice = unsafe {
-            std::slice::from_raw_parts_mut(buf.audio_data as *mut f32, sample_count)
-        };
+        let slice =
+            unsafe { std::slice::from_raw_parts_mut(buf.audio_data as *mut f32, sample_count) };
         if let Ok(mut synth) = ctx.synth.lock() {
             synth.render_stereo_f32(slice);
         } else {
@@ -162,20 +161,21 @@ mod platform {
                 unsafe {
                     drop(Box::from_raw(ctx_ptr));
                 }
-                return Err(format!("无法打开系统音频输出（错误码 {status}）"));
+                return Err(format!("无法打开系统音频输出 (错误码 {status})"));
             }
 
             let buffer_bytes = (BLOCK_FRAMES * CHANNELS * std::mem::size_of::<f32>()) as u32;
             for _ in 0..BUFFER_COUNT {
                 let mut buffer: AudioQueueBufferRef = ptr::null_mut();
-                let alloc_status = unsafe { AudioQueueAllocateBuffer(queue, buffer_bytes, &mut buffer) };
+                let alloc_status =
+                    unsafe { AudioQueueAllocateBuffer(queue, buffer_bytes, &mut buffer) };
                 if alloc_status != 0 || buffer.is_null() {
                     stopping.store(true, Ordering::Release);
                     unsafe {
                         AudioQueueDispose(queue, 1);
                         drop(Box::from_raw(ctx_ptr));
                     }
-                    return Err(format!("音频缓冲区分配失败（错误码 {alloc_status}）"));
+                    return Err(format!("音频缓冲区分配失败 (错误码 {alloc_status})"));
                 }
                 output_callback(ctx_ptr as *mut c_void, queue, buffer);
             }
@@ -188,7 +188,7 @@ mod platform {
                     AudioQueueDispose(queue, 1);
                     drop(Box::from_raw(ctx_ptr));
                 }
-                return Err(format!("无法启动系统音频播放（错误码 {start_status}）"));
+                return Err(format!("无法启动系统音频播放 (错误码 {start_status})"));
             }
 
             Ok(Self {
@@ -319,7 +319,7 @@ mod platform {
                 unsafe {
                     CloseHandle(event);
                 }
-                return Err(format!("无法打开 Windows 音频输出（错误码 {open_res}）"));
+                return Err(format!("无法打开 Windows 音频输出 (错误码 {open_res})"));
             }
 
             let stopping = Arc::new(AtomicBool::new(false));
@@ -472,7 +472,7 @@ mod platform {
                 return Ok(child);
             }
         }
-        Err("未找到可用的系统音频播放程序（pw-cat / paplay / aplay）".into())
+        Err("未找到可用的系统音频播放程序 (pw-cat / paplay / aplay)".into())
     }
 
     pub(super) struct PlatformAudio {

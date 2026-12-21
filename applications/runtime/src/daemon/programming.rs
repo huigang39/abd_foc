@@ -14,6 +14,8 @@ struct Firmware {
     address: u32,
     boot_vector: Option<u32>,
     protected: Vec<Range<u32>>,
+    calibration: Range<u32>,
+    logs: Range<u32>,
 }
 
 fn region(value: &Value) -> Result<Range<u32>, String> {
@@ -37,9 +39,9 @@ impl Firmware {
     fn load(profile: &DeviceProfile, file: &Path) -> Result<Self, String> {
         let path = file.with_file_name("manifest.json");
         let manifest: Value = serde_json::from_slice(
-            &fs::read(&path).map_err(|_| "缺少固件构建清单，请重新编译当前工程")?,
+            &fs::read(&path).map_err(|_| "缺少固件构建清单, 请重新编译当前工程")?,
         )
-        .map_err(|_| "固件构建清单无效，请重新编译当前工程")?;
+        .map_err(|_| "固件构建清单无效, 请重新编译当前工程")?;
         let firmware = Self::from_manifest(profile, file, &manifest)?;
         if let Some(vector) = firmware.boot_vector {
             let image = read_image(file, Some(firmware.address))?;
@@ -57,13 +59,13 @@ impl Firmware {
             .project_fingerprint
             .as_deref()
             .filter(|s| !s.is_empty())
-            .ok_or("缺少工程配置标识，请重新编译当前工程")?;
+            .ok_or("缺少工程配置标识, 请重新编译当前工程")?;
         if manifest["status"] != "built"
             || manifest["firmwareReady"] != true
             || manifest["profile"] != profile.name
             || manifest["projectFingerprint"] != fingerprint
         {
-            return Err("固件与当前工程配置不一致，请重新编译后再烧录".into());
+            return Err("固件与当前工程配置不一致, 请重新编译后再烧录".into());
         }
         let artifact = manifest["artifacts"]
             .as_array()
@@ -113,7 +115,7 @@ impl Firmware {
                 .is_none_or(|m| m.protocol != "seqlock-v4")
             || (artifact["kind"] == "bin" && number(&artifact["loadAddress"])? != address)
         {
-            return Err("固件地址或邮箱与当前工程不匹配，请重新编译".into());
+            return Err("固件地址或邮箱与当前工程不匹配, 请重新编译".into());
         }
         let layout = &manifest["flashLayout"];
         let boot_vector = connection
@@ -124,12 +126,15 @@ impl Firmware {
         if id["bootVectorAddress"] != json!(boot_vector)
             || layout["cm7"]["bootVectorAddress"] != json!(boot_vector)
         {
-            return Err("外部引导向量表与工程不一致，未开始烧录。请全量编译后重试".into());
+            return Err("外部引导向量表与工程不一致, 未开始烧录. 请全量编译后重试".into());
         }
         let mut protected = profile.protected_ranges()?;
-        for id in ["parameters", "motion-calibration", "fault-records"] {
-            protected.push(region(&layout["backup"][id])?);
-        }
+        let parameters = region(&layout["backup"]["parameters"])?;
+        let calibration = region(&layout["backup"]["motion-calibration"])?;
+        let logs = region(&layout["backup"]["fault-records"])?;
+        protected.push(parameters);
+        protected.push(calibration.clone());
+        protected.push(logs.clone());
         for part in layout["preserved"].as_array().into_iter().flatten() {
             protected.push(region(part)?);
         }
@@ -143,7 +148,20 @@ impl Firmware {
             address,
             boot_vector,
             protected,
+            calibration,
+            logs,
         })
+    }
+
+    fn erase_regions(&self, clear_calibration: bool, clear_logs: bool) -> Vec<Range<u32>> {
+        let mut ranges = Vec::new();
+        if clear_calibration {
+            ranges.push(self.calibration.clone());
+        }
+        if clear_logs {
+            ranges.push(self.logs.clone());
+        }
+        ranges
     }
 
     fn check_vectors(&self, vector: u32, segments: &[Segment]) -> Result<(), String> {
@@ -163,7 +181,9 @@ impl Firmware {
                 return Ok(());
             }
         }
-        Err(format!("0x{vector:08X} 启动向量缺失或与主向量不符，未开始烧录。请全量编译"))
+        Err(format!(
+            "0x{vector:08X} 启动向量缺失或与主向量不符, 未开始烧录. 请全量编译"
+        ))
     }
 
     fn check_identity(&self, data: &[u8; 64]) -> Result<u32, String> {
@@ -180,12 +200,13 @@ impl Firmware {
         let actual = word(data, 14);
         if actual != self.entry {
             return Err(format!(
-                "读回复位入口 0x{actual:08X}，本次应为 0x{:08X}。请检查引导向量表 0x{:08X}",
-                self.entry, self.boot_vector.unwrap_or(self.address)
+                "读回复位入口 0x{actual:08X}, 本次应为 0x{:08X}. 请检查引导向量表 0x{:08X}",
+                self.entry,
+                self.boot_vector.unwrap_or(self.address)
             ));
         }
         if data[16..48] != self.build {
-            return Err("复位入口匹配，但启动标识与本次构建版本不一致".into());
+            return Err("复位入口匹配, 但启动标识与本次构建版本不一致".into());
         }
         Ok(boot)
     }
@@ -231,12 +252,12 @@ impl Firmware {
         &self,
         state: &mut RtlinkDaemonState,
         serial: u32,
-        preserve_parameters: bool,
+        overwrite_parameters: bool,
         progress: Progress<'_>,
     ) -> Result<(), String> {
         let (probe, boot) = self.verify_booted(state, serial, progress)?;
-        if preserve_parameters {
-            progress("[参数 4/4] 已跳过参数区覆盖，保留设备原有参数");
+        if !overwrite_parameters {
+            progress("[参数 4/4] 已跳过参数区覆盖, 保留设备原有参数");
             return Ok(());
         }
         state.install_flash_parameters(
@@ -278,13 +299,13 @@ pub(super) fn flash(
     progress: Progress<'_>,
 ) -> Result<Value, String> {
     if state.connected {
-        return Err("请先断开设备在线连接，再执行固件烧录".into());
+        return Err("请先断开设备在线连接, 再执行固件烧录".into());
     }
     progress("[准备] 核对当前工程与构建清单");
     if let Some(fingerprint) = params.get("projectFingerprint")
         && fingerprint.as_str() != state.profile.project_fingerprint.as_deref()
     {
-        return Err("当前工程配置已修改，请重新编译后再烧录".into());
+        return Err("当前工程配置已修改, 请重新编译后再烧录".into());
     }
     let file = image_path(state, params);
     if !file.is_file() {
@@ -294,7 +315,7 @@ pub(super) fn flash(
     if let Some(expected) = params.get("expectedImage")
         && (expected["digest"] != firmware.digest || expected["device"] != state.jlink_device)
     {
-        return Err("固件或目标芯片已变化，请重新确认烧录".into());
+        return Err("固件或目标芯片已变化, 请重新确认烧录".into());
     }
     progress("[调试器] 检测 J-Link 调试器");
     let probes = list_probes();
@@ -302,7 +323,7 @@ pub(super) fn flash(
         match probes.as_slice() {
             [serial] => *serial,
             [] => return Err("请连接 J-Link 调试器并确认目标板供电后再执行烧录".into()),
-            _ => return Err("检测到多台 J-Link，请明确选择调试器".into()),
+            _ => return Err("检测到多台 J-Link, 请明确选择调试器".into()),
         }
     } else {
         state
@@ -313,11 +334,18 @@ pub(super) fn flash(
     if let Some(expected) = params.get("expectedImage")
         && expected["probe"] != serial.to_string()
     {
-        return Err("J-Link 调试器已变化，请重新确认烧录".into());
+        return Err("J-Link 调试器已变化, 请重新确认烧录".into());
     }
-    let preserve_parameters = params["preserveParameters"]
+    let overwrite_parameters = params["overwriteParameters"]
         .as_bool()
-        .unwrap_or(state.flash_preserve_parameters);
+        .unwrap_or(state.flash_overwrite_parameters);
+    let clear_calibration = params["clearCalibration"]
+        .as_bool()
+        .unwrap_or(state.flash_clear_calibration);
+    let clear_logs = params["clearLogs"]
+        .as_bool()
+        .unwrap_or(state.flash_clear_logs);
+    let erase_regions = firmware.erase_regions(clear_calibration, clear_logs);
     let opts = FlashOptions {
         probe: Some(serial),
         speed_khz: state.jlink_speed_khz,
@@ -325,6 +353,7 @@ pub(super) fn flash(
         transport: Some(state.current_debug_interface()),
         address: Some(firmware.address),
         protected_regions: firmware.protected.clone(),
+        erase_regions,
     };
     state.firmware_file = file.display().to_string();
     let result = flash_checked_with_progress(&file, opts, Some(&firmware.digest), &|line| {
@@ -334,12 +363,12 @@ pub(super) fn flash(
     })
     .and_then(|_| {
         firmware
-            .provision(state, serial, preserve_parameters, progress)
+            .provision(state, serial, overwrite_parameters, progress)
             .map_err(|e| {
-                if preserve_parameters {
-                    format!("固件已烧录，新固件启动标识校验未完成（未覆盖参数区）。{e}")
+                if overwrite_parameters {
+                    format!("固件已烧录, 工程参数写入或校验未完成. {e}")
                 } else {
-                    format!("固件已烧录，工程参数写入或校验未完成。{e}")
+                    format!("固件已烧录, 新固件启动标识校验未完成 (未覆盖参数区). {e}")
                 }
             })
     });
@@ -348,28 +377,51 @@ pub(super) fn flash(
         state.push_log("error", "flash", &e);
         return Err(e);
     }
-    let (done_detail, message) = if preserve_parameters {
-        (
-            "[完成 1/1] 固件已校验（已保留设备参数区）",
-            format!(
-                "{} 固件已写入并校验完成，已保留设备原有参数区 (J-Link S/N {serial})",
-                state.profile.name
-            ),
-        )
-    } else {
-        (
-            "[完成 1/1] 固件和工程参数均已校验",
+    let mut cleared = Vec::new();
+    if clear_calibration {
+        cleared.push("校准区");
+    }
+    if clear_logs {
+        cleared.push("日志区");
+    }
+    let cleared_text = cleared.join(", ");
+    let (done_detail, message) = match (overwrite_parameters, cleared.is_empty()) {
+        (true, true) => (
+            "[完成 1/1] 固件和工程参数均已校验".to_owned(),
             format!(
                 "{} 固件及工程参数已写入并校验完成 (J-Link S/N {serial})",
                 state.profile.name
             ),
-        )
+        ),
+        (true, false) => (
+            format!("[完成 1/1] 固件和工程参数均已校验 (已清空{cleared_text})"),
+            format!(
+                "{} 固件及工程参数已写入并校验完成, 已清空{cleared_text} (J-Link S/N {serial})",
+                state.profile.name
+            ),
+        ),
+        (false, true) => (
+            "[完成 1/1] 固件已校验 (已保留设备参数区)".to_owned(),
+            format!(
+                "{} 固件已写入并校验完成, 已保留设备原有参数区 (J-Link S/N {serial})",
+                state.profile.name
+            ),
+        ),
+        (false, false) => (
+            format!("[完成 1/1] 固件已校验 (已保留设备参数区, 已清空{cleared_text})"),
+            format!(
+                "{} 固件已写入并校验完成, 已保留设备原有参数区, 已清空{cleared_text} (J-Link S/N {serial})",
+                state.profile.name
+            ),
+        ),
     };
-    progress(done_detail);
+    progress(&done_detail);
     state.push_log("info", "flash", &message);
     Ok(json!({
         "ok": true,
-        "preservedParameters": preserve_parameters,
+        "overwriteParameters": overwrite_parameters,
+        "clearCalibration": clear_calibration,
+        "clearLogs": clear_logs,
         "message": message,
         "state": state.build_full_state()
     }))
@@ -388,9 +440,9 @@ fn manifest_backup_region(state: &RtlinkDaemonState, key: &str) -> Result<(u32, 
     let file = image_path(state, &Value::Null);
     let path = file.with_file_name("manifest.json");
     let manifest: Value = serde_json::from_slice(
-        &fs::read(&path).map_err(|_| "未获取到设备分区地址，请先编译或连接设备后再擦除")?,
+        &fs::read(&path).map_err(|_| "未获取到设备分区地址, 请先编译或连接设备后再擦除")?,
     )
-    .map_err(|_| "固件构建清单无效，请重新编译当前工程")?;
+    .map_err(|_| "固件构建清单无效, 请重新编译当前工程")?;
     let range = region(&manifest["flashLayout"]["backup"][key])?;
     Ok((range.start, range.end - range.start))
 }
@@ -416,9 +468,7 @@ pub(super) fn erase_backup(
     progress: Progress<'_>,
 ) -> Result<Value, String> {
     progress("[准备] 核对备份分区范围");
-    let region_index = params["region"]
-        .as_u64()
-        .ok_or("请指定要擦除的备份分区")?;
+    let region_index = params["region"].as_u64().ok_or("请指定要擦除的备份分区")?;
     let (key, label) = backup_region_spec(region_index)?;
     if state.transport != "jlink" {
         return Err("擦除 Flash 备份分区需要选择 J-Link 连接方式".into());
@@ -445,7 +495,7 @@ pub(super) fn erase_backup(
             match probes.as_slice() {
                 [serial] => *serial,
                 [] => return Err("请连接 J-Link 调试器并确认目标板供电后再执行擦除".into()),
-                _ => return Err("检测到多台 J-Link，请明确选择调试器".into()),
+                _ => return Err("检测到多台 J-Link, 请明确选择调试器".into()),
             }
         }
     } else {
@@ -461,6 +511,7 @@ pub(super) fn erase_backup(
         transport: Some(state.current_debug_interface()),
         address: Some(address),
         protected_regions: protected,
+        erase_regions: Vec::new(),
     };
 
     if state.connected {
@@ -479,7 +530,7 @@ pub(super) fn erase_backup(
     });
     state.revision += 1;
     if let Err(e) = result {
-        state.push_log("error", "flash", format!("擦除{label}失败：{e}"));
+        state.push_log("error", "flash", format!("擦除{label}失败: {e}"));
         return Err(e);
     }
     std::thread::sleep(std::time::Duration::from_millis(150));

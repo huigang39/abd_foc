@@ -460,5 +460,3 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
     result.extend(trip_issues(project));
     result
 }
-
-

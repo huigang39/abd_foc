@@ -4,31 +4,31 @@ pub fn schema() -> Value {
     json!({
         "tool": "rtcode",
         "version": env!("CARGO_PKG_VERSION"),
-        "description": tr("Validate FOC projects, generate C firmware, cross-compile and export device profiles", "FOC 工程配置校验、C 固件代码生成、交叉编译与设备描述包生成 CLI"),
+        "description": tr("Validate FOC projects, generate C firmware, cross-compile and export device profiles", "FOC 工程配置校验, C 固件代码生成, 交叉编译与设备描述包生成 CLI"),
         "globalFlags": [
-            {"flag":"--lang <en|zh>", "description":tr("CLI language (default en, environment RTCODE_LANG)", "命令行语言（默认 en，环境变量 RTCODE_LANG）")},
-            {"flag": "--root <dir>", "description": tr("Workspace root containing codebase/ (auto-detected)", "指定包含 codebase/ 的工作区根目录（默认自动探测）")},
-            {"flag": "--json", "description": tr("Print formatted JSON", "输出格式化的原始 JSON（不渲染终端表格）")},
+            {"flag":"--lang <en|zh>", "description":tr("CLI language (default en, environment RTCODE_LANG)", "命令行语言 (默认 en, 环境变量 RTCODE_LANG)")},
+            {"flag": "--root <dir>", "description": tr("Workspace root containing codebase/ (auto-detected)", "指定包含 codebase/ 的工作区根目录 (默认自动探测)")},
+            {"flag": "--json", "description": tr("Print formatted JSON", "输出格式化的原始 JSON (不渲染终端表格)")},
             {"flag": "--compact", "description": tr("Print compact JSON on one line", "输出单行紧凑 JSON")},
             {"flag": "--no-color", "description": tr("Disable ANSI colors", "禁用终端 ANSI 颜色")},
-            {"flag": "--output-file <path>", "description": tr("Write UTF-8 output to a file (.json selects JSON)", "将输出结果写入 UTF-8 文件（.json 后缀自动输出 JSON）")},
-            {"flag": "--quiet", "description": tr("Suppress progress messages on stderr", "静默模式，抑制 stderr 阶段进度日志")}
+            {"flag": "--output-file <path>", "description": tr("Write UTF-8 output to a file (.json selects JSON)", "将输出结果写入 UTF-8 文件 (.json 后缀自动输出 JSON)")},
+            {"flag": "--quiet", "description": tr("Suppress progress messages on stderr", "静默模式, 抑制 stderr 阶段进度日志")}
         ],
         "commands": [
             {
                 "name": "schema",
                 "aliases": ["help", "--help", "-h"],
-                "description": tr("Show commands, global options and examples", "查看 CLI 命令说明、全局参数与常用示例")
+                "description": tr("Show commands, global options and examples", "查看 CLI 命令说明, 全局参数与常用示例")
             },
             {
                 "name": "catalog",
                 "args": ["[summary|platforms|mcus|boards|actuators|modules]", "[--kind <kind>]", "[--id <id>]"],
-                "description": tr("List platforms, MCUs, driver boards, actuators and configuration modules", "查看内置硬件平台、芯片、驱动板、执行器预设与固件配置模块")
+                "description": tr("List platforms, MCUs, driver boards, actuators and configuration modules", "查看内置硬件平台, 芯片, 驱动板, 执行器预设与固件配置模块")
             },
             {
                 "name": "contracts",
                 "args": ["[--project <file>]", "[--set <path=json>...]"],
-                "description": tr("Export canonical SDO dictionary, PDO mappings and Flash layout contracts for snapshot testing", "导出标准 SDO 字典、PDO 映射与 Flash 存储布局契约（供快照回归与自动化测试使用）")
+                "description": tr("Export canonical SDO dictionary, PDO mappings and Flash layout contracts for snapshot testing", "导出标准 SDO 字典, PDO 映射与 Flash 存储布局契约 (供快照回归与自动化测试使用)")
             },
             {
                 "name": "toolchains",
@@ -38,7 +38,7 @@ pub fn schema() -> Value {
             {
                 "name": "inspect",
                 "args": ["--project <file>", "[--profile <id|name>]", "[--deployment <tpl>]", "[--set <path=json>...]", "[--strict]"],
-                "description": tr("Validate project settings, control loops, flash partitions and peripherals", "校验工程配置、控制环参数、Flash 分区策略与硬件外设能力")
+                "description": tr("Validate project settings, control loops, flash partitions and peripherals", "校验工程配置, 控制环参数, Flash 分区策略与硬件外设能力")
             },
             {
                 "name": "init",
@@ -58,7 +58,7 @@ pub fn schema() -> Value {
             {
                 "name": "profile",
                 "args": ["--project <file>", "[--output <dir>]"],
-                "description": tr("Generate RTStudio, RTLink and RTScope profiles", "生成配套 <project>.rtstudio.json、<project>.rtlink.json 与 <project>.rtscope.json")
+                "description": tr("Generate RTStudio, RTLink and RTScope profiles", "生成配套 <project>.rtstudio.json, <project>.rtlink.json 与 <project>.rtscope.json")
             },
             {
                 "name": "bootloader",

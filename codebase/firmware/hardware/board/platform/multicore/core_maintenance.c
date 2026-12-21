@@ -30,10 +30,10 @@ bool core_maintenance_init(CoreMaintenance *maintenance,
         return false;
     memset(maintenance, 0, sizeof(*maintenance));
     if (!transport || core > 1 || owner > 1 || !participants || participants > 3 ||
-        !(participants & (1u << core)) || !(participants & (1u << owner)) ||
-        !session || !acquire_timeout_us ||
-        maximum_hold_us < acquire_timeout_us || maximum_hold_us >= 0x80000000u || !ops ||
-        !ops->pause || !ops->prepare_resume || !ops->resume || (core != owner && !ops->park) ||
+        !(participants & (1u << core)) || !(participants & (1u << owner)) || !session ||
+        !acquire_timeout_us || maximum_hold_us < acquire_timeout_us ||
+        maximum_hold_us >= 0x80000000u || !ops || !ops->pause || !ops->prepare_resume ||
+        !ops->resume || (core != owner && !ops->park) ||
         atomic_load_explicit(&transport->session, memory_order_acquire) != session ||
         atomic_load_explicit(&transport->phase, memory_order_acquire) != CORE_MAINTENANCE_IDLE)
         return false;

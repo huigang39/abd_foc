@@ -5,7 +5,10 @@ pub(crate) enum ScopeViewMode {
     #[default]
     Follow,
     All,
-    Manual { x_min: f64, x_max: f64 },
+    Manual {
+        x_min: f64,
+        x_max: f64,
+    },
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -118,7 +121,10 @@ pub(super) struct WorkflowScope {
     pub running: bool,
 }
 
-pub(super) fn active_workflow_scope(state: &Value, buf: &ScopeSampleBuffer) -> Option<WorkflowScope> {
+pub(super) fn active_workflow_scope(
+    state: &Value,
+    buf: &ScopeSampleBuffer,
+) -> Option<WorkflowScope> {
     if state["connected"] != true {
         return None;
     }
@@ -203,7 +209,12 @@ mod tests {
         let mut frame = json!({"connected":true,"workflows":[{"id":"align","phase":"running","activeVariant":"output"}]});
         let mut buf = ScopeSampleBuffer::default();
         buf.ingest_delta(&json!({"presetTabs":[{"kind":"time","id":"live-align","channels":["motor_position_rad","output_position_rad"]}]}));
-        let current = |state: &Value| active_workflow_scope(state, &buf).unwrap().selection.channels;
+        let current = |state: &Value| {
+            active_workflow_scope(state, &buf)
+                .unwrap()
+                .selection
+                .channels
+        };
         assert_eq!(current(&frame), ["output_position_rad"]);
         frame["workflows"][0]["activeVariant"] = json!("motor");
         assert_eq!(current(&frame), ["motor_position_rad"]);

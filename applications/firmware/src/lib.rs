@@ -8,10 +8,10 @@ pub mod deployment;
 pub mod generator;
 mod neo_pins;
 pub mod packaging;
-pub mod project;
 pub mod profiles;
-pub use profiles::{link as rtlink_profile, scope as rtscope_profile};
+pub mod project;
 pub(crate) use profiles::sdo;
+pub use profiles::{link as rtlink_profile, scope as rtscope_profile};
 pub use project::schema as project_v3;
 pub mod service;
 pub mod validation;
@@ -26,12 +26,12 @@ pub use compiler::{
     foc as compiler_foc, process, toolchains,
 };
 pub(crate) use compiler::{generic as compiler_generic, hpm as compiler_hpm, incremental};
-pub use config::{
-    actuator, core_policy, core_policy as cache_policy, configuration, configuration_validation, i18n, model as config_model,
-    paths, platforms, units, validation as config_validation,
-};
 pub use config::model::*;
 pub use config::validation::*;
+pub use config::{
+    actuator, configuration, configuration_validation, core_policy, core_policy as cache_policy,
+    i18n, model as config_model, paths, platforms, units, validation as config_validation,
+};
 pub use control::{
     control_loops, control_modes, control_timing, module_layout, schedule, sensorless,
     speed_feedback, temperature, temperature_filters, torque_sensor,
@@ -39,7 +39,7 @@ pub use control::{
 pub use deployment::{communication, execution, fault_timing, firmware_policy};
 pub use packaging::{assembly_reports, build_review, flash_usage, layer_packages, seal};
 pub(crate) use packaging::{bundle, firmware_image};
-pub use project::{model, pipeline, workspace as project_io, runtime_configuration};
+pub use project::{model, pipeline, runtime_configuration, workspace as project_io};
 pub use validation as model_validation;
 
 pub use bundle::{BundleFile, configuration_bundle};

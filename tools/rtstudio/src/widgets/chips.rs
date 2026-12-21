@@ -316,32 +316,11 @@ pub fn enable_select(
     readonly: bool,
     on_change: impl Fn(bool) + 'static,
 ) -> AnyElement {
-    if readonly {
-        return view()
-            .flex()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .w_full()
-            .max_w(px(max_width))
-            .h(px(30.0))
-            .px_2p5()
-            .rounded(px(7.0))
-            .bg(pal::MUTED_BG)
-            .border_1()
-            .border_color(pal::BORDER)
-            .child(
-                text(if enabled { "启用" } else { "禁用" })
-                    .text_xs()
-                    .text_color(pal::TEXT_MUTED),
-            )
-            .into_element();
-    }
     let opts = [
         json!({ "value": true, "label": "启用" }),
         json!({ "value": false, "label": "禁用" }),
     ];
-    dropdown_select(&json!(enabled), &opts, "禁用", max_width, move |v| {
+    binary_choice_select(&json!(enabled), &opts, max_width, readonly, move |v| {
         let b = v
             .as_bool()
             .unwrap_or_else(|| matches!(v.as_str(), Some("true" | "1" | "present")));

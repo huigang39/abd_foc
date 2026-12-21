@@ -14,10 +14,11 @@ pub struct BuildPaths {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub component_history: BTreeMap<String, Vec<PreviousComponent>>,
     #[serde(flatten)]
-    pub extra: BTreeMap<String,serde_json::Value>,
+    pub extra: BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PreviousComponent {
     pub root: PathBuf,
     pub version: Option<ComponentVersion>,
@@ -41,6 +42,7 @@ impl PreviousComponent {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ComponentVersion {
     pub version: String,
     pub sha256: String,
@@ -48,7 +50,11 @@ pub struct ComponentVersion {
 
 impl BuildPaths {
     pub fn saved_versions(&self, id: &str) -> Vec<&PreviousComponent> {
-        let active = if id == "codebase" { self.codebase.as_ref() } else { self.sdks.get(id) };
+        let active = if id == "codebase" {
+            self.codebase.as_ref()
+        } else {
+            self.sdks.get(id)
+        };
         let mut roots = std::collections::BTreeSet::new();
         let mut hashes = std::collections::BTreeSet::new();
         if let Some(path) = active.filter(|p| p.is_dir()) {
@@ -57,29 +63,54 @@ impl BuildPaths {
                 hashes.insert(&v.sha256);
             }
         }
-        self.previous.get(id).into_iter()
+        self.previous
+            .get(id)
+            .into_iter()
             .chain(self.component_history.get(id).into_iter().flatten())
             .filter(|item| item.root.is_dir() && roots.insert(&item.root))
-            .filter(|item| item.version.as_ref().is_none_or(|v| {
-                v.sha256.is_empty() || hashes.insert(&v.sha256)
-            }))
+            .filter(|item| {
+                item.version
+                    .as_ref()
+                    .is_none_or(|v| v.sha256.is_empty() || hashes.insert(&v.sha256))
+            })
             .collect()
     }
 
-    pub fn activate(id: &str, root: PathBuf, installed: Option<ComponentVersion>) -> Result<(), String> {
+    pub fn activate(
+        id: &str,
+        root: PathBuf,
+        installed: Option<ComponentVersion>,
+    ) -> Result<(), String> {
         let mut config = Self::load();
         let old = if id == "codebase" {
             config.codebase.clone()
         } else {
             config.sdks.get(id).cloned()
         };
-        let mut saved = config.saved_versions(id).into_iter().cloned().collect::<Vec<_>>();
+        let mut saved = config
+            .saved_versions(id)
+            .into_iter()
+            .cloned()
+            .collect::<Vec<_>>();
         if let Some(old) = old.filter(|p| p != &root && p.is_dir()) {
-            saved.insert(0, PreviousComponent { root: old, version: config.components.get(id).cloned() });
+            saved.insert(
+                0,
+                PreviousComponent {
+                    root: old,
+                    version: config.components.get(id).cloned(),
+                },
+            );
         }
-        saved.retain(|item| item.root != root && !installed.as_ref().is_some_and(|new| {
-            !new.sha256.is_empty() && item.version.as_ref().is_some_and(|v| v.sha256 == new.sha256)
-        }));
+        saved.retain(|item| {
+            item.root != root
+                && !installed.as_ref().is_some_and(|new| {
+                    !new.sha256.is_empty()
+                        && item
+                            .version
+                            .as_ref()
+                            .is_some_and(|v| v.sha256 == new.sha256)
+                })
+        });
         if saved.is_empty() {
             config.previous.remove(id);
         } else {
@@ -126,7 +157,9 @@ impl BuildPaths {
         let parent = path.parent().ok_or("构建路径配置目录无效")?;
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         let bytes = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
-        if bytes.len() > 256 * 1024 {return Err("组件配置超过大小限制，保留原有配置".into());}
+        if bytes.len() > 256 * 1024 {
+            return Err("组件配置超过大小限制, 保留原有配置".into());
+        }
         let mut tmp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
         std::io::Write::write_all(&mut tmp, &bytes).map_err(|e| e.to_string())?;
         tmp.persist(path).map_err(|e| e.to_string())?;
@@ -240,14 +273,18 @@ pub fn workspace_root() -> PathBuf {
             if let Ok(exe) = std::env::current_exe()
                 && let Some(dir) = exe.parent()
             {
-                if let Some(repo) = dir.ancestors().take(7).find(|p|
-                    p.join("Cargo.lock").is_file() && p.join("catalog/project_options.json").is_file()) {
+                if let Some(repo) = dir.ancestors().take(7).find(|p| {
+                    p.join("Cargo.lock").is_file()
+                        && p.join("catalog/project_options.json").is_file()
+                }) {
                     return repo.to_owned();
                 }
                 #[cfg(debug_assertions)]
                 {
-                    let repo=PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-                    if repo.join("catalog/project_options.json").is_file() {return repo;}
+                    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+                    if repo.join("catalog/project_options.json").is_file() {
+                        return repo;
+                    }
                 }
                 return dir.to_path_buf();
             }
@@ -304,7 +341,7 @@ pub fn resolve_project_file(dir_or_file: &Path) -> PathBuf {
     dir_or_file.to_path_buf()
 }
 
-pub fn projects_directory(root:&Path)->PathBuf {
+pub fn projects_directory(root: &Path) -> PathBuf {
     let in_app_bundle = root
         .components()
         .any(|c| c.as_os_str().to_string_lossy().ends_with(".app"));

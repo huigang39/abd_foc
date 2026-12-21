@@ -50,7 +50,7 @@ bool speed_observer_init(SpeedObserverState *state, const SpeedObserverConfig *c
 void speed_observer_reset(SpeedObserverState *state);
 SpeedObserverOutput speed_observer_update(SpeedObserverState *state, SpeedObserverInput input);
 
-SpeedObserverOutput speed_observer_sample(SpeedObserverState *state, float angle_rad,
-                                          uint32_t sample_us, uint32_t now_us, bool valid);
+SpeedObserverOutput speed_observer_sample(
+    SpeedObserverState *state, float angle_rad, uint32_t sample_us, uint32_t now_us, bool valid);
 
 #endif

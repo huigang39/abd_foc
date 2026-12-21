@@ -35,8 +35,7 @@ pub(super) fn from_mailbox(reply: &[u8; 256]) -> BTreeMap<String, StorageUsage> 
                     || (word(reply, 61) == 0 && written_bytes > 0)
             }
             2 if has_backup => {
-                (backup_flags & 0x1000) != 0
-                    || (word(reply, 62) == 0 && written_bytes > 0)
+                (backup_flags & 0x1000) != 0 || (word(reply, 62) == 0 && written_bytes > 0)
             }
             _ => false,
         };

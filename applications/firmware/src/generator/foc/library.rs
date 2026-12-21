@@ -38,7 +38,7 @@ impl Library {
         {
             return Err(crate::terminal::tr_format!(
                 "Expected a relative path under codebase/, got {relative}",
-                "请使用相对于 codebase/ 的文件路径，当前值为 {relative}"
+                "请使用相对于 codebase/ 的文件路径, 当前值为 {relative}"
             ));
         }
         let path = self.root.join(relative).canonicalize().map_err(|error| {
@@ -50,7 +50,7 @@ impl Library {
         if !path.starts_with(&self.root) || !path.is_file() {
             return Err(crate::terminal::tr_format!(
                 "Path must name a file under codebase/: {relative}",
-                "路径必须指向 codebase/ 内的文件：{relative}"
+                "路径必须指向 codebase/ 内的文件: {relative}"
             ));
         }
         Ok(path)
@@ -59,14 +59,14 @@ impl Library {
         let root = root.canonicalize().map_err(|error| {
             crate::terminal::tr_format!(
                 "Cannot open firmware library {} ({error})",
-                "无法打开源码库 {}（{error}）",
+                "无法打开源码库 {} ({error})",
                 root.display()
             )
         })?;
         let bytes = std::fs::read(root.join("library.json")).map_err(|error| {
             crate::terminal::tr_format!(
                 "Cannot read {} ({error})",
-                "无法读取 {}（{error}）",
+                "无法读取 {} ({error})",
                 root.join("library.json").display()
             )
         })?;
@@ -226,7 +226,7 @@ impl Library {
                     let reason = errors.join("\n");
                     return Err(crate::terminal::tr_format!(
                         "Platform catalog error: {reason}. Unknown feature {feature} for {path}",
-                        "平台资料加载失败：{reason}。无法识别 {path} 所需的功能 {feature}"
+                        "平台资料加载失败: {reason}. 无法识别 {path} 所需的功能 {feature}"
                     ));
                 }
                 return Err(crate::terminal::tr_format!(
@@ -287,17 +287,17 @@ impl Library {
         let mut actual = BTreeSet::new();
         inventory(&library.root, &library.root, &mut actual)?;
         if actual != paths {
-            let mut lines=vec![crate::terminal::tr("Firmware files differ from codebase/library.json. Check that the library and manifest come from the same revision.","固件源码与 codebase/library.json 不一致，请检查源码和清单是否来自同一版本。").to_owned()];
+            let mut lines=vec![crate::terminal::tr("Firmware files differ from codebase/library.json. Check that the library and manifest come from the same revision.","固件源码与 codebase/library.json 不一致, 请检查源码和清单是否来自同一版本.").to_owned()];
             for file in paths.difference(&actual) {
                 lines.push(crate::terminal::tr_format!(
                     "Missing file: {file}",
-                    "缺少文件：{file}"
+                    "缺少文件: {file}"
                 ));
             }
             for file in actual.difference(&paths) {
                 lines.push(crate::terminal::tr_format!(
                     "Unlisted file: {file}",
-                    "清单未登记：{file}"
+                    "清单未登记: {file}"
                 ));
             }
             return Err(lines.join("\n"));
@@ -322,12 +322,13 @@ impl Library {
                     "codebase/library.json 中 {name} 缺少实现选项"
                 )
             })? {
-                for path in crate::generator::source::composition::fragments(name, choice, fragment)?
+                for path in
+                    crate::generator::source::composition::fragments(name, choice, fragment)?
                 {
                     if !fragments.contains(path) {
                         return Err(crate::terminal::tr_format!(
                             "Source {path} for {name} → {choice} is not registered in codebase/library.json. Check the file list and path.",
-                            "codebase/library.json 中 {name} → {choice} 引用了未登记的文件 {path}。请检查文件列表和路径。"
+                            "codebase/library.json 中 {name} → {choice} 引用了未登记的文件 {path}. 请检查文件列表和路径."
                         ));
                     }
                     referenced.insert(path);
@@ -342,7 +343,7 @@ impl Library {
                 .join(", ");
             return Err(crate::terminal::tr_format!(
                 "These source fragments are unused in codebase/library.json: {paths}",
-                "codebase/library.json 未引用以下源码片段：{paths}"
+                "codebase/library.json 未引用以下源码片段: {paths}"
             ));
         }
         crate::generator::source::composition::Composition::open(

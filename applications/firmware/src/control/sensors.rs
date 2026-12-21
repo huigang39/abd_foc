@@ -26,10 +26,14 @@ pub mod sensorless {
         }
         let mut children =
             items(&project["instances"]["algo-observer"]["parameters"]["children"]).to_vec();
-        if kind != "none" && !children.iter().any(|child| child["type"] == kind) {
-            children.push(localized(
-                child_definition("algo-observer", kind)["template"].clone(),
-            ));
+        if kind != "none" {
+            for observer in ["flux", "smo"] {
+                if !children.iter().any(|child| child["type"] == observer) {
+                    children.push(localized(
+                        child_definition("algo-observer", observer)["template"].clone(),
+                    ));
+                }
+            }
         }
         let selected_id = children
             .iter()
@@ -40,10 +44,13 @@ pub mod sensorless {
             .iter_mut()
             .filter(|child| matches!(string(&child["type"]), "flux" | "smo"))
         {
-            let selected = child["type"] == kind;
-            child["compiled"] = json!(selected);
-            child["enabled"] = json!(selected);
-            if !selected && let Some(id) = &selected_id {
+            let active = kind != "none";
+            child["compiled"] = json!(active);
+            child["enabled"] = json!(active);
+            if active
+                && child["type"] != kind
+                && let Some(id) = &selected_id
+            {
                 let old_kind = string(&child["type"]);
                 for signal in ["angle", "speed"] {
                     replacements.push((
@@ -75,7 +82,8 @@ pub mod sensorless {
                 *source = json!(kind);
             }
         } else {
-            let source = &mut project["instances"]["app-calibration"]["parameters"]["nonlinearSource"];
+            let source =
+                &mut project["instances"]["app-calibration"]["parameters"]["nonlinearSource"];
             if source
                 .as_str()
                 .is_some_and(|s| s.ends_with(":flux.angle") || s.ends_with(":smo.angle"))
@@ -189,5 +197,7 @@ pub mod speed_feedback {
 
 pub mod torque_sensor {
     pub const SAMPLE_PERIOD_US: u32 = 1000;
+    pub const STARTUP_DELAY_US: u32 = 500_000;
+    pub const RETRY_US: u32 = 50_000;
     pub const FRESHNESS_US: u32 = 5000;
 }

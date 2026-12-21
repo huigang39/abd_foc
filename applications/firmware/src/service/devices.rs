@@ -180,9 +180,9 @@ pub(super) fn build_driver_device_state(config: &Value) -> Value {
     );
 
     if crate::neo_pins::supported(config) {
-        enc_iface_opts.retain(|v|v["value"]=="USART2");
-        tq_iface_opts.retain(|v|v["value"]=="USART3");
-        gate_iface_opts.retain(|v|v["value"]=="SPI2");
+        enc_iface_opts.retain(|v| v["value"] == "USART2");
+        tq_iface_opts.retain(|v| v["value"] == "USART3");
+        gate_iface_opts.retain(|v| v["value"] == "SPI2");
     }
     let enc_iface = hw_drv["motorEncoderInterface"].as_str().unwrap_or("uart");
     let has_enc_bitrate = has_enc && matches!(enc_iface, "" | "unselected" | "uart" | "rs485");

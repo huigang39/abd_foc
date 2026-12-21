@@ -29,10 +29,23 @@ typedef struct {
     SensorlessConfig configuration;
 } SensorlessState;
 
+static inline void sensorless_drive_reset(SensorlessState *state) {
+    if (!state)
+        return;
+    state->output = (SensorlessOutput){0};
+    hfi_observer_reset(&state->hfi);
+    memset(&state->low_angle_rad, 0, sizeof(*state) - offsetof(SensorlessState, low_angle_rad));
+}
+
 bool sensorless_drive_validate(const SensorlessConfig *config, float dt_s);
 bool sensorless_drive_prepare(const SensorlessConfig *config, SensorlessState *state, float dt_s);
-bool sensorless_drive_step(const SensorlessConfig *config, SensorlessState *state,
-                          RotorObserverFeedback observed, float alpha_a, float beta_a,
-                          float target_rad_s, float iq_a, uint32_t elapsed_us);
+bool sensorless_drive_step(const SensorlessConfig *config,
+                           SensorlessState *state,
+                           RotorObserverFeedback observed,
+                           float alpha_a,
+                           float beta_a,
+                           float target_rad_s,
+                           float iq_a,
+                           uint32_t elapsed_us);
 
 #endif

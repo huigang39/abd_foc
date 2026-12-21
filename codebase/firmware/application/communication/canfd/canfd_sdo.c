@@ -42,8 +42,10 @@ static void storage_diagnostics(const Parameters *parameters, uint8_t *data) {
     }
 }
 
-void canfd_sdo_receive(CanFdTransport *state, Parameters *parameters,
-                       const CanFdRawFrame *rx, uint32_t now_us) {
+void canfd_sdo_receive(CanFdTransport *state,
+                       Parameters *parameters,
+                       const CanFdRawFrame *rx,
+                       uint32_t now_us) {
     const uint8_t *data = rx->data;
     const uint8_t len = rx->length;
     if (len < 4u || len > sizeof(rx->data) || (rx->id == 0x600u && data[0] != 0x01u))
@@ -74,6 +76,23 @@ void canfd_sdo_receive(CanFdTransport *state, Parameters *parameters,
         uint8_t resp[64] = {0};
         resp[0] = 0x90u;
         resp[1] = (uint8_t)slice;
+        if (slice == 4u) {
+            for (unsigned i = 0u; i < 8u; ++i)
+                byte_order_write_u32_le(resp + 4u + i * 4u, parameters->diagnostics[37u + i]);
+            byte_order_write_u32_le(resp + 36u, 0x35544c46u);
+            const bool has_cpu = parameters->cpu_load.valid;
+            if (has_cpu) {
+                byte_order_write_u32_le(resp + 40u, PARAMETER_CPU_LOAD_MAGIC);
+                byte_order_write_u32_le(resp + 44u, parameters->cpu_load.background_busy_bp);
+                byte_order_write_u32_le(resp + 48u, parameters->cpu_load.background_peak_us);
+                byte_order_write_u32_le(resp + 52u, parameters->cpu_load.background_skipped);
+                byte_order_write_u32_le(resp + 56u, parameters->cpu_load.communication_skipped);
+                byte_order_write_u32_le(resp + 60u, parameters->cpu_load.communication_hz);
+            }
+            (void)canfd_port_send(
+                (uint16_t)(0x580u + state->node_id), resp, has_cpu ? 64u : 48u, state->use_brs);
+            return;
+        }
         const unsigned start_word = slice * 10u;
         for (unsigned i = 0u; i < 10u; ++i) {
             const unsigned idx = start_word + i;
@@ -83,8 +102,8 @@ void canfd_sdo_receive(CanFdTransport *state, Parameters *parameters,
         const bool storage = slice == 3u && parameters->store.backup_available;
         if (storage)
             storage_diagnostics(parameters, resp + 32);
-        (void)canfd_port_send((uint16_t)(0x580u + state->node_id), resp, storage ? 64u : 48u,
-                              state->use_brs);
+        (void)canfd_port_send(
+            (uint16_t)(0x580u + state->node_id), resp, storage ? 64u : 48u, state->use_brs);
         return;
     }
 

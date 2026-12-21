@@ -2,7 +2,7 @@ use super::*;
 use std::path::Path;
 
 fn json_input(raw: &str) -> Result<Value, String> {
-    serde_json::from_str(raw).map_err(|e| format!("JSON 格式错误，{e}"))
+    serde_json::from_str(raw).map_err(|e| format!("JSON 格式错误, {e}"))
 }
 
 fn on_off(value: &str) -> Result<bool, String> {
@@ -70,7 +70,7 @@ fn scope(args: &[&str]) -> Result<Value, String> {
                 .filter(|s| !s.is_empty())
                 .collect::<Vec<_>>();
             if values.is_empty() {
-                return Err("请选择通道，或使用 channels none".into());
+                return Err("请选择通道, 或使用 channels none".into());
             }
             cmd["value"] = json!(values);
         }
@@ -86,7 +86,7 @@ fn scope(args: &[&str]) -> Result<Value, String> {
                 cmd["edge"] = (*edge).into();
             }
         }
-        _ => return Err("示波器命令格式错误，运行 rtstudio help scope 查看用法".into()),
+        _ => return Err("示波器命令格式错误, 运行 rtstudio help scope 查看用法".into()),
     }
     Ok(cmd)
 }
@@ -99,7 +99,7 @@ fn navigate(args: &[&str]) -> Result<Value, String> {
     }
     let mut cmd = json!({"cmd":"navigate"});
     if args.is_empty() || args.len() % 2 != 0 {
-        return Err("请指定工作区、页面或面板".into());
+        return Err("请指定工作区, 页面或面板".into());
     }
     for pair in args.chunks_exact(2) {
         let key = match pair[0] {
@@ -120,7 +120,7 @@ fn navigate(args: &[&str]) -> Result<Value, String> {
         .count()
         > 1
     {
-        return Err("一次只能选择一个页面、面板或布局".into());
+        return Err("一次只能选择一个页面, 面板或布局".into());
     }
     Ok(cmd)
 }
@@ -161,7 +161,7 @@ pub(super) fn parse(raw: &[String]) -> Result<Value, String> {
             Ok(json!({"cmd":"project","op":"set","path":path,"value":v}))
         }
         ["scope", args @ ..] => scope(args),
-        ["theme", mode @ ("light" | "dark" | "system")] => {
+        ["theme", mode @ ("light" | "dark" | "system" | "schedule")] => {
             Ok(json!({"cmd":"action","spec":{"action":"set_appearance","mode":mode}}))
         }
         ["modal", kind @ ("tools" | "status"), v] => Ok(json!({"cmd":"modal",(*kind):on_off(v)?})),
@@ -190,7 +190,7 @@ pub(super) fn parse(raw: &[String]) -> Result<Value, String> {
         ["action", spec] | ["action", "--file", spec] => {
             let input = if args.len() == 3 {
                 let buf =
-                    std::fs::read_to_string(spec).map_err(|e| format!("读取 {spec} 失败，{e}"))?;
+                    std::fs::read_to_string(spec).map_err(|e| format!("读取 {spec} 失败, {e}"))?;
                 json_input(buf.trim_start_matches('\u{feff}'))?
             } else {
                 json_input(spec)?
@@ -206,7 +206,7 @@ pub(super) fn parse(raw: &[String]) -> Result<Value, String> {
             }
         }
         [cmd, ..] => Err(format!(
-            "未知命令或参数有误，运行 rtstudio help {cmd} 查看用法"
+            "未知命令或参数有误, 运行 rtstudio help {cmd} 查看用法"
         )),
         _ => Err("缺少命令".into()),
     }
@@ -261,6 +261,10 @@ mod tests {
         assert_eq!(
             cmd(&["scope", "channels", "a,b", "c", "--panel", "op::scope:2"]).unwrap()["value"],
             json!(["a", "b", "c"])
+        );
+        assert_eq!(
+            cmd(&["theme", "schedule"]).unwrap()["spec"],
+            json!({"action": "set_appearance", "mode": "schedule"})
         );
     }
     #[test]

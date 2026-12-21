@@ -1,7 +1,7 @@
 #include "encoder.h"
 
 #include "uart.h"
-#include "platform_port.h"
+#include "platform.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -80,14 +80,14 @@ bool encoder_init(EncoderState *encoder_state, const EncoderConfig *config, uint
     return true;
 }
 
-static void publish(EncoderState *encoder_state, EncoderSnapshot value) {
+PLATFORM_RAMFUNC static void publish(EncoderState *encoder_state, EncoderSnapshot value) {
     const unsigned index =
         atomic_load_explicit(&encoder_state->published_index, memory_order_relaxed) ^ 1u;
     encoder_state->published[index] = value;
     atomic_store_explicit(&encoder_state->published_index, index, memory_order_release);
 }
 
-static void invalidate(EncoderState *encoder_state, uint32_t error) {
+PLATFORM_RAMFUNC static void invalidate(EncoderState *encoder_state, uint32_t error) {
     if (encoder_state == NULL || !encoder_state->configured)
         return;
     EncoderSnapshot value = encoder_state->published[atomic_load_explicit(
@@ -99,7 +99,7 @@ static void invalidate(EncoderState *encoder_state, uint32_t error) {
     atomic_fetch_or_explicit(&encoder_state->pending_errors, error, memory_order_release);
 }
 
-static void check_failure(EncoderState *state, uint32_t now_us) {
+PLATFORM_RAMFUNC static void check_failure(EncoderState *state, uint32_t now_us) {
     const EncoderSnapshot value =
         state->published[atomic_load_explicit(&state->published_index, memory_order_relaxed)];
     if (value.checksum_failing &&
@@ -108,7 +108,8 @@ static void check_failure(EncoderState *state, uint32_t now_us) {
         invalidate(state, ENCODER_CHECKSUM);
 }
 
-static void receive_error(EncoderState *encoder_state, uint32_t now_us, bool frame_error) {
+PLATFORM_RAMFUNC static void
+receive_error(EncoderState *encoder_state, uint32_t now_us, bool frame_error) {
     if (frame_error && !encoder_state->response_invalid)
         driver_count(&encoder_state->statistics.checksum_failures);
     EncoderSnapshot value = encoder_state->published[atomic_load_explicit(
@@ -122,7 +123,7 @@ static void receive_error(EncoderState *encoder_state, uint32_t now_us, bool fra
     encoder_state->response_invalid = true;
 }
 
-void encoder_transport_error(EncoderState *encoder_state) {
+PLATFORM_RAMFUNC void encoder_transport_error(EncoderState *encoder_state) {
     if (encoder_state == NULL || !encoder_state->configured)
         return;
 
@@ -130,7 +131,8 @@ void encoder_transport_error(EncoderState *encoder_state) {
     encoder_state->used = 0u;
 }
 
-EncoderSnapshot encoder_snapshot(const EncoderState *encoder_state, uint32_t now_us) {
+PLATFORM_RAMFUNC EncoderSnapshot encoder_snapshot(const EncoderState *encoder_state,
+                                                  uint32_t now_us) {
     if (encoder_state == NULL || !encoder_state->configured)
         return (EncoderSnapshot){0};
     EncoderSnapshot value = encoder_state->published[atomic_load_explicit(
@@ -161,7 +163,7 @@ EncoderSnapshot encoder_snapshot(const EncoderState *encoder_state, uint32_t now
     return value;
 }
 
-bool encoder_poll(EncoderState *encoder_state, uint32_t now_us, uint8_t *request) {
+PLATFORM_RAMFUNC bool encoder_poll(EncoderState *encoder_state, uint32_t now_us, uint8_t *request) {
     if (encoder_state == NULL || !encoder_state->configured || request == NULL)
         return false;
     check_failure(encoder_state, now_us);
@@ -206,16 +208,16 @@ bool encoder_poll(EncoderState *encoder_state, uint32_t now_us, uint8_t *request
     return true;
 }
 
-static uint32_t read_le24(const uint8_t *bytes) {
+PLATFORM_RAMFUNC static uint32_t read_le24(const uint8_t *bytes) {
     return (uint32_t)bytes[0] | ((uint32_t)bytes[1] << 8) | ((uint32_t)bytes[2] << 16);
 }
 
-static float angle(uint32_t count, float scale, float offset) {
+PLATFORM_RAMFUNC static float angle(uint32_t count, float scale, float offset) {
     const float phase = fmodf((float)count * scale + offset, ENCODER_TAU);
     return phase < 0.0f ? phase + ENCODER_TAU : phase;
 }
 
-void encoder_receive(EncoderState *encoder_state, uint8_t byte, uint32_t now_us) {
+PLATFORM_RAMFUNC void encoder_receive(EncoderState *encoder_state, uint8_t byte, uint32_t now_us) {
     if (encoder_state == NULL || !encoder_state->configured || !encoder_state->waiting)
         return;
     const uint32_t age = now_us - encoder_state->request_us;
@@ -304,7 +306,7 @@ static bool calibration_handoff;
 static bool sync_driven;
 static uint32_t calibration_handoff_us;
 
-static bool received(void *context, uint8_t byte, uint32_t now_us) {
+PLATFORM_RAMFUNC static bool received(void *context, uint8_t byte, uint32_t now_us) {
     if (calibration_owned)
         return false;
     encoder_receive(context, byte, now_us);
@@ -330,8 +332,8 @@ void encoder_resume(uint32_t now_us) {
     if (!uart_ready || calibration_owned)
         return;
     const uint32_t interrupt_state = platform_irq_save();
-    const EncoderSnapshot previous = cell.published[atomic_load_explicit(
-        &cell.published_index, memory_order_relaxed)];
+    const EncoderSnapshot previous =
+        cell.published[atomic_load_explicit(&cell.published_index, memory_order_relaxed)];
     const uint32_t pending = atomic_load_explicit(&cell.pending_errors, memory_order_relaxed);
     if (cell.waiting && !cell.response_invalid)
         driver_count(&cell.statistics.missing_responses);
@@ -444,7 +446,7 @@ void encoder_service(uint32_t now_us) {
     platform_irq_restore(interrupt_state);
 }
 
-void encoder_control_step(uint32_t now_us) {
+PLATFORM_RAMFUNC void encoder_control_step(uint32_t now_us) {
     if (!uart_ready || calibration_owned)
         return;
     sync_driven = true;
@@ -475,7 +477,7 @@ void encoder_control_step(uint32_t now_us) {
     platform_irq_restore(interrupt_state);
 }
 
-EncoderSnapshot encoder_sample(uint32_t now_us) {
+PLATFORM_RAMFUNC EncoderSnapshot encoder_sample(uint32_t now_us) {
     if (!uart_ready)
         return (EncoderSnapshot){0};
     EncoderSnapshot snapshot = encoder_snapshot(&cell, now_us);

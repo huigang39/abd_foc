@@ -13,12 +13,12 @@ const LINK: &str = "rtlink/sessions/rtlink-daemon.json";
 fn sync_at(root: &Path, view: impl FnOnce() -> Value, base_dir: &Path) {
     let project = LazyCell::new(view);
     send_daemon_rpc(&root.join(SCOPE), "scope.apply_profile", || {
-        profile_params(crate::rtscope_profile::build_rtscope_profile(&project))
+        background_profile_params(crate::rtscope_profile::build_rtscope_profile(&project))
     });
     send_daemon_rpc(&root.join(LINK), "profile.apply", || {
         let mut profile = super::build_rtlink_profile(&project, None);
         profile["baseDir"] = json!(base_dir.display().to_string());
-        profile_params(profile)
+        background_profile_params(profile)
     });
 }
 
@@ -28,8 +28,8 @@ pub(crate) fn sync_running_daemons(view: impl FnOnce() -> Value, base_dir: &Path
     }
 }
 
-fn profile_params(profile: Value) -> Value {
-    let mut params = json!({});
+fn background_profile_params(profile: Value) -> Value {
+    let mut params = json!({ "background": true });
     params["profile"] = profile;
     params
 }
@@ -64,10 +64,12 @@ pub fn notify_local_daemons(
             send_daemon_rpc(
                 &root.join(file),
                 load,
-                || json!({"path":path.display().to_string()}),
+                || json!({"path": path.display().to_string(), "background": true}),
             );
         } else if let Some(inline) = inline {
-            send_daemon_rpc(&root.join(file), apply, || profile_params(inline.clone()));
+            send_daemon_rpc(&root.join(file), apply, || {
+                background_profile_params(inline.clone())
+            });
         }
     }
 }
@@ -167,11 +169,13 @@ mod tests {
         assert_eq!(calls.get(), 1);
         assert_eq!(messages.len(), 2);
         assert_eq!(messages[0]["method"], "scope.apply_profile");
+        assert_eq!(messages[0]["params"]["background"], true);
         assert_eq!(
             messages[0]["params"]["profile"],
             crate::rtscope_profile::build_rtscope_profile(&project)
         );
         assert_eq!(messages[1]["method"], "profile.apply");
+        assert_eq!(messages[1]["params"]["background"], true);
         let mut link = super::super::build_rtlink_profile(&project, None);
         link["baseDir"] = json!(base.display().to_string());
         assert_eq!(messages[1]["params"]["profile"], link);

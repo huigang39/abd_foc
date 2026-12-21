@@ -4,7 +4,7 @@
   "productCode": 1094861873,
   "revision": 14,
   "rxBytes": 244,
-  "txBytes": 428,
+  "txBytes": 460,
   "rxGroups": [
     {
       "index": 5632,
@@ -52,14 +52,14 @@
       "index": 6658,
       "name": "TxPdoDiagnostics",
       "start": 37,
-      "count": 37,
-      "bytes": 148,
+      "count": 45,
+      "bytes": 180,
       "mandatory": false
     },
     {
       "index": 6659,
       "name": "TxPdoMonitor",
-      "start": 74,
+      "start": 82,
       "count": 37,
       "bytes": 148,
       "mandatory": false
@@ -153,8 +153,8 @@
     ],
     [
       8463,
-      "reserved_tuning_0",
-      "u32"
+      "torque_limit",
+      "f32"
     ],
     [
       8464,
@@ -870,6 +870,54 @@
       "foc_counter_hz",
       "u32",
       "diagnostics[36]"
+    ],
+    [
+      9253,
+      "diagnostics_faults_1",
+      "u32",
+      "diagnostics[37]"
+    ],
+    [
+      9254,
+      "diagnostics_faults_2",
+      "u32",
+      "diagnostics[38]"
+    ],
+    [
+      9255,
+      "diagnostics_faults_3",
+      "u32",
+      "diagnostics[39]"
+    ],
+    [
+      9256,
+      "diagnostics_faults_4",
+      "u32",
+      "diagnostics[40]"
+    ],
+    [
+      9257,
+      "diagnostics_warnings_1",
+      "u32",
+      "diagnostics[41]"
+    ],
+    [
+      9258,
+      "diagnostics_warnings_2",
+      "u32",
+      "diagnostics[42]"
+    ],
+    [
+      9259,
+      "diagnostics_warnings_3",
+      "u32",
+      "diagnostics[43]"
+    ],
+    [
+      9260,
+      "diagnostics_warnings_4",
+      "u32",
+      "diagnostics[44]"
     ],
     [
       9728,

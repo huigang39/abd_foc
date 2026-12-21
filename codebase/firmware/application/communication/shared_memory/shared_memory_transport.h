@@ -17,10 +17,12 @@ typedef struct {
 } SharedMemoryTransport;
 
 void shared_memory_transport_init(SharedMemoryTransport *state, SharedMemoryPort port);
-void shared_memory_transport_receive(SharedMemoryTransport *state, const DriveConfig *config, uint32_t now_us);
+void shared_memory_transport_receive(SharedMemoryTransport *state,
+                                     const DriveConfig *config,
+                                     uint32_t now_us);
 void shared_memory_transport_feedback(SharedMemoryTransport *state,
-                                const DriveFrame *frame,
-                                const DriveConfig *config,
-                                const DriveOutput *output);
+                                      const DriveFrame *frame,
+                                      const DriveConfig *config,
+                                      const DriveOutput *output);
 
 #endif

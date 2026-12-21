@@ -55,14 +55,41 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
     let mut rows = Catalog(crate::generator::foc::runtime_parameters::preview(values));
     for row in &mut rows.0 {
         match row["storage"].as_u64() {
-            Some(0x700E | 0x710A) => row["options"] = json!({
-                "1":"PT5-25E2", "2":"NCP15XV103J03RC", "3":"CA-NTC24C018", "4":"100kΩ B3900"
-            }),
+            Some(0x700E | 0x710A) => {
+                for (id, _, label) in actuator_model::status::NTC_MODELS {
+                    row["options"][id.to_string()] = json!(label);
+                }
+            }
             Some(0x6108) => {
                 for (id, _, label) in actuator_model::status::TORQUE_SENSOR_MODELS {
                     row["options"][id.to_string()] = json!(label);
                 }
-            },
+            }
+            Some(0x6009 | 0x4304 | 0x4004 | 0x4204) => {
+                let max_div = row["max"].as_f64().unwrap_or(65535.0).floor().max(1.0) as u64;
+                let cur = row["value"]
+                    .as_f64()
+                    .filter(|v| v.is_finite() && *v >= 1.0 && v.fract() == 0.0)
+                    .map(|v| v as u64);
+                let mut divs: Vec<u64> = [1u64, 2, 4, 5, 8, 10, 20]
+                    .into_iter()
+                    .filter(|&d| d <= max_div)
+                    .collect();
+                if let Some(c) = cur
+                    && !divs.contains(&c)
+                {
+                    divs.push(c);
+                    divs.sort_unstable();
+                }
+                if divs.is_empty() {
+                    divs.push(1);
+                }
+                let mut opts = serde_json::Map::new();
+                for d in divs {
+                    opts.insert(d.to_string(), json!(d.to_string()));
+                }
+                row["options"] = Value::Object(opts);
+            }
             _ => {}
         }
     }
@@ -71,16 +98,72 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
     let current = &config["current"];
     let torque = &config["torque"];
     let control_us = number(&config["task_period_us"][3]);
-    if number(&config["phase_scale_a"])>0. && number(&config["board_shunt_ohm"])>0. && number(&config["board_amp_gain"])>0. {
-        rows.add(0x7103, "电流采样","采样电阻","Ω",number(&config["board_shunt_ohm"]),1e-7,100.);
-        if config["board_gain_fixed"]!=true {
-            rows.add(0x7104, "电流采样","电流运放增益","倍",number(&config["board_amp_gain"]),0.001,10000.);
+    if number(&config["phase_scale_a"]) > 0.
+        && number(&config["board_shunt_ohm"]) > 0.
+        && number(&config["board_amp_gain"]) > 0.
+    {
+        rows.add(
+            0x7103,
+            "电流采样",
+            "采样电阻",
+            "Ω",
+            number(&config["board_shunt_ohm"]),
+            1e-7,
+            100.,
+        );
+        if let Some(last) = rows.0.last_mut() {
+            last["requiresDisabled"] = json!(true);
+            last["requiresReboot"] = json!(true);
         }
-        rows.add(0x7105, "电流采样","相电流满量程","A",number(&config["phase_scale_a"]),0.001,1e6);
+        if config["board_gain_fixed"] != true {
+            rows.add(
+                0x7104,
+                "电流采样",
+                "电流运放增益",
+                "倍",
+                number(&config["board_amp_gain"]),
+                0.001,
+                10000.,
+            );
+            if let Some(last) = rows.0.last_mut() {
+                last["requiresDisabled"] = json!(true);
+                last["requiresReboot"] = json!(true);
+            }
+        }
+        rows.add(
+            0x7105,
+            "电流采样",
+            "相电流满量程",
+            "A",
+            number(&config["phase_scale_a"]),
+            0.001,
+            1e6,
+        );
+        if let Some(last) = rows.0.last_mut() {
+            last["requiresDisabled"] = json!(true);
+            last["requiresReboot"] = json!(true);
+        }
     }
-    let sample_ms=number(&config["sample_period_us"])*0.001;
-    rows.add(0x7107,"电流采样","零偏采样时长","ms",number(&config["offset_samples"])*sample_ms,0.001,65536.*sample_ms);
-    rows.boolean(0x7109,"电流采样","每次使能前采集零偏",&config["offset_on_enable"]);
+    let sample_ms = number(&config["sample_period_us"]) * 0.001;
+    rows.add(
+        0x7107,
+        "电流采样",
+        "零偏采样时长",
+        "ms",
+        number(&config["offset_samples"]) * sample_ms,
+        0.001,
+        65536. * sample_ms,
+    );
+    if let Some(last) = rows.0.last_mut() {
+        last["requiresDisabled"] = json!(true);
+        last["requiresReboot"] = json!(true);
+    }
+    rows.boolean(
+        0x7109,
+        "电流采样",
+        "每次使能前采集零偏",
+        &config["offset_on_enable"],
+    );
     let headroom = 0.5 - number(&config["adc_offset_tolerance"]) - number(&config["adc_rail"]);
     let capacity = config["adc_current_scale_a"]
         .as_array()
@@ -250,8 +333,8 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
         .map(number)
         .unwrap_or(f64::NAN);
     for (id, key, name) in [
-        (0x6301, "motor_temperature_filter_us", "电机温度低通滤波截止频率"),
-        (0x6302, "inverter_temperature_filter_us", "驱动板温度低通滤波截止频率"),
+        (0x6301, "motor_temperature_filter_us", "电机"),
+        (0x6302, "inverter_temperature_filter_us", "驱动板"),
     ] {
         let us = number(&config[key]);
         if us > 0. {
@@ -300,7 +383,7 @@ fn calibration(rows: &mut Catalog, c: &Value) {
         let name = if c["encoder_calibration_observer"] == 0 {
             "强拖电流"
         } else {
-            "电流上限"
+            "电流限幅"
         };
         rows.fields(
             c,
@@ -331,7 +414,7 @@ fn calibration(rows: &mut Catalog, c: &Value) {
             f,
             "摩擦辨识",
             &[
-                (0x5021, "current_a", "电流上限", "A", 0.01, current),
+                (0x5021, "current_a", "电流限幅", "A", 0.01, current),
                 (0x5022, "speed_rad_s", "最高速度", "rad/s", 0.02, speed),
             ],
         );
@@ -339,7 +422,14 @@ fn calibration(rows: &mut Catalog, c: &Value) {
             &json!({"heat_limit":0., "heat_rate":0.18}),
             "摩擦辨识",
             &[
-                (0x5025, "heat_limit", "预热 Id 上限", "A", 0., current.min(22.)),
+                (
+                    0x5025,
+                    "heat_limit",
+                    "预热 Id 上限",
+                    "A",
+                    0.,
+                    current.min(22.),
+                ),
                 (0x5026, "heat_rate", "目标温升率", "°C/s", 0.04, 0.45),
             ],
         );
@@ -357,8 +447,8 @@ fn calibration(rows: &mut Catalog, c: &Value) {
             &c["torque_ripple_identification"],
             "负载力矩倍频辨识",
             &[
-                (0x5031, "current_a", "电流上限", "A", 0.01, current),
-                (0x5032, "speed_rad_s", "扫描速度", "rad/s", 0.01, speed),
+                (0x5031, "current_a", "电流限幅", "A", 0.01, current),
+                (0x5032, "speed_rad_s", "辨识速度", "rad/s", 0.01, speed),
                 (0x5033, "speed_kp", "Kp", "N·m·s/rad", 0.01, 200.),
                 (0x5034, "speed_ki", "Ki", "N·m/rad", 0.01, 200.),
             ],
@@ -475,7 +565,7 @@ fn observers(rows: &mut Catalog, c: &Value, dt: f64, current_dt: f64, capacity: 
                     "注入频率",
                     "Hz",
                     500.,
-                    125000. / current_dt,
+                    500000. / current_dt,
                 ),
                 (0x6608, "voltage_v", "注入电压", "V", 0.01, 6.),
                 (
@@ -493,7 +583,7 @@ fn observers(rows: &mut Catalog, c: &Value, dt: f64, current_dt: f64, capacity: 
 
 fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) {
     let controller = &t["controller"];
-    if controller["enabled"] == true {
+    if controller["configured"] == true {
         rows.boolean(0x6000, "力矩环", "力矩闭环", &controller["enabled"]);
         rows.fields(
             controller,
@@ -507,6 +597,15 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
                 (0x6006, "measurement_cutoff_hz", "测量低通", "Hz", 0., 450.),
                 (0x6007, "rate_cutoff_hz", "微分低通", "Hz", 0., 450.),
             ],
+        );
+    }
+    if controller["configured"] == true
+        || c["torque_calibration"]["count"].as_u64().unwrap_or(0) > 0
+    {
+        rows.fields(
+            controller,
+            "力矩环",
+            &[(0x6008, "limit_nm", "力矩限幅", "N·m", 0., 1e6)],
         );
     }
     let sensor = t["sensor_enabled"] == true;
@@ -554,7 +653,7 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
                     ),
                     (0x6a04, "highpass_hz", "高通滤波截止频率", "Hz", 0.1, 20.),
                     (0x6a05, "lowpass_hz", "低通滤波截止频率", "Hz", 5., 200.),
-                    (0x6a06, "limit_nm", "限幅", "N·m", 0., 30.),
+                    (0x6a06, "limit_nm", "力矩限幅", "N·m", 0., 30.),
                 ],
             );
         }
@@ -579,7 +678,7 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
             &[
                 (0x6701, "gain", "增益", "", 0., 1.),
                 (0x6702, "cutoff_hz", "截止频率", "Hz", 0.001, 99000. / dt),
-                (0x6703, "limit_nm", "限幅", "N·m", 1e-6, 1e6),
+                (0x6703, "limit_nm", "力矩限幅", "N·m", 1e-6, 1e6),
                 (0x6704, "slew_nm_s", "变化率限幅", "N·m/s", 0., 1000.),
             ],
         );
@@ -590,9 +689,9 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
             "摩擦补偿",
             &[
                 (0x6201, "gain", "增益", "", 0., 2.),
-                (0x6205, "limit_a", "限幅", "A", 1e-6, 1e6),
-                (0x620a, "sigma0_a_rad", "LuGre 刚度 σ0", "A/rad", 0., 1e6),
-                (0x620b, "sigma1_a_s_rad", "LuGre 阻尼 σ1", "A·s/rad", 0., 1e6),
+                (0x6205, "limit_a", "电流限幅", "A", 1e-6, 1e6),
+                (0x620a, "sigma0_a_rad", "LuGre 刚度", "A/rad", 0., 1e6),
+                (0x620b, "sigma1_a_s_rad", "LuGre 阻尼", "A·s/rad", 0., 1e6),
             ],
         );
     }
@@ -602,7 +701,7 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
             "负载力矩倍频补偿",
             &[
                 (0x6501, "gain", "增益", "", 0., 2.),
-                (0x6502, "limit_nm", "限幅", "N·m", 1e-6, 1e6),
+                (0x6502, "limit_nm", "力矩限幅", "N·m", 1e-6, 1e6),
             ],
         );
     }
@@ -615,7 +714,14 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
             t,
             "力矩环",
             &[
-                (0x6402, "velocity_cutoff_hz", "电机轴速度低通", "Hz", 1., 200.),
+                (
+                    0x6402,
+                    "velocity_cutoff_hz",
+                    "电机轴速度低通",
+                    "Hz",
+                    1.,
+                    200.,
+                ),
                 (
                     0x6403,
                     "output_velocity_cutoff_hz",

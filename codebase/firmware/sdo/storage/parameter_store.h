@@ -58,14 +58,26 @@ typedef struct {
 
 void parameter_store_init(ParameterStore *store, ParameterStorage io);
 bool parameter_store_begin(ParameterStore *store, const uint8_t *data, uint32_t size);
-bool parameter_store_begin_tagged(ParameterStore *, const uint8_t *, uint32_t size,
-                                  uint32_t tag, uint32_t context, uint32_t flags);
+bool parameter_store_begin_tagged(ParameterStore *,
+                                  const uint8_t *,
+                                  uint32_t size,
+                                  uint32_t tag,
+                                  uint32_t context,
+                                  uint32_t flags);
 int parameter_store_poll(ParameterStore *store);
-bool parameter_store_snapshot(const ParameterStore *, unsigned slot, uint64_t *sequence,
-                              uint8_t *data, uint32_t *length, uint32_t *written);
+bool parameter_store_snapshot(const ParameterStore *,
+                              unsigned slot,
+                              uint64_t *sequence,
+                              uint8_t *data,
+                              uint32_t *length,
+                              uint32_t *written);
 const ParameterSnapshot *parameter_store_snapshot_info(const ParameterStore *, unsigned slot);
-bool parameter_store_snapshot_read(const ParameterStore *, unsigned slot, uint64_t sequence,
-                                    uint32_t offset, void *data, uint32_t length);
+bool parameter_store_snapshot_read(const ParameterStore *,
+                                   unsigned slot,
+                                   uint64_t sequence,
+                                   uint32_t offset,
+                                   void *data,
+                                   uint32_t length);
 bool parameter_store_usage(const ParameterStore *store, ParameterFlashUsage *usage);
 bool parameter_store_backup_usage(const ParameterStore *store, BackupFlashUsage *usage);
 

@@ -127,11 +127,34 @@ pub fn initial_workspace_states(
     BTreeMap<String, String>,
     BTreeMap<String, DockAreaLayout>,
 ) {
+    initial_workspace_states_for_mode(
+        wb_doc,
+        requested_mode,
+        requested_preset,
+        requested_panel,
+        false,
+    )
+}
+
+pub fn initial_workspace_states_for_mode(
+    wb_doc: &Value,
+    requested_mode: Option<&str>,
+    requested_preset: Option<&str>,
+    requested_panel: Option<&str>,
+    developer_mode: bool,
+) -> (
+    String,
+    BTreeMap<String, String>,
+    BTreeMap<String, DockAreaLayout>,
+) {
     let workspaces = wb_doc["workspaces"].as_array().cloned().unwrap_or_default();
+    let allowed = |w: &Value| developer_mode || w["developerOnly"] != true;
     let mut active_ws = workspaces
-        .first()
+        .iter()
+        .find(|w| allowed(w))
+        .or_else(|| workspaces.first())
         .and_then(|w| w["id"].as_str())
-        .unwrap_or("configure")
+        .unwrap_or("operate")
         .to_owned();
 
     if let Some(req) = requested_mode {
@@ -140,7 +163,10 @@ pub fn initial_workspace_states(
         } else {
             req
         };
-        if workspaces.iter().any(|w| w["id"].as_str() == Some(mapped)) {
+        if workspaces
+            .iter()
+            .any(|w| w["id"].as_str() == Some(mapped) && allowed(w))
+        {
             active_ws = mapped.to_owned();
         }
     }
@@ -173,7 +199,12 @@ pub fn initial_workspace_states(
                 {
                     def_page = req_p.to_owned();
                 }
-                active_pages.insert(ws_id, def_page);
+                active_pages.insert(ws_id.clone(), def_page);
+                if let Some(preset_id) = ws["defaultPreset"].as_str()
+                    && let Some(layout) = find_dock_preset_layout(ws, preset_id)
+                {
+                    dock_layouts.insert(ws_id, layout);
+                }
             }
             "dock_area" => {
                 let default_preset_id = ws["defaultPreset"].as_str().unwrap_or("standard");
@@ -206,7 +237,13 @@ pub fn initial_workspace_states(
                 };
                 dock_layouts.insert(ws_id, layout);
             }
-            _ => {}
+            _ => {
+                if let Some(preset_id) = ws["defaultPreset"].as_str()
+                    && let Some(layout) = find_dock_preset_layout(ws, preset_id)
+                {
+                    dock_layouts.insert(ws_id, layout);
+                }
+            }
         }
     }
 
@@ -242,7 +279,53 @@ pub fn persist_dock_layouts(layouts: &BTreeMap<String, DockAreaLayout>) {
     ToolPathsConfig::save_dock_layouts(&Value::Object(map));
 }
 
+fn panel_placement(doc: &Value, ws_spec: Option<&Value>, panel_id: &str) -> DockPlacement {
+    let parse = |s: &str| match s {
+        "left" => DockPlacement::Left,
+        "right" => DockPlacement::Right,
+        "bottom" => DockPlacement::Bottom,
+        _ => DockPlacement::Center,
+    };
+    if let Some(ws) = ws_spec {
+        if let Some(p) = crate::workbench::panels::dock_panels(doc, ws)
+            .iter()
+            .find(|p| p["id"].as_str() == Some(panel_id))
+            .and_then(|p| p["placement"].as_str())
+        {
+            return parse(p);
+        }
+        if let Some(def) = ws["defaultDockPlacement"].as_str() {
+            return parse(def);
+        }
+        if ws["kind"].as_str() != Some("dock_area") {
+            return DockPlacement::Right;
+        }
+    }
+    DockPlacement::Center
+}
+
 impl StudioCtx {
+    pub fn persist_workspace_dock_layouts(&self, layouts: &BTreeMap<String, DockAreaLayout>) {
+        let wb = self.workbench.get_untracked();
+        let filtered: BTreeMap<String, DockAreaLayout> = layouts
+            .iter()
+            .filter(|(ws_id, _)| {
+                wb["workspaces"]
+                    .as_array()
+                    .and_then(|arr| {
+                        arr.iter()
+                            .find(|w| w["id"].as_str() == Some(ws_id.as_str()))
+                    })
+                    .is_some_and(|w| {
+                        w["persistLayout"] != false
+                            && (w["kind"] == "dock_area" || w["persistLayout"] == true)
+                    })
+            })
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        persist_dock_layouts(&filtered);
+    }
+
     pub fn floating_panel_ids(&self) -> Vec<String> {
         self.floating_panels.get_untracked().into_keys().collect()
     }
@@ -251,8 +334,34 @@ impl StudioCtx {
         let ws_id = workspace_opt
             .map(str::to_owned)
             .unwrap_or_else(|| self.active_workspace.get_untracked());
+        if !self.workspace_allowed(&ws_id) {
+            return;
+        }
         if self.active_workspace.get_untracked() != ws_id {
             self.active_workspace.set(ws_id.clone());
+        }
+        let mut collapsed = self.nav_collapsed.get_untracked();
+        if !collapsed.is_empty() {
+            let wb = self.workbench.get_untracked();
+            if let Some(title) = wb["workspaces"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|w| w["id"].as_str() == Some(ws_id.as_str()))
+                .and_then(|w| w["groups"].as_array())
+                .into_iter()
+                .flatten()
+                .find(|g| {
+                    g["items"].as_array().is_some_and(|items| {
+                        items.iter().any(|it| it["id"].as_str() == Some(page_id))
+                    })
+                })
+                .and_then(|g| g["title"].as_str())
+                .filter(|t| !t.is_empty())
+                && collapsed.remove(&format!("page:{title}"))
+            {
+                self.nav_collapsed.set(collapsed);
+            }
         }
         let mut pages = self.active_pages.get_untracked();
         pages.insert(ws_id, page_id.to_owned());
@@ -276,7 +385,18 @@ impl StudioCtx {
         let has = layouts
             .get(&cur_ws)
             .is_some_and(|l| layout_contains_panel(l, panel_id));
+        let wb = self.workbench.get_untracked();
+        let ws_spec = wb["workspaces"].as_array().and_then(|arr| {
+            arr.iter()
+                .find(|w| w["id"].as_str() == Some(cur_ws.as_str()))
+        });
+        let placement = panel_placement(&wb, ws_spec, panel_id);
         let pid = PanelId::new(panel_id.to_owned());
+        let size = match placement {
+            DockPlacement::Left | DockPlacement::Right => Some(px(420.0)),
+            DockPlacement::Bottom => Some(px(220.0)),
+            DockPlacement::Center => None,
+        };
 
         let dock_ref = self.dock_ref.clone();
         let run_op = move || {
@@ -284,7 +404,7 @@ impl StudioCtx {
                 if has {
                     api.select_panel(pid);
                 } else {
-                    api.add_panel(pid, Some(DockPlacement::Center), None);
+                    api.add_panel(pid, Some(placement), size);
                 }
             }
         };
@@ -306,7 +426,7 @@ impl StudioCtx {
         if let Some(next_layout) = find_dock_preset_layout(ws_spec, preset_id) {
             let mut map = self.dock_layouts.get_untracked();
             map.insert(ws_id.to_owned(), next_layout);
-            persist_dock_layouts(&map);
+            self.persist_workspace_dock_layouts(&map);
             self.dock_layouts.set(map);
         }
     }
@@ -316,8 +436,22 @@ impl StudioCtx {
         let doc = loaded.doc;
         if current["workspaces"] != doc["workspaces"] {
             let active = self.active_workspace.get_untracked();
-            let (workspace, pages, layouts) =
-                initial_workspace_states(&doc, Some(&active), None, None);
+            let (workspace, pages, mut layouts) = initial_workspace_states_for_mode(
+                &doc,
+                Some(&active),
+                None,
+                None,
+                self.developer_mode.get_untracked(),
+            );
+            let existing = self.dock_layouts.get_untracked();
+            for ws in doc["workspaces"].as_array().into_iter().flatten() {
+                if ws["kind"] != "dock_area"
+                    && let Some(id) = ws["id"].as_str()
+                    && let Some(prev) = existing.get(id)
+                {
+                    layouts.insert(id.to_owned(), prev.clone());
+                }
+            }
             self.active_workspace.set(workspace);
             self.active_pages.set(pages);
             self.dock_layouts.set(layouts);
@@ -395,7 +529,10 @@ mod tests {
         assert!(layout_has_panel(&cleaned, "op::scope"));
         assert!(layout_has_panel(&cleaned, "op::scope:2"));
         assert!(layout_has_panel(&cleaned, "op::control"));
-        assert!(!layout_contains_panel(&cleaned, "op::scope:electrical_zero"));
+        assert!(!layout_contains_panel(
+            &cleaned,
+            "op::scope:electrical_zero"
+        ));
         assert!(!layout_contains_panel(&cleaned, "op::scope:friction_id"));
         assert!(cleaned.right.is_none());
         fn first_tabs(node: &DockNode) -> Option<(&[PanelId], usize)> {
@@ -415,8 +552,14 @@ mod tests {
         let cleaned_for_save = strip_transient_panels(&layout, None);
         assert!(layout_has_panel(&cleaned_for_save, "op::scope"));
         assert!(layout_has_panel(&cleaned_for_save, "op::scope:2"));
-        assert!(!layout_contains_panel(&cleaned_for_save, "op::scope:electrical_zero"));
-        assert!(!layout_contains_panel(&cleaned_for_save, "op::scope:friction_id"));
+        assert!(!layout_contains_panel(
+            &cleaned_for_save,
+            "op::scope:electrical_zero"
+        ));
+        assert!(!layout_contains_panel(
+            &cleaned_for_save,
+            "op::scope:friction_id"
+        ));
         assert!(cleaned_for_save.right.is_none());
     }
 }

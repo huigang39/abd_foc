@@ -53,12 +53,12 @@ pub fn resolve_selection(path: &Path) -> Result<LoadedWorkbench, String> {
             .as_array()
             .is_some_and(|items| !items.is_empty())
         {
-            return Err(format!("工作台缺少页面定义，{}", wb_file.display()));
+            return Err(format!("工作台缺少页面定义, {}", wb_file.display()));
         }
         if from_wb && let Some(target) = doc["project"].as_str().filter(|s| !s.is_empty()) {
             let target = wb_file.with_file_name(target);
             if !target.is_file() {
-                return Err(format!("工作台引用的工程不存在，{}", target.display()));
+                return Err(format!("工作台引用的工程不存在, {}", target.display()));
             }
         }
         assemble_workbench(
@@ -73,13 +73,13 @@ pub fn resolve_selection(path: &Path) -> Result<LoadedWorkbench, String> {
     let project = wb
         .project_path
         .as_deref()
-        .ok_or("工作台没有关联工程，请选择 .rtcode.json 文件")?;
-    let bytes = fs::read(project).map_err(|e| format!("读取 {} 失败，{e}", project.display()))?;
+        .ok_or("工作台没有关联工程, 请选择 .rtcode.json 文件")?;
+    let bytes = fs::read(project).map_err(|e| format!("读取 {} 失败, {e}", project.display()))?;
     let raw: Value = serde_json::from_slice(&bytes)
-        .map_err(|e| format!("解析 {} 失败，{e}", project.display()))?;
+        .map_err(|e| format!("解析 {} 失败, {e}", project.display()))?;
     if !(crate::extension::current().validate_project)(&raw) {
         return Err(format!(
-            "{} 不是有效的工程文件，请选择 .rtcode.json 或 .rtstudio.json",
+            "{} 不是有效的工程文件, 请选择 .rtcode.json 或 .rtstudio.json",
             project.display()
         ));
     }

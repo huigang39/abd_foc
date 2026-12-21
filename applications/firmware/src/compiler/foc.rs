@@ -18,6 +18,17 @@ use std::{
     time::Duration,
 };
 
+pub(crate) fn cold_realtime_source(source: &str) -> bool {
+    let file = Path::new(source)
+        .file_name()
+        .and_then(|v| v.to_str())
+        .unwrap_or_default();
+    matches!(
+        file,
+        "high_frequency_injection.c" | "torque_dob.c" | "torque_dob_config.c"
+    )
+}
+
 pub(crate) fn external(path: &Path) -> String {
     let value = path.to_string_lossy();
     if let Some(path) = value.strip_prefix(r"\\?\UNC\") {
@@ -352,7 +363,7 @@ pub fn compile(
                 .run(&executable, vec!["--vsn".into()])?
                 .contains(version)
         {
-            return Err(format!("Arm 工具链版本不一致：{stem}"));
+            return Err(format!("Arm 工具链版本不一致: {stem}"));
         }
         tools.insert(stem, executable);
     }
@@ -404,18 +415,22 @@ pub fn compile(
         }) {
             let layer = crate::layer_packages::module_layer(text(&unit["moduleId"]));
             let module_id = text(&unit["moduleId"]);
-            let module = if boot_vector.is_some() && core == "cm7"
+            let source_rel = text(&unit["source"]);
+            let module = if boot_vector.is_some()
+                && core == "cm7"
                 && matches!(module_id, "app-calibration" | "app-params")
             {
                 format!("apphi_{}", module_id.trim_start_matches("app-"))
+            } else if core == "cm7" && layer == "algo" && cold_realtime_source(source_rel) {
+                format!("{layer}_cold_{}", module_id.replace('-', "_"))
             } else {
                 format!("{layer}_{}", module_id.replace('-', "_"))
             };
             units.push(Unit {
-                source: contained(&root, text(&unit["source"]))?,
+                source: contained(&root, source_rel)?,
                 name: format!(
                     "module_src_{module}_{}",
-                    &sha256(text(&unit["source"]).as_bytes())[..12]
+                    &sha256(source_rel.as_bytes())[..12]
                 ),
                 optimization: text(&unit["optimization"]).into(),
                 strict: true,
@@ -437,8 +452,9 @@ pub fn compile(
                 });
             }
             units.push(Unit {
-                source: root
-                    .join("firmware/application/communication/ethercat/config/ethercat_dictionary.c"),
+                source: root.join(
+                    "firmware/application/communication/ethercat/config/ethercat_dictionary.c",
+                ),
                 name: "module_src_app_ethercat_dictionary".into(),
                 optimization: "O2".into(),
                 strict: false,
@@ -653,16 +669,18 @@ pub fn compile(
                 .is_some_and(|v| v == "c" || v == "S");
             let (dep_path, sig_path) =
                 crate::incremental::dep_and_sig_paths(&cache_dir, &format!("{core}_{}", unit.name));
-            if !full && crate::incremental::is_up_to_date(
-                &file_cache,
-                &object,
-                uses_depfile.then_some(dep_path.as_path()),
-                &sig_path,
-                &compiler_key,
-                &args,
-                &unit.source,
-                &extra_deps,
-            ) {
+            if !full
+                && crate::incremental::is_up_to_date(
+                    &file_cache,
+                    &object,
+                    uses_depfile.then_some(dep_path.as_path()),
+                    &sig_path,
+                    &compiler_key,
+                    &args,
+                    &unit.source,
+                    &extra_deps,
+                )
+            {
                 runner.record(&compiler, &args);
                 return Ok((object, true));
             }
@@ -731,16 +749,18 @@ pub fn compile(
             let asm_key = format!("{}:{version}", external(&tools["armasm"]));
             let (_, sig_path) =
                 crate::incremental::dep_and_sig_paths(&cache_dir, &format!("{core}_startup"));
-            if !full && crate::incremental::is_up_to_date(
-                &file_cache,
-                &object,
-                None,
-                &sig_path,
-                &asm_key,
-                &asm_args,
-                &startup,
-                &[],
-            ) {
+            if !full
+                && crate::incremental::is_up_to_date(
+                    &file_cache,
+                    &object,
+                    None,
+                    &sig_path,
+                    &asm_key,
+                    &asm_args,
+                    &startup,
+                    &[],
+                )
+            {
                 runner.record(&tools["armasm"], &asm_args);
             } else {
                 crate::incremental::invalidate(&sig_path)?;
@@ -846,16 +866,18 @@ pub fn compile(
                 ]);
             }
             args.extend(objects.iter().map(|p| external(p)));
-            if !full && crate::incremental::is_link_up_to_date(
-                &file_cache,
-                &elf,
-                &binary,
-                &link_sig,
-                &compiler_key,
-                &args,
-                &linker_script,
-                &objects,
-            ) {
+            if !full
+                && crate::incremental::is_link_up_to_date(
+                    &file_cache,
+                    &elf,
+                    &binary,
+                    &link_sig,
+                    &compiler_key,
+                    &args,
+                    &linker_script,
+                    &objects,
+                )
+            {
                 runner.record(&tools["armlink"], &args);
             } else {
                 crate::incremental::invalidate(&link_sig)?;
@@ -893,16 +915,18 @@ pub fn compile(
                 ]);
             }
             let args = gcc_link_args(args, Startup::Cmsis, &objects, &linker_script, &elf);
-            if !full && crate::incremental::is_link_up_to_date(
-                &file_cache,
-                &elf,
-                &binary,
-                &link_sig,
-                &compiler_key,
-                &args,
-                &linker_script,
-                &objects,
-            ) {
+            if !full
+                && crate::incremental::is_link_up_to_date(
+                    &file_cache,
+                    &elf,
+                    &binary,
+                    &link_sig,
+                    &compiler_key,
+                    &args,
+                    &linker_script,
+                    &objects,
+                )
+            {
                 runner.record(&compiler, &args);
             } else {
                 crate::incremental::invalidate(&link_sig)?;

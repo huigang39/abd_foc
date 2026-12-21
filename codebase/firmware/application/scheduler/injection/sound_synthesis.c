@@ -20,12 +20,17 @@ static float acoustic_eq_gain(float hz) {
     return 0.82f - 0.28f * t;
 }
 
-static SoundOscillatorReference oscillator(float hz, float amplitude, uint32_t note_id,
-                                           float dt, bool harmonics, uint8_t role,
-                                           float age_s, uint8_t handoff_source) {
+static SoundOscillatorReference oscillator(float hz,
+                                           float amplitude,
+                                           uint32_t note_id,
+                                           float dt,
+                                           bool harmonics,
+                                           uint8_t role,
+                                           float age_s,
+                                           uint8_t handoff_source) {
     SoundOscillatorReference output = {.note_id = note_id, .handoff_source = handoff_source};
-    if (!isfinite(hz) || hz < 8.0f || hz > 8000.0f || hz * dt > 0.4f ||
-        !isfinite(amplitude) || amplitude <= 0.0f)
+    if (!isfinite(hz) || hz < 8.0f || hz > 8000.0f || hz * dt > 0.4f || !isfinite(amplitude) ||
+        amplitude <= 0.0f)
         return output;
     output.phase_step = (uint32_t)(hz * dt * 4294967296.0f);
     output.omega_rad_s = 6.283185307f * hz;
@@ -50,27 +55,30 @@ static SoundOscillatorReference oscillator(float hz, float amplitude, uint32_t n
             s5 += warmth * 0.08f * nyq5;
         }
     }
-    /* Silky even-only 2nd harmonic (pure octave) in 380..1500 Hz; fades out above 1500 Hz to avoid 3-5 kHz harshness. */
     if (hz >= 380.0f && hz < 1550.0f) {
         const float rise = fminf(1.0f, (hz - 380.0f) * (1.0f / 260.0f));
         const float fall = fminf(1.0f, (1550.0f - hz) * (1.0f / 650.0f));
         const float role_gain = (role == SOUND_ROLE_MELODY || role == SOUND_ROLE_ACCENT) ? 1.0f
-                              : role == SOUND_ROLE_HARMONY                             ? 0.55f
-                                                                                       : 0.30f;
+                                : role == SOUND_ROLE_HARMONY                             ? 0.55f
+                                                                                         : 0.30f;
         s2 += rise * fall * role_gain * (0.06f + 0.18f * bright) * nyq2;
     }
     output.second = fminf(0.45f, s2);
     output.third = fminf(0.26f, s3);
     output.fifth = fminf(0.10f, s5);
-    const float energy_norm = sqrtf(1.0f + 1.25f * (output.second * output.second +
-                                                    output.third * output.third +
-                                                    output.fifth * output.fifth));
+    const float energy_norm =
+        sqrtf(1.0f + 1.25f * (output.second * output.second + output.third * output.third +
+                              output.fifth * output.fifth));
     output.amplitude_a = amplitude / energy_norm;
     return output;
 }
 
-static void spawn_tail(SoundSynthesis *state, uint8_t source_voice, float hz, float amp,
-                       float release_s, uint8_t role) {
+static void spawn_tail(SoundSynthesis *state,
+                       uint8_t source_voice,
+                       float hz,
+                       float amp,
+                       float release_s,
+                       uint8_t role) {
     if (!isfinite(hz) || hz < 8.0f || hz > 8000.0f || !isfinite(amp) || amp <= 1e-4f)
         return;
     unsigned slot = 0;
@@ -81,7 +89,8 @@ static void spawn_tail(SoundSynthesis *state, uint8_t source_voice, float hz, fl
             slot = i;
             break;
         }
-        const float x = tail->duration_s > 0.0f ? fminf(1.0f, tail->age_s / tail->duration_s) : 1.0f;
+        const float x =
+            tail->duration_s > 0.0f ? fminf(1.0f, tail->age_s / tail->duration_s) : 1.0f;
         const float rem = tail->amplitude_a * (1.0f - x * x * (3.0f - 2.0f * x));
         if (rem < quietest) {
             quietest = rem;
@@ -89,28 +98,29 @@ static void spawn_tail(SoundSynthesis *state, uint8_t source_voice, float hz, fl
         }
     }
     const uint32_t id = ++state->next_tail_id ? state->next_tail_id : ++state->next_tail_id;
-    state->tails[slot] = (SoundTail){
-        .transition_id = id,
-        .frequency_hz = hz,
-        .amplitude_a = amp * 0.72f,
-        .age_s = 0.0f,
-        .duration_s = fmaxf(0.012f, fminf(0.065f, release_s * 0.85f)),
-        .source_voice = source_voice,
-        .role = role,
-        .active = true
-    };
+    state->tails[slot] = (SoundTail){.transition_id = id,
+                                     .frequency_hz = hz,
+                                     .amplitude_a = amp * 0.72f,
+                                     .age_s = 0.0f,
+                                     .duration_s = fmaxf(0.012f, fminf(0.065f, release_s * 0.85f)),
+                                     .source_voice = source_voice,
+                                     .role = role,
+                                     .active = true};
 }
 
-void sound_prepare(SoundSynthesis *state, SoundFrame *frame, const SoundReference *reference,
-                   uint32_t now_us, uint32_t task_period_us, uint32_t sample_period_us,
+void sound_prepare(SoundSynthesis *state,
+                   SoundFrame *frame,
+                   const SoundReference *reference,
+                   uint32_t now_us,
+                   uint32_t task_period_us,
+                   uint32_t sample_period_us,
                    float current_limit_a) {
     const uint32_t sequence = frame->sequence + 1u;
     *frame = (SoundFrame){.sequence = sequence, .received_us = now_us};
     for (unsigned i = 0; i < SOUND_OSCILLATOR_COUNT; ++i)
         frame->voices[i].handoff_source = 0xffu;
-    if (!reference || !isfinite(current_limit_a) || current_limit_a <= 0 ||
-        sample_period_us == 0 || sample_period_us > 1000u ||
-        task_period_us < 500u || task_period_us > 10000u) {
+    if (!reference || !isfinite(current_limit_a) || current_limit_a <= 0 || sample_period_us == 0 ||
+        sample_period_us > 1000u || task_period_us < 500u || task_period_us > 10000u) {
         *state = (SoundSynthesis){0};
         return;
     }
@@ -129,8 +139,8 @@ void sound_prepare(SoundSynthesis *state, SoundFrame *frame, const SoundReferenc
     float sustain = reference->polyphonic ? reference->sustain : 0.8f;
     float release = reference->polyphonic ? reference->release_s : 0.06f;
     float peak_limit = reference->polyphonic ? reference->peak_a : current_limit_a;
-    if (!isfinite(attack) || !isfinite(decay) || !isfinite(sustain) ||
-        !isfinite(release) || !isfinite(peak_limit) || reference->injection > 3) {
+    if (!isfinite(attack) || !isfinite(decay) || !isfinite(sustain) || !isfinite(release) ||
+        !isfinite(peak_limit) || reference->injection > 7u) {
         *state = (SoundSynthesis){0};
         return;
     }
@@ -167,20 +177,24 @@ void sound_prepare(SoundSynthesis *state, SoundFrame *frame, const SoundReferenc
         SoundVoice *voice = &state->voices[i];
         SoundVoiceReference target = reference->voices[i];
         if (!reference->polyphonic) {
-            target = i ? (SoundVoiceReference){0} : (SoundVoiceReference){
-                .frequency_hz = reference->frequency_hz,
-                .amplitude_a = reference->amplitude_a,
-                .received_us = reference->received_us,
-                .duration_us = reference->duration_us,
-                .note_id = isfinite(reference->frequency_hz) && reference->frequency_hz >= 8 &&
-                    reference->frequency_hz <= 8000 ? (uint32_t)(reference->frequency_hz * 1000) : 0,
-                .role = SOUND_ROLE_MELODY};
+            target = i ? (SoundVoiceReference){0}
+                       : (SoundVoiceReference){.frequency_hz = reference->frequency_hz,
+                                               .amplitude_a = reference->amplitude_a,
+                                               .received_us = reference->received_us,
+                                               .duration_us = reference->duration_us,
+                                               .note_id =
+                                                   isfinite(reference->frequency_hz) &&
+                                                           reference->frequency_hz >= 8 &&
+                                                           reference->frequency_hz <= 8000
+                                                       ? (uint32_t)(reference->frequency_hz * 1000)
+                                                       : 0,
+                                               .role = SOUND_ROLE_MELODY};
         }
         const bool gate = isfinite(target.frequency_hz) && target.frequency_hz >= 8 &&
-            target.frequency_hz <= 8000 && target.frequency_hz * sample_dt <= 0.4f &&
-            isfinite(target.amplitude_a) && target.amplitude_a > 0 &&
-            target.duration_us > 0 && target.duration_us <= 100000u &&
-            now_us - target.received_us < target.duration_us;
+                          target.frequency_hz <= 8000 && target.frequency_hz * sample_dt <= 0.4f &&
+                          isfinite(target.amplitude_a) && target.amplitude_a > 0 &&
+                          target.duration_us > 0 && target.duration_us <= 100000u &&
+                          now_us - target.received_us < target.duration_us;
         if (gate && (!voice->gated || voice->note_id != target.note_id)) {
             const float prev_amp = voice->amplitude_a * voice->envelope;
             if (prev_amp > 1e-3f)
@@ -217,10 +231,11 @@ void sound_prepare(SoundSynthesis *state, SoundFrame *frame, const SoundReferenc
             voice->frequency_hz = target.frequency_hz;
             voice->role = target.role;
             voice->amplitude_a = approach(voice->amplitude_a,
-                fminf(target.amplitude_a, current_limit_a), current_limit_a * dt * 200);
+                                          fminf(target.amplitude_a, current_limit_a),
+                                          current_limit_a * dt * 200);
             const float hi_t = fminf(1.0f, fmaxf(0.0f, (voice->frequency_hz - 650.0f) / 1000.0f));
-            /* Felt-piano rounded attack (6..10 ms on highs) to eliminate spiky/harsh onset. */
-            const float eff_attack = fmaxf(0.006f * hi_t + 0.002f, voice_attack * (1.0f + 0.25f * hi_t));
+            const float eff_attack =
+                fmaxf(0.006f * hi_t + 0.002f, voice_attack * (1.0f + 0.25f * hi_t));
             const float eff_decay = fmaxf(0.035f, decay * (1.0f + 0.60f * hi_t));
             const float eff_sustain = voice_sustain * (1.0f - 0.28f * hi_t);
             if (voice->age_s < eff_attack) {
@@ -242,9 +257,14 @@ void sound_prepare(SoundSynthesis *state, SoundFrame *frame, const SoundReferenc
         voice->amplitude_a = fminf(voice->amplitude_a, current_limit_a);
         const float eq = acoustic_eq_gain(voice->frequency_hz);
         const float amplitude = fminf(current_limit_a, voice->amplitude_a * voice->envelope * eq);
-        frame->voices[i] = oscillator(voice->frequency_hz, amplitude, voice->transition_id,
-                                      sample_dt, harmonics, voice->role,
-                                      voice->releasing ? 1.0f : voice->age_s, 0xffu);
+        frame->voices[i] = oscillator(voice->frequency_hz,
+                                      amplitude,
+                                      voice->transition_id,
+                                      sample_dt,
+                                      harmonics,
+                                      voice->role,
+                                      voice->releasing ? 1.0f : voice->age_s,
+                                      0xffu);
         peak += amplitude;
         peak_sq += amplitude * amplitude;
     }
@@ -261,16 +281,22 @@ void sound_prepare(SoundSynthesis *state, SoundFrame *frame, const SoundReferenc
         const float env = 1.0f - x * x * (3.0f - 2.0f * x);
         const float eq = acoustic_eq_gain(tail->frequency_hz);
         const float amp = fminf(current_limit_a, tail->amplitude_a * env * eq);
-        frame->voices[SOUND_VOICE_COUNT + j] = oscillator(
-            tail->frequency_hz, amp, tail->transition_id, sample_dt, harmonics, tail->role,
-            1.0f, tail->source_voice);
+        frame->voices[SOUND_VOICE_COUNT + j] = oscillator(tail->frequency_hz,
+                                                          amp,
+                                                          tail->transition_id,
+                                                          sample_dt,
+                                                          harmonics,
+                                                          tail->role,
+                                                          1.0f,
+                                                          tail->source_voice);
         peak += amp;
         peak_sq += amp * amp;
     }
     const float rms_peak = sqrtf(peak_sq) * 1.41421356f;
     const float effective_peak = fminf(peak, fmaxf(rms_peak, peak * 0.65f));
-    const float gain = (effective_peak > limit && effective_peak > 0.0f
-        ? limit / effective_peak : 1.0f) * state->transition_gain;
+    const float gain =
+        (effective_peak > limit && effective_peak > 0.0f ? limit / effective_peak : 1.0f) *
+        state->transition_gain;
     for (unsigned i = 0; i < SOUND_OSCILLATOR_COUNT; ++i)
         frame->voices[i].amplitude_a *= gain;
 }

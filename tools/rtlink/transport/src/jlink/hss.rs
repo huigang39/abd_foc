@@ -45,6 +45,10 @@ impl FrameClock {
             self.frames.saturating_sub(1) as f64 * 1_000_000.0 / self.elapsed_us as f64
         }
     }
+
+    pub fn origin(&self) -> Instant {
+        self.origin
+    }
 }
 
 pub struct Stream {
@@ -69,6 +73,10 @@ impl Stream {
             clock: FrameClock::new(period_us, origin),
             received_bytes: 0,
         })
+    }
+
+    pub fn reset_clock(&mut self, origin: Instant) {
+        self.clock = FrameClock::new(self.clock.period_us, origin);
     }
 
     pub fn read(

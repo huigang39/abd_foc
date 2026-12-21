@@ -177,7 +177,7 @@ pub fn descriptors(project: &Value) -> Result<Vec<Value>, String> {
         }
         let model = text(&p[format!("{prefix}Model")]);
         if id == "gate" && matches!(model, "discrete" | "DRV8353" | "DRV8353S") {
-            return Err("此栅极驱动器的板级初始化尚未适配，无法生成".into());
+            return Err("此栅极驱动器的板级初始化尚未适配, 无法生成".into());
         }
         let transport = text(&p[format!("{prefix}Interface")]);
         if !SERIAL.contains(&transport) {

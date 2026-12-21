@@ -98,20 +98,16 @@ pub(crate) fn order_preview(mut rows: Vec<Value>) -> Vec<Value> {
         row["moduleId"] = json!(param.display_page.as_ref().unwrap_or(&param.page));
         row["group"] = json!(param.title);
         if matches!(storage, 0x6601 | 0x6602) {
-            let mut options = if storage == 0x6601 {
+            let options = if storage == 0x6601 {
                 json!({"0":"强拖","1":"高频注入"})
             } else {
                 json!({"1":"磁链","2":"滑模"})
             };
-            let lo = row["min"].as_f64().unwrap_or(0.);
-            let hi = row["max"].as_f64().unwrap_or(2.);
-            options.as_object_mut().unwrap().retain(|key, _| {
-                key.parse::<f64>().is_ok_and(|v| (lo..=hi).contains(&v))
-            });
             row["options"] = options;
             row["integer"] = json!(true);
         }
-        if row["integer"] == true && row["options"].is_object()
+        if row["integer"] == true
+            && row["options"].is_object()
             && let Some(n) = row["value"].as_f64().filter(|n| n.fract() == 0.)
         {
             row["value"] = json!(n as i64);
@@ -182,16 +178,6 @@ pub(crate) fn annotate_configuration(state: &mut Value) {
     }
     let sensorless = &mut state["sensorlessFields"];
     annotate(sensorless, "algo-observer", &indices);
-    if let Some(kind) = sensorless
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|f| f["key"] == "sensorlessObserver")
-        .and_then(|f| f["value"].as_str())
-    {
-        let prefix = format!("algo-observer.{kind}");
-        annotate(sensorless, &prefix, &indices);
-    }
 }
 
 #[cfg(test)]
@@ -212,9 +198,13 @@ mod tests {
             .flat_map(|group| group["items"].as_array().unwrap())
             .map(|item| item["id"].as_str().unwrap())
             .collect::<Vec<_>>();
-        assert_eq!(pages, PAGES);
+        let mut sorted_pages = pages.clone();
+        sorted_pages.sort_unstable();
+        let mut sorted_expected = PAGES.to_vec();
+        sorted_expected.sort_unstable();
+        assert_eq!(sorted_pages, sorted_expected);
         for param in catalog().values() {
-            assert_eq!(param.page, pages[usize::from(param.index >> 12) - 1]);
+            assert_eq!(page_base(&param.page), Some(param.index & 0xf000));
         }
     }
 

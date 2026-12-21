@@ -29,7 +29,8 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<bool, String> {
         "valid_time_us":100000, "extraction":0
     });
     config["sliding_mode_observer_enabled"] = json!(
-        child["enabled"] == true && project["instances"]["algo-observer"]["runtimeEnabled"] != false
+        child["enabled"] == true
+            && project["instances"]["algo-observer"]["runtimeEnabled"] != false
     );
     Ok(true)
 }

@@ -163,6 +163,7 @@ pub fn rpc_call_port(port: u16, method: &str, params: Value) -> Result<Value, St
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct JobUpdate {
     pub percent: u8,
     pub detail: String,
@@ -214,8 +215,11 @@ fn run_job_at(
         }
         if let Some(err) = frame.get("error") {
             let message = err["message"].as_str().unwrap_or("任务失败");
-            if matches!(method,"project.build" | "project.generate") {
-                return Err(crate::terminal::build_diagnostics::message(message,crate::terminal::Lang::Zh));
+            if matches!(method, "project.build" | "project.generate") {
+                return Err(crate::terminal::build_diagnostics::message(
+                    message,
+                    crate::terminal::Lang::Zh,
+                ));
             }
             return Err(message.to_owned());
         }

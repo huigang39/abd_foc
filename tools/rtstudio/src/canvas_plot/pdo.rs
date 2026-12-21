@@ -1,6 +1,5 @@
 use super::*;
 
-/// Returns whether every character in `text` has a glyph in the embedded `Digital-7 Mono` font.
 pub fn is_lcd_text(text: &str) -> bool {
     let s = text.trim();
     !s.is_empty()
@@ -152,9 +151,7 @@ pub fn paint_lcd_pdo_row(
             .min((tile_w - 12.0) / (value_text.chars().count().max(1) as f32 * 0.65))
             .max(10.0);
         p = p
-            .font(&format!(
-                "600 {size:.1}px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif"
-            ))
+            .font(&pal::canvas_font_ui(600, size))
             .text_align(CanvasTextAlign::Right)
             .text_baseline(CanvasTextBaseline::Middle)
             .fill_style(rgb_c(fg[0], fg[1], fg[2]))

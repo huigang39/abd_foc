@@ -136,11 +136,14 @@ impl RtlinkDaemonState {
             return None;
         }
         Some(format!(
-            "绕组温度 {motor:.2} °C，高于 {target} °C 档的辨识范围 {low}–{high} °C，请冷却后重试"
+            "绕组温度 {motor:.2} °C, 高于 {target} °C 档的辨识范围 {low}–{high} °C, 请冷却后重试"
         ))
     }
 
     pub fn poll_workflows(&mut self) {
+        if self.tchl_active.is_some() {
+            return;
+        }
         let mut newly_pending: Vec<Value> = Vec::new();
         let mut finished = Vec::new();
         let active = self.feedback_calibrating();
@@ -156,11 +159,7 @@ impl RtlinkDaemonState {
             }
             self.revision += 1;
         }
-        let faults = self
-            .txpdo_values
-            .get("fault_bits")
-            .copied()
-            .unwrap_or_default() as u32;
+        let (faults, _) = self.effective_fault_and_warning_masks();
         let error = self
             .txpdo_values
             .get("error_code")
@@ -200,7 +199,7 @@ impl RtlinkDaemonState {
                 let reason = if feedback_seen || active {
                     "校准超时"
                 } else if wf_id == "electrical_zero" {
-                    "等待设备响应超时，未检测到通电对齐"
+                    "等待设备响应超时, 未检测到通电对齐"
                 } else {
                     "等待硬件响应超时"
                 };
@@ -249,7 +248,7 @@ impl RtlinkDaemonState {
             if !seen
                 && friction_report(wf)
                 && stage == Some(0x5f as f64)
-                && identity & 0xff00 == 0xc000
+                && rt_shared::drive_error::is_calibration_error(identity)
                 && error != prior_error
             {
                 let detail = rt_shared::drive_error::calibration_detail(identity)
@@ -257,7 +256,7 @@ impl RtlinkDaemonState {
                 let temperature = self
                     .txpdo_values
                     .get("motor_temp_c")
-                    .filter(|v| identity == 0xc05d && v.is_finite())
+                    .filter(|v| identity == 0xff4e && v.is_finite())
                     .map(|v| format!(", 绕组温度 {v:.2} °C"))
                     .unwrap_or_default();
                 aborted.push((
@@ -266,13 +265,22 @@ impl RtlinkDaemonState {
                 ));
                 continue;
             }
-            if needs_feedback && (faults & !ELECTRICAL_OFFSET != 0
-                || (identity & 0xff00 == 0xc000 && (feedback_seen || error != prior_error)))
+            let mut non_offset = faults;
+            rt_shared::drive_error::words_clear_slot(
+                &mut non_offset,
+                self.electrical_offset_slot(),
+            );
+            if needs_feedback
+                && (rt_shared::drive_error::words_any(&non_offset)
+                    || (rt_shared::drive_error::is_calibration_error(identity)
+                        && (feedback_seen || error != prior_error)))
             {
                 self.workflow_states
                     .insert(wf_id.to_owned(), WorkflowPhase::Idle);
                 self.revision += 1;
-                let detail = if let Some((_, reason)) = rt_shared::drive_error::calibration_detail(identity) {
+                let detail = if let Some((_, reason)) =
+                    rt_shared::drive_error::calibration_detail(identity)
+                {
                     let axis = match (wf_id, stage) {
                         ("encoder_joint", Some(value)) if value == 0x36 as f64 => "输出轴: ",
                         ("encoder_joint", Some(value)) if value == 0x3f as f64 => "电机轴: ",
@@ -283,14 +291,14 @@ impl RtlinkDaemonState {
                     rt_shared::drive_error::describe_with_diagnostics(
                         &self.profile.diagnostics,
                         error,
-                        faults,
-                        0,
+                        &faults,
+                        &[0; rt_shared::drive_error::FAULT_WORD_COUNT],
                     )
                 };
                 finished.push((
                     "error",
                     format!(
-                        "「{}」失败, {detail}",
+                        "\"{}\"失败, {detail}",
                         wf["title"].as_str().unwrap_or(wf_id)
                     ),
                 ));
@@ -343,10 +351,12 @@ impl RtlinkDaemonState {
                         self.parameters.electrical_zero_rad = None;
                         finished.push((
                             "info",
-                            format!("「{label}」完成，电角度零位已失效，请重新校准电角度零位"),
+                            format!(
+                                "\"{label}\"完成, 电角度零位已失效, 请重新执行\"电角度零位校准\""
+                            ),
                         ));
                     } else {
-                        finished.push(("info", format!("「{label}」完成")));
+                        finished.push(("info", format!("\"{label}\"完成")));
                     }
                     WorkflowPhase::Committed
                 };
@@ -380,7 +390,7 @@ impl RtlinkDaemonState {
             self.push_log(
                 "warn",
                 "workflow",
-                format!("「{title}」{reason}，已自动中止"),
+                format!("\"{title}\"{reason}, 已自动中止"),
             );
         }
 
@@ -397,7 +407,7 @@ impl RtlinkDaemonState {
                 "info",
                 "workflow",
                 format!(
-                    "「{title}」采集完成，请核对{action_lbl}结果后点击「{confirm_lbl}」或「{discard_lbl}」"
+                    "\"{title}\"采集完成, 请核对{action_lbl}结果后点击\"{confirm_lbl}\"或\"{discard_lbl}\""
                 ),
             );
             if friction_report(&wf) {
@@ -422,6 +432,9 @@ impl RtlinkDaemonState {
     }
 
     pub fn start_workflow(&mut self, wf_id: &str, variant_id: Option<&str>) -> Result<(), String> {
+        if self.tchl_active.is_some() {
+            return self.start_tchl_workflow(wf_id, variant_id);
+        }
         let Some(wf) = self
             .profile
             .workflows
@@ -432,14 +445,14 @@ impl RtlinkDaemonState {
             return Err(format!("未找到校准流程: {wf_id}"));
         };
         if self.diagnostics.storage_readonly("motion-calibration") {
-            let msg = "校准区存在不兼容数据，已只读保护，校准结果无法写入 Flash；请先在「备份」面板擦除校准区后再校准";
+            let msg = "校准区存在不兼容数据, 已只读保护, 校准结果无法写入 Flash; 请先在\"备份\"面板擦除校准区后再校准";
             self.push_log("warn", "calibration", msg);
             return Err(msg.into());
         }
         if matches!(wf_id, "load_torque_zero" | "position_zero")
             && self.diagnostics.storage_readonly("parameters")
         {
-            let msg = "参数区存在不兼容数据，已只读保护，零位结果无法写入 Flash；请先在「备份」面板擦除参数区后再校准";
+            let msg = "参数区存在不兼容数据, 已只读保护, 零位结果无法写入 Flash; 请先在\"备份\"面板擦除参数区后再校准";
             self.push_log("warn", "calibration", msg);
             return Err(msg.into());
         }
@@ -478,14 +491,14 @@ impl RtlinkDaemonState {
                     .get("valid_flags")
                     .is_some_and(|v| *v as u8 & 8 == 0)
                 {
-                    return Err("请先完成电角度零位校准，确认驱动就绪后再辨识".into());
+                    return Err("请先完成\"电角度零位校准\", 确认驱动就绪后再辨识".into());
                 }
                 if self
                     .txpdo_values
                     .get("statusword")
                     .is_some_and(|v| *v as u16 & 4 != 0)
                 {
-                    return Err("请先失能，再启动辨识".into());
+                    return Err("请先失能, 再启动辨识".into());
                 }
             }
             if friction_report(&wf)
@@ -494,9 +507,9 @@ impl RtlinkDaemonState {
                 self.push_log(
                     "warn",
                     "calibration",
-                    format!("「摩擦辨识」未启动，{reason}"),
+                    format!("{FRICTION_TEMP_REFUSAL}, {reason}"),
                 );
-                return Err(format!("{FRICTION_TEMP_REFUSAL}，{reason}"));
+                return Err(format!("{FRICTION_TEMP_REFUSAL}, {reason}"));
             }
             self.apply_declarative_writes(&writes);
         }
@@ -536,7 +549,7 @@ impl RtlinkDaemonState {
         self.push_log(
             "info",
             "calibration",
-            format!("已启动校准流程「{log_title}」"),
+            format!("已启动校准流程\"{log_title}\""),
         );
         self.revision += 1;
         Ok(())
@@ -558,14 +571,16 @@ impl RtlinkDaemonState {
             return Err("此流程没有待写入的校准结果".into());
         }
         if self.diagnostics.storage_readonly("motion-calibration") {
-            let msg = "校准区处于只读保护状态，无法写入 Flash；请先在「备份」面板擦除校准区后重新校准";
+            let msg =
+                "校准区处于只读保护状态, 无法写入 Flash; 请先在\"备份\"面板擦除校准区后重新校准";
             self.push_log("error", "calibration", msg);
             return Err(msg.into());
         }
         if matches!(wf_id, "load_torque_zero" | "position_zero")
             && self.diagnostics.storage_readonly("parameters")
         {
-            let msg = "参数区处于只读保护状态，无法写入 Flash；请先在「备份」面板擦除参数区后重新校准";
+            let msg =
+                "参数区处于只读保护状态, 无法写入 Flash; 请先在\"备份\"面板擦除参数区后重新校准";
             self.push_log("error", "calibration", msg);
             return Err(msg.into());
         }
@@ -578,7 +593,7 @@ impl RtlinkDaemonState {
         self.workflow_states
             .insert(wf_id.to_owned(), WorkflowPhase::Committed);
         let title = wf["title"].as_str().unwrap_or(wf_id).to_owned();
-        self.push_log("info", "calibration", format!("「{title}」已确认写入"));
+        self.push_log("info", "calibration", format!("\"{title}\"已确认写入"));
         if !friction_report(&wf)
             && let Some(model_id) = wf["onConfirm"]["commitScopeModel"]
                 .as_str()
@@ -591,6 +606,10 @@ impl RtlinkDaemonState {
     }
 
     pub fn discard_workflow(&mut self, wf_id: &str) {
+        if self.tchl_active.is_some() {
+            self.discard_tchl_workflow(wf_id);
+            return;
+        }
         let running = matches!(
             self.workflow_states.get(wf_id),
             Some(WorkflowPhase::Running { .. })
@@ -626,11 +645,151 @@ impl RtlinkDaemonState {
             .insert(wf_id.to_owned(), WorkflowPhase::Idle);
         self.archive.cancel();
         let message = if running {
-            format!("已中止「{title}」")
+            format!("已中止\"{title}\"")
         } else {
-            format!("已放弃「{title}」的校准结果")
+            format!("已放弃\"{title}\"的校准结果")
         };
         self.push_log("warn", "calibration", message);
         self.revision += 1;
+    }
+
+    fn start_tchl_workflow(&mut self, wf_id: &str, variant_id: Option<&str>) -> Result<(), String> {
+        if self.disable_available() {
+            return Err("请先失能后再执行此校准流程".into());
+        }
+        let (faults, _) = self.effective_fault_and_warning_masks();
+        if wf_id != "encoder_fault_reset" && rt_shared::drive_error::words_any(&faults) {
+            return Err("驱动器存在活动故障, 请先复位故障后再执行".into());
+        }
+        let prev_mode = self.motion_mode().clamp(-128, 127) as i8;
+        let log_msg: String;
+        {
+            let Some(tchl) = self.tchl_active.as_mut() else {
+                return Err("TCHL 会话未就绪".into());
+            };
+            if tchl.homing.is_some() || tchl.sdo_workflow.is_some() {
+                return Err("已有正在执行的校准流程, 请等待完成或中止".into());
+            }
+            match wf_id {
+                "position_zero" => {
+                    let var = variant_id.unwrap_or("homing");
+                    if var == "encoder" {
+                        tchl.sdo.enqueue_raw_u16_nowait(
+                            ethercat_tchl::sdo::PR8_01_FAULT_ZERO_INDEX,
+                            0,
+                            ethercat_tchl::sdo::PR8_01_SECOND_ENCODER_ZERO,
+                        );
+                        tchl.sdo_workflow = Some(ethercat_tchl::TchlSdoWorkflow {
+                            wf_id: wf_id.to_owned(),
+                            command: ethercat_tchl::sdo::PR8_01_SECOND_ENCODER_ZERO,
+                            written: false,
+                            started: Instant::now(),
+                            last_poll: Instant::now(),
+                        });
+                        log_msg = "已发送输出编码器清零命令 (Pr8.01=5)".into();
+                    } else if var == "homing" {
+                        if tchl.mit_mapped || prev_mode == -6 {
+                            return Err(
+                                "回零模式 35 需在标准模式 (如 CSP) 下执行, 请先切换模式".into()
+                            );
+                        }
+                        tchl.sdo.enqueue_raw_i8_nowait(
+                            ethercat_tchl::HOMING_METHOD_INDEX,
+                            0,
+                            ethercat_tchl::HOMING_METHOD_CURRENT_POS,
+                        );
+                        tchl.homing = Some(ethercat_tchl::TchlHomingState {
+                            phase: ethercat_tchl::HomingPhase::WaitingMethodWrite,
+                            prev_mode,
+                            started: Instant::now(),
+                        });
+                        log_msg = "已启动当前位置置零 (回零模式 35)".into();
+                    } else {
+                        return Err("未知的置零方式".into());
+                    }
+                }
+                "tchl_torque_zero" => {
+                    if !tchl.info.torque_sensor_enabled {
+                        return Err("当前 TCHL 未启用内置力矩传感器 (PrC.00=0)".into());
+                    }
+                    tchl.sdo.enqueue_raw_u16_nowait(
+                        ethercat_tchl::sdo::PR8_01_FAULT_ZERO_INDEX,
+                        0,
+                        ethercat_tchl::sdo::PR8_01_TORQUE_SENSOR_ZERO,
+                    );
+                    tchl.sdo_workflow = Some(ethercat_tchl::TchlSdoWorkflow {
+                        wf_id: wf_id.to_owned(),
+                        command: ethercat_tchl::sdo::PR8_01_TORQUE_SENSOR_ZERO,
+                        written: false,
+                        started: Instant::now(),
+                        last_poll: Instant::now(),
+                    });
+                    log_msg = "已启动内置力矩传感器置零 (Pr8.01=10)".into();
+                }
+                "encoder_fault_reset" => {
+                    tchl.sdo.enqueue_raw_u16_nowait(
+                        ethercat_tchl::sdo::PR8_01_FAULT_ZERO_INDEX,
+                        0,
+                        ethercat_tchl::sdo::PR8_01_ENCODER_FAULT_RESET,
+                    );
+                    tchl.sdo_workflow = Some(ethercat_tchl::TchlSdoWorkflow {
+                        wf_id: wf_id.to_owned(),
+                        command: ethercat_tchl::sdo::PR8_01_ENCODER_FAULT_RESET,
+                        written: false,
+                        started: Instant::now(),
+                        last_poll: Instant::now(),
+                    });
+                    log_msg = "已发送编码器错误复位命令 (Pr8.01=2)".into();
+                }
+                _ => return Err(format!("TCHL 不支持此校准流程: {wf_id}")),
+            }
+        }
+        if let Some(vid) = variant_id {
+            self.workflow_active_variant
+                .insert(wf_id.to_owned(), vid.to_owned());
+        } else {
+            self.workflow_active_variant.remove(wf_id);
+        }
+        self.workflow_states.insert(
+            wf_id.to_owned(),
+            WorkflowPhase::Running {
+                started: Instant::now(),
+                progress_tenths: 0,
+                feedback_seen: true,
+                prior_error: 0,
+            },
+        );
+        self.push_log("info", "calibration", log_msg);
+        self.revision += 1;
+        Ok(())
+    }
+
+    fn discard_tchl_workflow(&mut self, wf_id: &str) {
+        let mut aborted = false;
+        if let Some(tchl) = self.tchl_active.as_mut() {
+            if wf_id == "position_zero" && tchl.homing.take().is_some() {
+                aborted = true;
+            }
+            if tchl.sdo_workflow.as_ref().is_some_and(|w| w.wf_id == wf_id) {
+                tchl.sdo_workflow = None;
+                aborted = true;
+            }
+        }
+        if aborted
+            || matches!(
+                self.workflow_states.get(wf_id),
+                Some(WorkflowPhase::Running { .. } | WorkflowPhase::PendingConfirm)
+            )
+        {
+            self.rxpdo_values.insert("controlword".into(), json!(6));
+            self.workflow_states
+                .insert(wf_id.to_owned(), WorkflowPhase::Idle);
+            self.push_log(
+                "warn",
+                "calibration",
+                format!("已中止 TCHL 流程 \"{wf_id}\""),
+            );
+            self.revision += 1;
+        }
     }
 }

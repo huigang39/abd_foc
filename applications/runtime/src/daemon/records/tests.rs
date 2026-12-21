@@ -28,6 +28,67 @@ fn assisted_commands_are_rechecked_on_the_active_daemon() {
 }
 
 #[test]
+fn calibration_history_plot_returns_curve_channels_and_samples() {
+    let root = tempfile::tempdir().unwrap();
+    let mut device = DeviceSession::open(root.path(), Some("7"), "joint", "jlink").unwrap();
+    let session_id = device.id;
+    let keys = vec![
+        "electrical_angle_rad".to_owned(),
+        "motor_position_rad".to_owned(),
+        "iq_a".to_owned(),
+    ];
+    for i in 0..8 {
+        let t = 1.0 + f64::from(i) * 0.01;
+        device.sample(
+            &keys,
+            &[
+                t,
+                f64::from(i) * 0.1,
+                f64::from(i) * 0.2,
+                0.5 + f64::from(i) * 0.05,
+            ],
+        );
+    }
+    let dir = device.dir.clone();
+    drop(device);
+
+    let cal = Connection::open(dir.join("calibration/calibration.sqlite3")).unwrap();
+    let curve = json!({
+        "name": "electrical_zero",
+        "title": "电角度零位校准",
+        "columns": [
+            {"id": "electrical_angle_rad", "label": "电角度 (rad)"},
+            {"id": "iq_a", "label": "q 轴电流 (A)"}
+        ]
+    });
+    cal.execute(
+        "INSERT INTO runs(session_id, recorded_at, workflow, first_row, end_row, curve_json)
+         VALUES (?1, '2026-12-21T10:00:00+08:00', 'electrical_zero', 1, 7, ?2)",
+        rusqlite::params![session_id, curve.to_string()],
+    )
+    .unwrap();
+    let cal_id = cal.last_insert_rowid();
+    drop(cal);
+
+    let plotted = recording_history(
+        root.path(),
+        &json!({"action": "plot", "sn": "7", "calibration": cal_id}).to_string(),
+    )
+    .unwrap();
+    assert_eq!(plotted["subsampled"], false);
+    assert_eq!(plotted["samples"], 6);
+    assert_eq!(
+        plotted["columns"],
+        json!(["elapsed_s", "electrical_angle_rad", "iq_a"])
+    );
+    assert_eq!(
+        plotted["channelLabels"]["electrical_angle_rad"],
+        "电角度 (rad)"
+    );
+    assert_eq!(plotted["points"].as_array().unwrap().len(), 6);
+}
+
+#[test]
 fn reconnect_restores_the_matching_measured_friction_run_only() {
     let root = tempfile::tempdir().unwrap();
     let open = |sn| DeviceSession::open(root.path(), Some(sn), "joint", "jlink").unwrap();
@@ -92,8 +153,7 @@ fn reconnect_restores_the_matching_measured_friction_run_only() {
 fn test_state(root: &Path) -> RtlinkDaemonState {
     let mut state = RtlinkDaemonState::initialize(None, None);
     state.profile.base_dir = Some(root.to_owned());
-    state.transport = "ethercat".into();
-    state.ethercat_nic = "test-no-hardware".into();
+    state.transport = "virtual".into();
     state
 }
 
@@ -237,6 +297,11 @@ fn failed_attempts_are_logged_without_starting_capture_or_leaking_snapshots() {
     let mut s = test_state(root.path());
     assert!(connect(&mut s, "../other")["error"].is_object());
     assert!(!root.path().join("devices").exists());
+    s.transport = "ethercat".into();
+    s.network_adapters = vec![
+        json!({"value": "nic0", "label": "NIC 0"}),
+        json!({"value": "nic1", "label": "NIC 1"}),
+    ];
     s.ethercat_nic.clear();
     let result = connect(&mut s, "A");
     assert_eq!(result["result"]["connected"], false);
@@ -292,4 +357,170 @@ fn records_only_confirmed_parameters_and_fault_transitions() {
         )
         .unwrap();
     assert_eq!(n, 1);
+}
+
+#[test]
+fn fault_clear_never_emits_phantom_error_from_stale_diagnostics() {
+    let root = tempfile::tempdir().unwrap();
+    let mut s = test_state(root.path());
+    s.profile.diagnostics = json!({
+        "faults": [{
+            "word": 2,
+            "bitIndex": 6,
+            "bit": 1u32 << 6,
+            "slot": 70,
+            "id": "calibration_6202",
+            "title": "无感控制失锁或转速超差",
+            "category": "软件"
+        }]
+    });
+    connect(&mut s, "2");
+    s.transport = "jlink".into();
+    let fault_words = [0, 0, 1u32 << 6, 0, 0];
+    s.txpdo_values.insert("statusword".into(), 8.);
+    s.txpdo_values.insert("error_code".into(), 0x6202 as f64);
+    s.update_fault_words_txpdo(&fault_words);
+    s.diagnostics
+        .accept(actuator_model::status::DiagnosticFrame {
+            faults: fault_words,
+            ..Default::default()
+        });
+    s.track_device_faults();
+
+    s.begin_fault_reset(None).unwrap();
+    s.txpdo_values.insert("statusword".into(), 0x0040 as f64);
+    s.txpdo_values.insert("error_code".into(), 0.);
+    s.update_fault_words_txpdo(&[0; 5]);
+    s.track_device_faults();
+    assert_eq!(s.compute_status_summary()["state"], "disabled");
+    assert_eq!(
+        s.compute_status_summary()["faultWords"],
+        json!([0, 0, 0, 0, 0])
+    );
+
+    s.pending_ctrl_pulses.clear();
+    s.fault_reset_sent();
+    s.txpdo_values.insert("statusword".into(), 0x0021 as f64);
+    let now = Instant::now();
+    s.observe_fault_reset(now);
+    s.observe_fault_reset(now + Duration::from_millis(50));
+    assert!(s.fault_reset.is_none());
+    s.track_device_faults();
+    assert_eq!(s.compute_status_summary()["state"], "disabled");
+
+    s.diagnostics
+        .accept(actuator_model::status::DiagnosticFrame::default());
+    s.track_device_faults();
+    disconnect(&mut s);
+
+    let dir = root.path().join("devices/2");
+    let log = Connection::open(dir.join("logs/logs.sqlite3")).unwrap();
+    let mut stmt = log
+        .prepare("SELECT level, message FROM events WHERE source='device' ORDER BY id")
+        .unwrap();
+    let rows: Vec<(String, String)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<std::result::Result<_, _>>()
+        .unwrap();
+    assert_eq!(rows.len(), 2, "unexpected device events: {rows:?}");
+    assert_eq!(rows[0].0, "error");
+    assert!(rows[0].1.contains("0x6202") && rows[0].1.contains("无感控制失锁或转速超差"));
+    assert_eq!(rows[1].0, "info");
+    assert_eq!(rows[1].1, "设备错误和警告已清除.");
+}
+
+#[test]
+fn cleared_statusword_and_reset_warnings_suppress_stale_diagnostics() {
+    let root = tempfile::tempdir().unwrap();
+    let mut s = test_state(root.path());
+    connect(&mut s, "2");
+    s.transport = "jlink".into();
+
+    s.txpdo_values.insert("statusword".into(), 8.);
+    s.txpdo_values.insert("fault_bits".into(), 0.);
+    s.diagnostics
+        .accept(actuator_model::status::DiagnosticFrame {
+            faults: [0, 0, 1u32 << 6, 0, 0],
+            ..Default::default()
+        });
+    assert_eq!(
+        s.effective_fault_and_warning_masks().0,
+        [0, 0, 1u32 << 6, 0, 0]
+    );
+
+    s.txpdo_values.insert("statusword".into(), 0x0021 as f64);
+    assert_eq!(s.effective_fault_and_warning_masks().0, [0; 5]);
+    assert_eq!(s.compute_status_summary()["state"], "disabled");
+
+    s.txpdo_values.insert("statusword".into(), 0x0027 as f64);
+    s.diagnostics
+        .accept(actuator_model::status::DiagnosticFrame {
+            faults: [1u32 << ELECTRICAL_OFFSET_SLOT, 0, 0, 0, 0],
+            ..Default::default()
+        });
+    assert_eq!(s.effective_fault_and_warning_masks().0, [0; 5]);
+    assert_eq!(s.compute_status_summary()["state"], "enabled");
+
+    s.txpdo_values.insert("statusword".into(), 0x0021 as f64);
+    s.txpdo_values.insert("error_code".into(), 0x6202 as f64);
+    s.diagnostics
+        .accept(actuator_model::status::DiagnosticFrame {
+            warnings: [0, 0, 1u32 << 6, 0, 0],
+            ..Default::default()
+        });
+    s.begin_fault_reset(None).unwrap();
+    assert_eq!(
+        s.effective_fault_and_warning_masks().1,
+        [0, 0, 1u32 << 6, 0, 0]
+    );
+    s.txpdo_values.insert("error_code".into(), 0.);
+    assert_eq!(s.effective_fault_and_warning_masks().1, [0; 5]);
+    s.pending_ctrl_pulses.clear();
+    s.fault_reset_sent();
+    let now = Instant::now();
+    s.observe_fault_reset(now);
+    s.observe_fault_reset(now + Duration::from_millis(50));
+    assert!(s.fault_reset.is_none());
+    assert_eq!(s.effective_fault_and_warning_masks().1, [0; 5]);
+    disconnect(&mut s);
+}
+
+#[test]
+fn track_device_faults_suppresses_electrical_offset_during_alignment_calibration() {
+    let root = tempfile::tempdir().unwrap();
+    let mut s = test_state(root.path());
+    s.profile.workflows = vec![json!({
+        "id": "electrical_zero",
+        "alignment": true
+    })];
+    connect(&mut s, "7");
+    s.workflow_states.insert(
+        "electrical_zero".into(),
+        WorkflowPhase::Running {
+            started: Instant::now(),
+            progress_tenths: 10,
+            feedback_seen: true,
+            prior_error: 0,
+        },
+    );
+    s.txpdo_values.insert("valid_flags".into(), 16.0);
+    s.txpdo_values.insert("statusword".into(), 8.0);
+    s.txpdo_values
+        .insert("fault_bits".into(), (1u32 << ELECTRICAL_OFFSET_SLOT) as f64);
+    s.track_device_faults();
+    assert_eq!(
+        s.logs.iter().filter(|e| e.source == "device").count(),
+        0,
+        "alignment calibration must not log electrical offset fault"
+    );
+
+    s.txpdo_values.insert("error_code".into(), 0x8110 as f64);
+    s.txpdo_values.insert("fault_bits_2".into(), 4.0);
+    s.track_device_faults();
+    let device_logs: Vec<_> = s.logs.iter().filter(|e| e.source == "device").collect();
+    assert_eq!(device_logs.len(), 1);
+    assert_eq!(device_logs[0].level, "error");
+    assert!(device_logs[0].message.contains("0x8110"));
+    disconnect(&mut s);
 }

@@ -9,10 +9,25 @@ pub(super) use overlay::render;
 pub(crate) struct Guide {
     pub(crate) step: Signal<Option<usize>>,
     workbench: Signal<Rc<Value>>,
+    developer_mode: Signal<bool>,
     anchors: Rc<BTreeMap<String, ElementRef>>,
     viewport: Signal<(f32, f32)>,
     focus: Signal<Option<(usize, Rect)>>,
     missing: Signal<bool>,
+}
+
+pub(super) fn active_steps(doc: &Value, developer_mode: bool) -> Vec<Value> {
+    doc["guide"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|step| {
+            developer_mode
+                || (step["target"].as_str() != Some("workspace:configure")
+                    && !step["page"].is_string())
+        })
+        .cloned()
+        .collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -24,7 +39,7 @@ struct Rect {
 }
 
 impl Guide {
-    pub(super) fn new(workbench: Signal<Rc<Value>>) -> Self {
+    pub(super) fn new(workbench: Signal<Rc<Value>>, developer_mode: Signal<bool>) -> Self {
         let doc = workbench.get_untracked();
         let anchors = doc["guide"]
             .as_array()
@@ -36,6 +51,7 @@ impl Guide {
         Self {
             step: signal(None),
             workbench,
+            developer_mode,
             anchors: Rc::new(anchors),
             viewport: signal((0., 0.)),
             focus: signal(None),
@@ -62,7 +78,11 @@ impl Guide {
         let Some(i) = self.step.get_untracked() else {
             return;
         };
-        if self.workbench.get_untracked()["guide"][i]["target"] == key {
+        let steps = active_steps(
+            &self.workbench.get_untracked(),
+            self.developer_mode.get_untracked(),
+        );
+        if steps.get(i).is_some_and(|step| step["target"] == key) {
             self.set(Some(i + 1));
         }
     }
@@ -77,13 +97,16 @@ impl Guide {
         let Some(i) = self.step.get_untracked() else {
             return Value::Null;
         };
-        let doc = self.workbench.get_untracked();
+        let steps = active_steps(
+            &self.workbench.get_untracked(),
+            self.developer_mode.get_untracked(),
+        );
         let bounds = self
             .focus
             .get_untracked()
             .filter(|(n, _)| *n == i)
             .map(|(_, b)| [b.x, b.y, b.w, b.h]);
-        json!({"id":doc["guide"][i]["target"],"bounds":bounds,"missing":self.missing.get_untracked()})
+        json!({"id":steps.get(i).map(|s| &s["target"]).unwrap_or(&Value::Null),"bounds":bounds,"missing":self.missing.get_untracked()})
     }
 
     fn track(&self) {
@@ -93,7 +116,8 @@ impl Guide {
                 return;
             };
             let doc = guide.workbench.get();
-            let Some(step) = doc["guide"].get(i) else {
+            let steps = active_steps(&doc, guide.developer_mode.get());
+            let Some(step) = steps.get(i) else {
                 return;
             };
             let Some(anchor) = step["target"].as_str().and_then(|id| guide.anchor(id)) else {
@@ -180,9 +204,10 @@ impl StudioCtx {
             return;
         }
         let doc = self.workbench.get_untracked();
-        let Some(steps) = doc["guide"].as_array().filter(|s| !s.is_empty()) else {
+        let steps = active_steps(&doc, self.developer_mode.get_untracked());
+        if steps.is_empty() {
             return;
-        };
+        }
         if action == "start" {
             self.guide.set(Some(0));
             return;
@@ -207,7 +232,9 @@ impl StudioCtx {
                 if let Some(page) = step["page"].as_str() {
                     self.navigate_page(Some("configure"), page);
                 }
-            } else if target.starts_with("page:") || target == "settings" {
+            } else if target.starts_with("page:")
+                || (target == "settings" && self.developer_mode.get_untracked())
+            {
                 self.active_workspace.set("configure".into());
             } else if target.starts_with("sdo:") {
                 self.focus_or_open_dock_panel(Some("operate"), "op::sdo");
@@ -252,7 +279,7 @@ mod tests {
             let doc = signal(Rc::new(
                 json!({"guide":[{"target":"page:board"},{"target":"page:build"}]}),
             ));
-            let guide = Guide::new(doc);
+            let guide = Guide::new(doc, signal(true));
             guide.set(Some(0));
             let step = guide.step;
             let mut col = view().flex().flex_col().w_full();
@@ -312,21 +339,21 @@ mod tests {
     }
 
     #[test]
-    fn sdo_step_uses_the_connection_button_even_when_the_tab_is_closed() {
+    fn sdo_step_targets_tab_and_connection_omits_sdo_and_reboot() {
         let doc: Value = serde_json::from_str(include_str!(
             "../../../../catalog/templates/joint-module.rtstudio.json"
         ))
         .unwrap();
         let steps = doc["guide"].as_array().unwrap();
         let step = steps.iter().find(|s| s["panel"] == "op::sdo").unwrap();
-        assert_eq!(step["target"], "open:op::sdo");
-        assert_eq!(step["fromPanel"], "op::connection");
+        assert_eq!(step["target"], "tab:op::sdo");
+        assert!(step.get("fromPanel").is_none());
         let panel = doc["workspaces"]
             .as_array()
             .unwrap()
             .iter()
             .flat_map(|ws| ws["panels"].as_array().into_iter().flatten())
-            .find(|p| p["id"] == step["fromPanel"])
+            .find(|p| p["id"] == "op::connection")
             .unwrap();
         for transport in doc["topbar"]["transport"]["options"].as_array().unwrap() {
             let card = panel["blocks"]
@@ -335,15 +362,18 @@ mod tests {
                 .iter()
                 .find(|card| card["when"]["eq"] == transport["value"])
                 .unwrap();
+            let actions = card["headerActions"].as_array().unwrap();
             assert!(
-                card["headerActions"]
-                    .as_array()
-                    .unwrap()
+                !actions.iter().any(|button| {
+                    button["onClick"]["action"] == "open_panel"
+                        && button["onClick"]["panel"] == "op::sdo"
+                }),
+                "{transport}"
+            );
+            assert!(
+                !actions
                     .iter()
-                    .any(|button| {
-                        button["onClick"]["action"] == "open_panel"
-                            && button["onClick"]["panel"] == step["panel"]
-                    }),
+                    .any(|button| button["onClick"]["method"] == "conn.reboot"),
                 "{transport}"
             );
         }
@@ -387,5 +417,22 @@ mod tests {
                     .iter()
                     .any(|item| item["onClick"] == json!({"action": "guide", "step": "start"}))
         }));
+    }
+
+    #[test]
+    fn user_mode_guide_skips_configure_pages_and_keeps_runtime_steps() {
+        let doc: Value = serde_json::from_str(include_str!(
+            "../../../../catalog/templates/joint-module.rtstudio.json"
+        ))
+        .unwrap();
+        let user_steps = active_steps(&doc, false);
+        let dev_steps = active_steps(&doc, true);
+        assert!(dev_steps.len() > user_steps.len());
+        assert!(!user_steps.is_empty());
+        assert!(
+            user_steps
+                .iter()
+                .all(|s| s["target"] != "workspace:configure" && !s["page"].is_string())
+        );
     }
 }

@@ -49,7 +49,7 @@ pub fn validate(docs: &[Value], builtins: &[Value]) -> Result<(), String> {
             || !ids.insert(id.to_ascii_uppercase())
             || doc["title"].as_str().is_none_or(|t| t.trim().is_empty())
         {
-            return Err(format!("扩展版本、名称或标识无效，或标识重复 {id}"));
+            return Err(format!("扩展版本, 名称或标识无效, 或标识重复 {id}"));
         }
         let fields = doc["fields"]
             .as_array()
@@ -100,7 +100,7 @@ pub fn validate(docs: &[Value], builtins: &[Value]) -> Result<(), String> {
                     .is_some_and(|a| a.iter().any(|v| v == model))
                 || !d["resources"].is_array()
             {
-                return Err(format!("{id} 型号、设备描述或协议编号无效或重复"));
+                return Err(format!("{id} 型号, 设备描述或协议编号无效或重复"));
             }
         }
     }

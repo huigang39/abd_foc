@@ -64,13 +64,17 @@ impl Rows {
         self.data.len() / self.stride.max(1)
     }
 
+    pub(in crate::daemon) fn raw_data(&self) -> (&[f64], usize) {
+        (&self.data, self.stride)
+    }
+
     fn append(&mut self, width: usize, t_s: f64) -> usize {
-        if self.len() >= 4096 {
-            self.data.drain(..1024 * self.stride);
+        if self.len() >= 32_768 {
+            self.data.drain(..8_192 * self.stride);
         }
         self.stride = width + 1;
-        if self.data.capacity() < self.stride * 128 {
-            self.data.reserve(self.stride * 128);
+        if self.data.capacity() < self.stride * 512 {
+            self.data.reserve(self.stride * 512);
         }
         let start = self.data.len();
         self.data.push(t_s);
@@ -103,6 +107,18 @@ fn host_value(
 
 impl RtlinkDaemonState {
     pub fn compute_host_command_values(&self) -> BTreeMap<String, f64> {
+        if let Some(tchl) = &self.tchl_active {
+            let mut out = BTreeMap::new();
+            out.insert("cmd_output_position_rad".into(), tchl.last_rx_phys.0);
+            out.insert("cmd_output_speed_rad_s".into(), tchl.last_rx_phys.1);
+            out.insert("cmd_torque_nm".into(), tchl.last_rx_phys.2);
+            out.insert("cmd_mode".into(), f64::from(tchl.last_rx.mode));
+            out.insert(
+                "cmd_controlword".into(),
+                f64::from(tchl.last_rx.controlword),
+            );
+            return out;
+        }
         let packet = self.build_host_command_preview_packet(self.started.elapsed().as_secs_f64());
         self.profile
             .pdo
@@ -120,7 +136,11 @@ impl RtlinkDaemonState {
         if tx.is_empty() && rx.is_empty() {
             return;
         }
-        let commands = &self.profile.pdo.host_commands;
+        let commands: &[ObjectEntry] = if self.tchl_active.is_some() {
+            &[]
+        } else {
+            &self.profile.pdo.host_commands
+        };
         if !self.scope_layout.matches(tx, rx) {
             self.scope_layout = Layout::build(tx, rx, commands);
             self.pending_scope_rows.clear();
@@ -141,8 +161,56 @@ impl RtlinkDaemonState {
             }));
         }
         debug_assert_eq!(rows.data.len() - start, rows.stride);
+        self.last_scope_t_s = self.last_scope_t_s.max(t_s);
         if let Some(session) = &mut self.device_session {
             session.sample(&layout.channels, &rows.data[start..]);
+        }
+    }
+
+    pub(in crate::daemon) fn snapshot_scope_row_template(&mut self, t_s: f64) -> Option<Vec<f64>> {
+        let tx = &self.txpdo_values;
+        let rx = &self.rxpdo_actual_values;
+        if tx.is_empty() && rx.is_empty() {
+            return None;
+        }
+        let commands: &[ObjectEntry] = if self.tchl_active.is_some() {
+            &[]
+        } else {
+            &self.profile.pdo.host_commands
+        };
+        if !self.scope_layout.matches(tx, rx) {
+            self.scope_layout = Layout::build(tx, rx, commands);
+            self.pending_scope_rows.clear();
+        }
+        let layout = &self.scope_layout;
+        let packet = (!layout.host.is_empty()).then(|| self.build_host_command_preview_packet(t_s));
+        let mut row = Vec::with_capacity(layout.channels.len());
+        row.extend(tx.values().copied());
+        row.extend(
+            rx.values()
+                .zip(&layout.rx)
+                .filter_map(|(&v, (_, include))| include.then_some(v)),
+        );
+        if let Some(packet) = packet {
+            row.extend(layout.host.iter().map(|&idx| {
+                host_value(&commands[idx], &packet, &self.rxpdo_values).unwrap_or(f64::NAN)
+            }));
+        }
+        Some(row)
+    }
+
+    pub(in crate::daemon) fn queue_scope_row_fast(&mut self, t_s: f64, values: &[f64]) {
+        let width = self.scope_layout.channels.len();
+        if width == 0 || values.len() != width {
+            return;
+        }
+        let rows = &mut self.pending_scope_rows;
+        let start = rows.append(width, t_s);
+        rows.data.extend_from_slice(values);
+        debug_assert_eq!(rows.data.len() - start, rows.stride);
+        self.last_scope_t_s = self.last_scope_t_s.max(t_s);
+        if let Some(session) = &mut self.device_session {
+            session.sample(&self.scope_layout.channels, &rows.data[start..]);
         }
     }
 }
@@ -189,12 +257,12 @@ mod tests {
     fn rows_remain_aligned_after_eviction_and_reuse() {
         let mut rows = Rows::default();
         assert_eq!(json!(rows), json!([]));
-        for n in 0..4097 {
+        for n in 0..32_769 {
             rows.append(1, n as f64);
             rows.data.push(-(n as f64));
         }
-        assert_eq!(rows.len(), 3073);
-        assert_eq!(&rows.data[..2], &[1024., -1024.]);
+        assert_eq!(rows.len(), 24_577);
+        assert_eq!(&rows.data[..2], &[8192., -8192.]);
         rows.clear();
         rows.append(2, 1.);
         rows.data.extend([2., 3.]);

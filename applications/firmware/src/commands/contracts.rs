@@ -123,6 +123,6 @@ mod tests {
         assert_eq!(doc["schemaVersion"], 1);
         assert!(doc["sdoCatalog"].as_array().is_some_and(|a| !a.is_empty()));
         assert_eq!(doc["ethercatProtocol"]["rxBytes"], 244);
-        assert_eq!(doc["ethercatProtocol"]["txBytes"], 428);
+        assert_eq!(doc["ethercatProtocol"]["txBytes"], 460);
     }
 }

@@ -27,9 +27,20 @@ live_colors! {
     BRAND_BORDER => brand_border,
 }
 
-pub const FONT_UI: &str = "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif";
-pub const FONT_MONO: &str = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
+pub const FONT_UI: &str = "'MiSans', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Segoe UI', 'Microsoft YaHei UI', system-ui, sans-serif";
+pub const FONT_MONO: &str = "ui-monospace, 'SF Mono', Menlo, Consolas, 'MiSans', monospace";
 pub const FONT_LCD: &str = "'Digital-7 Mono', 'Digital-7'";
+
+pub fn canvas_font_ui(weight: u16, size_px: f32) -> String {
+    #[cfg(windows)]
+    let (w, family) = (weight.min(500), "'Segoe UI'");
+    #[cfg(not(windows))]
+    let (w, family) = (
+        weight,
+        "-apple-system, 'SF Pro Text', 'PingFang SC', sans-serif",
+    );
+    format!("{w} {size_px}px {family}")
+}
 
 pub const APP_BG: AdaptiveColor = AdaptiveColor::rgb(0xF6F6F9, 0x16191F);
 pub const DOCK_CHROME_BG: AdaptiveColor = AdaptiveColor::rgb(0xF1F2F5, 0x1A1D23);
@@ -57,6 +68,10 @@ pub const HOVER_WHISPER: AdaptiveColor = AdaptiveColor {
 pub const HOVER_CLEAR: AdaptiveColor = AdaptiveColor {
     light: nsh_core::color::rgba(0x1013_1900).to_hsla(),
     dark: nsh_core::color::rgba(0xEEEF_F100).to_hsla(),
+};
+pub const TABLE_ZEBRA: AdaptiveColor = AdaptiveColor {
+    light: nsh_core::color::rgba(0x1013_1908).to_hsla(),
+    dark: nsh_core::color::rgba(0x0000_001C).to_hsla(),
 };
 
 pub const BORDER: AdaptiveColor = AdaptiveColor::rgb(0xE4E4E7, 0x2D3036);
@@ -125,5 +140,21 @@ pub fn scope_rgb(is_dark: bool, index: usize) -> [u8; 3] {
         SCOPE_DARK_PALETTE[index % SCOPE_DARK_PALETTE.len()]
     } else {
         SCOPE_LIGHT_PALETTE[index % SCOPE_LIGHT_PALETTE.len()]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ui_font_stacks_match_platform_defaults() {
+        assert!(FONT_UI.starts_with("'MiSans'"));
+        assert!(FONT_MONO.contains("'MiSans'"));
+        #[cfg(windows)]
+        {
+            assert_eq!(canvas_font_ui(600, 11.0), "500 11px 'Segoe UI'");
+            assert_eq!(canvas_font_ui(400, 12.0), "400 12px 'Segoe UI'");
+        }
     }
 }

@@ -1,5 +1,66 @@
 use super::*;
 
+fn format_divider_rate(hz: f64) -> String {
+    if !hz.is_finite() || hz <= 0.0 {
+        return String::new();
+    }
+    if hz >= 1000.0 {
+        let khz = hz / 1000.0;
+        let text = format!("{khz:.2}");
+        let trimmed = text.trim_end_matches('0').trim_end_matches('.');
+        format!("{trimmed} kHz")
+    } else {
+        let text = format!("{hz:.2}");
+        let trimmed = text.trim_end_matches('0').trim_end_matches('.');
+        format!("{trimmed} Hz")
+    }
+}
+
+fn divider_select_options(
+    upstream_hz: f64,
+    current: &Value,
+    min_out_hz: f64,
+    max_div: u64,
+) -> Vec<Value> {
+    let mut values: Vec<u64> = [1u64, 2, 4, 5, 8, 10, 20]
+        .into_iter()
+        .filter(|&d| {
+            d <= max_div
+                && (!upstream_hz.is_finite()
+                    || upstream_hz <= 0.0
+                    || upstream_hz / d as f64 >= min_out_hz)
+        })
+        .collect();
+    if let Some(cur) = current.as_u64().or_else(|| {
+        current
+            .as_f64()
+            .filter(|v| v.is_finite() && *v >= 1.0 && v.fract() == 0.0)
+            .map(|v| v as u64)
+    }) && !values.contains(&cur)
+    {
+        values.push(cur);
+        values.sort_unstable();
+    }
+    if values.is_empty() {
+        values.push(1);
+    }
+    values
+        .into_iter()
+        .map(|d| {
+            let note = if upstream_hz.is_finite() && upstream_hz > 0.0 {
+                format_divider_rate(upstream_hz / d as f64)
+            } else {
+                String::new()
+            };
+            json!({
+                "value": d,
+                "label": d.to_string(),
+                "note": note
+            })
+        })
+        .collect()
+}
+
 fn control_parameters<'a>(fields: &'a [Value], params: &Value) -> Vec<&'a Value> {
     let selected = configuration::items(&params["controlLoops"]);
     let mut owned = std::collections::HashSet::new();
@@ -101,7 +162,8 @@ impl ProjectService {
                         let mut field = localize_param_schema(mod_id, key, param, inst_params);
                         if let Some(floor) = inst_params[key].as_f64() {
                             field["value"] = json!(crate::generator::stm32_board::minimum_duty(
-                                &self.configuration, floor,
+                                &self.configuration,
+                                floor,
                             ));
                         }
                         field["disabled"] = json!(true);
@@ -175,14 +237,14 @@ impl ProjectService {
                                 "label": "编码器",
                                 "note": "",
                                 "disabled": !has_motor_enc,
-                                "disabledReason": if has_motor_enc { "" } else { "需先在「执行器」中启用电机轴编码器" }
+                                "disabledReason": if has_motor_enc { "" } else { "需先在\"执行器\"中启用\"电机轴编码器\"" }
                             },
                             {
                                 "value": active_sensorless,
                                 "label": "无感",
                                 "note": "",
                                 "disabled": !has_sensorless,
-                                "disabledReason": if has_sensorless { "" } else { "需先在「观测器」中启用无感控制" }
+                                "disabledReason": if has_sensorless { "" } else { "需先在\"观测器\"中启用\"无感控制\"" }
                             }
                         ]);
                     }
@@ -244,25 +306,50 @@ impl ProjectService {
                         }));
                     }
                 }
-                if !crate::control_loops::selected(&self.configuration, "torque") {
-                    for param in &mut visible_params {
-                        if matches!(param["key"].as_str(), Some("speedDivider" | "pdDivider")) {
-                            param["label"] = json!("控制任务分频系数");
-                        }
+                let has_torque_loop = crate::control_loops::selected(&self.configuration, "torque");
+                let div_val = |key: &str| inst_params[key].as_f64().unwrap_or(1.0).max(1.0);
+                let ctrl_base_hz =
+                    crate::schedule::background_frequency_hz(&self.configuration, "control")
+                        .unwrap_or(4000.0);
+                let torque_hz = if has_torque_loop {
+                    ctrl_base_hz / div_val("torqueDivider")
+                } else {
+                    ctrl_base_hz
+                };
+                let speed_hz = torque_hz / div_val("speedDivider");
+                for param in &mut visible_params {
+                    let (rename_outer, upstream) = match param["key"].as_str().unwrap_or("") {
+                        "torqueDivider" => (false, Some(ctrl_base_hz)),
+                        "pdDivider" | "speedDivider" => (!has_torque_loop, Some(torque_hz)),
+                        "positionDivider" => (false, Some(speed_hz)),
+                        _ => (false, None),
+                    };
+                    if rename_outer {
+                        param["label"] = json!("控制任务分频系数");
+                    }
+                    if let Some(base_hz) = upstream {
+                        let opts = divider_select_options(base_hz, &param["value"], 1.0, 65535);
+                        param["type"] = json!("select");
+                        param["options"] = Value::Array(opts);
                     }
                 }
             }
             if mod_id == "algo-current" {
                 let owner = "hw-peripherals";
                 let key = "currentLoopDivider";
-                let mut divider = localize_param_schema(
-                    owner,
-                    key,
-                    configuration::field(owner, key),
-                    &self.configuration["instances"][owner]["parameters"],
-                );
+                let hw_params = &self.configuration["instances"][owner]["parameters"];
+                let mut divider =
+                    localize_param_schema(owner, key, configuration::field(owner, key), hw_params);
                 divider["label"] = json!("PWM 分频系数");
                 divider["max"] = json!(65536);
+                let pwm_hz = hw_params["pwmHz"].as_f64().unwrap_or(20_000.0);
+                divider["type"] = json!("select");
+                divider["options"] = Value::Array(divider_select_options(
+                    pwm_hz,
+                    &divider["value"],
+                    1000.0,
+                    65536,
+                ));
                 visible_params.insert(0, divider);
                 let ad_cycles =
                     self.configuration["instances"]["algo-compensator"]["parameters"]["children"]

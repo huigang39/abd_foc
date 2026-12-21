@@ -78,7 +78,7 @@ impl ScopeToolbar {
                 }
             });
         }
-        let sample_span_memo = computed(move || 5000.0_f64);
+        let sample_span_memo = computed(move || 30_000.0_f64);
         let sample_unit_memo = computed(move || "Hz".to_owned());
         let win_span_memo = computed(move || 10.0_f64);
         let win_unit_memo = computed(move || "s".to_owned());
@@ -158,7 +158,7 @@ impl ScopeToolbar {
                                 sample_span_memo,
                                 Some(10.0),
                                 Some(50_000.0),
-                                Some(5000.0),
+                                Some(30_000.0),
                                 26.0,
                                 sample_unit_memo,
                                 move |v| {
@@ -535,17 +535,12 @@ impl ScopeToolbar {
                             },
                         )
                     }))
-                    .child(compact_icon_btn(
-                        "download",
-                        "导出 CSV",
-                        false,
-                        move || {
-                            c_csv_cb.call_rtscope(json!({"action": "export_csv"}));
-                        },
-                    ))
+                    .child(compact_icon_btn("upload", "导出 CSV", false, move || {
+                        c_csv_cb.call_rtscope(json!({"action": "export_csv"}));
+                    }))
                     .child(compact_icon_btn(
                         "trash",
-                        "清空波形",
+                        format!("清空波形 ({})", crate::state::SCOPE_CLEAR_SHORTCUT_LABEL),
                         false,
                         move || {
                             self.clear(&bclr.borrow());

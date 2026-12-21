@@ -134,8 +134,8 @@ enum UnitScalingKind<'a> {
 fn classify_unit_scaling(unit: &str) -> UnitScalingKind<'_> {
     let u = unit.trim();
     match u {
-        "%" | ":1" | "°C" | "℃" | "bit" | "KiB" | "MiB" | "GiB" | "KB" | "MB" | "GB" | "对" | "倍"
-        | "1/s" | "1/s²" | "N·m/原始单位" => UnitScalingKind::Fixed,
+        "%" | ":1" | "°C" | "℃" | "bit" | "KiB" | "MiB" | "GiB" | "KB" | "MB" | "GB" | "对"
+        | "倍" | "1/s" | "1/s²" | "N·m/原始单位" => UnitScalingKind::Fixed,
         "kg·m²" => UnitScalingKind::Inertia,
         "rpm" => UnitScalingKind::Rpm,
         "GHz" => UnitScalingKind::Si {

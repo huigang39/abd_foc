@@ -45,14 +45,22 @@ pub(super) fn install_detected(
     Ok(installed)
 }
 
-pub(super) fn local_version(id:&str,root:&Path)->Option<paths::ComponentVersion>{
-    let mut label=None;
-    if id=="codebase" {
-        let doc:Value=serde_json::from_slice(&fs::read(root.join("library.json")).ok()?).ok()?;
-        label=doc["version"].as_str().map(str::to_owned);
+pub(super) fn local_version(id: &str, root: &Path) -> Option<paths::ComponentVersion> {
+    let mut label = None;
+    if id == "codebase" {
+        let doc: Value = serde_json::from_slice(&fs::read(root.join("library.json")).ok()?).ok()?;
+        label = doc["version"].as_str().map(str::to_owned);
     }
-    let version=label.or_else(||root.file_name()?.to_str().filter(|s|!s.starts_with("pkg-")).map(str::to_owned))?;
-    Some(paths::ComponentVersion{version,sha256:String::new()})
+    let version = label.or_else(|| {
+        root.file_name()?
+            .to_str()
+            .filter(|s| !s.starts_with("pkg-"))
+            .map(str::to_owned)
+    })?;
+    Some(paths::ComponentVersion {
+        version,
+        sha256: String::new(),
+    })
 }
 
 pub(super) fn switch_component(id: &str, key: &Value) -> Result<String, String> {
@@ -61,8 +69,13 @@ pub(super) fn switch_component(id: &str, key: &Value) -> Result<String, String> 
         config.previous.get(id)
     } else {
         let requested = key.as_str().ok_or("版本标识无效")?;
-        config.saved_versions(id).into_iter().find(|v| v.key(id) == requested)
-    }.filter(|v| v.root.is_dir()).ok_or("所选版本已不可用，保留当前组件")?;
+        config
+            .saved_versions(id)
+            .into_iter()
+            .find(|v| v.key(id) == requested)
+    }
+    .filter(|v| v.root.is_dir())
+    .ok_or("所选版本已不可用, 保留当前组件")?;
     install_component(id, &target.root, target.version.clone())?;
     Ok(format!("已切换{}版本", super::updates::label(id)))
 }
@@ -82,8 +95,8 @@ fn detect(root: &Path) -> Result<(String, PathBuf), String> {
     }
     match matches.len() {
         1 => Ok(matches.pop().unwrap()),
-        0 => Err("未找到有效的源码库、平台 SDK 或 EtherCAT SSC，请检查文件是否完整".into()),
-        _ => Err("检测到多个平台，请分别选择各平台 SDK 目录或 ZIP".into()),
+        0 => Err("未找到有效的源码库, 平台 SDK 或 EtherCAT SSC, 请检查文件是否完整".into()),
+        _ => Err("检测到多个平台, 请分别选择各平台 SDK 目录或 ZIP".into()),
     }
 }
 
@@ -93,8 +106,8 @@ pub(super) fn install_component(
     version: Option<paths::ComponentVersion>,
 ) -> Result<String, String> {
     let store = paths::data_directory().join("packages").join(id);
-    let activate = |root:PathBuf| {
-        let version=version.or_else(||local_version(id,&root));
+    let activate = |root: PathBuf| {
+        let version = version.or_else(|| local_version(id, &root));
         paths::BuildPaths::activate(id, root, version)
     };
     let label = match id {
@@ -118,7 +131,7 @@ pub(super) fn install_component(
                 |path| sdk::validate_for_platform(platform, path),
                 activate,
             )
-            .map_err(|e| format!("{} SDK 导入失败，{e}", platform.name))?;
+            .map_err(|e| format!("{} SDK 导入失败, {e}", platform.name))?;
             format!("{} SDK", platform.name)
         }
     };
@@ -152,7 +165,7 @@ fn install<T>(
         .prefix("pkg-")
         .tempdir_in(store)
         .map_err(|e| e.to_string())?;
-    extract(source, staging.path()).map_err(|e| format!("无法解压 ZIP，{e}"))?;
+    extract(source, staging.path()).map_err(|e| format!("无法解压 ZIP, {e}"))?;
     let mut candidate = staging.path().to_owned();
     let mut result = validate(&candidate);
     for _ in 0..4 {
@@ -178,7 +191,7 @@ fn install<T>(
 fn extract(source: &Path, destination: &Path) -> io::Result<()> {
     let mut archive = zip::ZipArchive::new(fs::File::open(source)?)?;
     if archive.is_empty() || archive.len() > 100_000 || archive.has_overlapping_files()? {
-        return Err(io::Error::other("压缩包为空、文件过多或数据重叠"));
+        return Err(io::Error::other("压缩包为空, 文件过多或数据重叠"));
     }
     let mut remaining = 4_u64 * 1024 * 1024 * 1024;
     for i in 0..archive.len() {

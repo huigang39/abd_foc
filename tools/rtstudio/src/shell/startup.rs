@@ -75,18 +75,21 @@ pub(super) fn start_services(ctx: StudioCtx, mut startup: Startup) {
             })
         })
         .await;
-        let healthy = matches!(&result, Ok(Ok((Ok(_),Ok(_),Ok(_)))));
+        let healthy = matches!(&result, Ok(Ok((Ok(_), Ok(_), Ok(_)))));
         match result {
             Ok(Ok((code, link, scope))) => {
                 match code {
                     Ok(value) => {
-                        if !value["projectPath"].is_string()
-                            && value["presets"]["mcus"].as_array().is_some_and(Vec::is_empty)
+                        if ctx.developer_mode.get_untracked()
+                            && !value["projectPath"].is_string()
+                            && value["presets"]["mcus"]
+                                .as_array()
+                                .is_some_and(Vec::is_empty)
                         {
                             ctx.show_components.set(true);
                         }
                         ctx.apply_rtcode_payload(value)
-                    },
+                    }
                     Err(reason) => ctx.push_toast("danger", "工程加载失败", reason),
                 }
                 match link {

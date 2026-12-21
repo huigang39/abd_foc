@@ -39,18 +39,13 @@ impl Server {
         tools: Vec<Value>,
         on_call: impl Fn(Call) + Send + Sync + 'static,
     ) -> Result<Self, String> {
-        let listener = TcpListener::bind("127.0.0.1:0")
-            .map_err(|e| format!("无法启动本地工具服务，{e}"))?;
+        let listener =
+            TcpListener::bind("127.0.0.1:0").map_err(|e| format!("无法启动本地工具服务, {e}"))?;
         let addr = listener.local_addr().map_err(|e| e.to_string())?;
         let token = random_hex(32)?;
         let session_id = random_hex(16)?;
         let shutdown = Arc::new(AtomicBool::new(false));
-        let mcp_tools = Arc::new(
-            tools
-                .into_iter()
-                .map(to_mcp_tool)
-                .collect::<Vec<_>>(),
-        );
+        let mcp_tools = Arc::new(tools.into_iter().map(to_mcp_tool).collect::<Vec<_>>());
         let handler = Arc::new(on_call);
         let auth_header = Arc::new(format!("Bearer {token}"));
         let sid = Arc::new(session_id);

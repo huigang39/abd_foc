@@ -99,7 +99,7 @@ impl Columns {
                         .fill();
                     if label_x + advance <= right {
                         painter = painter
-                            .font("600 10px 'Microsoft YaHei', sans-serif")
+                            .font(&pal::canvas_font_ui(600, 10.0))
                             .text_align(CanvasTextAlign::Left)
                             .text_baseline(CanvasTextBaseline::Middle)
                             .fill_text(&label, label_x + 4., top - 7.);

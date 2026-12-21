@@ -26,6 +26,7 @@ fn step_for<'a>(method: &str, line: &'a str) -> Option<(u8, &'a str)> {
             "写入" => (32, 43),
             "校验" => (75, 10),
             "读回校验" => (85, 8),
+            "清理" => (93, 1),
             "复位" => (93, 1),
             "参数" => (94, 5),
             "完成" => (99, 0),
@@ -96,6 +97,18 @@ mod tests {
         assert_eq!(values[5], 59);
         assert_eq!(values[7], 87);
         assert!(values[11] < 100);
+        assert_eq!(
+            step_for("conn.flash", "[清理 1/2] 清理所选分区 (1/2)")
+                .unwrap()
+                .0,
+            93
+        );
+        assert_eq!(
+            step_for("conn.flash", "[清理 2/2] 清理所选分区 (2/2)")
+                .unwrap()
+                .0,
+            94
+        );
         assert!(step_for("conn.flash", "other output").is_none());
 
         let erase_stages = [

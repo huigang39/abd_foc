@@ -3,7 +3,7 @@ mod envelope;
 mod trigger;
 use envelope::PeakBlock;
 
-const MAX_CLIENT_SCOPE_ROWS: usize = 200_000;
+const MAX_CLIENT_SCOPE_ROWS: usize = 300_000;
 const BLOCK: usize = 128;
 
 #[derive(Clone, Copy)]
@@ -68,6 +68,10 @@ pub(crate) struct SampleDelta {
     default_scale_mode: Option<String>,
     #[serde(default, deserialize_with = "decode_rows")]
     rows: Vec<Vec<f64>>,
+    #[serde(default)]
+    row_stride: Option<usize>,
+    #[serde(default)]
+    rows_b64: Option<String>,
 }
 
 fn decode_rows<'de, D: serde::Deserializer<'de>>(
@@ -168,7 +172,18 @@ impl ScopeSampleBuffer {
             self.revision = delta.ui_revision;
             changes.metadata = true;
         }
-        for mut row in delta.rows {
+        let mut incoming_rows = delta.rows;
+        if incoming_rows.is_empty()
+            && let Some(b64) = delta.rows_b64.as_deref()
+            && !b64.is_empty()
+            && let Ok(flat) = rt_shared::f64_b64::decode_f64s(b64)
+        {
+            let stride = delta.row_stride.unwrap_or(self.channels.len() + 1);
+            if stride >= 2 && flat.len().is_multiple_of(stride) {
+                incoming_rows = flat.chunks_exact(stride).map(|c| c.to_vec()).collect();
+            }
+        }
+        for mut row in incoming_rows {
             if !row.first().is_some_and(|time| time.is_finite()) {
                 continue;
             }

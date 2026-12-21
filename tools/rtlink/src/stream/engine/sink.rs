@@ -55,9 +55,7 @@ impl TimelineSink {
             None
         };
         let gui = match gui_cfg {
-            Some(g) => Some(crate::gui_bridge::open_stream(
-                g, &headers, profile,
-            )?),
+            Some(g) => Some(crate::gui_bridge::open_stream(g, &headers, profile)?),
             None => None,
         };
         let n = headers.len();

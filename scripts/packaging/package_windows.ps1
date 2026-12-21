@@ -289,9 +289,9 @@ try {
     $hash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
     "$hash  $([IO.Path]::GetFileName($installer))" | Set-Content -LiteralPath "$installer.sha256" -Encoding ASCII
     $manifest = [ordered]@{
-        schema_version = 1
+        schemaVersion = 1
         version = $version
-        published_at = [DateTime]::UtcNow.ToString('o')
+        publishedAt = [DateTime]::UtcNow.ToString('o')
         notes = $releaseNotes
         platforms = [ordered]@{
             'windows-x86_64' = [ordered]@{
@@ -305,7 +305,7 @@ try {
     [ordered]@{
         version = $version
         target = $buildTarget
-        built_at_utc = [DateTime]::UtcNow.ToString('o')
+        builtAtUtc = [DateTime]::UtcNow.ToString('o')
         installer = $installer
         sha256 = $hash
         payload = $payload

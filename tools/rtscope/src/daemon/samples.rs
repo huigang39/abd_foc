@@ -40,6 +40,13 @@ impl RtscopeDaemonState {
             }
             return Ok(json!({"ok":true}));
         }
+        if let Some(b64) = params["rowsB64"].as_str() {
+            let stride = params["rowStride"]
+                .as_u64()
+                .map(|v| v as usize)
+                .unwrap_or(names.len() + 1);
+            return self.ingest_b64(&names, stride, b64);
+        }
         let rows = params["rows"].as_array().ok_or("示波器采样缺少数据行")?;
         let mut columns = None;
         for row in rows {
@@ -52,6 +59,32 @@ impl RtscopeDaemonState {
                 let cols = columns.get_or_insert_with(|| self.prepare_channels(&names));
                 self.ingest_row(t, cols, values.iter().map(numeric));
             }
+        }
+        Ok(json!({"ok":true, "seq":self.sample_seq}))
+    }
+
+    pub(super) fn ingest_b64(
+        &mut self,
+        names: &[impl AsRef<str>],
+        stride: usize,
+        b64: &str,
+    ) -> Result<Value, String> {
+        if stride < 2 || stride != names.len() + 1 {
+            return Err("示波器采样步长与通道数不匹配".into());
+        }
+        if self.paused || b64.is_empty() {
+            return Ok(json!({"ok":true, "seq":self.sample_seq}));
+        }
+        let flat = rt_shared::f64_b64::decode_f64s(b64)?;
+        if !flat.len().is_multiple_of(stride) {
+            return Err("示波器采样数据长度未按行对齐".into());
+        }
+        let cols = self.prepare_channels(names);
+        for row in flat.chunks_exact(stride) {
+            if self.paused {
+                break;
+            }
+            self.ingest_row(row[0], &cols, row[1..].iter().copied());
         }
         Ok(json!({"ok":true, "seq":self.sample_seq}))
     }

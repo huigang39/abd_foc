@@ -22,8 +22,12 @@ typedef struct {
     uint32_t param_req_seq;
     uint32_t tx_period_us;
     uint32_t last_tx_us;
+    uint32_t last_fault_tx_us;
     uint32_t last_master_rx_us;
     uint32_t reboot_at_us;
+    uint32_t last_fault_words[FAULT_WORD_COUNT];
+    uint32_t last_warning_words[FAULT_WORD_COUNT];
+    bool have_fault_tx;
 } CanFdTransport;
 
 void canfd_transport_init(CanFdTransport *state,

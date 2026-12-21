@@ -18,16 +18,17 @@ bool boot_start_plan(const BootConfiguration *configuration, BootStartPlan *plan
         (configuration->core != 1 && configuration->core != 2) ||
         configuration->loader.bytes < 131072 || configuration->loader.address % 65536 ||
         configuration->loader.bytes % 65536 ||
-        !boot_flash_resolve(2048, false, configuration->loader.address,
-                            configuration->loader.bytes, &location))
+        !boot_flash_resolve(
+            2048, false, configuration->loader.address, configuration->loader.bytes, &location))
         return false;
     for (unsigned i = 0; i < configuration->image_count; ++i)
         if (configuration->applications[i].core != 1 && configuration->applications[i].core != 2)
             return false;
-    *plan = (BootStartPlan){.coordinator = configuration->core,
-                           .peer = configuration->core == 1 ? 2u : 1u,
-                           .main = {configuration->loader.address, configuration->loader.bytes},
-                           .parking = {configuration->loader.address, configuration->loader.bytes}};
+    *plan =
+        (BootStartPlan){.coordinator = configuration->core,
+                        .peer = configuration->core == 1 ? 2u : 1u,
+                        .main = {configuration->loader.address, configuration->loader.bytes},
+                        .parking = {configuration->loader.address, configuration->loader.bytes}};
     plan->main.bytes -= 65536;
     plan->parking.address += plan->main.bytes;
     plan->parking.bytes = 65536;
@@ -53,8 +54,8 @@ bool boot_start_validate_entry(uint32_t core,
 
 bool boot_start_inspect(Bootloader *loader, BootStartEntry entries[BOOT_MAX_IMAGES]) {
     if (!loader || !entries || !loader->storage.read || !loader->ready || loader->receiving ||
-        loader->result != BOOT_OK ||
-        !loader->manifest.image_count || loader->manifest.image_count > BOOT_MAX_IMAGES ||
+        loader->result != BOOT_OK || !loader->manifest.image_count ||
+        loader->manifest.image_count > BOOT_MAX_IMAGES ||
         loader->manifest.image_count != loader->configuration.image_count)
         return false;
     BootStartEntry pending[BOOT_MAX_IMAGES] = {0};
@@ -65,7 +66,8 @@ bool boot_start_inspect(Bootloader *loader, BootStartEntry entries[BOOT_MAX_IMAG
         if (image->core != application->core || image->address != application->region.address ||
             image->bytes > application->region.bytes ||
             !loader->storage.read(loader->storage.context, image->address, words, sizeof(words)) ||
-            !boot_start_validate_entry(image->core, image->address, image->bytes, words, &pending[i]))
+            !boot_start_validate_entry(
+                image->core, image->address, image->bytes, words, &pending[i]))
             return false;
     }
     memcpy(entries, pending, sizeof(pending));

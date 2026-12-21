@@ -197,7 +197,7 @@ impl GravityIdRunner {
             || (pos - self.center_rad).abs() > POSITION_WINDOW_RAD
         {
             return Err(format!(
-                "输出轴位置 {pos:.4} rad 偏离基准 {:.4} rad，允许偏差 {POSITION_WINDOW_RAD:.3} rad，请确认下垂姿态并重新采集基准位置",
+                "输出轴位置 {pos:.4} rad 偏离基准 {:.4} rad, 允许偏差 {POSITION_WINDOW_RAD:.3} rad, 请确认下垂姿态并重新采集基准位置",
                 self.center_rad
             ));
         }
@@ -267,18 +267,18 @@ impl GravityIdRunner {
         effort: Option<f64>,
     ) -> IdStepOutcome {
         if !dt_s.is_finite() || dt_s <= 0.0 || dt_s > MAX_FEEDBACK_GAP_S {
-            return IdStepOutcome::Failed("反馈时间间隔异常，已中止重力辨识".into());
+            return IdStepOutcome::Failed("反馈时间间隔异常, 已中止\"重力辨识\"".into());
         }
         let Some(pos) = pos_rad.filter(|v| v.is_finite()) else {
-            return IdStepOutcome::Failed("位置反馈无效，已中止重力辨识".into());
+            return IdStepOutcome::Failed("位置反馈无效, 已中止\"重力辨识\"".into());
         };
         if !speed_rad_s.is_finite() || speed_rad_s.abs() > 3.5 {
             return IdStepOutcome::Failed(format!(
-                "重力辨识速度超限 ({speed_rad_s:.2} rad/s)，已紧急停止"
+                "\"重力辨识\"速度超限 ({speed_rad_s:.2} rad/s), 已紧急停止"
             ));
         }
         let Some(eff) = effort.filter(|v| v.is_finite()) else {
-            return IdStepOutcome::Failed("电流或力矩反馈无效，已中止重力辨识".into());
+            return IdStepOutcome::Failed("电流或力矩反馈无效, 已中止\"重力辨识\"".into());
         };
         match self.kind {
             RunnerKind::Swing(_) => self.step_swing(dt_s, pos, speed_rad_s, eff),
@@ -303,14 +303,14 @@ impl GravityIdRunner {
         let error = (self.command_pos - pos).abs();
         if error > MAX_FOLLOW_ERROR_RAD {
             return IdStepOutcome::Failed(format!(
-                "重力辨识第 {point} 点跟随偏差超限，指令 {:.4} rad，反馈 {pos:.4} rad，偏差 {error:.4} rad，限值 {MAX_FOLLOW_ERROR_RAD:.3} rad，已中止",
+                "\"重力辨识\"第 {point} 点跟随偏差超限, 指令 {:.4} rad, 反馈 {pos:.4} rad, 偏差 {error:.4} rad, 限值 {MAX_FOLLOW_ERROR_RAD:.3} rad, 已中止",
                 self.command_pos
             ));
         }
         let lead = (self.command_pos - pos) * approach_dir;
         if !self.check_progress(dt_s, pos, lead, approach_dir) {
             return IdStepOutcome::Failed(format!(
-                "重力辨识第 {point} 点跟随不足，已减速，连续 {PROGRESS_TIMEOUT_S:.2} s 向目标移动不足 {PROGRESS_RAD:.4} rad，位置偏差 {error:.4} rad，反馈 {pos:.4} rad，已中止"
+                "\"重力辨识\"第 {point} 点跟随不足, 已减速, 连续 {PROGRESS_TIMEOUT_S:.2} s 向目标移动不足 {PROGRESS_RAD:.4} rad, 位置偏差 {error:.4} rad, 反馈 {pos:.4} rad, 已中止"
             ));
         }
         let RunnerKind::Swing(ref mut st) = self.kind else {
@@ -321,7 +321,7 @@ impl GravityIdRunner {
             let nominal_s = self.max_swing_rad / (3.0 * self.ramp_speed_rad_s);
             if st.ramp_elapsed_s > nominal_s + SETTLE_TIMEOUT_S {
                 return IdStepOutcome::Failed(format!(
-                    "重力辨识第 {point} 点移动超时，位置偏差 {error:.4} rad，已中止"
+                    "\"重力辨识\"第 {point} 点移动超时, 位置偏差 {error:.4} rad, 已中止"
                 ));
             }
             let headroom = (MAX_LEAD_RAD - (self.command_pos - pos) * diff.signum()).max(0.0);
@@ -334,7 +334,7 @@ impl GravityIdRunner {
             };
             if (next - pos).abs() > MAX_FOLLOW_ERROR_RAD {
                 return IdStepOutcome::Failed(format!(
-                    "重力辨识第 {point} 点下一指令超出跟随偏差限值，已中止"
+                    "\"重力辨识\"第 {point} 点下一指令超出跟随偏差限值, 已中止"
                 ));
             }
             self.command_pos = next;
@@ -344,7 +344,7 @@ impl GravityIdRunner {
         st.at_goal_s += dt_s;
         if st.at_goal_s > self.hold_s + SETTLE_TIMEOUT_S {
             return IdStepOutcome::Failed(format!(
-                "重力辨识第 {point} 点等待稳定超时，位置偏差 {error:.4} rad，速度 {speed_rad_s:.4} rad/s，已中止"
+                "\"重力辨识\"第 {point} 点等待稳定超时, 位置偏差 {error:.4} rad, 速度 {speed_rad_s:.4} rad/s, 已中止"
             ));
         }
         if error > POSITION_WINDOW_RAD || speed_rad_s.abs() > STOP_SPEED_RAD_S {
@@ -379,7 +379,7 @@ impl GravityIdRunner {
             if done {
                 return match fit_single_pendulum(&self.holds) {
                     Ok(model) if model.is_valid() => IdStepOutcome::Completed(model),
-                    Ok(_) => IdStepOutcome::Failed("重力辨识模型无效，已放弃本次结果".into()),
+                    Ok(_) => IdStepOutcome::Failed("重力辨识模型无效, 已放弃本次结果".into()),
                     Err(e) => IdStepOutcome::Failed(e),
                 };
             }
@@ -391,14 +391,14 @@ impl GravityIdRunner {
         let error = (self.command_pos - pos).abs();
         if error > MAX_FOLLOW_ERROR_RAD {
             return IdStepOutcome::Failed(format!(
-                "整圈重力辨识跟随偏差超限，指令 {:.4} rad，反馈 {pos:.4} rad，偏差 {error:.4} rad，限值 {MAX_FOLLOW_ERROR_RAD:.3} rad，已中止",
+                "整圈重力辨识跟随偏差超限, 指令 {:.4} rad, 反馈 {pos:.4} rad, 偏差 {error:.4} rad, 限值 {MAX_FOLLOW_ERROR_RAD:.3} rad, 已中止",
                 self.command_pos
             ));
         }
         let lead = self.command_pos - pos;
         if !self.check_progress(dt_s, pos, lead, 1.0) {
             return IdStepOutcome::Failed(format!(
-                "整圈重力辨识跟随不足，已减速，连续 {PROGRESS_TIMEOUT_S:.2} s 推进不足 {PROGRESS_RAD:.4} rad，位置偏差 {error:.4} rad，反馈 {pos:.4} rad，已中止"
+                "整圈重力辨识跟随不足, 已减速, 连续 {PROGRESS_TIMEOUT_S:.2} s 推进不足 {PROGRESS_RAD:.4} rad, 位置偏差 {error:.4} rad, 反馈 {pos:.4} rad, 已中止"
             ));
         }
 
@@ -432,7 +432,7 @@ impl GravityIdRunner {
             let timeout_s = st.nominal_s * 3.0 + 10.0;
             if st.elapsed_s > timeout_s {
                 return IdStepOutcome::Failed(format!(
-                    "整圈重力辨识运动超时，位置偏差 {error:.4} rad，已中止"
+                    "整圈重力辨识运动超时, 位置偏差 {error:.4} rad, 已中止"
                 ));
             }
             let v_brake = (2.0 * st.accel_rad_s2 * rem).sqrt();
@@ -451,7 +451,7 @@ impl GravityIdRunner {
             };
             if (next - pos).abs() > MAX_FOLLOW_ERROR_RAD {
                 return IdStepOutcome::Failed(
-                    "整圈重力辨识下一指令超出跟随偏差限值，已中止".into(),
+                    "整圈重力辨识下一指令超出跟随偏差限值, 已中止".into(),
                 );
             }
             self.command_pos = next;
@@ -461,7 +461,7 @@ impl GravityIdRunner {
         st.at_goal_s += dt_s;
         if st.at_goal_s > SETTLE_TIMEOUT_S {
             return IdStepOutcome::Failed(format!(
-                "整圈重力辨识结束等待停稳超时，位置偏差 {error:.4} rad，速度 {speed_rad_s:.4} rad/s，已中止"
+                "整圈重力辨识结束等待停稳超时, 位置偏差 {error:.4} rad, 速度 {speed_rad_s:.4} rad/s, 已中止"
             ));
         }
         if error > POSITION_WINDOW_RAD || speed_rad_s.abs() > STOP_SPEED_RAD_S {
@@ -485,13 +485,13 @@ impl GravityIdRunner {
         }
         if self.holds.len() < FULL_TURN_MIN_BINS {
             return IdStepOutcome::Failed(format!(
-                "整圈重力辨识有效角度覆盖不足 ({}/{FULL_TURN_BINS})，请降低辨识速度后重试",
+                "整圈重力辨识有效角度覆盖不足 ({}/{FULL_TURN_BINS}), 请降低辨识速度后重试",
                 self.holds.len()
             ));
         }
         match fit_single_pendulum(&self.holds) {
             Ok(model) if model.is_valid() => IdStepOutcome::Completed(model),
-            Ok(_) => IdStepOutcome::Failed("重力辨识模型无效，已放弃本次结果".into()),
+            Ok(_) => IdStepOutcome::Failed("重力辨识模型无效, 已放弃本次结果".into()),
             Err(e) => IdStepOutcome::Failed(e),
         }
     }

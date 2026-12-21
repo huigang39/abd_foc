@@ -17,7 +17,8 @@ _Static_assert(PARAMETER_DATA_MAX <= UINT16_MAX, "record offset too large");
 _Static_assert(PARAMETER_DATA_MAX / PARAMETER_RECORD_HEADER < PARAMETER_RECORD_BUCKETS,
                "index can fill up");
 
-static uint16_t *record_slot(uint16_t *offsets, const uint8_t *data, uint32_t id, uint32_t instance) {
+static uint16_t *
+record_slot(uint16_t *offsets, const uint8_t *data, uint32_t id, uint32_t instance) {
     const uint32_t hash = (id ^ instance * 0x85ebca6bu) * 0x9e3779b9u;
     unsigned bucket = hash >> (32u - PARAMETER_RECORD_INDEX_BITS);
     while (offsets[bucket] && !key_matches(data + (offsets[bucket] - 1u), id, instance))
@@ -34,8 +35,8 @@ static bool index_records(uint16_t *offsets, const uint8_t *data, uint32_t size)
         const uint32_t extent = record_extent(record, size - pos);
         if (!extent)
             return false;
-        uint16_t *slot = record_slot(offsets, data, byte_order_read_u32_le(record),
-                                    byte_order_read_u32_le(record + 4));
+        uint16_t *slot = record_slot(
+            offsets, data, byte_order_read_u32_le(record), byte_order_read_u32_le(record + 4));
         if (*slot)
             return false;
         *slot = (uint16_t)(pos + 1u);
@@ -72,9 +73,14 @@ bool parameter_writer_open(ParameterRecordWriter *writer, uint8_t *data, uint32_
     return true;
 }
 
-static bool write_record(ParameterRecordWriter *writer, uint16_t *slot, uint32_t id,
-                         uint32_t instance, uint16_t type, const void *value,
-                         uint32_t bytes, uint64_t generation) {
+static bool write_record(ParameterRecordWriter *writer,
+                         uint16_t *slot,
+                         uint32_t id,
+                         uint32_t instance,
+                         uint16_t type,
+                         const void *value,
+                         uint32_t bytes,
+                         uint64_t generation) {
     const uint32_t pos = *slot ? *slot - 1u : writer->size;
     uint8_t *record = writer->data + pos;
     const uint32_t old_size = *slot ? record_extent(record, writer->size - pos) : 0;
@@ -99,8 +105,11 @@ static bool write_record(ParameterRecordWriter *writer, uint16_t *slot, uint32_t
     return true;
 }
 
-bool parameter_writer_update(ParameterRecordWriter *writer, uint32_t id, uint16_t type,
-                             uint32_t encoded, uint64_t generation) {
+bool parameter_writer_update(ParameterRecordWriter *writer,
+                             uint32_t id,
+                             uint16_t type,
+                             uint32_t encoded,
+                             uint64_t generation) {
     uint16_t *slot = record_slot(writer->offsets, writer->data, id, 0);
     if (*slot) {
         const uint8_t *old = writer->data + (*slot - 1u);
@@ -113,8 +122,14 @@ bool parameter_writer_update(ParameterRecordWriter *writer, uint32_t id, uint16_
     return write_record(writer, slot, id, 0, type, value, sizeof(value), generation);
 }
 
-bool parameter_record_set(uint8_t *data, uint32_t *size, uint32_t id, uint32_t instance,
-                          uint16_t type, const void *value, uint32_t bytes, uint64_t generation) {
+bool parameter_record_set(uint8_t *data,
+                          uint32_t *size,
+                          uint32_t id,
+                          uint32_t instance,
+                          uint16_t type,
+                          const void *value,
+                          uint32_t bytes,
+                          uint64_t generation) {
     ParameterRecordWriter writer;
     if (!size || (!value && bytes) || bytes > PARAMETER_DATA_MAX - PARAMETER_RECORD_HEADER ||
         !parameter_writer_open(&writer, data, *size))

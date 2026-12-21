@@ -1,10 +1,10 @@
 pub mod drivers;
 pub mod foc;
-pub mod sdk;
 pub(crate) mod generic;
 pub(crate) mod hpm;
-pub(crate) use rtcode_engine::{incremental, workers};
+pub mod sdk;
 pub use rtcode_engine::process;
+pub(crate) use rtcode_engine::{incremental, workers};
 mod progress;
 mod stm32;
 pub mod toolchains;

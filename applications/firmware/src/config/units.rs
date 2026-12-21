@@ -14,6 +14,7 @@ pub fn display_label(unit: &str) -> &str {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SpeedUnit {
     #[default]
     Rpm,
@@ -54,6 +55,7 @@ impl SpeedUnit {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum PositionUnit {
     #[default]
     Radians,
@@ -92,7 +94,7 @@ pub fn flux_wb_per_vrms_krpm(pole_pairs: f64) -> Option<f64> {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 pub struct DisplayUnits {
     pub speed: SpeedUnit,
     pub position: PositionUnit,
@@ -103,7 +105,7 @@ impl DisplayUnits {
         match mode {
             mode if mode.position_target() => {
                 format!(
-                    "{} 位置目标已下发：{:.3} {}",
+                    "{} 位置目标已下发: {:.3} {}",
                     mode.label(),
                     self.position.from_radians(value),
                     self.position.label()
@@ -112,7 +114,8 @@ impl DisplayUnits {
             mode if mode.speed_target() => crate::tr!(
                 "runtime.speed_target_accepted",
                 value = format!("{:.6}", self.speed.from_rpm(value))
-                    .trim_end_matches('0').trim_end_matches('.'),
+                    .trim_end_matches('0')
+                    .trim_end_matches('.'),
                 unit = self.speed.label()
             ),
             _ => crate::tr!(
@@ -175,6 +178,4 @@ pub mod core_policy {
             }
         }
     }
-
-
 }

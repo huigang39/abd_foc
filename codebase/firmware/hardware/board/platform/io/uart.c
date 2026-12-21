@@ -60,7 +60,7 @@ size_t uart_read_timed(uint8_t instance, uint8_t *bytes, uint32_t *received_us, 
     return count;
 }
 
-bool uart_submit(
+PLATFORM_RAMFUNC bool uart_submit(
     uint8_t instance, const uint8_t *bytes, size_t size, uint32_t now_us, uint32_t timeout_us) {
     UartPort *port = uart_port_get(instance);
     if (!port || !port->ready || !bytes || !size || size > UART_TX_CAPACITY)
@@ -88,7 +88,7 @@ bool uart_send(uint8_t instance, const uint8_t *bytes, size_t size, uint32_t now
     return uart_submit(instance, bytes, size, now_us, (uint32_t)duration + 2000u);
 }
 
-void uart_service(uint8_t instance, uint32_t now_us) {
+PLATFORM_RAMFUNC void uart_service(uint8_t instance, uint32_t now_us) {
     UartPort *port = uart_port_get(instance);
     if (!port || !port->ready)
         return;
@@ -105,18 +105,18 @@ IoStatus uart_status(uint8_t instance) {
     return port && port->ready ? port->transfer.status : IO_ERROR;
 }
 
-uint32_t uart_errors(uint8_t instance) {
+PLATFORM_RAMFUNC uint32_t uart_errors(uint8_t instance) {
     const UartPort *port = uart_port_get(instance);
     return port && port->ready ? port->errors : UART_ERROR_TRANSMIT;
 }
 
-bool uart_busy(uint8_t instance) {
+PLATFORM_RAMFUNC bool uart_busy(uint8_t instance) {
     const UartPort *port = uart_port_get(instance);
     return !port || !port->ready || port->transfer.status == IO_PENDING ||
            !uart_port_idle(instance);
 }
 
-bool uart_failed(uint8_t instance) {
+PLATFORM_RAMFUNC bool uart_failed(uint8_t instance) {
     return uart_errors(instance) != 0;
 }
 
@@ -132,7 +132,7 @@ void uart_cancel(uint8_t instance) {
     platform_irq_restore(key);
 }
 
-void uart_recover(uint8_t instance) {
+PLATFORM_RAMFUNC void uart_recover(uint8_t instance) {
     UartPort *port = uart_port_get(instance);
     if (!port || !port->ready)
         return;
@@ -145,7 +145,7 @@ void uart_recover(uint8_t instance) {
     platform_irq_restore(key);
 }
 
-void uart_port_receive(UartPort *port, uint8_t byte) {
+PLATFORM_RAMFUNC void uart_port_receive(UartPort *port, uint8_t byte) {
     const uint32_t head = port->head;
     if (port->errors)
         return;
@@ -163,12 +163,12 @@ void uart_port_receive(UartPort *port, uint8_t byte) {
     port->head = head + 1u;
 }
 
-void uart_port_error(UartPort *port, uint32_t errors) {
+PLATFORM_RAMFUNC void uart_port_error(UartPort *port, uint32_t errors) {
     port->errors |= errors;
     io_finish(&port->transfer, IO_ERROR);
 }
 
-bool uart_port_next(UartPort *port, uint8_t *byte) {
+PLATFORM_RAMFUNC bool uart_port_next(UartPort *port, uint8_t *byte) {
     const size_t count = port->transfer.transferred;
     if (port->transfer.status != IO_PENDING || count >= port->transfer.size)
         return false;
@@ -177,7 +177,7 @@ bool uart_port_next(UartPort *port, uint8_t *byte) {
     return true;
 }
 
-void uart_port_complete(UartPort *port) {
+PLATFORM_RAMFUNC void uart_port_complete(UartPort *port) {
     io_finish(&port->transfer, IO_COMPLETE);
     if (port->transfer.status == IO_ERROR)
         port->errors |= UART_ERROR_TRANSMIT;

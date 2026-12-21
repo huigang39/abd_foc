@@ -163,10 +163,8 @@ fn full_turn_slow_sweep_recovers_model_with_bias_friction_and_harmonics() {
     let mut max_speed = 0.0_f64;
     for tick in 0..40_000 {
         let dt = [0.001, 0.003, 0.002, 0.004][tick % 4];
-        let effort = true_g * (pos - true_zero).sin()
-            + 0.85
-            + 0.3 * speed
-            + 0.4 * (2.0 * pos + 0.5).sin();
+        let effort =
+            true_g * (pos - true_zero).sin() + 0.85 + 0.3 * speed + 0.4 * (2.0 * pos + 0.5).sin();
         match r.step(dt, Some(pos), speed, Some(effort)) {
             IdStepOutcome::Running(cmd) => {
                 let next_speed = (cmd - pos) / dt;
@@ -181,10 +179,14 @@ fn full_turn_slow_sweep_recovers_model_with_bias_friction_and_harmonics() {
                 assert!((max_speed - v_cruise).abs() < 1e-3);
                 assert!(speed.abs() <= STOP_SPEED_RAD_S);
                 assert!((r.swept_deg() - 360.0).abs() < 0.5);
-                assert!((m.amplitude() - true_g).abs() < 0.005, "amp={}", m.amplitude());
-                let angle_err =
-                    (m.zero_angle_rad() - true_zero + std::f64::consts::PI).rem_euclid(TAU)
-                        - std::f64::consts::PI;
+                assert!(
+                    (m.amplitude() - true_g).abs() < 0.005,
+                    "amp={}",
+                    m.amplitude()
+                );
+                let angle_err = (m.zero_angle_rad() - true_zero + std::f64::consts::PI)
+                    .rem_euclid(TAU)
+                    - std::f64::consts::PI;
                 assert!(angle_err.abs() < 1e-3, "angle_err={angle_err}");
                 return;
             }

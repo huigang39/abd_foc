@@ -11,8 +11,8 @@ typedef struct {
     bool initialized;
 } LowPassState;
 
-static inline float low_pass_step(LowPassState *state, float input, bool valid,
-                                  uint32_t now_us, uint32_t time_constant_us) {
+static inline float low_pass_step(
+    LowPassState *state, float input, bool valid, uint32_t now_us, uint32_t time_constant_us) {
     if (!valid || !isfinite(input)) {
         state->initialized = false;
         return 0.0f;

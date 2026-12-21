@@ -69,7 +69,8 @@ pub(super) fn panel(data: Memo<Option<Rc<ScopePlot>>>, window: Signal<Band>) -> 
             return None;
         }
         let band = window.get().bounded(limit, bin);
-        let (left, width, _, _) = doc.x_bounds(size.get(), Some((band.start, band.start + band.span)));
+        let (left, width, _, _) =
+            doc.x_bounds(size.get(), Some((band.start, band.start + band.span)));
         Some((left, width, limit, bin, band))
     });
     let drawing = computed(move || {

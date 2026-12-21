@@ -35,7 +35,8 @@ const CAP_ALL: u32 = 0x4700_0000
     | (1 << 10)
     | (1 << 11)
     | (1 << 12)
-    | (1 << 13);
+    | (1 << 13)
+    | (1 << 23);
 
 #[derive(Clone, Debug)]
 struct VirtualParam {
@@ -80,13 +81,7 @@ impl VirtualParam {
         }
     }
 
-    fn flag(
-        id: u32,
-        group: &'static str,
-        name: &'static str,
-        flags: u32,
-        default: bool,
-    ) -> Self {
+    fn flag(id: u32, group: &'static str, name: &'static str, flags: u32, default: bool) -> Self {
         let v = if default { 1.0 } else { 0.0 };
         Self {
             id,
@@ -127,9 +122,9 @@ impl ActiveCalibration {
         match self {
             Self::ElectricalZero => 5,
             Self::EncoderJoint { .. } => 17,
-            Self::FrictionId => 9,
-            Self::TorqueRipple => 13,
-            Self::TorqueZero => 21,
+            Self::FrictionId => 94,
+            Self::TorqueRipple => 5,
+            Self::TorqueZero => 5,
         }
     }
 
@@ -212,21 +207,71 @@ impl VirtualActuatorInner {
     fn new(mbox_base: u32, params_base: u32) -> Self {
         let now = Instant::now();
         let params = vec![
-            VirtualParam::f32(0x3110, "电流环", "电流环带宽", "Hz", 0, 100.0, 5000.0, 1200.0),
+            VirtualParam::f32(
+                0x3110,
+                "电流环",
+                "电流环带宽",
+                "Hz",
+                0,
+                100.0,
+                5000.0,
+                1200.0,
+            ),
             VirtualParam::flag(0x3120, "电流环", "电压前馈解耦", 0, true),
             VirtualParam::f32(0x4110, "速度源", "速度观测带宽", "Hz", 0, 5.0, 500.0, 80.0),
             VirtualParam::f32(0x4220, "力矩环", "力矩环 Kt", "A/(N·m)", 0, 0.01, 5.0, 0.12),
             VirtualParam::f32(0x4230, "力矩环", "力矩环 Ks", "", 0, 0.1, 20.0, 1.0),
             VirtualParam::f32(0x4240, "力矩环", "力矩环 Kv", "", 0, 0.0, 5.0, 0.05),
             VirtualParam::f32(0x4250, "力矩环", "力矩限幅", "N·m", 0, 0.5, 120.0, 30.0),
+            VirtualParam::flag(0x42C0, "力矩环", "力矩闭环使能", 0, false),
             VirtualParam::f32(0x4310, "速度环", "速度环 Kp", "A·s/rad", 0, 0.0, 50.0, 0.8),
             VirtualParam::f32(0x4320, "速度环", "速度环 Ki", "A/rad", 0, 0.0, 500.0, 15.0),
             VirtualParam::f32(0x4410, "位置环", "位置环 Kp", "1/s", 0, 0.0, 200.0, 20.0),
+            VirtualParam::f32(
+                0x4420,
+                "速度环",
+                "速度环 Kp(标准)",
+                "A·s/rad",
+                0,
+                0.0,
+                100.0,
+                0.8,
+            ),
+            VirtualParam::f32(
+                0x4430,
+                "速度环",
+                "速度环 Ki(标准)",
+                "A/rad",
+                0,
+                0.0,
+                500.0,
+                15.0,
+            ),
             VirtualParam::f32(0x4510, "PD 环", "PD 环 Kp", "N·m/rad", 0, 0.0, 200.0, 10.0),
             VirtualParam::f32(0x4520, "PD 环", "PD 环 Kd", "N·m·s/rad", 0, 0.0, 20.0, 0.5),
+            VirtualParam::f32(0x6110, "无感控制", "无感观测器", "", 0, 0.0, 2.0, 1.0),
+            VirtualParam::f32(0x6120, "无感控制", "无感零速启动", "", 0, 0.0, 1.0, 1.0),
             VirtualParam::f32(0x1160, "电机参数", "电机最大电流", "A", 1, 1.0, 100.0, 25.0),
-            VirtualParam::f32(0x1170, "电机参数", "电机极对数", "", 1 | 8 | 16, 1.0, 64.0, 14.0),
-            VirtualParam::f32(0x1240, "力矩传感器", "力矩零点偏置", "N·m", 2 | 4, -5.0, 5.0, 0.0),
+            VirtualParam::f32(
+                0x1170,
+                "电机参数",
+                "电机极对数",
+                "",
+                1 | 8 | 16,
+                1.0,
+                64.0,
+                14.0,
+            ),
+            VirtualParam::f32(
+                0x1240,
+                "力矩传感器",
+                "力矩零点偏置",
+                "N·m",
+                2 | 4,
+                -5.0,
+                5.0,
+                0.0,
+            ),
         ];
         let mut inner = Self {
             mbox_base,
@@ -333,7 +378,6 @@ impl VirtualActuatorInner {
             return;
         }
         if req_code == 0 {
-
             if self.owner == req_session {
                 self.owner = 0;
                 self.accepted_commit = req_commit;
@@ -376,7 +420,18 @@ impl VirtualActuatorInner {
                     let v = get_f32(&self.mbox, 56 + i * 4);
                     if v.is_finite() {
                         self.set_param_active(pid, v);
+                        if i == 2 {
+                            self.set_param_active(0x4420, v);
+                        } else if i == 3 {
+                            self.set_param_active(0x4430, v);
+                        }
                     }
+                }
+            }
+            if (mask & motion::tuning::TUNING_TORQUE_LIMIT) != 0 {
+                let v = get_f32(&self.mbox, 92);
+                if v.is_finite() {
+                    self.set_param_active(0x4250, v);
                 }
             }
             let want_en = (mask & motion::tuning::TUNING_TORQUE_LOOP_ENABLE) != 0;
@@ -428,7 +483,6 @@ impl VirtualActuatorInner {
 
     fn handle_cal_flag(&mut self, flag: u8) {
         match flag {
-
             132 => {}
 
             1 => {
@@ -458,7 +512,7 @@ impl VirtualActuatorInner {
                 }
             }
 
-            0x90..=0x94 => {
+            128 | 0x90..=0x94 => {
                 if self.latched_faults == 0 {
                     self.cal_active = Some(ActiveCalibration::FrictionId);
                     self.cal_pending = None;
@@ -469,7 +523,7 @@ impl VirtualActuatorInner {
                 }
             }
 
-            16 => {
+            16 | 129 => {
                 if self.latched_faults == 0 {
                     self.cal_active = Some(ActiveCalibration::TorqueRipple);
                     self.cal_pending = None;
@@ -535,8 +589,8 @@ impl VirtualActuatorInner {
             self.id_a = 1.5;
             self.iq_a = 0.0;
             self.electrical_angle_rad = frac * std::f64::consts::TAU;
-            self.motor_pos_rad = (self.electrical_angle_rad - f64::from(self.electrical_zero_rad))
-                / self.pole_pairs;
+            self.motor_pos_rad =
+                (self.electrical_angle_rad - f64::from(self.electrical_zero_rad)) / self.pole_pairs;
             self.output_pos_rad = self.motor_pos_rad / self.reducer_ratio;
             if self.cal_tick >= total {
                 self.cal_active = None;
@@ -561,7 +615,6 @@ impl VirtualActuatorInner {
             let max_i = f64::from(self.param_value(0x1160).unwrap_or(25.0)).max(1.0);
 
             let desired_vel = match self.mode {
-
                 9 | 3 => f64::from(self.cmd_target_vel),
 
                 8 | 1 => {
@@ -569,7 +622,7 @@ impl VirtualActuatorInner {
                     (err * pos_kp * 0.25 + f64::from(self.cmd_target_vel)).clamp(-10.0, 10.0)
                 }
 
-                10 => {
+                10 | 4 => {
                     let target_iq = (f64::from(self.cmd_target_trq) / (kt * self.reducer_ratio))
                         .clamp(-max_i, max_i);
                     self.iq_a += (target_iq - self.iq_a) * (dt * 40.0).min(1.0);
@@ -582,7 +635,31 @@ impl VirtualActuatorInner {
                     self.motor_pos_rad = self.output_pos_rad * self.reducer_ratio;
                     self.electrical_angle_rad = (self.motor_pos_rad * self.pole_pairs
                         + f64::from(self.electrical_zero_rad))
-                        .rem_euclid(std::f64::consts::TAU);
+                    .rem_euclid(std::f64::consts::TAU);
+                    self.id_a = 0.0;
+                    self.publish_feedback();
+                    return;
+                }
+
+                -128 => {
+                    let pd_kp = f64::from(self.param_value(0x4510).unwrap_or(10.0)).max(0.1);
+                    let pd_kd = f64::from(self.param_value(0x4520).unwrap_or(0.5)).max(0.01);
+                    let pos_err = f64::from(self.cmd_target_pos) - self.output_pos_rad;
+                    let vel_err = f64::from(self.cmd_target_vel) - self.output_vel_rad_s;
+                    let desired_trq =
+                        pos_err * pd_kp + vel_err * pd_kd + f64::from(self.cmd_target_trq);
+                    let target_iq = (desired_trq / (kt * self.reducer_ratio)).clamp(-max_i, max_i);
+                    self.iq_a += (target_iq - self.iq_a) * (dt * 40.0).min(1.0);
+                    self.em_torque_nm = self.iq_a * kt * self.reducer_ratio;
+                    self.load_torque_nm = self.em_torque_nm * 0.92;
+                    let accel = (self.em_torque_nm - self.output_vel_rad_s * 1.2) / 0.15;
+                    self.output_vel_rad_s = (self.output_vel_rad_s + accel * dt).clamp(-20.0, 20.0);
+                    self.output_pos_rad += self.output_vel_rad_s * dt;
+                    self.motor_vel_rad_s = self.output_vel_rad_s * self.reducer_ratio;
+                    self.motor_pos_rad = self.output_pos_rad * self.reducer_ratio;
+                    self.electrical_angle_rad = (self.motor_pos_rad * self.pole_pairs
+                        + f64::from(self.electrical_zero_rad))
+                    .rem_euclid(std::f64::consts::TAU);
                     self.id_a = 0.0;
                     self.publish_feedback();
                     return;
@@ -598,12 +675,12 @@ impl VirtualActuatorInner {
             self.motor_pos_rad = self.output_pos_rad * self.reducer_ratio;
             self.electrical_angle_rad = (self.motor_pos_rad * self.pole_pairs
                 + f64::from(self.electrical_zero_rad))
-                .rem_euclid(std::f64::consts::TAU);
+            .rem_euclid(std::f64::consts::TAU);
 
             let vel_err = desired_vel - prev_vel;
             let ff_iq = f64::from(self.cmd_target_trq) / (kt * self.reducer_ratio);
-            let target_iq = (vel_err * vel_kp + self.output_vel_rad_s * 0.35 + ff_iq)
-                .clamp(-max_i, max_i);
+            let target_iq =
+                (vel_err * vel_kp + self.output_vel_rad_s * 0.35 + ff_iq).clamp(-max_i, max_i);
             self.iq_a += (target_iq - self.iq_a) * (dt * 30.0).min(1.0);
             self.id_a = 0.0;
             self.em_torque_nm = self.iq_a * kt * self.reducer_ratio;
@@ -631,6 +708,9 @@ impl VirtualActuatorInner {
         }
         let sample_us = self.started.elapsed().as_micros() as u32;
         let mut valid_flags: u8 = 0x01 | 0x02 | 0x04 | 0x40;
+        if self.completed_calibrations & 1 != 0 {
+            valid_flags |= 0x08;
+        }
         if self.cal_active.is_some() {
             valid_flags |= 16;
         }
@@ -662,8 +742,8 @@ impl VirtualActuatorInner {
         put_f32(&mut self.mbox, 172, self.inverter_temp_c as f32);
         put_f32(&mut self.mbox, 176, self.motor_temp_c as f32);
 
-        let cal_word = u32::from(self.cal_progress_tenths)
-            | (u32::from(self.pending_confirm_stage) << 16);
+        let cal_word =
+            u32::from(self.cal_progress_tenths) | (u32::from(self.pending_confirm_stage) << 16);
         put_u32(&mut self.mbox, 180, cal_word);
         put_u32(&mut self.mbox, 184, 0);
         self.mbox[188..190].copy_from_slice(&0u16.to_le_bytes());
@@ -688,10 +768,9 @@ impl VirtualActuatorInner {
             } else {
                 0
             };
-        put_u32(&mut self.mbox, 252, 0);
+        put_u32(&mut self.mbox, 252, CAP_ALL);
 
-        let crc =
-            RtlinkDaemonState::seqlock_crc(&[&self.mbox[104..120], &self.mbox[124..256]]);
+        let crc = RtlinkDaemonState::seqlock_crc(&[&self.mbox[104..120], &self.mbox[124..256]]);
         put_u32(&mut self.mbox, 120, crc);
     }
 
@@ -764,11 +843,7 @@ impl VirtualActuatorInner {
                             status = 4;
                         } else {
                             let val = if arg2 == 2 {
-                                if arg3 <= 1 {
-                                    arg3 as f32
-                                } else {
-                                    f32::NAN
-                                }
+                                if arg3 <= 1 { arg3 as f32 } else { f32::NAN }
                             } else {
                                 f32::from_bits(arg3)
                             };
@@ -818,7 +893,6 @@ impl VirtualActuatorInner {
                     }
                 }
                 OP_DIAGNOSTICS => {
-
                     let d = &mut resp[28..176];
                     put_u32(d, 0, DIAG_MAGIC);
                     put_u32(d, 4, 1);
@@ -1027,6 +1101,8 @@ impl VirtualActuator {
             "statusword": g.statusword,
             "enabled": g.is_enabled(),
             "mode": g.mode,
+            "sensorlessActive": (g.cmd_controlword & motion::sensorless::SENSORLESS_CONTROLWORD) != 0,
+            "torqueLoopEnabled": g.param_value(0x42C0).is_some_and(|v| v != 0.0),
             "latchedFaults": g.latched_faults,
             "persistentFaults": g.persistent_faults,
             "errorCode": g.error_code,

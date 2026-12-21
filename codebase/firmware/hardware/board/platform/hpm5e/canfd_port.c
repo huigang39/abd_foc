@@ -7,8 +7,8 @@
 #include "hpm_soc.h"
 #include <string.h>
 
-__attribute__((section(".ahb_sram"), aligned(4)))
-static uint32_t s_mcan0_message_ram[MCAN_MSG_BUF_SIZE_IN_WORDS];
+__attribute__((section(".ahb_sram"),
+               aligned(4))) static uint32_t s_mcan0_message_ram[MCAN_MSG_BUF_SIZE_IN_WORDS];
 
 static bool s_ready;
 static uint32_t s_last_busoff_recovery_us;

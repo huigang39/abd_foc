@@ -6,31 +6,43 @@
 #include <string.h>
 #include <stdatomic.h>
 
-enum { VARIABLE_MONITOR_SLOTS = 16, VARIABLE_MONITOR_MAGIC = 0x31564d41u };
-typedef struct { uint32_t address, size; } VariableMonitorSlot;
+enum {
+    VARIABLE_MONITOR_SLOTS = 16,
+    VARIABLE_MONITOR_MAGIC = 0x31564d41u
+};
+
+typedef struct {
+    uint32_t address, size;
+} VariableMonitorSlot;
+
 typedef struct {
     uint32_t revision, core, period_us, count;
     uint8_t build[32];
     VariableMonitorSlot slots[VARIABLE_MONITOR_SLOTS];
 } VariableMonitorRequest;
+
 typedef struct {
     uint32_t revision, sequence, timestamp_us, valid, status;
     uint32_t values[VARIABLE_MONITOR_SLOTS][2];
 } VariableMonitorSample;
+
 typedef struct {
     uint32_t publication;
     VariableMonitorSample sample;
 } VariableMonitorPublication;
+
 typedef struct {
     uint32_t magic, publication, received_us;
     VariableMonitorRequest request;
     VariableMonitorPublication cores[2];
 } VariableMonitorShared;
+
 typedef struct {
     uint32_t last_us, revision, sequence;
     VariableMonitorRequest request;
     uint32_t status;
 } VariableMonitorState;
+
 typedef bool (*VariableMonitorRead)(uint32_t address, uint32_t size, uint8_t *output);
 
 _Static_assert(sizeof(VariableMonitorRequest) == 176, "variable request ABI");
@@ -50,8 +62,8 @@ static inline void variable_monitor_request(volatile VariableMonitorShared *shar
 }
 
 static inline bool variable_monitor_read_request(const volatile VariableMonitorShared *shared,
-                                                VariableMonitorRequest *request,
-                                                uint32_t *received_us) {
+                                                 VariableMonitorRequest *request,
+                                                 uint32_t *received_us) {
     for (unsigned attempt = 0; attempt < 3; ++attempt) {
         const uint32_t before = shared->publication;
         if (before & 1u)
@@ -94,13 +106,13 @@ static inline bool variable_monitor_read_sample(const volatile VariableMonitorPu
 }
 
 static inline bool variable_monitor_step(VariableMonitorState *state,
-                                        const VariableMonitorRequest *request,
-                                        uint32_t core,
-                                        const uint8_t build[32],
-                                        uint32_t now,
-                                        uint32_t received_us,
-                                        VariableMonitorRead read,
-                                        VariableMonitorSample *sample) {
+                                         const VariableMonitorRequest *request,
+                                         uint32_t core,
+                                         const uint8_t build[32],
+                                         uint32_t now,
+                                         uint32_t received_us,
+                                         VariableMonitorRead read,
+                                         VariableMonitorSample *sample) {
     if (!request->revision || request->core != core)
         return false;
     if (state->revision != request->revision ||
@@ -108,9 +120,11 @@ static inline bool variable_monitor_step(VariableMonitorState *state,
         state->request = *request;
         state->revision = request->revision;
         state->last_us = now - request->period_us;
-        state->status = memcmp(request->build, build, 32) ? 1u :
-            (request->count > VARIABLE_MONITOR_SLOTS || request->period_us < 100u ||
-             request->period_us > 1000000u) ? 2u : 0u;
+        state->status = memcmp(request->build, build, 32) ? 1u
+                        : (request->count > VARIABLE_MONITOR_SLOTS || request->period_us < 100u ||
+                           request->period_us > 1000000u)
+                            ? 2u
+                            : 0u;
     }
     if ((uint32_t)(now - state->last_us) < (request->period_us < 100u ? 100u : request->period_us))
         return false;

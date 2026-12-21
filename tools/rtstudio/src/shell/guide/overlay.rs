@@ -126,9 +126,12 @@ fn instructions(ctx: &StudioCtx, index: usize, steps: &[Value], missing: bool) -
     let complete = index >= steps.len();
     let step = steps.get(index).unwrap_or(&Value::Null);
     let title = step["title"].as_str().unwrap_or("已完成新手指引");
-    let hint = step["hint"]
-        .as_str()
-        .unwrap_or("你已经走过工程配置、构建和运行面板。以后可以从「帮助 → 新手指引」再走一遍。");
+    let default_hint = if ctx.developer_mode.get() {
+        "你已经走过工程, 构建和运行面板. 以后可以从\"帮助 → 新手指引\"再走一遍."
+    } else {
+        "你已经熟悉了连接设置和常用运行面板. 以后可以从\"帮助 → 新手指引\"再走一遍."
+    };
+    let hint = step["hint"].as_str().unwrap_or(default_hint);
     let icon = step["icon"].as_str().unwrap_or("circle-check");
     let action = |label: &'static str, op: &'static str, tone| {
         let owner = ctx.clone();
@@ -241,7 +244,7 @@ fn instructions(ctx: &StudioCtx, index: usize, steps: &[Value], missing: bool) -
                             if missing && step["panel"].is_string() {
                                 "点击下方按钮打开面板"
                             } else if missing {
-                                "可以跳过这一步，继续体验"
+                                "可以跳过这一步, 继续体验"
                             } else {
                                 step["action"].as_str().unwrap_or("点击高亮区域")
                             }
@@ -279,15 +282,18 @@ pub(in crate::shell) fn render(ctx: &StudioCtx) -> AnyElement {
                 return view().into_element();
             };
             let doc = ctx.workbench.get();
-            let Some(steps) = doc["guide"].as_array().filter(|s| !s.is_empty()) else {
+            let steps = active_steps(&doc, ctx.developer_mode.get());
+            if steps.is_empty() {
                 return view().into_element();
-            };
+            }
             let (width, height) = size.get();
             if width <= 0.
                 || height <= 0.
                 || ctx.show_components.get()
+                || ctx.show_updates.get()
                 || ctx.show_exit_modal.get()
                 || ctx.show_tools_modal.get()
+                || ctx.show_developer_prompt.get()
                 || ctx.connection_prompt.get().is_some()
             {
                 return view().into_element();
@@ -365,7 +371,7 @@ pub(in crate::shell) fn render(ctx: &StudioCtx) -> AnyElement {
                                 }
                             },
                         )
-                        .child(instructions(&ctx, i, steps, missing)),
+                        .child(instructions(&ctx, i, &steps, missing)),
                 )
                 .into_element()
         }))

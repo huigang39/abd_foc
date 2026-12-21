@@ -20,15 +20,13 @@ static _Noreturn void unexpected_exception(void) {
 }
 
 __attribute__((section(".isr_vector"), used, aligned(1024)))
-const uintptr_t boot_vectors[256] = {
-    [0] = (uintptr_t)&boot_stack_top,
-    [1] = (uintptr_t)Reset_Handler,
-    [2] = (uintptr_t)NMI_Handler,
-    [3] = (uintptr_t)HardFault_Handler,
-    [4] = (uintptr_t)unexpected_exception,
-    [5] = (uintptr_t)BusFault_Handler,
-    [6 ... 255] = (uintptr_t)unexpected_exception
-};
+const uintptr_t boot_vectors[256] = {[0] = (uintptr_t)&boot_stack_top,
+                                     [1] = (uintptr_t)Reset_Handler,
+                                     [2] = (uintptr_t)NMI_Handler,
+                                     [3] = (uintptr_t)HardFault_Handler,
+                                     [4] = (uintptr_t)unexpected_exception,
+                                     [5] = (uintptr_t)BusFault_Handler,
+                                     [6 ... 255] = (uintptr_t)unexpected_exception};
 
 uint32_t SystemCoreClock = 64000000u;
 

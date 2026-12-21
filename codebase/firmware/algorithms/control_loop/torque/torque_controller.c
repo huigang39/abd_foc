@@ -4,15 +4,15 @@
 #define TAU 6.28318530717958647692f
 
 bool torque_controller_validate(const TorqueControllerConfig *config) {
-    return config &&
-           (!config->enabled ||
+    return config && isfinite(config->limit_nm) && config->limit_nm >= 0 &&
+           (!torque_controller_configured(config) ||
             (isfinite(config->kt) && config->kt >= 0 && isfinite(config->ks) && config->ks >= 0 &&
              isfinite(config->kv) && config->kv >= 0 && isfinite(config->slew_nm_s) &&
              config->slew_nm_s >= 0 && isfinite(config->reference_cutoff_hz) &&
              config->reference_cutoff_hz >= 0 && isfinite(config->measurement_cutoff_hz) &&
              config->measurement_cutoff_hz >= 0 && config->measurement_cutoff_hz <= 450 &&
              isfinite(config->rate_cutoff_hz) && config->rate_cutoff_hz >= 0 &&
-             config->rate_cutoff_hz <= 450 && isfinite(config->limit_nm) && config->limit_nm >= 0));
+             config->rate_cutoff_hz <= 450));
 }
 
 void torque_controller_reset(TorqueControllerState *state) {
@@ -72,7 +72,7 @@ bool torque_controller_step(const TorqueControllerConfig *config,
     float filtered = target;
     if (config->reference_cutoff_hz > 0) {
         const float k = TAU * config->reference_cutoff_hz * dt;
-        const float previous = state->filtered_reference_nm;
+        const float previous = fmaxf(minimum_nm, fminf(maximum_nm, state->filtered_reference_nm));
         filtered = previous + k / (1 + k) * (target - previous);
         if (!isfinite(filtered))
             return false;
@@ -82,7 +82,8 @@ bool torque_controller_step(const TorqueControllerConfig *config,
         const float step = config->slew_nm_s * dt;
         if (!isfinite(step))
             return false;
-        reference = state->reference_nm + fmaxf(-step, fminf(step, filtered - state->reference_nm));
+        const float previous = fmaxf(minimum_nm, fminf(maximum_nm, state->reference_nm));
+        reference = previous + fmaxf(-step, fminf(step, filtered - previous));
     }
     const float raw = reference + config->kt * (reference - state->measured_nm) -
                       config->ks * state->measured_rate_nm_s - config->kv * relative_speed_rad_s +

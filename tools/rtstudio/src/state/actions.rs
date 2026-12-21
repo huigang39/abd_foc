@@ -39,7 +39,7 @@ impl StudioCtx {
             self.ui_state.set(state);
         } else if !show && target.workspace == active {
             if let Some(api) = self.dock_ref.api::<DockAreaApi>() {
-                api.close_panel(PanelId::new(target.id.to_owned()));
+                api.remove_panel(PanelId::new(target.id.to_owned()));
             }
         }
     }
@@ -62,13 +62,19 @@ impl StudioCtx {
                     Value::Bool(cur[key] != true)
                 } else {
                     self.with_data_untracked(|dc| {
-                        dc.materialize_params(&spec["value"], &current_value, picked_path.as_deref())
+                        dc.materialize_params(
+                            &spec["value"],
+                            &current_value,
+                            picked_path.as_deref(),
+                        )
                     })
                 };
                 self.ui_state.set(cur);
             }
             "switch_workspace" => {
-                if let Some(ws) = spec["workspace"].as_str() {
+                if let Some(ws) = spec["workspace"].as_str()
+                    && self.workspace_allowed(ws)
+                {
                     self.active_workspace.set(ws.to_owned());
                 }
             }
@@ -81,7 +87,24 @@ impl StudioCtx {
             "open_panel" => {
                 let ws_opt = spec["workspace"].as_str();
                 if let Some(panel) = spec["panel"].as_str() {
-                    self.focus_or_open_dock_panel(ws_opt, panel);
+                    let active = self.active_workspace.get_untracked();
+                    let stay_in_active = ws_opt.is_some_and(|w| w != active) && {
+                        let doc = self.workbench.get_untracked();
+                        doc["workspaces"]
+                            .as_array()
+                            .and_then(|arr| arr.iter().find(|w| w["id"].as_str() == Some(&active)))
+                            .is_some_and(|ws| {
+                                crate::workbench::panels::dock_panels(&doc, ws)
+                                    .iter()
+                                    .any(|p| p["id"].as_str() == Some(panel))
+                            })
+                    };
+                    let target_ws = if stay_in_active {
+                        Some(active.as_str())
+                    } else {
+                        ws_opt
+                    };
+                    self.focus_or_open_dock_panel(target_ws, panel);
                     self.guide.hit(&format!("open:{panel}"));
                 }
             }
@@ -103,7 +126,7 @@ impl StudioCtx {
                             .is_some_and(|l| layout_has_panel(l, panel));
                     if has {
                         if let Some(api) = self.dock_ref.api::<DockAreaApi>() {
-                            api.close_panel(PanelId::new(panel.to_owned()));
+                            api.remove_panel(PanelId::new(panel.to_owned()));
                         }
                     } else {
                         self.focus_or_open_dock_panel(Some(&ws_id), panel);
@@ -120,16 +143,18 @@ impl StudioCtx {
                 }
             }
             "set_appearance" => {
-                let next = match spec["mode"].as_str().unwrap_or("system") {
-                    "light" => Appearance::Light,
-                    "dark" => Appearance::Dark,
-                    _ => Appearance::System,
-                };
-                self.appearance_pref.set(next);
-                set_color_scheme(next);
+                let next =
+                    AppearanceMode::from_action_str(spec["mode"].as_str().unwrap_or("system"));
+                self.set_appearance_mode(next);
             }
+            "toggle_developer_mode" => self.toggle_developer_mode(),
             "guide" => self.guide_action(spec["step"].as_str().unwrap_or("start")),
-            "open_components" => self.show_components.set(true),
+            "open_updates" => self.show_updates.set(true),
+            "open_components" => {
+                if self.developer_mode.get_untracked() {
+                    self.show_components.set(true);
+                }
+            }
             "open_tools_modal" => {
                 self.show_tools_modal.set(true);
             }
@@ -207,6 +232,8 @@ impl StudioCtx {
             "project_save" => self.save_project(false),
             "project_generate" => self.generate_or_build(false, false),
             "project_build" => self.generate_or_build(true, spec["full"] == true),
+            "capture_screenshot" => crate::shell::capture::take_screenshot(self),
+            "toggle_screen_recording" => crate::shell::capture::toggle_recording(self),
             _ => {}
         }
     }

@@ -49,7 +49,12 @@ pub mod assembly_reports {
         Ok(items)
     }
 
-    fn fields(row: &Value, texts: &[&str], numbers: &[&str], others: &[&str]) -> Result<(), String> {
+    fn fields(
+        row: &Value,
+        texts: &[&str],
+        numbers: &[&str],
+        others: &[&str],
+    ) -> Result<(), String> {
         let keys = row.as_object().ok_or("实例报告条目必须是对象")?;
         if keys.len() != 1 + texts.len() + numbers.len() + others.len()
             || texts.iter().any(|k| !row[*k].is_string())
@@ -68,7 +73,11 @@ pub mod assembly_reports {
                 .ok_or("实例报告测量值必须是有效数值或留空")?;
             if matches!(
                 *key,
-                "startupCurrentA" | "backdriveTorqueNm" | "busVoltageV" | "rmsNoiseNm" | "durationS"
+                "startupCurrentA"
+                    | "backdriveTorqueNm"
+                    | "busVoltageV"
+                    | "rmsNoiseNm"
+                    | "durationS"
             ) && value < 0.0
             {
                 return Err(format!("实例报告 {key} 不能为负数"));
@@ -148,7 +157,9 @@ pub mod build_review {
         value
             .as_str()
             .filter(|value| {
-                value.len() <= maximum && (empty || !value.trim().is_empty()) && !value.contains('\0')
+                value.len() <= maximum
+                    && (empty || !value.trim().is_empty())
+                    && !value.contains('\0')
             })
             .ok_or_else(|| "构建分析文本为空或超限".into())
     }
@@ -349,6 +360,4 @@ pub mod build_review {
         checked["validation"] = json!("rust-exact-source-edit-v1");
         Ok(checked)
     }
-
-
 }

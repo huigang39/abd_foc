@@ -21,8 +21,8 @@ void position_reference_update(DriveState *drive_state, uint32_t elapsed_us) {
         const double initial_position = drive_state->sample.output.output_position_valid
                                             ? drive_state->sample.output_position_rad
                                             : drive_state->position_rad;
-        drive_state->position_turn_offset_rad =
-            origin_offset(drive_state->position_rad, initial_position, drive_config->position_offset_rad);
+        drive_state->position_turn_offset_rad = origin_offset(
+            drive_state->position_rad, initial_position, drive_config->position_offset_rad);
     }
     drive_state->position_rad +=
         drive_config->position_offset_rad + drive_state->position_turn_offset_rad;

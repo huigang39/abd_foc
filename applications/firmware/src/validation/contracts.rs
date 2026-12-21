@@ -40,19 +40,17 @@ fn rows<'a>(value: &'a Value, path: &str) -> Result<&'a [Value], String> {
 pub(super) fn check_shape(project: &Value) -> Result<(), String> {
     let design = &project["design"];
     let mut keys = vec![
-        "structures", "faults", "protocol", "moduleContracts", "layerInterfaces",
-        "privateStructures", "schedule",
+        "structures",
+        "faults",
+        "protocol",
+        "moduleContracts",
+        "layerInterfaces",
+        "privateStructures",
+        "schedule",
     ];
-    if let Some(table) = design.get("faultTable") {
-        keys.push("faultTable");
-        for entry in table.as_object().ok_or("故障表必须是对象")?.values() {
-            super::shape::exact(entry, &["code", "order"], "故障表行")?;
-            if entry["code"].as_u64().is_none()
-                || entry.get("order").is_some_and(|v| v.as_u64().is_none()) {
-                return Err("故障表的编号或顺序无效".to_owned());
-            }
-        }
-        crate::deployment::fault_codes::validate(project)?;
+    if design.get("faultWord").is_some() {
+        keys.push("faultWord");
+        crate::deployment::fault_codes::validate_fault_word(project)?;
     }
     required(design, &keys, "design")?;
     let ids = array(&catalog()["modules"])

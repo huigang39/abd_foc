@@ -40,10 +40,18 @@ pub(super) fn render_log_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
         .flex_col()
         .w_full()
         .h_full()
-        .bg(pal::app_bg())
-        .child(scroll().flex_1().w_full().child(dynamic(move || {
-            log_rows(logs.get(), selection, menu, focus)
-        })))
+        .min_h(px(0.0))
+        .bg(pal::card_bg())
+        .child(log_table_header())
+        .child(
+            scroll()
+                .flex_1()
+                .w_full()
+                .min_h(px(0.0))
+                .child(dynamic(move || {
+                    log_rows(logs.get(), selection, menu, focus)
+                })),
+        )
         .child(dynamic(move || {
             let Some(at) = menu.get() else {
                 return view().into_element();
@@ -75,7 +83,11 @@ pub(super) fn render_log_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                             BtnTone::Ghost,
                             false,
                             move || {
-                                copy_logs(&clipboard, &logs.get_untracked(), &selection.get_untracked());
+                                copy_logs(
+                                    &clipboard,
+                                    &logs.get_untracked(),
+                                    &selection.get_untracked(),
+                                );
                                 menu.set(None);
                             },
                         ))
@@ -131,7 +143,11 @@ fn copy_logs(ctx: &StudioCtx, rows: &[Value], selected: &LogSelection) {
         return;
     }
     let owner = ctx.clone();
-    let count = if matches!(selected, LogSelection::All) { rows.len() } else { 1 };
+    let count = if matches!(selected, LogSelection::All) {
+        rows.len()
+    } else {
+        1
+    };
     ctx.spawn_task(async move {
         use nsh_core::element::ClipboardWrite;
         for attempt in 0..3 {
@@ -140,13 +156,86 @@ fn copy_logs(ctx: &StudioCtx, rows: &[Value], selected: &LogSelection) {
             }
             match set_clipboard_text(data.clone()).await {
                 ClipboardWrite::Failed => continue,
-                ClipboardWrite::Written => owner.push_toast("success", format!("已复制 {count} 条日志"), ""),
+                ClipboardWrite::Written => {
+                    owner.push_toast("success", format!("已复制 {count} 条日志"), "")
+                }
                 ClipboardWrite::Requested => owner.push_toast("info", "已请求复制日志", ""),
             }
             return;
         }
-        owner.push_toast("warning", "复制失败", "无法写入剪贴板，请重试");
+        owner.push_toast("warning", "复制失败", "无法写入剪贴板, 请重试");
     });
+}
+
+fn log_header_cell(label: &str, width: f32, flex_grow: bool) -> AnyElement {
+    view()
+        .when(flex_grow, |v| v.flex_1().min_w(px(width)))
+        .when(!flex_grow, |v| v.w(px(width)).flex_shrink_0())
+        .child(
+            text(label.to_owned())
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(pal::TEXT_MUTED),
+        )
+        .into_element()
+}
+
+fn log_table_header() -> AnyElement {
+    view()
+        .flex()
+        .flex_row()
+        .flex_shrink_0()
+        .items_center()
+        .w_full()
+        .px_3()
+        .py_1p5()
+        .bg(pal::card_subtle())
+        .border_b_1()
+        .border_color(pal::BORDER)
+        .gap_2()
+        .child(log_header_cell("时间", 166.0, false))
+        .child(
+            view()
+                .w(px(68.0))
+                .flex_shrink_0()
+                .flex()
+                .justify_center()
+                .child(
+                    text("级别")
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(pal::TEXT_MUTED),
+                ),
+        )
+        .child(log_header_cell("来源", 88.0, false))
+        .child(log_header_cell("消息内容", 140.0, true))
+        .into_element()
+}
+
+fn log_level_tone(level: &str) -> &'static str {
+    match level.to_ascii_lowercase().as_str() {
+        "error" | "danger" => "danger",
+        "warn" | "warning" => "warning",
+        "success" => "success",
+        _ => "info",
+    }
+}
+
+fn format_log_timestamp(entry: &Value) -> String {
+    let date_s = entry["date"].as_str().unwrap_or("").trim();
+    let ts_s = entry["timestamp"].as_str().unwrap_or("").trim();
+    if !ts_s.is_empty() {
+        if !date_s.is_empty() && !ts_s.starts_with(date_s) {
+            return format!("{date_s} {ts_s}");
+        }
+        return ts_s.to_owned();
+    }
+    let t = entry["timeS"].as_f64().unwrap_or(0.0);
+    if !date_s.is_empty() {
+        format!("{date_s} {t:6.2}s")
+    } else {
+        format!("{t:6.2}s")
+    }
 }
 
 fn log_rows(
@@ -155,51 +244,27 @@ fn log_rows(
     menu: Signal<Option<Point<Points>>>,
     focus: ElementRef,
 ) -> AnyElement {
+    if logs.is_empty() {
+        return view()
+            .w_full()
+            .px_3()
+            .py_6()
+            .flex()
+            .justify_center()
+            .child(text("暂无日志记录").text_xs().text_color(pal::TEXT_MUTED))
+            .into_element();
+    }
     let mut list = view().flex().flex_col().w_full();
-    let mut last_date = "";
-    for entry in logs.iter() {
-        let date_s = entry["date"].as_str().unwrap_or("").trim();
-        if !date_s.is_empty() && date_s != last_date {
-            last_date = date_s;
-            list = list.child(
-                view()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_3()
-                    .px_3()
-                    .py_1()
-                    .bg(pal::card_subtle())
-                    .border_b_1()
-                    .border_color(pal::BORDER)
-                    .child(
-                        text(last_date.to_owned())
-                            .text_size(px(11.0))
-                            .font_family(pal::FONT_MONO)
-                            .text_color(pal::TEXT_FAINT),
-                    )
-                    .child(view().flex_1().h(px(1.0)).bg(pal::BORDER)),
-            );
-        }
-        let ts_txt = entry["timestamp"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .unwrap_or_else(|| {
-                let t = entry["timeS"].as_f64().unwrap_or(0.0);
-                format!("{t:6.2}s")
-            });
+    let shown_len = logs.len();
+    for (idx, entry) in logs.iter().enumerate() {
+        let ts_txt = format_log_timestamp(entry);
         let lvl = entry["level"].as_str().unwrap_or("info");
         let src = entry["source"].as_str().unwrap_or("-");
         let msg = entry["message"].as_str().unwrap_or("");
-        let lvl_c = match lvl {
-            "warn" => pal::WARNING,
-            "error" | "danger" => pal::DANGER,
-            _ => pal::TEXT_FAINT,
-        };
         let line = log_line(entry);
         let selected = line.clone();
         let context = line.clone();
+        let zebra = idx % 2 == 1;
         list = list.child(
             view()
                 .on_press(move |_: &PressEvent| {
@@ -217,40 +282,53 @@ fn log_rows(
                 .bg(move || match selection.get() {
                     LogSelection::All => pal::SUCCESS_SOFT,
                     LogSelection::One(row) if row == selected => pal::SUCCESS_SOFT,
+                    _ if zebra => pal::TABLE_ZEBRA,
                     _ => AdaptiveColor::TRANSPARENT,
                 })
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap_2p5()
+                .w_full()
+                .gap_2()
                 .px_3()
-                .py_1()
-                .border_b_1()
-                .border_color(pal::BORDER)
+                .py_1p5()
+                .when(idx + 1 < shown_len, |v| {
+                    v.border_b_1().border_color(pal::BORDER)
+                })
                 .child(
-                    text(ts_txt)
-                        .w(px(104.0))
-                        .flex_shrink_0()
-                        .whitespace_nowrap()
-                        .app_class("tabular-nums")
-                        .text_xs()
-                        .font_family(pal::FONT_MONO)
-                        .text_color(pal::TEXT_FAINT),
+                    view().w(px(166.0)).flex_shrink_0().child(
+                        text(ts_txt)
+                            .whitespace_nowrap()
+                            .app_class("tabular-nums")
+                            .text_xs()
+                            .font_family(pal::FONT_MONO)
+                            .text_color(pal::TEXT_SECONDARY),
+                    ),
                 )
                 .child(
-                    text(src.to_owned())
-                        .min_w(px(128.0))
+                    view()
+                        .w(px(68.0))
                         .flex_shrink_0()
-                        .whitespace_nowrap()
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(lvl_c),
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_center()
+                        .child(status_badge(lvl.to_owned(), log_level_tone(lvl))),
                 )
                 .child(
-                    text(msg.to_owned())
+                    view().w(px(88.0)).flex_shrink_0().child(
+                        text(src.to_owned())
+                            .truncate()
+                            .text_xs()
+                            .font_family(pal::FONT_MONO)
+                            .text_color(pal::TEXT_MUTED),
+                    ),
+                )
+                .child(
+                    view()
                         .flex_1()
-                        .text_xs()
-                        .text_color(pal::TEXT_PRIMARY),
+                        .min_w(px(140.0))
+                        .child(text(msg.to_owned()).text_xs().text_color(pal::TEXT_PRIMARY)),
                 ),
         );
     }
@@ -263,11 +341,19 @@ mod tests {
 
     #[test]
     fn copy_uses_the_clicked_row_or_the_entire_selection_in_display_order() {
-        let rows = [json!({"date":"今天","timestamp":"15:51","level":"warn","source":"jlink","message":"中断"}),
-                    json!({"message":"启动 20 °C"})];
+        let rows = [
+            json!({"date":"今天","timestamp":"15:51","level":"warn","source":"jlink","message":"中断"}),
+            json!({"message":"启动 20 °C"}),
+        ];
         let line = "今天\t15:51\twarn\tjlink\t中断";
-        assert_eq!(selected_text(&rows, &LogSelection::One(log_line(&rows[0]))), line);
-        assert_eq!(selected_text(&rows, &LogSelection::All), format!("{line}\r\n\t\t\t\t启动 20 °C"));
+        assert_eq!(
+            selected_text(&rows, &LogSelection::One(log_line(&rows[0]))),
+            line
+        );
+        assert_eq!(
+            selected_text(&rows, &LogSelection::All),
+            format!("{line}\r\n\t\t\t\t启动 20 °C")
+        );
         assert!(selected_text(&rows, &LogSelection::None).is_empty());
     }
 
@@ -285,5 +371,23 @@ mod tests {
         assert_eq!(first[1]["message"], "last");
         assert_eq!(updated[1]["message"], "replacement");
         assert!(log_snapshot(&mut previous, &[]).is_empty());
+    }
+
+    #[test]
+    fn log_timestamp_combines_date_and_time_without_duplication() {
+        assert_eq!(
+            format_log_timestamp(&json!({"date": "2026-12-21", "timestamp": "22:01:41.015"})),
+            "2026-12-21 22:01:41.015"
+        );
+        assert_eq!(
+            format_log_timestamp(
+                &json!({"date": "2026-12-21", "timestamp": "2026-12-21 22:01:41"})
+            ),
+            "2026-12-21 22:01:41"
+        );
+        assert_eq!(log_level_tone("info"), "info");
+        assert_eq!(log_level_tone("warn"), "warning");
+        assert_eq!(log_level_tone("error"), "danger");
+        assert_eq!(log_level_tone("success"), "success");
     }
 }

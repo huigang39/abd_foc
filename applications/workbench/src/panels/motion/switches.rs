@@ -67,7 +67,7 @@ pub(super) fn sensorless_switch_state(
         return SensorlessSwitchState {
             checked: None,
             locked: true,
-            tooltip: Some("当前固件未启用无感控制".to_owned()),
+            tooltip: Some("当前固件未启用\"无感控制\"".to_owned()),
         };
     }
     let available = sl["available"] == true;
@@ -80,7 +80,7 @@ pub(super) fn sensorless_switch_state(
             if matches!(mode, -126 | -125 | -124 | 6) {
                 "当前控制模式不支持无感运行"
             } else {
-                "强拖启动仅支持 CSV / PV 模式，其他闭环模式需将零速启动设为高频注入"
+                "\"强拖\"启动仅支持 CSV / PV 模式, 其他闭环模式需将\"零速启动\"设为\"高频注入\""
             }
             .to_owned(),
         )
@@ -113,15 +113,26 @@ pub(super) fn torque_loop_switch_state(
         return SensorlessSwitchState {
             checked: None,
             locked: true,
-            tooltip: Some("当前固件未启用力矩闭环".to_owned()),
+            tooltip: Some("当前固件未启用\"力矩闭环\"".to_owned()),
         };
     }
     let available = tl["available"] == true;
+    let disabled_only = tl["requiresDisabled"] == true;
+    let needs_disable = disabled_only && fast["enabled"] == true;
     let busy = pending || tl["busy"] == true || fast["faultResetPending"] == true;
     let checked = tl["enabled"] == true;
-    let locked = busy || !available;
+    let locked = busy || !available || needs_disable;
     let tooltip = if !available {
-        Some("当前固件或 PDO 档位暂不支持力矩闭环 PDO 动态切换，请重新编译烧录固件或启用 RxPdoTuning".to_owned())
+        Some(
+            if disabled_only {
+                "请先切换至 MIT (-6) 模式后再切换力矩闭环"
+            } else {
+                "当前固件或 PDO 档位暂不支持力矩闭环 PDO 动态切换, 请重新编译烧录固件或启用 RxPdoTuning"
+            }
+            .to_owned(),
+        )
+    } else if needs_disable {
+        Some("请先失能后再切换 MIT 力矩闭环 (PrC.01)".to_owned())
     } else if !locked && !default_tip.is_empty() {
         Some(default_tip.to_owned())
     } else {
@@ -241,9 +252,8 @@ fn render_sensorless(ctx: &StudioCtx, config: &Value) -> AnyElement {
     let fast = ctx.link_fast;
     let connecting = ctx.connection_pending;
     let default_tip = tip.clone();
-    let state = computed(move || {
-        sensorless_switch_state(&fast.get(), connecting.get(), &default_tip)
-    });
+    let state =
+        computed(move || sensorless_switch_state(&fast.get(), connecting.get(), &default_tip));
     let c = ctx.clone();
     dynamic(move || {
         let current = state.get();
@@ -273,9 +283,9 @@ fn render_sensorless(ctx: &StudioCtx, config: &Value) -> AnyElement {
                         return;
                     }
                     let msg = if *next {
-                        format!("{toast_label}已开启")
+                        format!("\"{toast_label}\"已开启")
                     } else {
-                        format!("{toast_label}已关闭")
+                        format!("\"{toast_label}\"已关闭")
                     };
                     write.call_rtlink(
                         "control.set_sensorless",
@@ -317,9 +327,8 @@ fn render_torque_loop(ctx: &StudioCtx, config: &Value) -> AnyElement {
     let fast = ctx.link_fast;
     let connecting = ctx.connection_pending;
     let default_tip = tip.clone();
-    let state = computed(move || {
-        torque_loop_switch_state(&fast.get(), connecting.get(), &default_tip)
-    });
+    let state =
+        computed(move || torque_loop_switch_state(&fast.get(), connecting.get(), &default_tip));
     let c = ctx.clone();
     dynamic(move || {
         let current = state.get();
@@ -349,9 +358,9 @@ fn render_torque_loop(ctx: &StudioCtx, config: &Value) -> AnyElement {
                         return;
                     }
                     let msg = if *next {
-                        format!("{toast_label}已开启")
+                        format!("\"{toast_label}\"已开启")
                     } else {
-                        format!("{toast_label}已关闭")
+                        format!("\"{toast_label}\"已关闭")
                     };
                     write.call_rtlink(
                         "control.set_torque_loop",
@@ -553,5 +562,27 @@ mod tests {
         assert_eq!(ready.checked, Some(true));
         assert!(!ready.locked);
         assert_eq!(ready.tooltip.as_deref(), Some("tip"));
+
+        let requires_disabled_while_enabled = torque_loop_switch_state(
+            &json!({"connected": true, "enabled": true, "torqueLoop": {"supported": true, "available": true, "enabled": false, "busy": false, "requiresDisabled": true}}),
+            false,
+            "tip",
+        );
+        assert_eq!(requires_disabled_while_enabled.checked, Some(false));
+        assert!(requires_disabled_while_enabled.locked);
+        assert!(
+            requires_disabled_while_enabled
+                .tooltip
+                .as_deref()
+                .unwrap()
+                .contains("失能")
+        );
+
+        let requires_disabled_while_off = torque_loop_switch_state(
+            &json!({"connected": true, "enabled": false, "torqueLoop": {"supported": true, "available": true, "enabled": false, "busy": false, "requiresDisabled": true}}),
+            false,
+            "tip",
+        );
+        assert!(!requires_disabled_while_off.locked);
     }
 }

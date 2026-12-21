@@ -31,20 +31,42 @@ fn owner(member: &str) -> Result<&'static str, String> {
         | "torque_calibration" => "actuator",
         "modulation" => "algo-modulation",
         "torque.controller" | "loop_dividers" => "app-control",
-        "torque.filter" | "torque.tracking_filter_configured" | "torque.velocity_cutoff_hz" |
-        "torque.output_velocity_cutoff_hz" | "motor_temperature_filter_us" | "inverter_temperature_filter_us" => "algo-filter",
+        "torque.filter"
+        | "torque.tracking_filter_configured"
+        | "torque.velocity_cutoff_hz"
+        | "torque.output_velocity_cutoff_hz"
+        | "motor_temperature_filter_us"
+        | "inverter_temperature_filter_us" => "algo-filter",
         "torque.dob" => "algo-observer",
         "sensorless" => "algo-observer",
-        "flux_observer" | "flux_observer_enabled" | "sliding_mode_observer" | "sliding_mode_observer_enabled" => "algo-observer",
-        "torque.friction" | "torque.harmonic" | "torque.vibration_damping" | "friction_configured" | "harmonic_configured" => "algo-compensator",
-        "torque.zero" | "torque.zero_enabled" | "torque.residual" | "output_zero_enabled" | "position_offset_rad" => "app-params",
+        "flux_observer"
+        | "flux_observer_enabled"
+        | "sliding_mode_observer"
+        | "sliding_mode_observer_enabled" => "algo-observer",
+        "torque.friction"
+        | "torque.harmonic"
+        | "torque.vibration_damping"
+        | "friction_configured"
+        | "harmonic_configured" => "algo-compensator",
+        "torque.zero"
+        | "torque.zero_enabled"
+        | "torque.residual"
+        | "output_zero_enabled"
+        | "position_offset_rad" => "app-params",
         "torque.sensor_enabled"
         | "torque.zero_output_encoder"
         | "torque.sensor_gain"
         | "torque.zero_nm"
         | "torque.sensor_period_us" => "driver",
-        "position" | "position_output_axis" | "open_loop" | "speed_observer" | "speed" | "speed_output_axis" | "pd_kp"
-        | "pd_kd" | "pd_enabled" => "app-control",
+        "position"
+        | "position_output_axis"
+        | "open_loop"
+        | "speed_observer"
+        | "speed"
+        | "speed_output_axis"
+        | "pd_kp"
+        | "pd_kd"
+        | "pd_enabled" => "app-control",
         "calibration"
         | "friction_identification"
         | "friction_identification_enabled"
@@ -60,14 +82,21 @@ fn owner(member: &str) -> Result<&'static str, String> {
         | "supported_modes" => "app-state",
         "task_period_us" | "task_priority" => "app-scheduler",
         "sample_period_us"
-        | "board_ntc_model" | "board_bus_scale" | "board_shunt_ohm" | "board_amp_gain" | "board_gain_fixed"
-        | "phase_scale_a" | "board_rated_current_a"
+        | "board_ntc_model"
+        | "board_bus_scale"
+        | "board_shunt_ohm"
+        | "board_amp_gain"
+        | "board_gain_fixed"
+        | "phase_scale_a"
+        | "board_rated_current_a"
         | "board_peak_current_a"
         | "adc_current_scale_a"
         | "offset_samples"
         | "offset_on_enable"
         | "bus_min_v"
-        | "bus_max_v" => "driver",
+        | "bus_max_v"
+        | "deadtime_fraction"
+        | "terminal_rc_s" => "driver",
         "motor_temperature"
         | "inverter_temperature"
         | "control_interval_limit_us"
@@ -75,21 +104,23 @@ fn owner(member: &str) -> Result<&'static str, String> {
         | "foc_budget_us"
         | "adc_offset_tolerance"
         | "fault_error_codes"
+        | "fault_word_bits"
         | "calibration_fault_policy"
-        | "fault_reason_codes"
         | "fault_enabled_mask"
         | "fault_ignore_mask"
         | "fault_brake_mask"
         | "fault_restart_mask"
         | "fault_latched_mask"
         | "adc_rail"
-        | "motor_fresh_timeout_us" | "output_fresh_timeout_us" | "checksum_failure_us"
-        | "torque_fresh_us" | "torque_checksum_us"
+        | "motor_fresh_timeout_us"
+        | "output_fresh_timeout_us"
+        | "checksum_failure_us"
+        | "torque_fresh_us"
+        | "torque_checksum_us"
         | "command_timeout_us"
         | "bus_protection_enabled"
         | "phase_current_protection_enabled"
         | "selected_fault_policies"
-        | "bus_fault_latched"
         | "current_fault_latched"
         | "offset_fault_enabled"
         | "offset_fault_latched"
@@ -155,9 +186,9 @@ pub(crate) fn write_configuration(
                     .map(|rendered| {
                         let line = format!("    .{key} = {rendered},\n");
                         if *key == "fault_error_codes" {
-                            format!("#ifdef ERROR_CALIBRATION_BASE\n{line}#endif\n")
-                        } else if *key == "fault_reason_codes" {
-                            format!("#ifndef FAULT_REASON_CODES\n#error \"Custom fault codes require ABD-FOC Codebase 0.0.1 or later\"\n#else\n    .{key} = (const uint16_t[256]){rendered},\n#endif\n")
+                            format!("#ifdef FAULT_WORD_MAP\n{line}#endif\n")
+                        } else if *key == "fault_word_bits" {
+                            format!("#ifndef FAULT_WORD_MAP\n#error \"Custom fault word mapping require ABD-FOC Codebase 0.0.1 or later\"\n#else\n{line}#endif\n")
                         } else if *key == "calibration_fault_policy" {
                             let (symbol, minimum) = if crate::deployment::calibration_faults::SENSORLESS_SLOTS.iter()
                                 .any(|&i| value[i].as_u64().unwrap_or_default() != 0)
@@ -215,9 +246,18 @@ pub(crate) fn current_configuration(config: &Value) -> Result<String, String> {
         "fault_brake_mask",
         "phase_current_protection_enabled",
         "offset_fault_enabled",
+        "deadtime_fraction",
+        "terminal_rc_s",
     ] {
-        if matches!(member, "flux_observer" | "flux_observer_enabled" | "sliding_mode_observer" | "sliding_mode_observer_enabled")
-            && config.get(member).is_none()
+        if matches!(
+            member,
+            "flux_observer"
+                | "flux_observer_enabled"
+                | "sliding_mode_observer"
+                | "sliding_mode_observer_enabled"
+                | "deadtime_fraction"
+                | "terminal_rc_s"
+        ) && config.get(member).is_none()
         {
             continue;
         }
@@ -334,5 +374,3 @@ pub(crate) fn write_report(
     )?;
     Ok(())
 }
-
-

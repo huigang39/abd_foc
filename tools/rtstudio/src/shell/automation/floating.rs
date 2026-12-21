@@ -46,7 +46,7 @@ fn placement(at: Point<Points>, size: Size<Points>, area: Bounds<Points>) -> Poi
     )
 }
 
-pub(crate) fn detach(ctx: &StudioCtx, panel: &str, at: Option<Point<Points>>) {
+pub fn detach(ctx: &StudioCtx, panel: &str, at: Option<Point<Points>>) {
     let ctx = ctx.clone();
     let id = panel.to_owned();
     let _ = set_timeout(Duration::from_millis(1), move || {
@@ -82,7 +82,7 @@ fn open(ctx: &StudioCtx, id: &str, at: Option<Point<Points>>) -> Result<Value, S
         .into_iter()
         .flatten()
         .find(|v| v["id"] == id)
-        .ok_or("找不到此面板，请先查询面板列表")?;
+        .ok_or("找不到此面板, 请先查询面板列表")?;
     let name = item["title"].as_str().unwrap_or(id);
     let (width, height) = match id {
         "op::pdo" | "op::control" => (425., 760.),
@@ -134,6 +134,9 @@ fn open(ctx: &StudioCtx, id: &str, at: Option<Point<Points>>) -> Result<Value, S
             let id = body_id.clone();
             let workspace = ws.clone();
             let view_ctx = c.clone();
+            if let Some(ws_id) = workspace.as_str() {
+                view_ctx.bind_floating_scope_clear_key(ws_id, &id);
+            }
             dynamic(move || {
                 let doc = view_ctx.workbench.get();
                 let style = view_ctx
@@ -146,11 +149,10 @@ fn open(ctx: &StudioCtx, id: &str, at: Option<Point<Points>>) -> Result<Value, S
                     .into_iter()
                     .flatten()
                     .find(|w| w["id"] == workspace)
-                    .and_then(|w| w["panels"].as_array())
-                    .map(Vec::as_slice)
-                    .unwrap_or_default();
+                    .map(|w| crate::workbench::panels::dock_panels(&doc, w))
+                    .unwrap_or_else(|| crate::workbench::panels::shared_dock_panels(&doc).to_vec());
                 let Some(spec) =
-                    crate::workbench::panels::resolve(specs, &id).map(|s| s.into_owned())
+                    crate::workbench::panels::resolve(&specs, &id).map(|s| s.into_owned())
                 else {
                     return text("当前工作台没有此面板").into_element();
                 };

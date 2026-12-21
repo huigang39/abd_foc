@@ -36,8 +36,7 @@ static float interpolate_branch(const float *x, const float *y, uint32_t count, 
         return y[lower];
     const uint32_t outer = positive ? lower : lower - 1u;
     double inner_x = 0, inner_y = 0;
-    if ((positive && lower && x[lower - 1u] > 0) ||
-        (!positive && lower < count && x[lower] < 0)) {
+    if ((positive && lower && x[lower - 1u] > 0) || (!positive && lower < count && x[lower] < 0)) {
         const uint32_t inner = positive ? lower - 1u : lower;
         inner_x = x[inner];
         inner_y = y[inner];

@@ -1,8 +1,11 @@
-use rtstudio_ui::canvas_plot::{rgb_c, rgba_c};
 use nsh_core::{
     canvas::{CanvasTextAlign, CanvasTextBaseline, LineCap},
     element::Painter,
     geometry::px,
+};
+use rtstudio_ui::{
+    canvas_plot::{rgb_c, rgba_c},
+    theme::pal,
 };
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -65,7 +68,7 @@ pub(crate) fn paint_pendulum(w: f32, h: f32, angle: Option<f64>, dark: bool) -> 
             .stroke();
     }
     p = p
-        .font("500 11px 'Segoe UI', sans-serif")
+        .font(&pal::canvas_font_ui(500, 11.0))
         .text_baseline(CanvasTextBaseline::Middle)
         .text_align(CanvasTextAlign::Center)
         .fill_style(muted)

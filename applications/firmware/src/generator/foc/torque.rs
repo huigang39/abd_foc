@@ -15,12 +15,15 @@ pub fn inspect(project: &Value, issues: &mut Vec<Value>) -> Value {
     };
     let key = text(&sensors["torqueSensorModel"]);
     let model = actuator_model::status::torque_sensor_id(key)
-        .or_else(|| crate::config::catalog::external_device("torque", key)
-            .and_then(|d| d["wireId"].as_u64()).map(|id| id as u8))
+        .or_else(|| {
+            crate::config::catalog::external_device("torque", key)
+                .and_then(|d| d["wireId"].as_u64())
+                .map(|id| id as u8)
+        })
         .unwrap_or_else(|| {
-        add("torqueSensorModel", "力矩传感器型号缺少协议实现");
-        0
-    });
+            add("torqueSensorModel", "力矩传感器型号缺少协议实现");
+            0
+        });
     let resources = array(&project["instances"]["hw-peripherals"]["parameters"]["resources"]);
     let resource = resources
         .iter()
@@ -102,10 +105,7 @@ pub fn inspect(project: &Value, issues: &mut Vec<Value>) -> Value {
                     .any(|v| v == &pins["TX"] || v == &pins["RX"] || v == &pins["DE"])
             })
         {
-            add(
-                "torqueSensorResource",
-                "力矩传感器外设或引脚与其他外设冲突",
-            );
+            add("torqueSensorResource", "力矩传感器外设或引脚与其他外设冲突");
         }
     }
     let baud = resource["settings"]["bitrate"].as_u64().unwrap_or(0);
@@ -137,12 +137,11 @@ pub fn inspect(project: &Value, issues: &mut Vec<Value>) -> Value {
         add("timeoutMs", &e);
         0
     });
-    let checksum =
-        crate::fault_timing::resolve(project, "torque_checksum", "failureDurationMs", 0)
-            .unwrap_or_else(|e| {
-                add("failureDurationMs", &e);
-                0
-            });
+    let checksum = crate::fault_timing::resolve(project, "torque_checksum", "failureDurationMs", 0)
+        .unwrap_or_else(|e| {
+            add("failureDurationMs", &e);
+            0
+        });
     if sensors["torqueSensorUnit"] != "nm" {
         add(
             "torqueSensorUnit",
@@ -157,14 +156,13 @@ pub fn inspect(project: &Value, issues: &mut Vec<Value>) -> Value {
         );
     }
     let instance = if generic {
-        crate::generator::generic_board::instance(project, text(&resource["instance"])).unwrap_or_else(|| {
-            add("torqueSensorResource", "UART 缺少平台编号映射");
-            0
-        })
+        crate::generator::generic_board::instance(project, text(&resource["instance"]))
+            .unwrap_or_else(|| {
+                add("torqueSensorResource", "UART 缺少平台编号映射");
+                0
+            })
     } else {
         3
     };
-    json!({"enabled":true,"sensor":{"model":model,"startup_delay_us":2 * crate::torque_sensor::SAMPLE_PERIOD_US,"retry_us":100000,"fresh_us":fresh,"checksum_failure_us":checksum},"uart":{"instance":instance,"baud":baud,"tx_port":tx.0,"tx_pin":tx.1,"rx_port":rx.0,"rx_pin":rx.1,"rs485":true,"de_port":de.0,"de_pin":de.1}})
+    json!({"enabled":true,"sensor":{"model":model,"startup_delay_us":crate::torque_sensor::STARTUP_DELAY_US,"retry_us":crate::torque_sensor::RETRY_US,"fresh_us":fresh,"checksum_failure_us":checksum},"uart":{"instance":instance,"baud":baud,"tx_port":tx.0,"tx_pin":tx.1,"rx_port":rx.0,"rx_pin":rx.1,"rs485":true,"de_port":de.0,"de_pin":de.1}})
 }
-
-

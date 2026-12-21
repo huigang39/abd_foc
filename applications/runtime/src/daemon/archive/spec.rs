@@ -2,12 +2,14 @@ use super::*;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Column {
     pub id: String,
     pub label: String,
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(in crate::daemon) struct Descriptor {
     pub(super) name: String,
     pub(super) title: String,

@@ -1,8 +1,6 @@
 use super::*;
 
-pub fn instrument_panel(
-    render: impl Fn() -> (AnyElement, AnyElement) + 'static,
-) -> AnyElement {
+pub fn instrument_panel(render: impl Fn() -> (AnyElement, AnyElement) + 'static) -> AnyElement {
     const MIN_WIDTH: f32 = 620.;
     let narrow = signal(false);
     view()

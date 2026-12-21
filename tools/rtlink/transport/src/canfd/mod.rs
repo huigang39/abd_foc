@@ -68,6 +68,8 @@ pub struct CanFdProfileSpec {
     pub termination: bool,
     #[serde(default = "default_tx_cob")]
     pub tx_pdo_cob_base: u16,
+    #[serde(default = "default_aux_fault_cob")]
+    pub aux_fault_cob_base: u16,
     #[serde(default = "default_rx_cob")]
     pub rx_pdo_cob_base: u16,
     #[serde(default = "default_stream_cob")]
@@ -98,6 +100,9 @@ fn default_data_bps() -> u32 {
 fn default_tx_cob() -> u16 {
     0x180
 }
+fn default_aux_fault_cob() -> u16 {
+    0x1A0
+}
 fn default_rx_cob() -> u16 {
     0x200
 }
@@ -120,6 +125,7 @@ impl Default for CanFdProfileSpec {
             data_bitrate: 4_000_000,
             termination: false,
             tx_pdo_cob_base: 0x180,
+            aux_fault_cob_base: 0x1A0,
             rx_pdo_cob_base: 0x200,
             stream_cfg_cob_base: 0x2A0,
             sdo_req_cob_base: 0x600,
@@ -154,9 +160,7 @@ impl CanFdPdoLayout {
     pub fn decode_timestamp_us(&self, payload: &[u8]) -> Option<u32> {
         let off = self.timestamp_offset?;
         if off + 4 <= payload.len() {
-            Some(u32::from_le_bytes(
-                payload[off..off + 4].try_into().ok()?,
-            ))
+            Some(u32::from_le_bytes(payload[off..off + 4].try_into().ok()?))
         } else {
             None
         }
@@ -337,7 +341,7 @@ pub fn capability() -> crate::AdapterCapability {
             available: false,
             reason: crate::tr(
                 "zlgcan.dll x64 SDK not found; set ZLGCAN_LIBRARY",
-                "未检测到 zlgcan.dll (x64 SDK)，请设置环境变量 ZLGCAN_LIBRARY",
+                "未检测到 zlgcan.dll (x64 SDK), 请设置环境变量 ZLGCAN_LIBRARY",
             ),
         }
     }
@@ -425,8 +429,7 @@ mod win_zlg {
     unsafe impl Send for ZlgApi {}
     unsafe impl Sync for ZlgApi {}
 
-    static LOADED_ZLG_API: std::sync::OnceLock<Result<ZlgApi, String>> =
-        std::sync::OnceLock::new();
+    static LOADED_ZLG_API: std::sync::OnceLock<Result<ZlgApi, String>> = std::sync::OnceLock::new();
 
     fn to_wide_null(p: &Path) -> Vec<u16> {
         use std::os::windows::ffi::OsStrExt;
@@ -535,76 +538,66 @@ mod win_zlg {
             (59u32, "USBCANFD-800U", 8u32),
         ] {
             for dev_idx in 0..2u32 {
-                with_sdk_cwd(api.lib_dir, || {
-                    unsafe {
-                        let dev = (api.open_device)(dev_type, dev_idx, 0);
-                        if !dev.is_null() {
-                            let mut info = [0u8; 160];
-                            let mut serial = String::new();
-                            let mut hw_type = String::new();
-                            let mut can_num = default_channels;
-                            if (api.get_device_inf)(dev, info.as_mut_ptr()) == 1 {
-                                if info[10] >= 1 && info[10] <= 8 {
-                                    can_num = u32::from(info[10]);
-                                }
-                                let raw_sn = &info[11..31];
-                                let sn_end = raw_sn
-                                    .iter()
-                                    .position(|&b| b == 0)
-                                    .unwrap_or(raw_sn.len());
-                                serial =
-                                    String::from_utf8_lossy(&raw_sn[..sn_end]).trim().to_owned();
-                                let raw_hw = &info[31..71];
-                                let hw_end = raw_hw
-                                    .iter()
-                                    .position(|&b| b == 0)
-                                    .unwrap_or(raw_hw.len());
-                                hw_type =
-                                    String::from_utf8_lossy(&raw_hw[..hw_end]).trim().to_owned();
+                with_sdk_cwd(api.lib_dir, || unsafe {
+                    let dev = (api.open_device)(dev_type, dev_idx, 0);
+                    if !dev.is_null() {
+                        let mut info = [0u8; 160];
+                        let mut serial = String::new();
+                        let mut hw_type = String::new();
+                        let mut can_num = default_channels;
+                        if (api.get_device_inf)(dev, info.as_mut_ptr()) == 1 {
+                            if info[10] >= 1 && info[10] <= 8 {
+                                can_num = u32::from(info[10]);
                             }
-                            let _ = (api.close_device)(dev);
+                            let raw_sn = &info[11..31];
+                            let sn_end =
+                                raw_sn.iter().position(|&b| b == 0).unwrap_or(raw_sn.len());
+                            serial = String::from_utf8_lossy(&raw_sn[..sn_end]).trim().to_owned();
+                            let raw_hw = &info[31..71];
+                            let hw_end =
+                                raw_hw.iter().position(|&b| b == 0).unwrap_or(raw_hw.len());
+                            hw_type = String::from_utf8_lossy(&raw_hw[..hw_end]).trim().to_owned();
+                        }
+                        let _ = (api.close_device)(dev);
 
-                            let hw_upper = hw_type.to_ascii_uppercase();
-                            let matched_type = if hw_upper.contains("100U") {
-                                Some((42u32, "USBCANFD-100U"))
-                            } else if hw_upper.contains("200U") {
-                                Some((41u32, "USBCANFD-200U"))
-                            } else if hw_upper.contains("MINI") {
-                                Some((43u32, "USBCANFD-MINI"))
-                            } else if hw_upper.contains("400U") {
-                                Some((76u32, "USBCANFD-400U"))
-                            } else if hw_upper.contains("800U") {
-                                Some((59u32, "USBCANFD-800U"))
-                            } else {
-                                None
-                            };
-                            if let Some((true_dt, _)) = matched_type
-                                && true_dt != dev_type
-                            {
-                                return;
-                            }
-                            let dedup_key = if !serial.is_empty() {
-                                serial.clone()
-                            } else {
-                                format!("{dev_type}:{dev_idx}")
-                            };
-                            if !seen_serials.insert(dedup_key) {
-                                return;
-                            }
-                            let disp_model = matched_type
-                                .map(|(_, m)| m)
-                                .unwrap_or(model_name);
-                            for ch in 0..can_num {
-                                found.push(CanFdAdapterInfo {
-                                    id: format!("zlg:{dev_type}:{dev_idx}:{ch}"),
-                                    device_type: dev_type,
-                                    device_index: dev_idx,
-                                    channel_index: ch,
-                                    model: disp_model.to_owned(),
-                                    serial: serial.clone(),
-                                    label: format!("{disp_model} · CAN{ch}"),
-                                });
-                            }
+                        let hw_upper = hw_type.to_ascii_uppercase();
+                        let matched_type = if hw_upper.contains("100U") {
+                            Some((42u32, "USBCANFD-100U"))
+                        } else if hw_upper.contains("200U") {
+                            Some((41u32, "USBCANFD-200U"))
+                        } else if hw_upper.contains("MINI") {
+                            Some((43u32, "USBCANFD-MINI"))
+                        } else if hw_upper.contains("400U") {
+                            Some((76u32, "USBCANFD-400U"))
+                        } else if hw_upper.contains("800U") {
+                            Some((59u32, "USBCANFD-800U"))
+                        } else {
+                            None
+                        };
+                        if let Some((true_dt, _)) = matched_type
+                            && true_dt != dev_type
+                        {
+                            return;
+                        }
+                        let dedup_key = if !serial.is_empty() {
+                            serial.clone()
+                        } else {
+                            format!("{dev_type}:{dev_idx}")
+                        };
+                        if !seen_serials.insert(dedup_key) {
+                            return;
+                        }
+                        let disp_model = matched_type.map(|(_, m)| m).unwrap_or(model_name);
+                        for ch in 0..can_num {
+                            found.push(CanFdAdapterInfo {
+                                id: format!("zlg:{dev_type}:{dev_idx}:{ch}"),
+                                device_type: dev_type,
+                                device_index: dev_idx,
+                                channel_index: ch,
+                                model: disp_model.to_owned(),
+                                serial: serial.clone(),
+                                label: format!("{disp_model} · CAN{ch}"),
+                            });
                         }
                     }
                 });
@@ -642,107 +635,102 @@ mod win_zlg {
                 _ => "USBCANFD-100U",
             };
 
-            with_sdk_cwd(api.lib_dir, || {
-                unsafe {
-                    let dev = (api.open_device)(dev_type, dev_idx, 0);
-                    if dev.is_null() {
+            with_sdk_cwd(api.lib_dir, || unsafe {
+                let dev = (api.open_device)(dev_type, dev_idx, 0);
+                if dev.is_null() {
+                    return Err(format!(
+                        "无法打开 {model_name} (通道 CAN{ch_idx}), 请检查 USB 连接并关闭占用设备的其他软件 (如 ZCANPRO)"
+                    ));
+                }
+
+                let prop = (api.get_property)(dev);
+                if prop.is_null() {
+                    let _ = (api.close_device)(dev);
+                    return Err("ZLG SDK 未能获取 GetIProperty 属性接口".into());
+                }
+
+                let set_prop = |key: &str, val: &str| -> Result<(), String> {
+                    let Some(setter) = (*prop).set_value else {
+                        return Err("ZLG IProperty.SetValue 为空".into());
+                    };
+                    let ck = CString::new(key).map_err(|e| e.to_string())?;
+                    let cv = CString::new(val).map_err(|e| e.to_string())?;
+                    if setter(ck.as_ptr(), cv.as_ptr()) == 1 {
+                        Ok(())
+                    } else {
+                        Err(format!("设置 CAN-FD 属性失败: {key}={val}"))
+                    }
+                };
+
+                let cfg_res = (|| -> Result<*mut c_void, String> {
+                    set_prop(&format!("{ch_idx}/protocol"), "1")?;
+                    set_prop(&format!("{ch_idx}/canfd_standard"), "0")?;
+                    set_prop(
+                        &format!("{ch_idx}/canfd_abit_baud_rate"),
+                        &nominal_bps.to_string(),
+                    )?;
+                    set_prop(
+                        &format!("{ch_idx}/canfd_dbit_baud_rate"),
+                        &data_bps.to_string(),
+                    )?;
+
+                    let mut init_cfg = [0u8; INIT_CFG_SIZE];
+                    init_cfg[0..4].copy_from_slice(&1u32.to_le_bytes());
+                    init_cfg[8..12].copy_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+                    let ch = (api.init_can)(dev, ch_idx, init_cfg.as_ptr());
+                    if ch.is_null() {
                         return Err(format!(
-                            "无法打开 {model_name}（通道 CAN{ch_idx}），请检查 USB 连接并关闭占用设备的其他软件（如 ZCANPRO）"
+                            "初始化 CAN{ch_idx} 失败 (波特率 {} / {} bps)",
+                            nominal_bps, data_bps
                         ));
                     }
+                    let _ = set_prop(
+                        &format!("{ch_idx}/initenal_resistance"),
+                        if termination { "1" } else { "0" },
+                    );
+                    if (api.start_can)(ch) != 1 {
+                        let _ = (api.reset_can)(ch);
+                        return Err(format!("启动 CAN{ch_idx} 失败"));
+                    }
+                    let _ = (api.clear_buffer)(ch);
+                    Ok(ch)
+                })();
 
-                    let prop = (api.get_property)(dev);
-                    if prop.is_null() {
+                let _ = (api.release_property)(prop);
+
+                let channel = match cfg_res {
+                    Ok(ch) => ch,
+                    Err(e) => {
                         let _ = (api.close_device)(dev);
-                        return Err("ZLG SDK 未能获取 GetIProperty 属性接口".into());
+                        return Err(e);
                     }
+                };
 
-                    let set_prop = |key: &str, val: &str| -> Result<(), String> {
-                        let Some(setter) = (*prop).set_value else {
-                            return Err("ZLG IProperty.SetValue 为空".into());
-                        };
-                        let ck = CString::new(key).map_err(|e| e.to_string())?;
-                        let cv = CString::new(val).map_err(|e| e.to_string())?;
-                        if setter(ck.as_ptr(), cv.as_ptr()) == 1 {
-                            Ok(())
-                        } else {
-                            Err(format!("设置 CAN-FD 属性失败: {key}={val}"))
-                        }
-                    };
-
-                    let cfg_res = (|| -> Result<*mut c_void, String> {
-                        set_prop(&format!("{ch_idx}/protocol"), "1")?;
-                        set_prop(&format!("{ch_idx}/canfd_standard"), "0")?;
-                        set_prop(
-                            &format!("{ch_idx}/canfd_abit_baud_rate"),
-                            &nominal_bps.to_string(),
-                        )?;
-                        set_prop(
-                            &format!("{ch_idx}/canfd_dbit_baud_rate"),
-                            &data_bps.to_string(),
-                        )?;
-
-                        let mut init_cfg = [0u8; INIT_CFG_SIZE];
-                        init_cfg[0..4].copy_from_slice(&1u32.to_le_bytes());
-                        init_cfg[8..12].copy_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
-                        let ch = (api.init_can)(dev, ch_idx, init_cfg.as_ptr());
-                        if ch.is_null() {
-                            return Err(format!(
-                                "初始化 CAN{ch_idx} 失败 (波特率 {} / {} bps)",
-                                nominal_bps, data_bps
-                            ));
-                        }
-                        let _ = set_prop(
-                            &format!("{ch_idx}/initenal_resistance"),
-                            if termination { "1" } else { "0" },
-                        );
-                        if (api.start_can)(ch) != 1 {
-                            let _ = (api.reset_can)(ch);
-                            return Err(format!("启动 CAN{ch_idx} 失败"));
-                        }
-                        let _ = (api.clear_buffer)(ch);
-                        Ok(ch)
-                    })();
-
-                    let _ = (api.release_property)(prop);
-
-                    let channel = match cfg_res {
-                        Ok(ch) => ch,
-                        Err(e) => {
-                            let _ = (api.close_device)(dev);
-                            return Err(e);
-                        }
-                    };
-
-                    let mut info_buf = [0u8; 160];
-                    let mut serial = String::new();
-                    if (api.get_device_inf)(dev, info_buf.as_mut_ptr()) == 1 {
-                        let raw_sn = &info_buf[11..31];
-                        let end = raw_sn
-                            .iter()
-                            .position(|&b| b == 0)
-                            .unwrap_or(raw_sn.len());
-                        serial = String::from_utf8_lossy(&raw_sn[..end]).trim().to_owned();
-                    }
-
-                    Ok(Self {
-                        api,
-                        device: dev,
-                        channel,
-                        info: CanFdAdapterInfo {
-                            id: format!("zlg:{dev_type}:{dev_idx}:{ch_idx}"),
-                            device_type: dev_type,
-                            device_index: dev_idx,
-                            channel_index: ch_idx,
-                            model: model_name.to_owned(),
-                            serial,
-                            label: format!("{model_name} · CAN{ch_idx}"),
-                        },
-                        nominal_bps,
-                        data_bps,
-                        rx_buf: vec![0u8; RX_FD_DATA_SIZE * 64],
-                    })
+                let mut info_buf = [0u8; 160];
+                let mut serial = String::new();
+                if (api.get_device_inf)(dev, info_buf.as_mut_ptr()) == 1 {
+                    let raw_sn = &info_buf[11..31];
+                    let end = raw_sn.iter().position(|&b| b == 0).unwrap_or(raw_sn.len());
+                    serial = String::from_utf8_lossy(&raw_sn[..end]).trim().to_owned();
                 }
+
+                Ok(Self {
+                    api,
+                    device: dev,
+                    channel,
+                    info: CanFdAdapterInfo {
+                        id: format!("zlg:{dev_type}:{dev_idx}:{ch_idx}"),
+                        device_type: dev_type,
+                        device_index: dev_idx,
+                        channel_index: ch_idx,
+                        model: model_name.to_owned(),
+                        serial,
+                        label: format!("{model_name} · CAN{ch_idx}"),
+                    },
+                    nominal_bps,
+                    data_bps,
+                    rx_buf: vec![0u8; RX_FD_DATA_SIZE * 64],
+                })
             })
         }
 
@@ -754,7 +742,13 @@ mod win_zlg {
             }
         }
 
-        pub fn send_fd(&self, id: u32, extended: bool, brs: bool, payload: &[u8]) -> Result<(), String> {
+        pub fn send_fd(
+            &self,
+            id: u32,
+            extended: bool,
+            brs: bool,
+            payload: &[u8],
+        ) -> Result<(), String> {
             if self.channel.is_null() {
                 return Err("CAN-FD 通道已关闭".into());
             }
@@ -773,7 +767,7 @@ mod win_zlg {
             if sent == 1 {
                 Ok(())
             } else {
-                Err("CAN-FD 帧发送失败，请检查总线终端电阻与目标节点连接".into())
+                Err("CAN-FD 帧发送失败, 请检查总线终端电阻与目标节点连接".into())
             }
         }
 
@@ -785,23 +779,20 @@ mod win_zlg {
                 (self.api.receive_fd)(self.channel, self.rx_buf.as_mut_ptr(), 64, timeout_ms)
             };
             if count == 0xFFFF_FFFF || count > 64 {
-                return Err("CAN-FD 接收异常，适配器可能已断开".into());
+                return Err("CAN-FD 接收异常, 适配器可能已断开".into());
             }
             let mut out = Vec::with_capacity(count as usize);
             for i in 0..(count as usize) {
                 let off = i * RX_FD_DATA_SIZE;
-                let raw_id = u32::from_le_bytes(
-                    self.rx_buf[off..off + 4].try_into().unwrap_or([0; 4]),
-                );
+                let raw_id =
+                    u32::from_le_bytes(self.rx_buf[off..off + 4].try_into().unwrap_or([0; 4]));
                 let len = self.rx_buf[off + 4] as usize;
                 let flags = self.rx_buf[off + 5];
                 if (raw_id & CAN_INVALID_FLAGS) != 0 || (flags & TX_ECHO_FLAG) != 0 || len > 64 {
                     continue;
                 }
                 let ts = u64::from_le_bytes(
-                    self.rx_buf[off + 72..off + 80]
-                        .try_into()
-                        .unwrap_or([0; 8]),
+                    self.rx_buf[off + 72..off + 80].try_into().unwrap_or([0; 8]),
                 );
                 out.push(CanFdFrame {
                     id: raw_id & 0x1FFF_FFFF,
@@ -828,7 +819,12 @@ mod win_zlg {
             req[0] = u8::from(enable);
             req[2..4].copy_from_slice(&period_us.to_le_bytes());
             let brs = self.data_bps > self.nominal_bps;
-            self.send_fd(u32::from(stream_cob_base + u16::from(node_id)), false, brs, &req)
+            self.send_fd(
+                u32::from(stream_cob_base + u16::from(node_id)),
+                false,
+                brs,
+                &req,
+            )
         }
 
         pub fn scan_online_nodes(
@@ -857,14 +853,10 @@ mod win_zlg {
                         && f.data[0] == 0x81
                     {
                         let nid = f.data[1];
-                        let proto_ver =
-                            u16::from_le_bytes([f.data[2], f.data[3]]);
-                        let boot = u32::from_le_bytes([
-                            f.data[4], f.data[5], f.data[6], f.data[7],
-                        ]);
-                        let faults = u32::from_le_bytes([
-                            f.data[8], f.data[9], f.data[10], f.data[11],
-                        ]);
+                        let proto_ver = u16::from_le_bytes([f.data[2], f.data[3]]);
+                        let boot = u32::from_le_bytes([f.data[4], f.data[5], f.data[6], f.data[7]]);
+                        let faults =
+                            u32::from_le_bytes([f.data[8], f.data[9], f.data[10], f.data[11]]);
                         let sw = u16::from_le_bytes([f.data[12], f.data[13]]);
                         let mode = f.data[14] as i8;
                         let hex: String = f.data[16..f.data.len().min(24)]
@@ -888,9 +880,8 @@ mod win_zlg {
                         by_id.entry(nid).or_insert_with(|| {
                             let sw = u16::from_le_bytes([f.data[0], f.data[1]]);
                             let mode = f.data[2] as i8;
-                            let faults = u32::from_le_bytes([
-                                f.data[4], f.data[5], f.data[6], f.data[7],
-                            ]);
+                            let faults =
+                                u32::from_le_bytes([f.data[4], f.data[5], f.data[6], f.data[7]]);
                             CanFdScannedNode {
                                 node_id: nid,
                                 protocol_version: 1,
@@ -925,11 +916,7 @@ mod win_zlg {
             )
         }
 
-        pub fn send_software_reboot(
-            &self,
-            node_id: u8,
-            sdo_req_base: u16,
-        ) -> Result<(), String> {
+        pub fn send_software_reboot(&self, node_id: u8, sdo_req_base: u16) -> Result<(), String> {
             let mut req = [0u8; 8];
             req[0] = 0x7F;
             req[4..8].copy_from_slice(&0x5253_5431u32.to_le_bytes());
@@ -1023,11 +1010,7 @@ impl ZlgCanFdChannel {
         Err("CAN-FD 驱动当前仅支持 Windows x64".into())
     }
 
-    pub fn send_software_reboot(
-        &self,
-        _node_id: u8,
-        _sdo_req_base: u16,
-    ) -> Result<(), String> {
+    pub fn send_software_reboot(&self, _node_id: u8, _sdo_req_base: u16) -> Result<(), String> {
         Err("CAN-FD 驱动当前仅支持 Windows x64".into())
     }
 }

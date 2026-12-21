@@ -9,8 +9,8 @@ pub mod session;
 pub use jlink::{DebugInterface, LiveAttach, flash};
 pub use memory::{MemoryVariable, ScalarType, VariableReading};
 pub use profile::{DeviceProfile, ObjectEntry, PdoProfile, ProfileConnection};
-pub use session::{diagnostics, share as session_share};
 pub use rt_shared::{terminal, tr_format};
+pub use session::{diagnostics, share as session_share};
 pub use terminal::{Lang, is_zh, lang, parse_lang, set_lang, tr};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

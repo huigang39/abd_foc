@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Section {
     Overview,
     Target,
@@ -9,7 +10,7 @@ pub enum Section {
     Power,
     Feedback,
     Control,
-    #[serde(rename = "Safety")]
+    #[serde(rename = "safety")]
     Fault,
     Communication,
     Build,
@@ -73,11 +74,12 @@ impl Section {
 
 macro_rules! choice {
     ($name:ident { $($variant:ident => $label:expr),+ $(,)? }) => {
-        #[derive(Clone,Copy,Debug,PartialEq,Eq,Serialize,Deserialize)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
         pub enum $name { $($variant),+ }
         impl $name {
             pub const ALL: &'static [Self] = &[$(Self::$variant),+];
-            pub fn label(self)-> &'static str { match self { $(Self::$variant=>$label),+ } }
+            pub fn label(self) -> &'static str { match self { $(Self::$variant => $label),+ } }
         }
     };
 }
@@ -93,6 +95,7 @@ choice!(Toolchain { ArmGcc=>"Arm GNU Toolchain", ArmClang=>"Arm Compiler 6" });
 choice!(Optimization { Debug=>crate::tr!("model.debug_optimization"), Release=>crate::tr!("model.release_optimization") });
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Project {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub configuration: Option<crate::configuration::Configuration>,
@@ -114,6 +117,7 @@ pub struct Project {
     pub build: BuildSettings,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Target {
     pub preset: BoardPreset,
     pub mcu: String,
@@ -125,6 +129,7 @@ pub struct Target {
     pub cm4_address: String,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Motor {
     pub name: String,
     pub pole_pairs: u32,
@@ -137,6 +142,7 @@ pub struct Motor {
     pub gear_ratio: f64,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Power {
     pub nominal_bus_v: f64,
     pub min_bus_v: f64,
@@ -155,6 +161,7 @@ pub struct Power {
     pub gate_active_low: bool,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Feedback {
     pub protocol: EncoderProtocol,
     pub domain: AngleDomain,
@@ -172,6 +179,7 @@ pub struct Feedback {
     pub frame_bytes: u32,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Control {
     pub mode: ControlMode,
     pub current_divider: u32,
@@ -187,6 +195,7 @@ pub struct Control {
     pub duty_max: f64,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProtectionSettings {
     pub overcurrent_a: f64,
     pub overspeed_rpm: f64,
@@ -199,6 +208,7 @@ pub struct ProtectionSettings {
     pub hardware_trip: bool,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Communication {
     pub interface: CommandInterface,
     pub ethercat_cycle_us: u32,
@@ -207,6 +217,7 @@ pub struct Communication {
     pub trace_channels: u32,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BuildSettings {
     pub toolchain: Toolchain,
     pub compiler_path: String,
@@ -367,6 +378,7 @@ impl Project {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AdcInput {
     pub instance: String,
     pub channel: String,
@@ -374,6 +386,7 @@ pub struct AdcInput {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TemperatureInput {
     pub location: String,
     pub sensor: String,
@@ -382,6 +395,7 @@ pub struct TemperatureInput {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Peripherals {
     pub current_count: u32,
     pub current_adc: [AdcInput; 3],

@@ -12,10 +12,13 @@ typedef struct {
     uint32_t adc_channels[6], adc_ports[6], adc_pins[6];
     uint32_t temperature_models[2];
     float temperature_sample_cycles[2], temperature_divider_ohm[2];
+    float terminal_voltage_scale, terminal_sample_cycles;
+    uint32_t terminal_adc_channels[3], terminal_adc_ports[3], terminal_adc_pins[3];
 } BoardConfig;
 
 typedef struct {
-    float phase_adc[3], bus_v;
+    float phase_adc[3], bus_v, terminal_v[3];
+    bool terminal_v_valid;
     float inverter_temperature_c, motor_temperature_c;
     bool inverter_temperature_valid, motor_temperature_valid;
     uint32_t now_us, sequence, source_faults;

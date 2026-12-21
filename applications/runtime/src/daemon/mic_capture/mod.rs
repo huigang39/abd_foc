@@ -1,11 +1,12 @@
 use actuator_motion::midi::{
-    SOUND_PCM_SAMPLE_RATE_HZ, SPECTRUM_BANDS, SPECTRUM_FFT_SIZE, compute_ulaw_spectrum,
+    SOUND_PCM_SAMPLE_RATE_HZ, SPECTRUM_BANDS, SPECTRUM_FFT_SIZE, SoundEffect, ToneSettings,
+    compute_ulaw_spectrum,
 };
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicBool, AtomicU32, Ordering},
+    atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering},
 };
 
 #[cfg(target_os = "windows")]
@@ -44,7 +45,7 @@ mod platform {
     }
 }
 
-const MAX_QUEUE_BYTES: usize = 3200; // 200 ms @ 16 kHz
+const MAX_QUEUE_BYTES: usize = 3200;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AudioSourceKind {
@@ -142,10 +143,15 @@ pub struct MicShared {
     gain_bits: AtomicU32,
     noise_gate: AtomicBool,
     music_mode: AtomicBool,
+    bass_bits: AtomicU32,
+    mid_bits: AtomicU32,
+    treble_bits: AtomicU32,
+    effect_code: AtomicU8,
 }
 
 impl MicShared {
-    fn new(gain: f32, noise_gate: bool, music_mode: bool) -> Self {
+    fn new(gain: f32, noise_gate: bool, music_mode: bool, tone: ToneSettings) -> Self {
+        let tone = tone.clamped();
         Self {
             queue: Mutex::new(VecDeque::with_capacity(MAX_QUEUE_BYTES)),
             recent: Mutex::new(VecDeque::with_capacity(SPECTRUM_FFT_SIZE)),
@@ -155,6 +161,10 @@ impl MicShared {
             gain_bits: AtomicU32::new(gain.clamp(0.25, 8.0).to_bits()),
             noise_gate: AtomicBool::new(noise_gate),
             music_mode: AtomicBool::new(music_mode),
+            bass_bits: AtomicU32::new((tone.bass_db as f32).to_bits()),
+            mid_bits: AtomicU32::new((tone.mid_db as f32).to_bits()),
+            treble_bits: AtomicU32::new((tone.treble_db as f32).to_bits()),
+            effect_code: AtomicU8::new(tone.effect.code()),
         }
     }
 
@@ -184,6 +194,28 @@ impl MicShared {
         }
         if let Some(ng) = noise_gate {
             self.noise_gate.store(ng, Ordering::Relaxed);
+        }
+    }
+
+    pub fn set_tone(&self, tone: ToneSettings) {
+        let tone = tone.clamped();
+        self.bass_bits
+            .store((tone.bass_db as f32).to_bits(), Ordering::Relaxed);
+        self.mid_bits
+            .store((tone.mid_db as f32).to_bits(), Ordering::Relaxed);
+        self.treble_bits
+            .store((tone.treble_db as f32).to_bits(), Ordering::Relaxed);
+        self.effect_code
+            .store(tone.effect.code(), Ordering::Relaxed);
+    }
+
+    #[allow(dead_code)]
+    pub(super) fn tone(&self) -> ToneSettings {
+        ToneSettings {
+            bass_db: f64::from(f32::from_bits(self.bass_bits.load(Ordering::Relaxed))),
+            mid_db: f64::from(f32::from_bits(self.mid_bits.load(Ordering::Relaxed))),
+            treble_db: f64::from(f32::from_bits(self.treble_bits.load(Ordering::Relaxed))),
+            effect: SoundEffect::from_code(self.effect_code.load(Ordering::Relaxed)),
         }
     }
 
@@ -277,8 +309,14 @@ impl MicCapture {
         device_id: &str,
         gain: f32,
         noise_gate: bool,
+        tone: ToneSettings,
     ) -> Result<Self, String> {
-        let shared = Arc::new(MicShared::new(gain, noise_gate, source.is_music_mode()));
+        let shared = Arc::new(MicShared::new(
+            gain,
+            noise_gate,
+            source.is_music_mode(),
+            tone,
+        ));
         let (_platform, active_label) =
             platform::PlatformCapture::start(source, device_id, Arc::clone(&shared))?;
         Ok(Self {
@@ -295,7 +333,10 @@ mod tests {
 
     #[test]
     fn source_kind_parses_and_classifies_music_mode() {
-        assert_eq!(AudioSourceKind::parse("loopback"), AudioSourceKind::Loopback);
+        assert_eq!(
+            AudioSourceKind::parse("loopback"),
+            AudioSourceKind::Loopback
+        );
         assert_eq!(
             AudioSourceKind::parse("virtual_speaker"),
             AudioSourceKind::VirtualSpeaker
@@ -308,7 +349,9 @@ mod tests {
 
     #[test]
     fn detects_common_virtual_cable_names() {
-        assert!(is_virtual_cable_name("CABLE Output (VB-Audio Virtual Cable)"));
+        assert!(is_virtual_cable_name(
+            "CABLE Output (VB-Audio Virtual Cable)"
+        ));
         assert!(is_virtual_cable_name("BlackHole 2ch"));
         assert!(is_virtual_cable_name("ABD-FOC Motor Speaker"));
         assert!(!is_virtual_cable_name("Realtek High Definition Audio"));

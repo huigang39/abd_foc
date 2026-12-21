@@ -13,11 +13,15 @@ fn bundled_nokia_midi_parses_and_emits_valid_mailbox_frames() {
     assert_eq!(env[1], SOUND_SETTINGS_MAGIC);
     assert!(env[4] <= 5.0);
 
-    let chord = rt.step_mailbox_sound(0.02, 5.0).expect("atomic chord frame");
+    let chord = rt
+        .step_mailbox_sound(0.02, 5.0)
+        .expect("atomic chord frame");
     let (_, lease_us, voices) = unpack_chord_frame(chord).expect("valid chord frame");
     assert!(lease_us >= 24_000 && lease_us <= SOUND_LEASE_US);
     assert!(
-        voices.iter().any(|v| v.amp6 > 0 && (12..=118).contains(&v.pitch)),
+        voices
+            .iter()
+            .any(|v| v.amp6 > 0 && (12..=118).contains(&v.pitch)),
         "at least one voice must be active in chord frame"
     );
 }
@@ -25,10 +29,30 @@ fn bundled_nokia_midi_parses_and_emits_valid_mailbox_frames() {
 #[test]
 fn chord_frame_pack_unpack_is_bit_exact_for_all_four_voices() {
     let voices = [
-        PackedChordVoice { pitch: 36, amp6: 45, gen3: 1, role: VOICE_ROLE_BASS },
-        PackedChordVoice { pitch: 60, amp6: 31, gen3: 5, role: VOICE_ROLE_HARMONY },
-        PackedChordVoice { pitch: 64, amp6: 33, gen3: 7, role: VOICE_ROLE_HARMONY },
-        PackedChordVoice { pitch: 79, amp6: 63, gen3: 3, role: VOICE_ROLE_MELODY },
+        PackedChordVoice {
+            pitch: 36,
+            amp6: 45,
+            gen3: 1,
+            role: VOICE_ROLE_BASS,
+        },
+        PackedChordVoice {
+            pitch: 60,
+            amp6: 31,
+            gen3: 5,
+            role: VOICE_ROLE_HARMONY,
+        },
+        PackedChordVoice {
+            pitch: 64,
+            amp6: 33,
+            gen3: 7,
+            role: VOICE_ROLE_HARMONY,
+        },
+        PackedChordVoice {
+            pitch: 79,
+            amp6: 63,
+            gen3: 3,
+            role: VOICE_ROLE_MELODY,
+        },
     ];
     let frame = pack_chord_frame(42, 3, 86_000, voices);
     for &v in &frame {
@@ -53,12 +77,48 @@ fn polyphonic_chord_arrives_atomically_and_pins_slots_across_melody_changes_and_
             min_pitch: 48,
             max_pitch: 76,
             notes: vec![
-                MidiNote { id: 1, pitch: 48, velocity: 90, start_s: 0.00, duration_s: 0.24 },
-                MidiNote { id: 2, pitch: 60, velocity: 90, start_s: 0.00, duration_s: 0.24 },
-                MidiNote { id: 3, pitch: 64, velocity: 90, start_s: 0.00, duration_s: 0.24 },
-                MidiNote { id: 4, pitch: 72, velocity: 100, start_s: 0.00, duration_s: 0.12 },
-                MidiNote { id: 5, pitch: 76, velocity: 100, start_s: 0.14, duration_s: 0.06 },
-                MidiNote { id: 6, pitch: 67, velocity: 96, start_s: 0.30, duration_s: 0.08 },
+                MidiNote {
+                    id: 1,
+                    pitch: 48,
+                    velocity: 90,
+                    start_s: 0.00,
+                    duration_s: 0.24,
+                },
+                MidiNote {
+                    id: 2,
+                    pitch: 60,
+                    velocity: 90,
+                    start_s: 0.00,
+                    duration_s: 0.24,
+                },
+                MidiNote {
+                    id: 3,
+                    pitch: 64,
+                    velocity: 90,
+                    start_s: 0.00,
+                    duration_s: 0.24,
+                },
+                MidiNote {
+                    id: 4,
+                    pitch: 72,
+                    velocity: 100,
+                    start_s: 0.00,
+                    duration_s: 0.12,
+                },
+                MidiNote {
+                    id: 5,
+                    pitch: 76,
+                    velocity: 100,
+                    start_s: 0.14,
+                    duration_s: 0.06,
+                },
+                MidiNote {
+                    id: 6,
+                    pitch: 67,
+                    velocity: 96,
+                    start_s: 0.30,
+                    duration_s: 0.08,
+                },
             ],
         }],
         drums: Vec::new(),
@@ -67,14 +127,18 @@ fn polyphonic_chord_arrives_atomically_and_pins_slots_across_melody_changes_and_
     rt.auto_tune_track();
     assert!(!rt.torque_axis, "default injects on d-axis");
     assert_eq!(rt.polyphony, 4);
-    assert!(rt.harmonics, "low-register bass track should enable harmonics");
+    assert!(
+        rt.harmonics,
+        "low-register bass track should enable harmonics"
+    );
     rt.playing = true;
 
     let env = rt.step_mailbox_sound(0.004, 5.0).expect("settings frame");
     assert_eq!(env[1], SOUND_SETTINGS_MAGIC);
 
-    // The very first chord frame must contain all 4 simultaneous notes with zero stagger!
-    let first_chord = rt.step_mailbox_sound(0.004, 5.0).expect("first chord frame");
+    let first_chord = rt
+        .step_mailbox_sound(0.004, 5.0)
+        .expect("first chord frame");
     let (_, _, first_voices) = unpack_chord_frame(first_chord).expect("atomic chord");
     let mut first_pitches: Vec<u8> = first_voices
         .iter()
@@ -124,10 +188,22 @@ fn polyphonic_chord_arrives_atomically_and_pins_slots_across_melody_changes_and_
         }
     }
 
-    assert!(assigned_slot.keys().any(|&(p, _)| p == 76), "melody note 76 emitted");
-    assert!(assigned_slot.keys().any(|&(p, _)| p == 67), "post-rest note 67 emitted");
-    assert!(saw_rest_release, "rest must emit an atomic all-zero release chord frame");
-    assert!(!mono_reset_during_rest, "rests must not emit monophonic stop frames that reset ADSR");
+    assert!(
+        assigned_slot.keys().any(|&(p, _)| p == 76),
+        "melody note 76 emitted"
+    );
+    assert!(
+        assigned_slot.keys().any(|&(p, _)| p == 67),
+        "post-rest note 67 emitted"
+    );
+    assert!(
+        saw_rest_release,
+        "rest must emit an atomic all-zero release chord frame"
+    );
+    assert!(
+        !mono_reset_during_rest,
+        "rests must not emit monophonic stop frames that reset ADSR"
+    );
 }
 
 #[test]
@@ -141,12 +217,48 @@ fn outer_voice_priority_preserves_bass_and_melody_and_dedups_octaves() {
             min_pitch: 36,
             max_pitch: 83,
             notes: vec![
-                MidiNote { id: 1, pitch: 36, velocity: 95, start_s: 0.0, duration_s: 0.4 }, // C2 bass
-                MidiNote { id: 2, pitch: 48, velocity: 95, start_s: 0.0, duration_s: 0.4 }, // C3 dup octave
-                MidiNote { id: 3, pitch: 60, velocity: 95, start_s: 0.0, duration_s: 0.4 }, // C4 dup octave
-                MidiNote { id: 4, pitch: 64, velocity: 90, start_s: 0.0, duration_s: 0.4 }, // E4 major 3rd
-                MidiNote { id: 5, pitch: 67, velocity: 90, start_s: 0.0, duration_s: 0.4 }, // G4 5th
-                MidiNote { id: 6, pitch: 83, velocity: 95, start_s: 0.0, duration_s: 0.4 }, // B5 melody
+                MidiNote {
+                    id: 1,
+                    pitch: 36,
+                    velocity: 95,
+                    start_s: 0.0,
+                    duration_s: 0.4,
+                },
+                MidiNote {
+                    id: 2,
+                    pitch: 48,
+                    velocity: 95,
+                    start_s: 0.0,
+                    duration_s: 0.4,
+                },
+                MidiNote {
+                    id: 3,
+                    pitch: 60,
+                    velocity: 95,
+                    start_s: 0.0,
+                    duration_s: 0.4,
+                },
+                MidiNote {
+                    id: 4,
+                    pitch: 64,
+                    velocity: 90,
+                    start_s: 0.0,
+                    duration_s: 0.4,
+                },
+                MidiNote {
+                    id: 5,
+                    pitch: 67,
+                    velocity: 90,
+                    start_s: 0.0,
+                    duration_s: 0.4,
+                },
+                MidiNote {
+                    id: 6,
+                    pitch: 83,
+                    velocity: 95,
+                    start_s: 0.0,
+                    duration_s: 0.4,
+                },
             ],
         }],
         drums: Vec::new(),
@@ -189,7 +301,6 @@ fn torque_axis_can_switch_between_d_and_q_and_persists_across_retune() {
     assert!(rt.torque_axis);
     assert_eq!(rt.to_full_json()["torqueAxis"], "q");
 
-    // Retuning (transpose/rate/load_demo) must preserve user-selected injection axis.
     rt.set_params(&serde_json::json!({"transpose": 2}));
     assert!(rt.torque_axis);
     rt.load_demo();
@@ -199,16 +310,31 @@ fn torque_axis_can_switch_between_d_and_q_and_persists_across_retune() {
     let env = rt.step_mailbox_sound(0.01, 5.0).expect("settings frame");
     assert_eq!(env[1], SOUND_SETTINGS_MAGIC);
 
-    let q_chord = rt.step_mailbox_sound(0.02, 5.0).expect("q-axis chord frame");
+    let q_chord = rt
+        .step_mailbox_sound(0.02, 5.0)
+        .expect("q-axis chord frame");
     let (q_inj, _, _) = unpack_chord_frame(q_chord).expect("q chord");
     assert_eq!(q_inj & 1, 1, "q-axis sets injection bit 0");
 
-    // Hot-switching back to d-axis mid-playback immediately emits d-axis bit 0 = 0.
+    rt.set_params(&serde_json::json!({"torqueAxis": "split"}));
+    assert_eq!(rt.axis_mode, super::SoundAxisMode::Split);
+    assert_eq!(rt.to_full_json()["torqueAxis"], "split");
+    let split_chord = rt.step_mailbox_sound(0.01, 5.0).expect("split chord frame");
+    let (split_inj, _, _) = unpack_chord_frame(split_chord).expect("split chord");
+    assert_eq!(
+        split_inj & 5,
+        4,
+        "split mode sets injection bit 2 and clears bit 0"
+    );
+
     rt.set_params(&serde_json::json!({"torqueAxis": "d"}));
     assert!(!rt.torque_axis);
-    let d_chord = rt.step_mailbox_sound(0.01, 5.0).expect("d-axis chord frame");
+    assert_eq!(rt.axis_mode, super::SoundAxisMode::D);
+    let d_chord = rt
+        .step_mailbox_sound(0.01, 5.0)
+        .expect("d-axis chord frame");
     let (d_inj, _, _) = unpack_chord_frame(d_chord).expect("d chord");
-    assert_eq!(d_inj & 1, 0, "d-axis clears injection bit 0");
+    assert_eq!(d_inj & 5, 0, "d-axis clears injection bits 0 and 2");
 }
 
 #[test]
@@ -222,8 +348,20 @@ fn music_to_speed_follows_pitch_and_direction_and_decays_on_rests() {
             min_pitch: 48,
             max_pitch: 72,
             notes: vec![
-                MidiNote { id: 1, pitch: 48, velocity: 100, start_s: 0.0, duration_s: 0.35 },
-                MidiNote { id: 2, pitch: 72, velocity: 100, start_s: 0.40, duration_s: 0.35 },
+                MidiNote {
+                    id: 1,
+                    pitch: 48,
+                    velocity: 100,
+                    start_s: 0.0,
+                    duration_s: 0.35,
+                },
+                MidiNote {
+                    id: 2,
+                    pitch: 72,
+                    velocity: 100,
+                    start_s: 0.40,
+                    duration_s: 0.35,
+                },
             ],
         }],
         drums: Vec::new(),
@@ -278,7 +416,10 @@ fn speed_to_music_scales_rate_and_stalls_cleanly_below_deadband() {
     for _ in 0..5 {
         let _ = rt.step_mailbox_sound_with_speed(0.02, 10.0, Some(0.02));
     }
-    assert_eq!(rt.position_s, start_pos, "below deadband must freeze song cursor");
+    assert_eq!(
+        rt.position_s, start_pos,
+        "below deadband must freeze song cursor"
+    );
     assert_eq!(rt.effective_rate, 0.0);
 
     for _ in 0..12 {
@@ -303,8 +444,20 @@ fn loop_mode_wraps_seamlessly_without_stopping() {
             min_pitch: 60,
             max_pitch: 64,
             notes: vec![
-                MidiNote { id: 1, pitch: 60, velocity: 100, start_s: 0.00, duration_s: 0.09 },
-                MidiNote { id: 2, pitch: 64, velocity: 100, start_s: 0.10, duration_s: 0.09 },
+                MidiNote {
+                    id: 1,
+                    pitch: 60,
+                    velocity: 100,
+                    start_s: 0.00,
+                    duration_s: 0.09,
+                },
+                MidiNote {
+                    id: 2,
+                    pitch: 64,
+                    velocity: 100,
+                    start_s: 0.10,
+                    duration_s: 0.09,
+                },
             ],
         }],
         drums: Vec::new(),
@@ -321,7 +474,10 @@ fn loop_mode_wraps_seamlessly_without_stopping() {
     let mut prev_pos = 0.0;
     for _ in 0..30 {
         let frame = rt.step_mailbox_sound(0.02, 5.0);
-        assert!(rt.playing, "looping playback must stay playing past track end");
+        assert!(
+            rt.playing,
+            "looping playback must stay playing past track end"
+        );
         if let Some(f) = frame {
             assert!(
                 f[1] < SOUND_WIRE_MAGIC || f[1] >= SOUND_VOICE_BASE,
@@ -339,11 +495,8 @@ fn loop_mode_wraps_seamlessly_without_stopping() {
 #[test]
 fn gm_channel_10_parses_into_drums_without_polluting_melody() {
     let mut events = Vec::new();
-    // 120 BPM (500_000 us / quarter)
     events.extend([0, 0xff, 0x51, 3, 0x07, 0xa1, 0x20]);
-    // Channel 0 (melody): C4 at tick 0..480
     events.extend([0, 0x90, 60, 100]);
-    // Channel 9 (GM channel 10 percussion): Kick (36) + ClosedHat (42) at tick 0, Snare (38) at tick 480
     events.extend([0, 0x99, 36, 120, 0, 0x99, 42, 84]);
     events.extend([0x83, 0x60, 0x80, 60, 0, 0, 0x99, 38, 110]);
     events.extend([0x83, 0x60, 0x89, 38, 0, 0, 0xff, 0x2f, 0]);
@@ -408,7 +561,6 @@ fn auto_drum_modes_and_drum_frame_packing_emit_clean_triggers() {
     assert!(saw_hat, "electronic auto-drum must emit hi-hat triggers");
     assert!(saw_clap, "electronic auto-drum must emit clap triggers");
 
-    // Verify R&B swung syncopated pattern parses and emits kick + snare + rimshot + swung hats.
     rt.set_params(&serde_json::json!({"drumMode": "rnb"}));
     assert_eq!(rt.drum_mode, DrumMode::Rnb);
     assert_eq!(rt.to_full_json()["drumMode"], "rnb");
@@ -425,25 +577,35 @@ fn live_keyboard_emits_polyphonic_chords_and_releases_cleanly() {
     rt.amplitude_a = 1.5;
     rt.volume = 1.0;
 
-    rt.live_note_on(60, 110); // C4
-    rt.live_note_on(64, 110); // E4
-    rt.live_note_on(67, 110); // G4
+    rt.live_note_on(60, 110);
+    rt.live_note_on(64, 110);
+    rt.live_note_on(67, 110);
     assert!(rt.is_live_active());
 
-    let settings = rt.step_live_mailbox_sound(0.004, 10.0).expect("settings frame");
+    let settings = rt
+        .step_live_mailbox_sound(0.004, 10.0)
+        .expect("settings frame");
     assert_eq!(settings[1], SOUND_SETTINGS_MAGIC);
 
-    let chord = rt.step_live_mailbox_sound(0.004, 10.0).expect("chord frame");
+    let chord = rt
+        .step_live_mailbox_sound(0.004, 10.0)
+        .expect("chord frame");
     let (_inj, lease, voices) = unpack_chord_frame(chord).expect("valid chord frame");
     assert_eq!(lease, SOUND_LEASE_US);
-    let pitches: Vec<u8> = voices.iter().filter(|v| v.amp6 > 0).map(|v| v.pitch).collect();
+    let pitches: Vec<u8> = voices
+        .iter()
+        .filter(|v| v.amp6 > 0)
+        .map(|v| v.pitch)
+        .collect();
     assert_eq!(pitches.len(), 3);
     assert!(pitches.contains(&60) && pitches.contains(&64) && pitches.contains(&67));
 
     rt.live_note_off(60);
     rt.live_note_off(64);
     rt.live_note_off(67);
-    let release = rt.step_live_mailbox_sound(0.004, 10.0).expect("release frame");
+    let release = rt
+        .step_live_mailbox_sound(0.004, 10.0)
+        .expect("release frame");
     let (_inj, lease_after, voices_after) = unpack_chord_frame(release).expect("valid release");
     assert_eq!(lease_after, 0);
     assert!(voices_after.iter().all(|v| v.amp6 == 0));

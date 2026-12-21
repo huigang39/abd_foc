@@ -41,7 +41,8 @@ static inline uint16_t float16_encode(float value) {
         const uint32_t shift = 126u - exponent;
         const uint32_t significand = fraction | 0x800000u;
         return (uint16_t)(sign | ((significand + ((1u << (shift - 1u)) - 1u) +
-                                  ((significand >> shift) & 1u)) >> shift));
+                                   ((significand >> shift) & 1u)) >>
+                                  shift));
     }
     const uint32_t rounded = fraction + 0xfffu + ((fraction >> 13) & 1u);
     return (uint16_t)(sign | (((exponent - 112u) << 10) + (rounded >> 13)));

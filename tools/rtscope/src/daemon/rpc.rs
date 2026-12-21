@@ -100,23 +100,45 @@ pub fn handle_rpc_request(state: &mut RtscopeDaemonState, req: &Value) -> Value 
         })),
         "scope.action" => state.apply_scope_action(params),
         "scope.load_profile" => match params["path"].as_str() {
-            Some(p) => state.load_profile_from_path(Path::new(p)).map(|()| {
-                if params["quiet"] == true {
-                    json!({"ok": true})
+            Some(p) => {
+                let path = Path::new(p);
+                let skip = params["background"].as_bool() == Some(true)
+                    && state.should_skip_background_path(path);
+                if skip {
+                    Ok(if params["quiet"] == true {
+                        json!({"ok": true})
+                    } else {
+                        state.build_scope_frame()
+                    })
                 } else {
-                    state.build_scope_frame()
+                    state.load_profile_from_path(path).map(|()| {
+                        if params["quiet"] == true {
+                            json!({"ok": true})
+                        } else {
+                            state.build_scope_frame()
+                        }
+                    })
                 }
-            }),
+            }
             None => Err("缺少 path 参数".into()),
         },
-        "scope.apply_profile" => state
-            .apply_profile_value(&params["profile"])
-            .map(|()| state.build_scope_frame()),
+        "scope.apply_profile" => {
+            let skip = params["background"].as_bool() == Some(true)
+                && state.should_skip_background_value(&params["profile"]);
+            if skip {
+                Ok(state.build_scope_frame())
+            } else {
+                state
+                    .apply_profile_value(&params["profile"])
+                    .map(|()| state.build_scope_frame())
+            }
+        }
         "scope.ingest" => state.ingest_rpc(params, false),
         "scope.ingest_batch" => state.ingest_rpc(params, true),
         "scope.poll_samples" => {
             let since = params["sinceSeq"].as_u64().unwrap_or(0);
-            let max_rows = params["maxRows"].as_u64().unwrap_or(8192) as usize;
+            let max_rows = params["maxRows"].as_u64().unwrap_or(8192).min(65_536) as usize;
+            let binary_format = params["format"].as_str() == Some("b64");
             let restarted = since > state.sample_seq;
             let since = if restarted { 0 } else { since };
             let known_revision = params["knownRevision"].as_u64();
@@ -126,13 +148,34 @@ pub fn handle_rpc_request(state: &mut RtscopeDaemonState, req: &Value) -> Value 
             let delta = (state.sample_seq.saturating_sub(since)) as usize;
             let take_n = delta.min(available).min(max_rows);
             let start_idx = available.saturating_sub(take_n);
-            let rows: Vec<&Vec<f64>> = state.samples.range(start_idx..).collect();
-            let mut delta = json!({
-                "seq": state.sample_seq,
-                "clearSeq": state.clear_seq,
-                "uiRevision": state.ui_revision,
-                "rows": rows
-            });
+            let mut delta = if binary_format {
+                let stride = 1 + state.channels.len();
+                let mut flat = Vec::with_capacity(take_n * stride);
+                for row in state.samples.range(start_idx..) {
+                    if row.len() == stride {
+                        flat.extend_from_slice(row);
+                    } else {
+                        for i in 0..stride {
+                            flat.push(row.get(i).copied().unwrap_or(f64::NAN));
+                        }
+                    }
+                }
+                json!({
+                    "seq": state.sample_seq,
+                    "clearSeq": state.clear_seq,
+                    "uiRevision": state.ui_revision,
+                    "rowStride": stride,
+                    "rowsB64": rt_shared::f64_b64::encode_f64s(&flat)
+                })
+            } else {
+                let rows: Vec<&Vec<f64>> = state.samples.range(start_idx..).collect();
+                json!({
+                    "seq": state.sample_seq,
+                    "clearSeq": state.clear_seq,
+                    "uiRevision": state.ui_revision,
+                    "rows": rows
+                })
+            };
             if restarted {
                 delta["reset"] = true.into();
             }
@@ -255,7 +298,7 @@ pub fn run_daemon(port: u16, window_s: f64) -> Result<Value, String> {
     );
     let _ = std::io::stdout().flush();
 
-    let state = Arc::new(Mutex::new(RtscopeDaemonState::new(50_000, window_s)));
+    let state = Arc::new(Mutex::new(RtscopeDaemonState::new(300_000, window_s)));
     for incoming in listener.incoming() {
         let Ok(stream) = incoming else {
             continue;
@@ -264,6 +307,21 @@ pub fn run_daemon(port: u16, window_s: f64) -> Result<Value, String> {
         thread::spawn(move || handle_client(stream, shared));
     }
     Ok(json!({"status": "stopped"}))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FastIngestRequest {
+    id: Value,
+    params: FastIngestParams,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FastIngestParams {
+    channels: Vec<String>,
+    row_stride: usize,
+    rows_b64: String,
 }
 
 fn handle_client(stream: TcpStream, state: Arc<Mutex<RtscopeDaemonState>>) {
@@ -280,25 +338,46 @@ fn handle_client(stream: TcpStream, state: Arc<Mutex<RtscopeDaemonState>>) {
         if trimmed.is_empty() {
             continue;
         }
-        let resp = match serde_json::from_str::<Value>(trimmed) {
-            Ok(req) => {
-                if req["method"].as_str() == Some("server.shutdown") {
-                    let ack = json!({"jsonrpc": "2.0", "id": req["id"], "result": {"ok": true}});
-                    let _ = writeln!(writer, "{ack}");
-                    let _ = writer.flush();
-                    std::process::exit(0);
+        let resp = if trimmed.contains("\"rowsB64\"")
+            && trimmed.contains("\"scope.ingest_batch\"")
+            && let Ok(fast) = serde_json::from_str::<FastIngestRequest>(trimmed)
+        {
+            if let Ok(mut guard) = state.lock() {
+                match guard.ingest_b64(
+                    &fast.params.channels,
+                    fast.params.row_stride,
+                    &fast.params.rows_b64,
+                ) {
+                    Ok(val) => json!({"jsonrpc": "2.0", "id": fast.id, "result": val}),
+                    Err(err) => {
+                        json!({"jsonrpc": "2.0", "id": fast.id, "error": {"code": -32000, "message": err}})
+                    }
                 }
-                if let Ok(mut guard) = state.lock() {
-                    handle_rpc_request(&mut guard, &req)
-                } else {
-                    json!({"jsonrpc": "2.0", "id": req["id"], "error": {"code": -32603, "message": "state poisoned"}})
-                }
+            } else {
+                json!({"jsonrpc": "2.0", "id": fast.id, "error": {"code": -32603, "message": "state poisoned"}})
             }
-            Err(e) => json!({
-                "jsonrpc": "2.0",
-                "id": Value::Null,
-                "error": {"code": -32700, "message": e.to_string()}
-            }),
+        } else {
+            match serde_json::from_str::<Value>(trimmed) {
+                Ok(req) => {
+                    if req["method"].as_str() == Some("server.shutdown") {
+                        let ack =
+                            json!({"jsonrpc": "2.0", "id": req["id"], "result": {"ok": true}});
+                        let _ = writeln!(writer, "{ack}");
+                        let _ = writer.flush();
+                        std::process::exit(0);
+                    }
+                    if let Ok(mut guard) = state.lock() {
+                        handle_rpc_request(&mut guard, &req)
+                    } else {
+                        json!({"jsonrpc": "2.0", "id": req["id"], "error": {"code": -32603, "message": "state poisoned"}})
+                    }
+                }
+                Err(e) => json!({
+                    "jsonrpc": "2.0",
+                    "id": Value::Null,
+                    "error": {"code": -32700, "message": e.to_string()}
+                }),
+            }
         };
         if let Ok(mut bytes) = serde_json::to_vec(&resp) {
             bytes.push(b'\n');

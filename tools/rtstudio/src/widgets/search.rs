@@ -176,7 +176,7 @@ pub(super) fn search_menu(
 
     let results = command()
         .separator(true)
-        .list_style(|s| s.max_h(px(268.0)))
+        .list_style(|s| s.w_full().max_h(px(268.0)))
         .group_style(|s| {
             s.px(px(8.0))
                 .pt(px(6.0))
@@ -193,6 +193,7 @@ pub(super) fn search_menu(
                 .items_center()
                 .justify_between()
                 .w_full()
+                .min_w(px(0.0))
                 .px(px(8.0))
                 .py(px(6.0))
                 .gap(px(8.0))
@@ -258,31 +259,27 @@ pub(super) fn search_menu(
                                 }),
                         ),
                 )
+                .when(!hint_txt.is_empty(), |r| {
+                    r.child(
+                        text(hint_txt)
+                            .max_w(px((popup_w * 0.42).max(96.0)))
+                            .min_w(px(0.0))
+                            .truncate()
+                            .text_size(px(11.0))
+                            .font_family(pal::FONT_MONO)
+                            .text_color(pal::TEXT_FAINT),
+                    )
+                })
                 .child(
                     view()
-                        .flex()
-                        .flex_row()
-                        .items_center()
+                        .w(px(15.0))
                         .flex_shrink_0()
-                        .gap_1p5()
-                        .when(!hint_txt.is_empty(), |r| {
-                            r.child(
-                                text(hint_txt)
-                                    .text_size(px(11.0))
-                                    .font_family(pal::FONT_MONO)
-                                    .text_color(pal::TEXT_FAINT),
-                            )
-                        })
-                        .child(
-                            view()
-                                .w(px(15.0))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .when(entry.checked, |r| {
-                                    r.child(icon_svg("check", 12.0).text_color(pal::brand_ink()))
-                                }),
-                        ),
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .when(entry.checked, |r| {
+                            r.child(icon_svg("check", 12.0).text_color(pal::brand_ink()))
+                        }),
                 )
         });
     popover()
@@ -501,4 +498,67 @@ pub(crate) fn searchable_commands(
                 .on_cancel(move || open.set(false)),
         )
         .into_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root};
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct LongHintMenuProps {}
+
+    #[component]
+    fn LongHintMenu(_props: LongHintMenuProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+        let query = signal(String::new());
+        let open = signal(true);
+        view().w_full().h_full().child(search_menu(
+            view().w(px(280.)).h(px(30.)).into_element(),
+            query,
+            open,
+            "搜索选项...".into(),
+            280.,
+            None,
+            || {
+                vec![CommandSearchEntry {
+                    id: "nic0".into(),
+                    label: "以太网 · Realtek Gaming 2.5GbE Family Controller".into(),
+                    group: String::new(),
+                    icon: None,
+                    hint: r"\Device\NPF_{0ECAD68B-4DD4-4544-A307-B68E62D45222}".into(),
+                    keywords: vec![],
+                    disabled: false,
+                    checked: false,
+                }]
+            },
+            |_| {},
+        ))
+    }
+
+    #[test]
+    fn long_hint_does_not_squash_option_label() {
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(400.), px(320.)));
+        core.mount_root(&Root::new::<LongHintMenu>(LongHintMenuProps::default));
+        let mount = core.commit().unwrap();
+        let mut label_w = None;
+        let mut hint_w = None;
+        for item in &mount.items {
+            let MountItem::Text { id, text, .. } = item else {
+                continue;
+            };
+            let bounds = core.measure(*id).unwrap();
+            if text.text.contains("Realtek") {
+                label_w = Some(bounds.frame.size.width.0);
+            } else if text.text.contains(r"\Device\NPF_") {
+                hint_w = Some(bounds.frame.size.width.0);
+            }
+        }
+        let label_w = label_w.expect("label should be mounted");
+        let hint_w = hint_w.expect("hint should be mounted");
+        assert!(
+            label_w >= 80.,
+            "label was squashed to {label_w}px (hint={hint_w}px)"
+        );
+        assert!(hint_w <= 130., "hint overflowed to {hint_w}px");
+    }
 }

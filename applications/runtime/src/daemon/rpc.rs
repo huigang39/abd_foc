@@ -3,33 +3,52 @@ mod midi;
 
 use super::*;
 
-pub(super) fn check_assistant_context(state: &RtlinkDaemonState, method: &str, p: &Value) -> Result<(), String> {
-    let Some(connected) = p.get("expectedConnected") else { return Ok(()) };
+pub(super) fn check_assistant_context(
+    state: &RtlinkDaemonState,
+    method: &str,
+    p: &Value,
+) -> Result<(), String> {
+    let Some(connected) = p.get("expectedConnected") else {
+        return Ok(());
+    };
     if connected.as_bool() != Some(state.connected) {
-        return Err("连接状态已变化，请重新核对".into());
+        return Err("连接状态已变化, 请重新核对".into());
     }
-    if !state.connected { return Ok(()) }
+    if !state.connected {
+        return Ok(());
+    }
     if p["expectedSessionId"].as_i64().is_none()
         || state.device_session.as_ref().map(|s| s.id) != p["expectedSessionId"].as_i64()
         || p["expectedMode"].as_i64() != Some(state.motion_mode())
         || p["expectedEnabled"].as_bool() != Some(state.is_drive_enabled())
         || state.jog_deadline.is_some()
     {
-        return Err("会话、模式或运动状态已变化，未执行".into());
+        return Err("会话, 模式或运动状态已变化, 未执行".into());
     }
-    if matches!(method, "conn.reboot" | "control.zero" | "workflow.start" | "sdo.restore_defaults")
-        && (state.disable_available() || state.rxpdo_values.get("controlword").and_then(as_f64) == Some(15.)) {
+    if matches!(
+        method,
+        "conn.reboot" | "control.zero" | "workflow.start" | "sdo.restore_defaults"
+    ) && (state.disable_available()
+        || state.rxpdo_values.get("controlword").and_then(as_f64) == Some(15.))
+    {
         return Err("需要先失能".into());
     }
     if matches!(method, "control.write" | "workflow.start")
-        && (!state.motion_ready(Instant::now()) || (method == "control.write" &&
-            (!state.is_drive_enabled() || state.rxpdo_values.get("controlword").and_then(as_f64) != Some(15.)))) {
-        return Err("设备反馈无效或有其他运动任务，未执行".into());
+        && (!state.motion_ready(Instant::now())
+            || (method == "control.write"
+                && (!state.is_drive_enabled()
+                    || state.rxpdo_values.get("controlword").and_then(as_f64) != Some(15.))))
+    {
+        return Err("设备反馈无效或有其他运动任务, 未执行".into());
     }
-    if (method == "waveform.toggle" && p["expectedRunning"].as_bool() != Some(state.waveform_running))
-        || (method == "midi.toggle_play" && p["expectedPlaying"].as_bool() != Some(state.midi.playing && !state.midi.paused))
-        || (method == "gravity.toggle_comp" && p["expectedCompensating"].as_bool() != Some(state.gravity.compensating())) {
-        return Err("执行状态已变化，未切换".into());
+    if (method == "waveform.toggle"
+        && p["expectedRunning"].as_bool() != Some(state.waveform_running))
+        || (method == "midi.toggle_play"
+            && p["expectedPlaying"].as_bool() != Some(state.midi.playing && !state.midi.paused))
+        || (method == "gravity.toggle_comp"
+            && p["expectedCompensating"].as_bool() != Some(state.gravity.compensating()))
+    {
+        return Err("执行状态已变化, 未切换".into());
     }
     Ok(())
 }
@@ -62,9 +81,38 @@ pub(super) fn handle_with_progress(
         })),
         "state.get" | "state.full" => Ok(state.build_full_state()),
         "state.fast" => Ok(state.build_fast_state()),
-        "workflow.start" | "gravity.start_id" | "gravity.toggle_comp" | "midi.toggle_play"
-        | "midi.live_note" | "audio.toggle_play" | "audio.mic_toggle" | "waveform.toggle" | "control.set_sensorless" | "control.set_torque_loop" | "control.tune" if state.jog_deadline.is_some() => {
-            Err("限时试转尚未结束，请先失能停机".into())
+        "scope.set_channels" => {
+            let channels = params["channels"]
+                .as_array()
+                .map(|arr| {
+                    let mut out = Vec::new();
+                    for v in arr {
+                        if let Some(s) = v.as_str().map(str::trim).filter(|s| !s.is_empty())
+                            && !out.iter().any(|existing: &String| existing == s)
+                        {
+                            out.push(s.to_owned());
+                        }
+                    }
+                    out
+                })
+                .unwrap_or_default();
+            state.scope_preferred_channels = channels;
+            Ok(json!({ "ok": true }))
+        }
+        "workflow.start"
+        | "gravity.start_id"
+        | "gravity.toggle_comp"
+        | "midi.toggle_play"
+        | "midi.live_note"
+        | "audio.toggle_play"
+        | "audio.mic_toggle"
+        | "waveform.toggle"
+        | "control.set_sensorless"
+        | "control.set_torque_loop"
+        | "control.tune"
+            if state.jog_deadline.is_some() =>
+        {
+            Err("限时试转尚未结束, 请先失能".into())
         }
         "conn.set"
         | "conn.toggle_enable"
@@ -86,10 +134,10 @@ pub(super) fn handle_with_progress(
         | "conn.erase_backup"
             if state.fault_reset.is_some() =>
         {
-            Err("正在清除故障，请等待设备确认".into())
+            Err("正在清除故障, 请等待设备确认".into())
         }
         m if state.fault_reset.is_some() && m.starts_with("sdo.") && m != "sdo.refresh" => {
-            Err("正在清除故障，请等待设备确认".into())
+            Err("正在清除故障, 请等待设备确认".into())
         }
         "control.write" if state.fault_reset.is_some() => {
             let word = params["writes"]
@@ -101,7 +149,7 @@ pub(super) fn handle_with_progress(
                 state.rxpdo_values.insert("controlword".into(), json!(word));
                 Ok(state.build_fast_state())
             } else {
-                Err("正在清除故障，请等待设备确认".into())
+                Err("正在清除故障, 请等待设备确认".into())
             }
         }
         "conn.set" => {
@@ -119,6 +167,7 @@ pub(super) fn handle_with_progress(
             }
             if let Some(t) = params["transport"].as_str() {
                 state.transport = t.to_owned();
+                state.transport_user_set = true;
                 state.ethercat_pdo_unsupported = false;
             }
             if let Some(p) = params["jlinkProbe"].as_str() {
@@ -137,18 +186,88 @@ pub(super) fn handle_with_progress(
                     "rtt-plus" | "rtt_plus" => "rtt-plus",
                     _ => "dmr",
                 };
+                if state.jlink_mode != norm {
+                    let mut live = state.live_jlink.take();
+                    state.stop_hss_session(live.as_mut());
+                    state.live_jlink = live;
+                    state.hss_failures = 0;
+                    state.hss_retry_after = None;
+                }
                 state.jlink_mode = norm.to_owned();
             }
             if let Some(spd) = as_f64(&params["jlinkSpeedKhz"]) {
                 let speed = (spd.round() as u32).clamp(100, 50_000);
+                state.jlink_speed_user_set = true;
+                let prev_speed = state.jlink_speed_khz;
                 if state.connected
                     && state.transport == "jlink"
-                    && speed != state.jlink_speed_khz
-                    && let Some(link) = state.live_jlink.as_mut()
+                    && speed != prev_speed
+                    && let Some(mut link) = state.live_jlink.take()
                 {
-                    link.set_speed_khz(speed)?;
+                    state.stop_hss_session(Some(&mut link));
+                    let apply_res = link
+                        .set_speed_khz(speed)
+                        .map_err(|err| (prev_speed, err))
+                        .and_then(|()| {
+                        if let (Some(mbox_base), Some(spec)) = (
+                            state.profile.mailbox_base_address(),
+                            state.profile.connection.mailbox.as_ref(),
+                        ) && !mailbox_hss::verify_swd_speed(&link, mbox_base, spec)
+                        {
+                            if speed < prev_speed
+                                && let Some(safe) = mailbox_hss::fallback_verified_swd_speed(
+                                    &mut link, mbox_base, spec, speed,
+                                )
+                            {
+                                return Ok((safe, true));
+                            }
+                            let _ = link.set_speed_khz(prev_speed);
+                            let restored = if mailbox_hss::verify_swd_speed(&link, mbox_base, spec)
+                            {
+                                link.actual_speed_khz().unwrap_or(prev_speed)
+                            } else {
+                                mailbox_hss::fallback_verified_swd_speed(
+                                    &mut link,
+                                    mbox_base,
+                                    spec,
+                                    prev_speed.min(speed),
+                                )
+                                .unwrap_or(prev_speed)
+                            };
+                            return Err((
+                                restored,
+                                format!(
+                                    "目标线路不支持 {speed} kHz SWD 速率, 已自动回退至 {restored} kHz"
+                                ),
+                            ));
+                        }
+                        Ok((link.actual_speed_khz().unwrap_or(speed), false))
+                    });
+                    state.sync_mailbox_after_swd_change(&link);
+                    state.live_jlink = Some(link);
+                    match apply_res {
+                        Ok((actual, fell_back)) => {
+                            state.jlink_speed_khz = actual;
+                            state.hss_failures = 0;
+                            state.hss_retry_after = None;
+                            if fell_back {
+                                state.push_log(
+                                    "warn",
+                                    "jlink",
+                                    format!(
+                                        "目标线路不支持 {speed} kHz SWD 速率, 已降至稳定的 {actual} kHz"
+                                    ),
+                                );
+                            }
+                        }
+                        Err((restored, err)) => {
+                            state.jlink_speed_khz = restored;
+                            return Err(err);
+                        }
+                    }
+                } else {
+                    state.jlink_speed_khz = speed;
                 }
-                state.jlink_speed_khz = speed;
             }
             if let Some(elf) = params["elfPath"].as_str() {
                 state.elf_path = elf.to_owned();
@@ -159,8 +278,20 @@ pub(super) fn handle_with_progress(
             if let Some(fw) = params["firmwareFile"].as_str() {
                 state.firmware_file = fw.to_owned();
             }
-            if let Some(preserve) = params["flashPreserveParameters"].as_bool() {
-                state.flash_preserve_parameters = preserve;
+            if let Some(options) = params["flashOptions"].as_array() {
+                let selected = |id: &str| options.iter().any(|v| v.as_str() == Some(id));
+                state.flash_overwrite_parameters = selected("overwrite_parameters");
+                state.flash_clear_calibration = selected("clear_calibration");
+                state.flash_clear_logs = selected("clear_logs");
+            }
+            if let Some(overwrite) = params["flashOverwriteParameters"].as_bool() {
+                state.flash_overwrite_parameters = overwrite;
+            }
+            if let Some(clear) = params["flashClearCalibration"].as_bool() {
+                state.flash_clear_calibration = clear;
+            }
+            if let Some(clear) = params["flashClearLogs"].as_bool() {
+                state.flash_clear_logs = clear;
             }
             if let Some(nic) = params["ethercatNic"].as_str() {
                 let changed = state.ethercat_nic != nic;
@@ -169,6 +300,11 @@ pub(super) fn handle_with_progress(
                 if changed && !state.connected && !nic.trim().is_empty() {
                     let _ = state.scan_ethercat_slaves();
                 }
+            } else if state.transport == "ethercat" && state.ethercat_nic.trim().is_empty() {
+                if state.network_adapters.is_empty() {
+                    state.network_adapters = HardwareOptions::network_list();
+                }
+                state.auto_select_ethercat_nic();
             }
             if let Some(slv) = as_f64(&params["ethercatSlave"]) {
                 state.ethercat_slave = (slv.round() as u16).clamp(1, 255);
@@ -201,15 +337,44 @@ pub(super) fn handle_with_progress(
             }
             if let Some(hz) = as_f64(&params["sampleHz"]) {
                 state.configured_sample_hz = hz.clamp(1.0, 50_000.0);
+                state.hss_failures = 0;
+                state.hss_retry_after = None;
+                let ceiling = mailbox_hss::auto_swd_ceiling_khz(state.configured_sample_hz);
+                if state.connected
+                    && state.transport == "jlink"
+                    && matches!(state.jlink_mode.as_str(), "hss" | "dmr")
+                    && !state.jlink_speed_user_set
+                    && state.jlink_speed_khz < ceiling
+                    && let (Some(mut link), Some(mbox_base), Some(spec)) = (
+                        state.live_jlink.take(),
+                        state.profile.mailbox_base_address(),
+                        state.profile.connection.mailbox.clone(),
+                    )
+                {
+                    state.stop_hss_session(Some(&mut link));
+                    let best = mailbox_hss::negotiate_best_swd_speed(
+                        &mut link,
+                        mbox_base,
+                        &spec,
+                        state.jlink_speed_khz,
+                        ceiling,
+                    );
+                    state.jlink_speed_khz = best;
+                    state.sync_mailbox_after_swd_change(&link);
+                    state.live_jlink = Some(link);
+                }
             }
             state.revision += 1;
             Ok(state.build_full_state())
         }
-        "conn.disconnect" if params.get("expectedSessionId").is_some()
-            && (state.disable_available() || state.jog_deadline.is_some()
-                || state.device_session.as_ref().map(|s| s.id) != params["expectedSessionId"].as_i64()) =>
+        "conn.disconnect"
+            if params.get("expectedSessionId").is_some()
+                && (state.disable_available()
+                    || state.jog_deadline.is_some()
+                    || state.device_session.as_ref().map(|s| s.id)
+                        != params["expectedSessionId"].as_i64()) =>
         {
-            Err("设备状态已变化，请先失能并重新确认".into())
+            Err("设备状态已变化, 请先失能并重新确认".into())
         }
         "conn.disconnect" if !state.connected => Ok(state.build_fast_state()),
         "conn.connect" if state.connected => Ok(state.build_fast_state()),
@@ -225,6 +390,8 @@ pub(super) fn handle_with_progress(
                 state.mbox_release_requested = true;
                 let mut live = state.live_jlink.take();
                 state.release_jlink(&mut live);
+                let mut live_ecat = state.live_ethercat.take();
+                state.close_ethercat_session(&mut live_ecat);
                 state.push_log("info", "connect", "已断开设备连接");
             } else if state.transport == "virtual" {
                 let dev = state.ensure_virtual_device()?;
@@ -238,7 +405,7 @@ pub(super) fn handle_with_progress(
                 state.push_log(
                     "info",
                     "connect",
-                    "已连接虚拟执行器（内存环回 · Seqlock-v4）",
+                    "已连接虚拟执行器 (内存环回 · Seqlock-v4)",
                 );
             } else if state.transport == "jlink" {
                 let selected = state.jlink_probe.parse::<u32>().ok();
@@ -271,7 +438,7 @@ pub(super) fn handle_with_progress(
                     );
                 } else if let Some(serial) = probe_opt {
                     if state.jlink_device.trim().is_empty() {
-                        let msg = "请先在「连接设置」中填写目标芯片型号";
+                        let msg = "请先在\"连接设置\"中填写目标芯片型号";
                         state.push_log("warn", "connect", msg);
                         notice =
                             json!({"tone": "warning", "title": "未配置目标芯片", "detail": msg});
@@ -285,7 +452,7 @@ pub(super) fn handle_with_progress(
                             iface,
                             attach,
                         ) {
-                            Ok((probe_jl, tuned_khz)) => {
+                            Ok((mut probe_jl, tuned_khz)) => {
                                 if let Err(e) = state.begin_jlink_session(
                                     |addr, out| probe_jl.read(addr, out),
                                     |addr, data| probe_jl.write(addr, data),
@@ -293,10 +460,29 @@ pub(super) fn handle_with_progress(
                                     state.finish_records();
                                     return Err(e);
                                 }
+                                let mut effective_khz =
+                                    probe_jl.actual_speed_khz().unwrap_or(tuned_khz);
+                                if !state.jlink_speed_user_set
+                                    && let (Some(mbox_base), Some(spec)) = (
+                                        state.profile.mailbox_base_address(),
+                                        state.profile.connection.mailbox.clone(),
+                                    )
+                                {
+                                    effective_khz = mailbox_hss::negotiate_best_swd_speed(
+                                        &mut probe_jl,
+                                        mbox_base,
+                                        &spec,
+                                        effective_khz,
+                                        mailbox_hss::auto_swd_ceiling_khz(
+                                            state.configured_sample_hz,
+                                        ),
+                                    );
+                                    state.sync_mailbox_after_swd_change(&probe_jl);
+                                }
                                 if state.has_seqlock_mailbox() {
                                     state.live_jlink = Some(probe_jl);
                                 }
-                                state.jlink_speed_khz = tuned_khz;
+                                state.jlink_speed_khz = effective_khz;
                                 state.push_log(
                                     "info",
                                     "connect",
@@ -318,17 +504,16 @@ pub(super) fn handle_with_progress(
                         }
                     }
                 } else {
-                    let msg = "未检测到 J-Link 调试器，请检查 USB 连接与目标板供电";
+                    let msg = "未检测到 J-Link 调试器, 请检查 USB 连接与目标板供电";
                     state.push_log("warn", "connect", msg);
-                    notice =
-                        json!({"tone": "warning", "title": "未检测到 J-Link 调试器", "detail": msg});
+                    notice = json!({"tone": "warning", "title": "未检测到 J-Link 调试器", "detail": msg});
                 }
             } else if state.transport == "canfd" {
                 if state.canfd_adapter.trim().is_empty() {
                     state.refresh_canfd_adapters();
                 }
                 if state.canfd_adapter.trim().is_empty() {
-                    let msg = "未检测到 CAN-FD 适配器，请检查 USB 连接与驱动";
+                    let msg = "未检测到 CAN-FD 适配器, 请检查 USB 连接与驱动";
                     state.push_log("warn", "connect", msg);
                     notice = json!({"tone": "warning", "title": "未检测到 CAN-FD 适配器", "detail": msg});
                 } else {
@@ -376,27 +561,79 @@ pub(super) fn handle_with_progress(
                     }
                 }
             } else {
+                if state.ethercat_nic.trim().is_empty() {
+                    if state.network_adapters.is_empty() {
+                        state.network_adapters = HardwareOptions::network_list();
+                    }
+                    state.auto_select_ethercat_nic();
+                }
                 let has_shared = crate::session_share::find_ethercat_session_any(
                     (!state.ethercat_nic.is_empty()).then_some(state.ethercat_nic.as_str()),
                 )
                 .ok()
                 .flatten()
                 .is_some();
-                if has_shared || !state.ethercat_nic.trim().is_empty() {
-                    state.ethercat_pdo_unsupported = false;
+                if has_shared {
+                    state.ethercat_pdo_unsupported = true;
                     state.connected = true;
+                    let nic_lbl = state
+                        .network_adapters
+                        .iter()
+                        .find(|a| a["value"].as_str() == Some(state.ethercat_nic.as_str()))
+                        .and_then(|a| a["label"].as_str())
+                        .unwrap_or(state.ethercat_nic.as_str())
+                        .to_owned();
+                    let slave_lbl = if state.ethercat_slave > 0 {
+                        format!(" · 从站 #{}", state.ethercat_slave)
+                    } else {
+                        String::new()
+                    };
                     state.push_log(
                         "info",
                         "connect",
-                        format!(
-                            "已连接 EtherCAT (网卡 {} · 从站 #{})",
-                            state.ethercat_nic, state.ethercat_slave
-                        ),
+                        format!("已接入现有 EtherCAT 共享会话 (网卡 {nic_lbl}{slave_lbl})"),
                     );
-                } else {
-                    let msg = "请先在「连接设置」面板选择有线网卡接口";
+                } else if state.ethercat_nic.trim().is_empty() {
+                    let msg = "请先在\"连接设置\"面板选择有线网卡接口";
                     state.push_log("warn", "connect", msg);
                     notice = json!({"tone": "warning", "title": "未选择有线网卡", "detail": msg});
+                } else {
+                    let mut stale = state.live_ethercat.take();
+                    state.close_ethercat_session(&mut stale);
+                    state.ethercat_pdo_unsupported = false;
+                    match state.open_ethercat_session() {
+                        Ok(session_opt) => {
+                            state.live_ethercat = session_opt;
+                            state.connected = true;
+                            state.pending_scope_rows.clear();
+                            state.send_to_rtscope("scope.clear", json!({}));
+                            let nic_lbl = state
+                                .network_adapters
+                                .iter()
+                                .find(|a| a["value"].as_str() == Some(state.ethercat_nic.as_str()))
+                                .and_then(|a| a["label"].as_str())
+                                .unwrap_or(state.ethercat_nic.as_str())
+                                .to_owned();
+                            let slave_lbl = if state.ethercat_slave > 0 {
+                                format!(" · 从站 #{}", state.ethercat_slave)
+                            } else {
+                                String::new()
+                            };
+                            state.push_log(
+                                "info",
+                                "connect",
+                                format!("已连接 EtherCAT (网卡 {nic_lbl}{slave_lbl})"),
+                            );
+                        }
+                        Err(e) => {
+                            state.push_log("warn", "connect", format!("连接 EtherCAT 失败: {e}"));
+                            notice = json!({
+                                "tone": "warning",
+                                "title": "连接 EtherCAT 失败",
+                                "detail": e
+                            });
+                        }
+                    }
                 }
             }
             if state.connected {
@@ -420,9 +657,10 @@ pub(super) fn handle_with_progress(
                 return Err("尚未连接关节设备".into());
             }
             if let Some(id) = params.get("expectedSessionId")
-                && state.device_session.as_ref().map(|s| s.id) != Some(id.as_i64().ok_or("设备会话无效")?)
+                && state.device_session.as_ref().map(|s| s.id)
+                    != Some(id.as_i64().ok_or("设备会话无效")?)
             {
-                return Err("设备已切换，请重新确认".into());
+                return Err("设备已切换, 请重新确认".into());
             }
             let mut writes = serde_json::Map::new();
             if method == "conn.disable" || state.disable_available() {
@@ -445,10 +683,10 @@ pub(super) fn handle_with_progress(
                 writes.insert("rxpdo.velocity_ff".into(), json!(0.0));
                 writes.insert("rxpdo.torque_ff".into(), json!(0.0));
                 state.apply_declarative_writes(&writes);
-                state.push_log("info", "control", "下发失能停机指令");
+                state.push_log("info", "control", "下发失能指令 (0x06)");
             } else {
                 let mode = state.motion_mode();
-                if state.motion_catalog.position_target(mode) {
+                if state.active_motion_catalog().position_target(mode) {
                     let target = state.neutral_target(mode)?;
                     writes.insert("rxpdo.target".into(), json!(target));
                     writes.insert("rxpdo.velocity_ff".into(), json!(0.));
@@ -461,7 +699,10 @@ pub(super) fn handle_with_progress(
                 state.push_log("info", "control", "下发使能指令 (0x0F)");
             }
             state.revision += 1;
-            if state.motion_catalog.position_target(state.motion_mode()) {
+            if state
+                .active_motion_catalog()
+                .position_target(state.motion_mode())
+            {
                 state.motion_reset_revision = state.revision;
             }
             Ok(state.build_full_state())
@@ -473,12 +714,9 @@ pub(super) fn handle_with_progress(
                 .network_adapters
                 .iter()
                 .any(|nic| nic["value"] == state.ethercat_nic)
-                && let Some(id) = state
-                    .network_adapters
-                    .first()
-                    .and_then(|v| v["value"].as_str())
             {
-                state.ethercat_nic = id.to_owned();
+                state.ethercat_nic.clear();
+                state.auto_select_ethercat_nic();
             }
             state.push_log(
                 "info",
@@ -493,7 +731,13 @@ pub(super) fn handle_with_progress(
         }
         "conn.scan_slaves" => {
             if state.ethercat_nic.trim().is_empty() {
-                return Err("请先选择有线网卡接口，再扫描从站".into());
+                if state.network_adapters.is_empty() {
+                    state.network_adapters = HardwareOptions::network_list();
+                }
+                state.auto_select_ethercat_nic();
+            }
+            if state.ethercat_nic.trim().is_empty() {
+                return Err("请先选择有线网卡接口, 再扫描从站".into());
             }
             let count = if state.connected && state.ethercat_pdo_active {
                 state.scanned_slaves.len()
@@ -571,7 +815,10 @@ pub(super) fn handle_with_progress(
             state.workflow_active_variant.clear();
             state.workflow_scatter.clear();
             state.archive.cancel();
-            if matches!(state.transport.as_str(), "jlink" | "canfd" | "virtual") {
+            if matches!(
+                state.transport.as_str(),
+                "jlink" | "ethercat" | "canfd" | "virtual"
+            ) {
                 state.reboot_requested = true;
             } else {
                 let mut writes = serde_json::Map::new();
@@ -607,14 +854,21 @@ pub(super) fn handle_with_progress(
         }
         "control.write" => {
             if !state.connected {
-                return Err("尚未连接关节设备，无法下发控制指令".into());
+                return Err("尚未连接关节设备, 无法下发控制指令".into());
             }
             if state.jog_deadline.is_some() {
                 let writes = &params["writes"];
-                let word = writes.get("rxpdo.controlword").or_else(|| writes.get("controlword")).and_then(as_f64);
-                let zero = writes.get("rxpdo.target").or_else(|| writes.get("target")).and_then(as_f64) == Some(0.);
+                let word = writes
+                    .get("rxpdo.controlword")
+                    .or_else(|| writes.get("controlword"))
+                    .and_then(as_f64);
+                let zero = writes
+                    .get("rxpdo.target")
+                    .or_else(|| writes.get("target"))
+                    .and_then(as_f64)
+                    == Some(0.);
                 if !matches!(word, Some(0.0 | 6.0)) && !zero {
-                    return Err("限时试转中，请先失能停机再更改指令".into());
+                    return Err("限时试转中, 请先失能再更改指令".into());
                 }
                 state.reset_link_commands();
                 if word == Some(0.) {
@@ -631,12 +885,26 @@ pub(super) fn handle_with_progress(
                 if controlword.and_then(as_f64).is_some_and(|v| v != 15.0) {
                     state.stop_gravity();
                 } else {
-                    return Err("重力控制进行中，请先停止再下发运动指令".into());
+                    return Err("重力控制进行中, 请先停止再下发运动指令".into());
                 }
             }
             if let Some(writes) = params["writes"].as_object() {
                 if let Some(mode) = writes.get("rxpdo.mode").or_else(|| writes.get("mode")) {
-                    let mode = as_f64(mode).filter(|m| m.fract() == 0.).ok_or("控制模式无效")? as i64;
+                    let mode = as_f64(mode)
+                        .filter(|m| m.fract() == 0.)
+                        .ok_or("控制模式无效")? as i64;
+                    if let Some(tchl) = &state.tchl_active {
+                        let cur_mit = tchl.mit_mapped || state.motion_mode() == -6;
+                        let next_mit = mode == -6;
+                        if cur_mit != next_mit && state.disable_available() {
+                            return Err(
+                                "切换 MIT 模式需要重映射 EtherCAT PDO, 请先失能后再切换".into()
+                            );
+                        }
+                        if next_mit && !tchl.info.mit_supported {
+                            return Err("当前 TCHL 驱动器不支持 MIT 控制模式".into());
+                        }
+                    }
                     if !writes.contains_key("rxpdo.target") && !writes.contains_key("target") {
                         let target = state.neutral_target(mode)?;
                         state.rxpdo_values.insert("target".into(), json!(target));
@@ -698,20 +966,20 @@ pub(super) fn handle_with_progress(
         }
         "waveform.toggle" => {
             if !state.connected {
-                return Err("尚未连接关节设备，无法启动波形激励".into());
+                return Err("尚未连接关节设备, 无法启动波形激励".into());
             }
             let want_run = params["running"]
                 .as_bool()
                 .unwrap_or(!state.waveform_running);
             if want_run {
                 if state.gravity_running() {
-                    return Err("重力控制进行中，无法启动波形激励".into());
+                    return Err("重力控制进行中, 无法启动波形激励".into());
                 }
                 let any_enabled = state.wave_target.shape != "none"
                     || state.wave_vel_ff.shape != "none"
                     || state.wave_trq_ff.shape != "none";
                 if !any_enabled {
-                    return Err("请至少为「目标」或「前馈」通道选择一种波形".into());
+                    return Err("请至少为\"目标\"或\"前馈\"通道选择一种波形".into());
                 }
                 state.waveform_started = Instant::now();
                 state.pp_hold = Default::default();
@@ -719,7 +987,7 @@ pub(super) fn handle_with_progress(
                 state.push_log("info", "waveform", "已启动波形激励");
             } else {
                 let mode = state.motion_mode();
-                if state.waveform_running && state.motion_catalog.position_target(mode) {
+                if state.waveform_running && state.active_motion_catalog().position_target(mode) {
                     match state.neutral_target(mode) {
                         Ok(position) => state.apply_neutral_target(mode, position, false),
                         Err(reason) => {
@@ -728,7 +996,7 @@ pub(super) fn handle_with_progress(
                             let disable = json!({"rxpdo.controlword":6,"rxpdo.velocity_ff":0.,"rxpdo.torque_ff":0.});
                             state.apply_declarative_writes(disable.as_object().unwrap());
                             state.revision += 1;
-                            return Err(format!("{reason}，已停止波形并请求失能"));
+                            return Err(format!("{reason}, 已停止波形并请求失能"));
                         }
                     }
                     state.motion_reset_revision = state.revision + 1;
@@ -740,13 +1008,15 @@ pub(super) fn handle_with_progress(
             Ok(state.build_full_state())
         }
         m if m.starts_with("gravity.") => gravity::handle(state, method, params),
-        m if m.starts_with("midi.") || m.starts_with("audio.") => midi::handle(state, method, params),
+        m if m.starts_with("midi.") || m.starts_with("audio.") => {
+            midi::handle(state, method, params)
+        }
         "sdo.write" | "sdo.refresh" | "sdo.save_flash" | "sdo.restore_defaults" => {
             if !state.connected {
-                return Err("尚未连接关节设备，无法操作 SDO".into());
+                return Err("尚未连接关节设备, 无法操作 SDO".into());
             }
             if method == "sdo.write" && parameters::guarded_write(params) {
-                return Err("当前接口不支持在线调参，请重新连接设备".into());
+                return Err("当前接口不支持在线调参, 请重新连接设备".into());
             }
             if state.has_canfd_pdo() || state.has_seqlock_mailbox() || state.has_ethercat_pdo() {
                 return Err("当前接口不支持直接访问 SDO 对象".into());
@@ -805,10 +1075,10 @@ pub(super) fn handle_with_progress(
         }
         "workflow.start" => {
             if !state.connected {
-                return Err("尚未连接关节设备，无法启动校准或辨识流程".into());
+                return Err("尚未连接关节设备, 无法启动校准或辨识流程".into());
             }
             if state.gravity_running() {
-                return Err("重力控制进行中，无法启动校准流程".into());
+                return Err("重力控制进行中, 无法启动校准流程".into());
             }
             let wf_id = params["id"]
                 .as_str()
@@ -847,19 +1117,34 @@ pub(super) fn handle_with_progress(
             Ok(state.build_full_state())
         }
         "profile.load" => match params["path"].as_str() {
-            Some(p) => state
-                .load_profile_file(Path::new(p))
-                .map(|()| state.build_full_state()),
+            Some(p) => {
+                let path = Path::new(p);
+                let background = params["background"].as_bool() == Some(true);
+                if background {
+                    let prof = DeviceProfile::load_from_path(path)?;
+                    if !state.should_skip_background_profile(&prof, Some(path)) {
+                        state.apply_profile(prof, Some(path.to_path_buf()));
+                    }
+                    Ok(state.build_full_state())
+                } else {
+                    state
+                        .load_profile_file(path)
+                        .map(|()| state.build_full_state())
+                }
+            }
             None => Err("缺少文件路径参数".into()),
         },
         "profile.apply" => {
+            let background = params["background"].as_bool() == Some(true);
             let prof_val = params
                 .get("profile")
                 .cloned()
                 .unwrap_or_else(|| params.clone());
             match serde_json::from_value::<DeviceProfile>(prof_val) {
                 Ok(prof) => {
-                    state.apply_profile(prof, None);
+                    if !background || !state.should_skip_background_profile(&prof, None) {
+                        state.apply_profile(prof, None);
+                    }
                     Ok(state.build_full_state())
                 }
                 Err(e) => Err(format!("解析设备描述配置失败: {e}")),

@@ -10,7 +10,11 @@
 #include "torque_zero.h"
 #include "torque_residual.h"
 #include "vibration_damping.h"
+#include <math.h>
 #include <stdint.h>
+#include <string.h>
+
+#define TORQUE_LOOP_TRANSITION_S 0.05f
 
 enum {
     TORQUE_FEEDBACK_MISSING = 1u,
@@ -39,6 +43,7 @@ typedef struct {
     TorqueResidualConfig residual;
     VibrationDampingConfig vibration_damping;
 } TorqueControlConfig;
+
 typedef struct {
     TorqueControllerState controller;
     TorqueFilterState filter;
@@ -57,13 +62,50 @@ typedef struct {
     float zero_current_a;
     float reference_speed_rad_s;
     bool motion_reference_valid;
-    uint32_t sample_us, sequence, zero_prepare_us, zero_invalid_flags, zero_encoder_faults, feedback_error, fault_reason;
+    float last_effort_nm, last_requested_nm, transition_offset_nm, transition_remaining_s;
+    uint32_t sample_us, sequence, zero_prepare_us, zero_invalid_flags, zero_encoder_faults,
+        feedback_error, fault_reason;
     bool angles_ready, output_ready, sample_ready, valid, zero_requested, pll_speed_ready;
+    bool last_effort_valid, transition_pending;
 } TorqueControlState;
 struct DriveState;
 bool torque_control_validate(const TorqueControlConfig *config);
 void torque_control_reset_output(TorqueControlState *state);
 void torque_control_sample(struct DriveState *drive, float dt);
 bool torque_control_effort(struct DriveState *drive, float effort, float dt, float *current_a);
+
+static inline void torque_control_transition_loop(TorqueControlState *state,
+                                                  const TorqueControlConfig *next) {
+    if (!state || !next)
+        return;
+    float preload = 0.0f;
+    if (next->controller.enabled && state->last_effort_valid &&
+        isfinite(state->last_requested_nm)) {
+        preload = state->last_requested_nm;
+        if (next->controller.limit_nm > 0.0f) {
+            preload = fmaxf(-next->controller.limit_nm, fminf(next->controller.limit_nm, preload));
+        }
+    }
+    state->controller.reference_nm = preload;
+    state->controller.filtered_reference_nm = preload;
+    state->controller.limited = false;
+    if (next->controller.enabled && !state->controller.ready && state->valid &&
+        isfinite(state->filtered_nm)) {
+        state->controller.measured_nm = state->filtered_nm;
+        state->controller.measured_rate_nm_s = 0.0f;
+        state->controller.ready = true;
+    }
+    state->compensation_nm = 0.0f;
+    state->damping_nm = 0.0f;
+    memset(&state->dob, 0, sizeof(state->dob));
+    memset(&state->vibration_damping, 0, sizeof(state->vibration_damping));
+    if (state->last_effort_valid && isfinite(state->last_effort_nm)) {
+        state->transition_pending = true;
+    } else {
+        state->transition_pending = false;
+        state->transition_offset_nm = 0.0f;
+        state->transition_remaining_s = 0.0f;
+    }
+}
 
 #endif

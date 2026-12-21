@@ -1,4 +1,5 @@
 mod automation;
+pub mod capture;
 mod dialogs;
 pub(crate) mod guide;
 mod navigation;
@@ -7,9 +8,9 @@ mod status;
 mod titlebar;
 mod toolbar;
 
-use automation::*;
+pub use automation::detach_panel;
 pub use automation::dispatch_local;
-pub(crate) use automation::detach_panel;
+use automation::*;
 use dialogs::*;
 use navigation::*;
 use notifications::*;
@@ -21,13 +22,14 @@ mod startup;
 mod telemetry;
 use crate::{
     cli_client::{
-        CliOrchestrator, SharedOrchestrator, StartupProgress, StartupStage, ToolPathsConfig,
+        AppearanceMode, CliOrchestrator, SharedOrchestrator, StartupProgress, StartupStage,
+        StudioPreferences, ToolPathsConfig,
     },
     data_bind::DataContext,
     renderer::render_workspace,
     state::{
-        ScopeSampleBuffer, StudioCtx, ToastItem, collect_layout_panels, initial_workspace_states,
-        layout_has_panel,
+        ScopeSampleBuffer, StudioCtx, ToastItem, collect_layout_panels,
+        initial_workspace_states_for_mode, layout_has_panel,
     },
     theme::{animated_tab_icon, icon_svg, pal, toast_kind_icon_and_color},
     widgets::{BtnTone, CommandSearchEntry, action_btn, choice_bar_reactive, command_search_box},
@@ -102,11 +104,15 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         Err(reason) => (empty_workbench(), Some(reason)),
     };
 
-    let (init_ws, init_pages, init_dock_layouts) = initial_workspace_states(
+    let prefs = StudioPreferences::load();
+    set_color_scheme(prefs.appearance.resolve_now());
+
+    let (init_ws, init_pages, init_dock_layouts) = initial_workspace_states_for_mode(
         &loaded_wb.doc,
         cfg.initial_mode.as_deref(),
         cfg.initial_preset.as_deref(),
         cfg.initial_panel.as_deref(),
+        prefs.developer_mode,
     );
 
     let init_ui_state = crate::state::initial_ui_state(&loaded_wb.doc);
@@ -140,6 +146,7 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
     let (show_value_labels, position_view, scope_selections, scope_groups) =
         StudioCtx::load_scope_settings();
     let workbench = signal(Rc::new(loaded_wb.doc));
+    let developer_mode = signal(prefs.developer_mode);
     let initial_stage = if provided {
         StartupStage::LoadingProject
     } else {
@@ -150,16 +157,20 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         app_owner: nsh_core::element::Owner::current(),
         startup: signal(initial_stage),
         startup_progress: signal(StartupProgress::for_stage(initial_stage)),
-        guide: guide::Guide::new(workbench),
+        guide: guide::Guide::new(workbench, developer_mode),
         workbench,
         design: signal(Rc::new(crate::theme::live::Style::default())),
         preview_design: signal(None),
+        viewport_width: signal((win_w - 56.0).max(960.0)),
+        nav_collapsed: signal(std::collections::BTreeSet::new()),
         page_columns: Default::default(),
         workbench_path: signal(loaded_wb.workbench_path),
         active_workspace: signal(init_ws),
         active_pages: signal(init_pages),
         ui_state: signal(init_ui_state),
-        appearance_pref: signal(Appearance::System),
+        appearance_pref: signal(prefs.appearance),
+        developer_mode,
+        show_developer_prompt: signal(false),
         code_state: signal(Rc::new(Value::Null)),
         rebuild_pending: signal(false),
         firmware_changed: signal(false),
@@ -178,11 +189,15 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         position_view: signal(position_view),
         pdo_drag: crate::renderer::pdo_drag::PdoDrag::new(),
         scope_controls: Default::default(),
-        floating_panels: nsh_core::element::signal_with(BTreeMap::new(), nsh_core::element::SignalEquals::Never),
+        floating_panels: nsh_core::element::signal_with(
+            BTreeMap::new(),
+            nsh_core::element::SignalEquals::Never,
+        ),
         scope_spectra: Default::default(),
         scope_selections: Rc::new(RefCell::new(scope_selections)),
         scope_groups: Rc::new(RefCell::new(scope_groups)),
         active_scope_channels: signal(Vec::new()),
+        scope_channels_rev: signal(0),
         media_panel: signal(String::new()),
         active_job: signal(None),
         pending_edits: signal(0),
@@ -202,6 +217,7 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         show_exit_modal: signal(false),
         show_tools_modal: signal(false),
         show_components: signal(false),
+        show_updates: signal(false),
         component_jobs: signal(Default::default()),
         dock_layouts: signal(init_dock_layouts),
         dock_ref: component_ref::<DockArea>(),
@@ -217,29 +233,118 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         toast_stack_state: ToastStackState::new(),
         next_toast_id: Rc::new(RefCell::new(0)),
         unread_count: signal(0),
+        screen_recording: signal(capture::ScreenRecordingPhase::Idle),
+        active_recording: Rc::new(RefCell::new(None)),
+        pending_captures: signal(BTreeMap::new()),
+        next_capture_id: Rc::new(RefCell::new(0)),
     };
 
     ctx.bind_workflow_scopes();
     (crate::extension::current().bind)(&ctx);
     let full = ctx.link_full;
+    let fast_sdo = ctx.link_fast;
     let reader = ctx.clone();
     let pending = computed(move || {
         let state = full.get();
-        state["connected"] == true && state["sdoSource"] == "pending"
+        fast_sdo.get()["connected"] == true
+            && state["connected"] == true
+            && state["sdoSource"] == "pending"
     });
     effect(move || {
         if pending.get() {
             reader.call_rtlink("sdo.refresh", json!({}), None);
         }
     });
+    {
+        let scope_sync = ctx.clone();
+        let active_chs = ctx.active_scope_channels;
+        let channels_rev = ctx.scope_channels_rev;
+        let dock_layouts = ctx.dock_layouts;
+        let active_ws = ctx.active_workspace;
+        let floating = ctx.floating_panels;
+        let fast_sig = ctx.link_fast;
+        let scope_channels_memo = computed(move || {
+            let _ = channels_rev.get();
+            let mut out = Vec::new();
+            for ch in active_chs.get() {
+                if !out.contains(&ch) {
+                    out.push(ch);
+                }
+            }
+            let ws = active_ws.get();
+            let layouts = dock_layouts.get();
+            let mut panels = Vec::new();
+            if let Some(layout) = layouts.get(&ws) {
+                crate::state::collect_visible_scope_panels(layout, &mut panels);
+            }
+            floating.with(|open| {
+                for id in open.keys() {
+                    if id.starts_with("op::scope") && !panels.contains(id) {
+                        panels.push(id.clone());
+                    }
+                }
+            });
+            let selections = scope_sync.scope_selections.borrow();
+            for panel in panels {
+                if let Some(sel) = selections.get(&panel) {
+                    for ch in &sel.channels {
+                        if !sel.hidden.contains(ch) && !out.contains(ch) {
+                            out.push(ch.clone());
+                        }
+                    }
+                }
+            }
+            out
+        });
+        let sync_ctx = ctx.clone();
+        let last_synced = Rc::new(RefCell::new(None::<(bool, Vec<String>)>));
+        effect(move || {
+            let connected = fast_sig.get()["connected"] == true;
+            let channels = scope_channels_memo.get();
+            let key = (connected, channels.clone());
+            if last_synced.borrow().as_ref() == Some(&key) {
+                return;
+            }
+            *last_synced.borrow_mut() = Some(key);
+            if !connected && channels.is_empty() {
+                return;
+            }
+            let orch = Arc::clone(&sync_ctx.orch);
+            sync_ctx.spawn_task(async move {
+                let _ = nsh_core::element::blocking(move || {
+                    let _ = orch.call(
+                        "rtlink",
+                        "scope.set_channels",
+                        json!({ "channels": channels }),
+                    );
+                })
+                .await;
+            });
+        });
+    }
     if let Some(reason) = restore_error {
-        ctx.push_toast("warning", "上次工程无法打开，请重新选择工程", reason);
+        ctx.push_toast("warning", "上次工程无法打开, 请重新选择工程", reason);
     }
     {
         let toast_tick_ctx = ctx.clone();
         let _ = set_interval(Duration::from_millis(50), move || {
             let paused = toast_tick_ctx.toast_stack_state.is_expanded();
             toast_tick_ctx.advance_toasts(paused);
+        });
+    }
+    {
+        let appearance_sig = ctx.appearance_pref;
+        let last_scheduled = Rc::new(std::cell::Cell::new(None::<Appearance>));
+        let _ = set_interval(Duration::from_secs(30), move || {
+            if appearance_sig.get_untracked() == AppearanceMode::Schedule {
+                let target = AppearanceMode::Schedule.resolve_now();
+                if last_scheduled.get() != Some(target) {
+                    last_scheduled.set(Some(target));
+                    set_color_scheme(target);
+                }
+            } else {
+                last_scheduled.set(None);
+            }
         });
     }
 
@@ -273,7 +378,7 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
     {
         let save_ctx = ctx.clone();
         on_key("mod+s", move |_| {
-            if !save_ctx.has_blocking_modal() {
+            if !save_ctx.has_blocking_modal() && save_ctx.developer_mode.get_untracked() {
                 save_ctx.save_project(false);
             }
         });
@@ -281,7 +386,7 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
     {
         let open_ctx = ctx.clone();
         on_key("mod+o", move |_| {
-            if !open_ctx.has_blocking_modal() {
+            if !open_ctx.has_blocking_modal() && open_ctx.developer_mode.get_untracked() {
                 open_ctx.open_project_dialog();
             }
         });
@@ -295,6 +400,7 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
     }
 
     ctx.bind_playback_key();
+    capture::start_recording_ticker(&ctx);
     start_automation(&ctx);
     start_services(ctx.clone(), startup);
     start_telemetry(&ctx);
@@ -318,11 +424,16 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
 
     let make_shell = move || {
         let root = root_ctx.clone();
+        root.bind_scope_clear_key();
         dynamic(move || {
-            let style = root.preview_design.get().unwrap_or_else(|| root.design.get());
+            let style = root
+                .preview_design
+                .get()
+                .unwrap_or_else(|| root.design.get());
             crate::theme::live::install(style);
             nsh_core::element::untracked(|| render_workbench(&root))
-        }).into_element()
+        })
+        .into_element()
     };
 
     if is_desktop() && idiom() != nsh_core::platform::Idiom::Terminal {
@@ -416,13 +527,33 @@ fn render_workbench(ctx: &StudioCtx) -> AnyElement {
                                 .min_w(px(0.0))
                                 .min_h(px(0.0))
                                 .overflow_hidden()
+                                .on_layout({
+                                    let viewport_width = c_body.viewport_width;
+                                    move |b: &nsh_core::geometry::Bounds<
+                                        nsh_core::geometry::Points,
+                                    >| {
+                                        let w = b.size.width.0.floor().max(640.0);
+                                        if (w - viewport_width.get_untracked()).abs() >= 4.0 {
+                                            viewport_width.set(w);
+                                        }
+                                    }
+                                })
                                 .child(dynamic(move || {
                                     let wb = c_body.workbench.get();
+                                    let dev_mode = c_body.developer_mode.get();
                                     let cur_id = c_body.active_workspace.get();
                                     let Some(ws_spec) =
                                         wb["workspaces"].as_array().and_then(|arr| {
                                             arr.iter()
-                                                .find(|w| w["id"].as_str() == Some(&cur_id))
+                                                .find(|w| {
+                                                    w["id"].as_str() == Some(&cur_id)
+                                                        && (dev_mode || w["developerOnly"] != true)
+                                                })
+                                                .or_else(|| {
+                                                    arr.iter().find(|w| {
+                                                        dev_mode || w["developerOnly"] != true
+                                                    })
+                                                })
                                                 .or_else(|| arr.first())
                                         })
                                     else {
@@ -440,9 +571,14 @@ fn render_workbench(ctx: &StudioCtx) -> AnyElement {
             None => view().into_element(),
         })
         .child(render_components_modal(&c_tools))
+        .child(render_updates_modal(&c_tools))
         .child(render_toast_overlay(&c_toast))
         .child(match crate::extension::current().connection_prompt {
             Some(render) => render(&c_connect),
+            None => view().into_element(),
+        })
+        .child(match crate::extension::current().developer_prompt {
+            Some(render) => render(ctx),
             None => view().into_element(),
         })
         .child(render_unsaved_exit_modal(&c_exit))

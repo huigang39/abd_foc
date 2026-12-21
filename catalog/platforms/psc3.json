@@ -61,7 +61,7 @@
         "module": "hw-platform"
       },
       {
-        "path": "hardware/board/peripherals/boards/psc3_igan.c",
+        "path": "hardware/board/peripherals/boards/bt.c",
         "module": "hw-peripherals"
       }
     ],

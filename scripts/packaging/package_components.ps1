@@ -129,7 +129,7 @@ if ($PreviousManifest) {
         throw 'PreviousManifest is only for a standalone update with DownloadBaseUrl.'
     }
     $previous = Get-Content -LiteralPath $PreviousManifest -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ($previous.schema_version -ne 1) { throw 'Unknown component manifest version.' }
+    if ($previous.schemaVersion -ne 1) { throw 'Unknown component manifest version.' }
     foreach ($entry in $previous.components.PSObject.Properties) {
         $index[$entry.Name] = $entry.Value
     }
@@ -169,7 +169,7 @@ try {
         [IO.File]::WriteAllText((Join-Path $BundleDirectory 'components-installed.json'), ($index | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
     }
     if ($DownloadBaseUrl) {
-        $doc = [ordered]@{ schema_version = 1; components = $index }
+        $doc = [ordered]@{ schemaVersion = 1; components = $index }
         [IO.File]::WriteAllText((Join-Path $OutputDirectory 'components.json'), ($doc | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
     }
 } finally {

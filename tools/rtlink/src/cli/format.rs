@@ -1,12 +1,14 @@
-use serde_json::Value;
 pub use rt_shared::terminal::format::{Palette, display_width, render_table};
 use rt_shared::terminal::format::{
     fmt_bytes, fmt_num, render_generic, render_kv, section_title, truncate_cell,
 };
+use serde_json::Value;
 
 fn render_error(p: Palette, value: &Value) -> String {
     use crate::tr;
-    let err = value["error"].as_str().unwrap_or(tr("Operation failed", "操作失败"));
+    let err = value["error"]
+        .as_str()
+        .unwrap_or(tr("Operation failed", "操作失败"));
     let mut out = format!("{} {}\n", p.red(tr("[ERROR]", "[错误]")), p.bold(err));
     if let Some(details) = value.get("details") {
         if let Some(segments) = details["segments"].as_array() {
@@ -70,11 +72,7 @@ fn render_schema(p: Palette, value: &Value) -> String {
     let tool = value["tool"].as_str().unwrap_or("rtlink");
     let version = value["version"].as_str().unwrap_or("");
     let desc = value["description"].as_str().unwrap_or("");
-    let mut out = format!(
-        "{}\n  {}\n",
-        p.cyan(&format!("{tool} v{version}")),
-        desc
-    );
+    let mut out = format!("{}\n  {}\n", p.cyan(&format!("{tool} v{version}")), desc);
 
     if let Some(flags) = value["globalFlags"].as_array()
         && !flags.is_empty()
@@ -341,7 +339,10 @@ fn render_sdo_objects(p: Palette, value: &Value) -> String {
     if !value["count"].is_null() {
         meta.push((tr("Count", "对象数量"), fmt_num(&value["count"], 0)));
     } else if !value["appliedCount"].is_null() {
-        meta.push((tr("Applied", "写入数量"), fmt_num(&value["appliedCount"], 0)));
+        meta.push((
+            tr("Applied", "写入数量"),
+            fmt_num(&value["appliedCount"], 0),
+        ));
     }
     if !meta.is_empty() {
         out.push_str(&render_kv(p, &meta));
@@ -372,7 +373,11 @@ fn render_sdo_objects(p: Palette, value: &Value) -> String {
                 let range = if item["min"].is_null() && item["max"].is_null() {
                     "-".into()
                 } else {
-                    format!("[{}, {}]", fmt_num(&item["min"], 3), fmt_num(&item["max"], 3))
+                    format!(
+                        "[{}, {}]",
+                        fmt_num(&item["min"], 3),
+                        fmt_num(&item["max"], 3)
+                    )
                 };
                 let rw = if item["writable"].as_bool().unwrap_or(true) {
                     p.green(tr("RW", "读写"))
@@ -412,7 +417,9 @@ fn render_sdo_objects(p: Palette, value: &Value) -> String {
 
 fn render_communication_capture(p: Palette, value: &Value) -> String {
     use crate::tr;
-    let mode_label = value["communicationMode"].as_str().unwrap_or(tr("capture", "采样"));
+    let mode_label = value["communicationMode"]
+        .as_str()
+        .unwrap_or(tr("capture", "采样"));
     let title = if crate::is_zh() {
         format!("实时采样 ({mode_label})")
     } else {
@@ -717,7 +724,9 @@ pub fn render_cli_output(tool: &str, value: &Value, palette: Palette) -> String 
     {
         return render_capabilities(palette, value);
     }
-    if value.get("txpdo").is_some_and(Value::is_array) && value.get("rxpdo").is_some_and(Value::is_array) {
+    if value.get("txpdo").is_some_and(Value::is_array)
+        && value.get("rxpdo").is_some_and(Value::is_array)
+    {
         return render_pdo_map(palette, value);
     }
     if value.get("txpdo").is_some_and(Value::is_array) {

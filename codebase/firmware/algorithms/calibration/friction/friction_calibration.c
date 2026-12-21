@@ -11,8 +11,8 @@ void friction_calibration_step(DriveState *drive, uint32_t elapsed_us) {
     const DriveFrame *frame = &drive->sample.frame;
     const DriveOutput *sample = &drive->sample.output;
     if (!drive->command.calibrate || drive->command.calibration_kind != 4u ||
-        !drive->command.valid || drive->command.enable || drive->reset_pending ||
-        drive->faults || drive->policy_faults) {
+        !drive->command.valid || drive->command.enable || drive->reset_pending || drive->faults ||
+        drive->policy_faults) {
         if (state->active) {
             friction_identification_cancel(state);
             drive->thermal.heater.id = drive->thermal.heater.iq = 0;
@@ -32,24 +32,28 @@ void friction_calibration_step(DriveState *drive, uint32_t elapsed_us) {
         .position_sample_us = frame->motor_sample_us,
         .position_rad = drive->sample.motor_position_rad / drive->config.ratio,
         .speed_rad_s = drive->torque.motor_speed / drive->config.ratio,
-        .id_a = sample->id_a, .iq_a = sample->iq_a,
+        .id_a = sample->id_a,
+        .iq_a = sample->iq_a,
         .limit_a = limit_a,
         .valid = drive->config.friction_identification_enabled && drive->aligned &&
                  drive->config.angle_source == ANGLE_ENCODER && sample->motor_position_valid &&
-                 frame->motor_valid && drive->torque.angles_ready
-    };
+                 frame->motor_valid && drive->torque.angles_ready};
     FrictionThermal *thermal = &drive->thermal;
     const DriveConfig *cfg = &drive->config;
     const FrictionHeatInput heat = {
-        .motor_c = frame->motor_temperature_c, .board_c = frame->inverter_temperature_c,
+        .motor_c = frame->motor_temperature_c,
+        .board_c = frame->inverter_temperature_c,
         .temperatures_valid = frame->motor_temperature_valid && frame->inverter_temperature_valid,
-        .trip_motor_c = cfg->motor_temperature.trip_c, .trip_board_c = cfg->inverter_temperature.trip_c,
-        .resistance = cfg->current.resistance_ohm, .imax = cfg->current.current_limit_a,
+        .trip_motor_c = cfg->motor_temperature.trip_c,
+        .trip_board_c = cfg->inverter_temperature.trip_c,
+        .resistance = cfg->current.resistance_ohm,
+        .imax = cfg->current.current_limit_a,
         .rated = fminf(cfg->board_rated_current_a, cfg->actuator_rated_current_a),
-        .speed_limit = cfg->open_loop.speed_limit_rad_s, .modulation = drive->sample.modulation_fraction,
-        .heat_limit = cfg->friction_heat_limit_a, .heat_rate = cfg->friction_heat_rate,
-        .gate = sample->gate_enabled
-    };
+        .speed_limit = cfg->open_loop.speed_limit_rad_s,
+        .modulation = drive->sample.modulation_fraction,
+        .heat_limit = cfg->friction_heat_limit_a,
+        .heat_rate = cfg->friction_heat_rate,
+        .gate = sample->gate_enabled};
     if (!drive->was_calibrate) {
         drive->calibration_kind = 4u;
         drive->calibration_error = 0;
@@ -61,13 +65,15 @@ void friction_calibration_step(DriveState *drive, uint32_t elapsed_us) {
         ++drive->mode_sequence;
         drive->calibration_id_a = 0;
         friction_identification_begin(config, state, &input);
-        friction_thermal_begin(thermal, drive->command.friction_points, &drive->friction_table, state, &heat);
+        friction_thermal_begin(
+            thermal, drive->command.friction_points, &drive->friction_table, state, &heat);
     }
     if (state->active) {
         drive->calibration_time_s += (float)elapsed_us * 1e-6f;
-        const float prepare = drive->config.offset_on_enable
-            ? (float)drive->config.offset_samples * drive->config.sample_period_us * 1e-6f + .1f
-            : .1f;
+        const float prepare =
+            drive->config.offset_on_enable
+                ? (float)drive->config.offset_samples * drive->config.sample_period_us * 1e-6f + .1f
+                : .1f;
         if (drive->sample.friction_overcurrent) {
             friction_identification_cancel(state);
             state->error = 0x52u;
@@ -82,9 +88,8 @@ void friction_calibration_step(DriveState *drive, uint32_t elapsed_us) {
                 friction_identification_cancel(state);
                 state->error = 0x50u;
             }
-        } else if (thermal->requested ?
-            friction_thermal_step(thermal, config, state, &input, &heat) :
-            friction_identification_step(config, state, &input)) {
+        } else if (thermal->requested ? friction_thermal_step(thermal, config, state, &input, &heat)
+                                      : friction_identification_step(config, state, &input)) {
             drive->friction_table = thermal->candidate;
             FrictionConfig *friction = &drive->config.torque.friction;
             friction->coulomb_a = state->result.coulomb_a;
@@ -96,14 +101,18 @@ void friction_calibration_step(DriveState *drive, uint32_t elapsed_us) {
             friction->sigma1_a_s_rad = state->result.sigma1_a_s_rad;
             drive->torque.friction = (FrictionState){0};
             friction->transition_rad_s = fminf(.05f, config->speed_rad_s / 10);
-            friction->limit_a = fmaxf(.001f, fminf(limit_a,
-                1.25f * fmaxf(fmaxf(friction->static_positive_a, friction->static_negative_a),
-                    friction->coulomb_a + friction->viscous_a_s * config->speed_rad_s)));
+            friction->limit_a = fmaxf(
+                .001f,
+                fminf(limit_a,
+                      1.25f * fmaxf(fmaxf(friction->static_positive_a, friction->static_negative_a),
+                                    friction->coulomb_a +
+                                        friction->viscous_a_s * config->speed_rad_s)));
             for (unsigned i = 0; i < FT_POINTS; ++i) {
-                if (!(drive->friction_table.mask & (1u << i))) continue;
+                if (!(drive->friction_table.mask & (1u << i)))
+                    continue;
                 const float *p = drive->friction_table.point[i];
                 const float peak = fmaxf(fmaxf(p[FT_POSITIVE], p[FT_NEGATIVE]),
-                    p[FT_COULOMB] + p[FT_VISCOUS] * config->speed_rad_s);
+                                         p[FT_COULOMB] + p[FT_VISCOUS] * config->speed_rad_s);
                 friction->limit_a = fmaxf(friction->limit_a, fminf(limit_a, 1.25f * peak));
             }
             friction->slew_a_s = fmaxf(.01f, 10 * friction->limit_a);
@@ -136,6 +145,7 @@ void friction_calibration_step(DriveState *drive, uint32_t elapsed_us) {
         }
         drive_state_disable(drive, out);
     }
-    if (drive->calibration_error) fault_trip(drive, FAULT_CALIBRATION, out);
+    if (drive->calibration_error)
+        fault_trip(drive, FAULT_CALIBRATION, out);
     drive_state_update(drive, out);
 }

@@ -27,10 +27,13 @@ pub(crate) fn session_connection_params(
     active: &ActiveSessionInfo,
     args: &[String],
 ) -> Result<(u32, String, DebugInterface, u32), String> {
-    let probe = active
-        .identity
-        .probe
-        .ok_or_else(|| crate::tr("Active J-Link session has no probe serial", "当前 J-Link 会话缺少调试器序列号").to_owned())?;
+    let probe = active.identity.probe.ok_or_else(|| {
+        crate::tr(
+            "Active J-Link session has no probe serial",
+            "当前 J-Link 会话缺少调试器序列号",
+        )
+        .to_owned()
+    })?;
     let device = find_option(args, "--device")
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| active.identity.device.clone());
@@ -72,9 +75,8 @@ fn resolve_address_and_type(
     };
     let big_endian = has_flag(args, "--be") || has_flag(args, "--big-endian");
     if let Some(sym_name) = find_option(args, "--symbol") {
-        let profile_arg = find_option(args, "--profile").or_else(|| {
-            active_session.and_then(|s| s.extras.profile.clone())
-        });
+        let profile_arg = find_option(args, "--profile")
+            .or_else(|| active_session.and_then(|s| s.extras.profile.clone()));
         let elf_opt = find_option(args, "--elf")
             .map(PathBuf::from)
             .or_else(|| {
@@ -183,11 +185,21 @@ pub fn run_daemon(args: &[String]) -> Result<(), String> {
         }
     };
 
-    let init_res: Result<(u32, String, DebugInterface, u32, Option<String>, Option<String>, Option<crate::LiveAttach>), String> = (|| {
+    let init_res: Result<
+        (
+            u32,
+            String,
+            DebugInterface,
+            u32,
+            Option<String>,
+            Option<String>,
+            Option<crate::LiveAttach>,
+        ),
+        String,
+    > = (|| {
         let profile_raw = find_option(args, "--profile");
         let profile = DeviceProfile::discover_optional(profile_raw.as_deref())?;
-        let probe = required_option(args, "--probe")
-            .and_then(|s| parse_u32(&s, "--probe"))?;
+        let probe = required_option(args, "--probe").and_then(|s| parse_u32(&s, "--probe"))?;
         let device = required_option(args, "--device")?;
         let interface = match find_option(args, "--interface") {
             Some(raw) => DebugInterface::parse(&raw)?,
@@ -198,8 +210,18 @@ pub fn run_daemon(args: &[String]) -> Result<(), String> {
             None => 4_000,
         };
         let elf = find_option(args, "--elf");
-        let live_attach = profile.as_ref().and_then(|p| p.connection.live_attach.clone());
-        Ok((probe, device, interface, speed_khz, elf, profile_raw, live_attach))
+        let live_attach = profile
+            .as_ref()
+            .and_then(|p| p.connection.live_attach.clone());
+        Ok((
+            probe,
+            device,
+            interface,
+            speed_khz,
+            elf,
+            profile_raw,
+            live_attach,
+        ))
     })();
 
     let (probe, device, interface, speed_khz, elf, profile_path, live_attach) = match init_res {
@@ -383,13 +405,11 @@ fn run_connect(args: &[String]) -> Result<Value, String> {
         }
     }
 
-    let status_dir = std::env::temp_dir().join("rtlink").join("connect_handshake");
+    let status_dir = std::env::temp_dir()
+        .join("rtlink")
+        .join("connect_handshake");
     std::fs::create_dir_all(&status_dir).map_err(|e| e.to_string())?;
-    let status_path = status_dir.join(format!(
-        "connect_{}_{}.json",
-        std::process::id(),
-        probe
-    ));
+    let status_path = status_dir.join(format!("connect_{}_{}.json", std::process::id(), probe));
     let _ = std::fs::remove_file(&status_path);
 
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -593,9 +613,8 @@ pub(crate) fn run(
                     .to_owned()
                 })?,
             };
-            let data = crate::session_share::read_memory_shared(
-                &active, address, byte_count, progress,
-            )?;
+            let data =
+                crate::session_share::read_memory_shared(&active, address, byte_count, progress)?;
             if let Some(output_path) = find_option(rest, "--output") {
                 if let Some(parent) = Path::new(&output_path).parent()
                     && !parent.as_os_str().is_empty()
@@ -665,8 +684,11 @@ pub(crate) fn run(
             address
                 .checked_add((payload.len() - 1) as u32)
                 .ok_or_else(|| {
-                    crate::tr("Write address range overflows 32-bit space", "写入地址范围溢出 32 位地址空间")
-                        .to_owned()
+                    crate::tr(
+                        "Write address range overflows 32-bit space",
+                        "写入地址范围溢出 32 位地址空间",
+                    )
+                    .to_owned()
                 })?;
             let mut offset = 0usize;
             while offset < payload.len() {
@@ -1089,6 +1111,7 @@ pub(crate) mod flash {
             transport: Some(interface),
             address,
             protected_regions: protected_ranges.clone(),
+            erase_regions: Vec::new(),
         };
         fn silent(_: &str) {}
         let callback: &(dyn Fn(&str) + Send + Sync) = progress.unwrap_or(&silent);
@@ -1198,6 +1221,7 @@ pub(crate) mod flash {
             transport: Some(interface),
             address: range.map(|(s, _)| s),
             protected_regions,
+            erase_regions: Vec::new(),
         };
         fn silent(_: &str) {}
         let callback: &(dyn Fn(&str) + Send + Sync) = progress.unwrap_or(&silent);

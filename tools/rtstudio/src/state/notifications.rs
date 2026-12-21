@@ -49,7 +49,7 @@ impl ToastItem {
             .unwrap_or("");
         let mut brief: String = first.chars().take(72).collect();
         if brief.len() < first.len() {
-            brief.push('…');
+            brief.push_str("...");
         }
         brief
     }
@@ -74,6 +74,27 @@ impl ToastItem {
             format!("{} 小时前", secs / 3600)
         }
     }
+}
+
+fn normalize_toast_title(title: String) -> String {
+    rt_shared::diagnostics::ascii_punctuation(&title)
+}
+
+fn normalize_toast_detail(detail: String) -> String {
+    let trimmed = detail.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let single_line = !trimmed.contains(['\n', '\r']);
+    if single_line {
+        let path = std::path::Path::new(trimmed);
+        if path.exists()
+            || (!trimmed.chars().any(char::is_whitespace) && path.extension().is_some())
+        {
+            return trimmed.to_owned();
+        }
+    }
+    rt_shared::diagnostics::log_message(&detail)
 }
 
 impl StudioCtx {
@@ -252,6 +273,9 @@ impl StudioCtx {
         }
         self.lingering_timeouts.borrow_mut().remove(&id);
 
+        let title = normalize_toast_title(title);
+        let detail = normalize_toast_detail(detail);
+        let is_capture = key.as_deref().is_some_and(|k| k.starts_with("capture:"));
         let item = ToastItem {
             id,
             key,
@@ -268,7 +292,12 @@ impl StudioCtx {
         contents.insert(id, item);
         self.toast_contents.set(contents);
 
-        let opts = ToastOptions::timeout(Self::default_toast_timeout(tone));
+        let timeout = if is_capture {
+            Some(Duration::from_secs(12))
+        } else {
+            Self::default_toast_timeout(tone)
+        };
+        let opts = ToastOptions::timeout(timeout);
         self.toast_manager
             .borrow_mut()
             .push(id, (), opts, nsh_now());
@@ -286,8 +315,8 @@ impl StudioCtx {
         if tone == "success" {
             self.resolve_errors(key);
         }
-        let title_s = title.into();
-        let detail_s = detail.into();
+        let title_s = normalize_toast_title(title.into());
+        let detail_s = normalize_toast_detail(detail.into());
         let active_id = self
             .keyed_toast_ids
             .borrow()
@@ -414,7 +443,7 @@ mod tests {
         assert!(item.has_details());
         assert_eq!(item.detail, log);
         item.detail = "错误".repeat(400);
-        assert_eq!(item.summary().chars().count(), 73);
+        assert_eq!(item.summary().chars().count(), 75);
     }
 
     #[test]

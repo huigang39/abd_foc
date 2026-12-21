@@ -58,9 +58,7 @@ pub mod actuator {
         if table.is_null() {
             return Ok(Vec::new());
         }
-        let points = table
-            .as_array()
-            .ok_or("力矩标定必须是电流—输出轴力矩表")?;
+        let points = table.as_array().ok_or("力矩标定必须是电流—输出轴力矩表")?;
         if points.is_empty() {
             return Ok(Vec::new());
         }
@@ -155,7 +153,9 @@ pub mod actuator {
 
     pub fn output_torque_per_amp(actuator: &Value) -> Option<f64> {
         if let Ok(points) = torque_curve(actuator)
-            && let Some(first) = points.iter().find(|p| p.current_a != 0.0 && p.torque_nm != 0.0)
+            && let Some(first) = points
+                .iter()
+                .find(|p| p.current_a != 0.0 && p.torque_nm != 0.0)
         {
             let ratio = f64::from(first.torque_nm) / f64::from(first.current_a);
             if ratio.is_finite() && ratio > 0.0 {
@@ -246,8 +246,6 @@ pub mod actuator {
         }
         fields
     }
-
-
 }
 
 pub mod equipment_profiles {
@@ -298,7 +296,10 @@ pub mod equipment_profiles {
                 return Err("配置缺少有效名称".into());
             }
             if kind == "actuator" {
-                if asset.get("torqueCalibrationEnabled").is_some_and(|value| !value.is_boolean()) {
+                if asset
+                    .get("torqueCalibrationEnabled")
+                    .is_some_and(|value| !value.is_boolean())
+                {
                     return Err("力矩标定启用状态无效".into());
                 }
                 let enabled = crate::actuator::torque_calibration_enabled(&asset);
@@ -338,7 +339,8 @@ pub mod equipment_profiles {
                     return Err("外设或内核配置格式无效".into());
                 }
                 if let Some(plan) = asset.get("deployment")
-                    && (!plan["memory"].is_object() || !plan["execution"]["assignments"].is_object())
+                    && (!plan["memory"].is_object()
+                        || !plan["execution"]["assignments"].is_object())
                 {
                     return Err("驱动板部署配置无效".into());
                 }
@@ -366,6 +368,4 @@ pub mod equipment_profiles {
             Ok(id)
         }
     }
-
-
 }

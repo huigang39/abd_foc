@@ -53,11 +53,7 @@ const REDUCER_KEYS: &[&str] = &[
     "peakTorqueMargin",
 ];
 
-const REDUCER_REQUIRED_NULLABLE: &[&str] = &[
-    "efficiency",
-    "backlashArcmin",
-    "maxOutputTorqueNm",
-];
+const REDUCER_REQUIRED_NULLABLE: &[&str] = &["efficiency", "backlashArcmin", "maxOutputTorqueNm"];
 
 fn is_motor_encoder_key(k: &str) -> bool {
     matches!(k, "encoderCapability" | "encoderBits") || k.starts_with("motorEncoder")
@@ -163,12 +159,14 @@ fn prune_same_as_default(
             out.insert(k.clone(), v.clone());
             continue;
         }
-        let same = defaults
-            .and_then(|d| d.get(k))
-            .is_some_and(|dv| dv == v);
+        let same = defaults.and_then(|d| d.get(k)).is_some_and(|dv| dv == v);
         if !same && !v.is_null() {
             out.insert(k.clone(), v.clone());
-        } else if !same && defaults.and_then(|d| d.get(k)).is_some_and(|dv| !dv.is_null()) {
+        } else if !same
+            && defaults
+                .and_then(|d| d.get(k))
+                .is_some_and(|dv| !dv.is_null())
+        {
             out.insert(k.clone(), Value::Null);
         }
     }

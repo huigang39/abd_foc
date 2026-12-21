@@ -176,9 +176,15 @@ pub fn extensions() -> &'static [Value] {
 }
 
 pub fn external_device(category: &str, model: &str) -> Option<&'static Value> {
-    extensions().iter().filter_map(|d| d.get("device")).find(|d|
-        d["category"] == category && (d["model"] == model || d["id"] == model ||
-            items(&d["aliases"]).iter().any(|a| a == model)))
+    extensions()
+        .iter()
+        .filter_map(|d| d.get("device"))
+        .find(|d| {
+            d["category"] == category
+                && (d["model"] == model
+                    || d["id"] == model
+                    || items(&d["aliases"]).iter().any(|a| a == model))
+        })
 }
 
 pub fn catalog() -> &'static Value {

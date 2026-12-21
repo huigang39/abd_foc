@@ -9,8 +9,8 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
         out["extensions"] = firmware["extensions"].clone();
     }
 
-    let mcu = crate::configuration::canonical_mcu(board["mcu"].as_str().unwrap_or("HPM5E3Y"))
-        .to_owned();
+    let mcu =
+        crate::configuration::canonical_mcu(board["mcu"].as_str().unwrap_or("HPM5E3Y")).to_owned();
     let mcu_def = crate::configuration::mcu_definition(&mcu);
 
     out["schemaVersion"] = json!(2);
@@ -299,9 +299,7 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
             }
         }
     }
-    clean_motor
-        .entry("polePairs")
-        .or_insert_with(|| json!(7));
+    clean_motor.entry("polePairs").or_insert_with(|| json!(7));
     for &req in MOTOR_REQUIRED_NULLABLE {
         clean_motor.entry(req.to_owned()).or_insert(Value::Null);
     }
@@ -314,9 +312,7 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
             }
         }
     }
-    clean_reducer
-        .entry("ratio")
-        .or_insert_with(|| json!(1.0));
+    clean_reducer.entry("ratio").or_insert_with(|| json!(1.0));
     for &req in REDUCER_REQUIRED_NULLABLE {
         clean_reducer.entry(req.to_owned()).or_insert(Value::Null);
     }
@@ -422,10 +418,7 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
         let comm_params = &mut out["instances"]["app-communication"]["parameters"];
         comm_params["bus"] = json!(bus);
         comm_params["protocol"] = json!(proto_kind);
-        if comm_params["buses"]
-            .as_array()
-            .is_none_or(Vec::is_empty)
-        {
+        if comm_params["buses"].as_array().is_none_or(Vec::is_empty) {
             comm_params["protocolBusId"] = json!("comms-1");
             comm_params["buses"] = json!([{
                 "id": "comms-1",
@@ -442,15 +435,18 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
         if out["design"]["protocol"]["bitrate"].is_null() {
             out["design"]["protocol"]["bitrate"] = json!(1_000_000);
         }
-        if out["design"]["protocol"].get("dataBitrate").is_none_or(Value::is_null) {
+        if out["design"]["protocol"]
+            .get("dataBitrate")
+            .is_none_or(Value::is_null)
+        {
             out["design"]["protocol"]["dataBitrate"] = json!(4_000_000);
         }
         out["design"]["protocol"]["timeoutMs"] = timeout_ms;
     }
 
     {
-        if firmware["faultTable"].is_object() {
-            out["design"]["faultTable"] = firmware["faultTable"].clone();
+        if firmware["faultWord"].is_object() {
+            out["design"]["faultWord"] = firmware["faultWord"].clone();
         }
         let reserved_codes: Vec<u64> = firmware["faultRules"]
             .as_array()
@@ -461,21 +457,52 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
         let mut faults_arr = build_default_v3_faults(&out, &reserved_codes);
         if let Some(custom_faults) = firmware["faultRules"].as_array() {
             for cf in custom_faults {
-                let cf_id = cf["id"].as_str().unwrap_or("");
-                let cf_kind = cf["detection"]["kind"].as_str().unwrap_or("");
+                let mut cf_val = cf.clone();
+                if cf_val["detection"]["kind"].as_str() == Some("foc_interrupt_timeout") {
+                    cf_val["id"] = json!("fault-timing");
+                    cf_val["code"] = json!(0x6102u32);
+                    cf_val["name"] = json!("TIMING");
+                    cf_val["latched"] = json!(true);
+                    if cf_val["recovery"] == "automatic" {
+                        cf_val["recovery"] = json!("command");
+                    }
+                    cf_val["detection"]["kind"] = json!("timing");
+                }
+                let cf_id = cf_val["id"].as_str().unwrap_or("");
+                let cf_kind = cf_val["detection"]["kind"].as_str().unwrap_or("");
+                if matches!(
+                    cf_kind,
+                    "bus_voltage" | "sensorless" | "calibration" | "torque_zero"
+                ) {
+                    continue;
+                }
                 if let Some(existing) = faults_arr.iter_mut().find(|ef| {
                     ef["id"].as_str() == Some(cf_id)
                         || (!cf_kind.is_empty()
                             && ef["detection"]["kind"].as_str() == Some(cf_kind))
                 }) {
-                    *existing = cf.clone();
+                    *existing = cf_val;
                 } else {
-                    faults_arr.push(cf.clone());
+                    faults_arr.push(cf_val);
                 }
             }
         }
         if let Some(active_kinds) = firmware["activeFaultKinds"].as_array() {
-            let wanted: Vec<&str> = active_kinds.iter().filter_map(Value::as_str).collect();
+            let mut wanted: Vec<&str> = Vec::new();
+            for raw in active_kinds.iter().filter_map(Value::as_str) {
+                let mapped = if raw == "foc_interrupt_timeout" {
+                    "timing"
+                } else {
+                    raw
+                };
+                if !matches!(
+                    mapped,
+                    "bus_voltage" | "sensorless" | "calibration" | "torque_zero"
+                ) && !wanted.contains(&mapped)
+                {
+                    wanted.push(mapped);
+                }
+            }
             faults_arr.retain(|ef| {
                 ef["detection"]["kind"]
                     .as_str()
@@ -491,12 +518,11 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
                 }
             }
         }
-        if !firmware["faultTable"].is_object() {
-            for rule in &mut faults_arr {
-                if let Some(r) = rule["detection"]["kind"].as_str()
-                    .and_then(crate::deployment::calibration_faults::reason) {
-                    rule["code"] = json!(r.code);
-                }
+        for rule in &mut faults_arr {
+            if let Some(kind) = rule["detection"]["kind"].as_str()
+                && let Some(code) = crate::deployment::fault_codes::default_code(kind)
+            {
+                rule["code"] = json!(code);
             }
         }
         out["design"]["faults"] = Value::Array(faults_arr);

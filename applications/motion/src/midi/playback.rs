@@ -1,6 +1,7 @@
 use super::drums::{
-    DrumMode, MidiDrumHit, PackedDrumTrigger, generate_auto_drums, pack_drum_frame,
+    DrumKind, DrumMode, MidiDrumHit, PackedDrumTrigger, generate_auto_drums, pack_drum_frame,
 };
+use super::tone::{SoundEffect, ToneSettings};
 use super::{MidiSong, MidiTrackData};
 use std::path::Path;
 
@@ -36,7 +37,7 @@ pub fn pack_chord_frame(
     } else {
         ((lease_us.min(SOUND_LEASE_US) + 1000) / 2000).clamp(1, 50)
     };
-    let header = (injection & 3) | (lease_code << 2);
+    let header = (injection & 3) | (lease_code << 2) | ((injection & 4) << 6);
     let mut pv = [0u32; MAX_VOICES];
     for (i, v) in voices.iter().enumerate() {
         pv[i] = (u32::from(v.pitch) & 0x7f)
@@ -58,11 +59,13 @@ pub fn pack_chord_frame(
 
 #[cfg(test)]
 pub fn unpack_chord_frame(frame: [f32; 5]) -> Option<(u32, u32, [PackedChordVoice; MAX_VOICES])> {
-    if !(SOUND_CHORD_BASE..=SOUND_CHORD_BASE + 255.0).contains(&frame[1]) {
+    if !(SOUND_CHORD_BASE..=SOUND_CHORD_BASE + 511.0).contains(&frame[1]) {
         return None;
     }
-    let header = (frame[1] - SOUND_CHORD_BASE).round() as u32;
-    let injection = header & 3;
+    let raw_header = (frame[1] - SOUND_CHORD_BASE).round() as u32;
+    let header = raw_header & 0xff;
+    let split = (raw_header >> 8) & 1;
+    let injection = (header & 3) | (split << 2);
     let lease_us = (header >> 2) * 2000;
     let w0 = frame[2] as u32;
     let w1 = frame[3] as u32;
@@ -83,6 +86,55 @@ pub fn unpack_chord_frame(frame: [f32; 5]) -> Option<(u32, u32, [PackedChordVoic
         };
     }
     Some((injection, lease_us, voices))
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum SoundAxisMode {
+    #[default]
+    D,
+    Q,
+    Split,
+}
+
+impl SoundAxisMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::D => "d",
+            Self::Q => "q",
+            Self::Split => "split",
+        }
+    }
+
+    pub fn from_str(value: &str) -> Option<Self> {
+        if value.eq_ignore_ascii_case("d") {
+            Some(Self::D)
+        } else if value.eq_ignore_ascii_case("q") {
+            Some(Self::Q)
+        } else if value.eq_ignore_ascii_case("split")
+            || value.eq_ignore_ascii_case("crossover")
+            || value.eq_ignore_ascii_case("dq")
+        {
+            Some(Self::Split)
+        } else {
+            None
+        }
+    }
+
+    pub fn injection_bits(self) -> u32 {
+        match self {
+            Self::D => 0,
+            Self::Q => 1,
+            Self::Split => 4,
+        }
+    }
+
+    pub fn pcm_flags(self) -> u32 {
+        match self {
+            Self::D => 0,
+            Self::Q => super::SOUND_PCM_FLAG_TORQUE_AXIS,
+            Self::Split => super::SOUND_PCM_FLAG_SPLIT_AXIS,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -124,6 +176,7 @@ pub struct MidiRuntime {
     pub clip_end_s: Option<f64>,
     pub scrubbing: bool,
     pub position_s: f64,
+    pub axis_mode: SoundAxisMode,
     pub torque_axis: bool,
     pub harmonics: bool,
     pub polyphony: u8,
@@ -134,6 +187,7 @@ pub struct MidiRuntime {
     pub amplitude_a: f64,
     pub rate: f64,
     pub volume: f64,
+    pub tone: ToneSettings,
     pub drum_mode: DrumMode,
     pub drum_volume: f64,
     pub drum_duck_pct: u8,
@@ -189,6 +243,7 @@ impl Default for MidiRuntime {
             clip_end_s: None,
             scrubbing: false,
             position_s: 0.0,
+            axis_mode: SoundAxisMode::D,
             torque_axis: false,
             harmonics: false,
             polyphony: 4,
@@ -199,6 +254,7 @@ impl Default for MidiRuntime {
             amplitude_a: 0.8,
             rate: 1.0,
             volume: 1.0,
+            tone: ToneSettings::default(),
             drum_mode: DrumMode::Track,
             drum_volume: 0.75,
             drum_duck_pct: 28,
@@ -279,8 +335,6 @@ impl MidiRuntime {
         let polyphony = if peak_poly >= 3 { 4 } else { 2 };
 
         let eff_min = i32::from(track.min_pitch) + self.transpose;
-        // Firmware applies frequency-dependent dynamic harmonics (tapering off above ~700 Hz),
-        // so enabling harmonics whenever low-mid/bass notes exist keeps high notes pure sine.
         let harmonics = eff_min < 64;
 
         let rate = self.rate.clamp(0.25, 4.0);
@@ -318,11 +372,29 @@ impl MidiRuntime {
         }
     }
 
-    pub(super) fn set_torque_axis(&mut self, torque_axis: bool) {
-        if self.torque_axis != torque_axis {
-            self.torque_axis = torque_axis;
+    pub(super) fn set_axis_mode(&mut self, mode: SoundAxisMode) {
+        if self.axis_mode != mode {
+            self.axis_mode = mode;
+            self.torque_axis = mode == SoundAxisMode::Q;
             self.chord_dirty = true;
+            self.live_dirty = true;
         }
+    }
+
+    pub(super) fn mark_tone_dirty(&mut self) {
+        self.settings_dirty = true;
+        self.chord_dirty = true;
+        self.live_dirty = true;
+    }
+
+    pub fn effective_sound_profile(&self) -> (bool, u8, u8, f64, u8) {
+        self.tone.midi_envelope_and_harmonics(
+            self.harmonics,
+            self.attack_ms,
+            self.decay_ms,
+            self.sustain,
+            self.release_ms,
+        )
     }
 
     pub fn set_speed_link(&mut self, mode: SpeedLinkMode) {
@@ -350,7 +422,9 @@ impl MidiRuntime {
     pub fn has_urgent_frame(&self) -> bool {
         self.stop_pulse_pending
             || self.pending_drum_frame.is_some()
-            || (self.playing && !self.paused && (self.chord_dirty || (self.settings_dirty && self.polyphony > 1)))
+            || (self.playing
+                && !self.paused
+                && (self.chord_dirty || (self.settings_dirty && self.polyphony > 1)))
     }
 
     pub fn set_drum_mode(&mut self, mode: DrumMode) {
@@ -470,7 +544,8 @@ impl MidiRuntime {
     }
 
     fn injection_code(&self) -> u32 {
-        u32::from(self.torque_axis) | (u32::from(self.harmonics) << 1)
+        let (eff_harmonics, _, _, _, _) = self.effective_sound_profile();
+        self.axis_mode.injection_bits() | (u32::from(eff_harmonics) << 1)
     }
 
     fn shifted_pitch(&self, pitch: u8) -> u8 {
@@ -483,12 +558,7 @@ impl MidiRuntime {
         (hz as f32).clamp(20.0, 7900.0)
     }
 
-    fn select_chord_notes(
-        &self,
-        cursor: f64,
-        eff_rate: f64,
-        max_poly: usize,
-    ) -> Vec<ActiveNote> {
+    fn select_chord_notes(&self, cursor: f64, eff_rate: f64, max_poly: usize) -> Vec<ActiveNote> {
         let Some(tr) = self.current_track() else {
             return Vec::new();
         };
@@ -519,7 +589,6 @@ impl MidiRuntime {
             return candidates;
         }
 
-        // Deduplicate identical pitches, preferring already-pinned slots, then louder/newer notes.
         candidates.sort_by(|a, b| {
             a.pitch
                 .cmp(&b.pitch)
@@ -534,7 +603,6 @@ impl MidiRuntime {
         });
         candidates.dedup_by_key(|n| n.pitch);
 
-        // Highest pitch first.
         candidates.sort_by(|a, b| {
             b.pitch
                 .cmp(&a.pitch)
@@ -635,16 +703,18 @@ impl MidiRuntime {
             self.settings_dirty = false;
             self.settings_refresh_s = 0.0;
             self.chord_dirty = true;
+            let (_, eff_attack, eff_decay, eff_sustain, eff_release) =
+                self.effective_sound_profile();
             let seq = self.next_seq() as f32;
-            let packed_env = u32::from(self.attack_ms.max(2))
-                | (u32::from(self.decay_ms.max(2)) << 8)
-                | (u32::from(self.release_ms.max(4)) << 16);
+            let packed_env = u32::from(eff_attack.max(2))
+                | (u32::from(eff_decay.max(2)) << 8)
+                | (u32::from(eff_release.max(4)) << 16);
             let peak = ((self.amplitude_a * self.volume) as f32).clamp(0.0, max_a);
             return Some([
                 seq,
                 SOUND_SETTINGS_MAGIC,
                 packed_env as f32,
-                (self.sustain as f32).clamp(0.0, 1.0),
+                (eff_sustain as f32).clamp(0.0, 1.0),
                 peak,
             ]);
         }
@@ -750,7 +820,18 @@ impl MidiRuntime {
                     if hit.start_s > hi {
                         break;
                     }
-                    trigger.merge_hit(*hit);
+                    let mut scaled = *hit;
+                    if !self.tone.is_neutral() {
+                        let band = match hit.kind {
+                            DrumKind::Kick | DrumKind::LowTom => 0,
+                            DrumKind::Snare | DrumKind::Clap | DrumKind::HighTom => 1,
+                            DrumKind::ClosedHat | DrumKind::OpenHat | DrumKind::Rimshot => 2,
+                        };
+                        let g = self.tone.drum_band_gain(band);
+                        scaled.velocity =
+                            ((f64::from(hit.velocity) * g).round() as u32).clamp(1, 127) as u8;
+                    }
+                    trigger.merge_hit(scaled);
                 }
             };
             if wrapped {
@@ -797,8 +878,7 @@ impl MidiRuntime {
                     .current_track()
                     .map_or((48u8, 76u8), |t| (t.min_pitch, t.max_pitch));
                 let span = f64::from(max_p.saturating_sub(min_p)).max(12.0);
-                let pitch_norm =
-                    ((f64::from(top.pitch) - f64::from(min_p)) / span).clamp(0.0, 1.0);
+                let pitch_norm = ((f64::from(top.pitch) - f64::from(min_p)) / span).clamp(0.0, 1.0);
                 let vel_gain = (f64::from(top.velocity.max(20)) / 127.0).sqrt();
                 let energy = 0.65 + 0.35 * vel_gain;
                 let max_speed = self.speed_link_max_rad_s.clamp(0.1, 20.0);
@@ -832,7 +912,14 @@ impl MidiRuntime {
                 let hz = self.pitch_to_hz(top.pitch);
                 self.active_hz = f64::from(hz);
                 let vel_gain = (f64::from(top.velocity.max(20)) / 127.0).sqrt();
-                let amp = ((base_amp * vel_gain) as f32).clamp(0.0, max_a);
+                let eq_scale = if self.tone.is_neutral() {
+                    1.0
+                } else {
+                    (self.tone.midi_freq_gain(f64::from(hz))
+                        / self.tone.midi_max_boost_gain().max(1.0))
+                    .clamp(0.12, 1.0)
+                };
+                let amp = ((base_amp * vel_gain * eq_scale) as f32).clamp(0.0, max_a);
                 let dur_us =
                     ((top.rem_s * 1_000_000.0).round() as u32).clamp(15_000, SOUND_LEASE_US);
                 let seq = self.next_seq() as f32;
@@ -883,6 +970,7 @@ impl MidiRuntime {
         let mut weights = [0.0_f64; MAX_VOICES];
         let mut sum_sq = 0.0_f64;
         let mut max_rem_s = 0.0_f64;
+        let eq_neutral = self.tone.is_neutral();
         for s in 0..max_poly {
             if let Some(idx) = self.voice_slots[s]
                 && let Some(note) = active_notes.iter().find(|n| n.idx == idx)
@@ -894,7 +982,13 @@ impl MidiRuntime {
                     _ => 0.82,
                 };
                 let vel_gain = (f64::from(note.velocity.max(20)) / 127.0).sqrt();
-                let w = role_w * vel_gain;
+                let eq_gain = if eq_neutral {
+                    1.0
+                } else {
+                    self.tone
+                        .midi_freq_gain(f64::from(self.pitch_to_hz(note.pitch)))
+                };
+                let w = role_w * vel_gain * eq_gain;
                 weights[s] = w;
                 sum_sq += w * w;
                 if note.rem_s > max_rem_s {
@@ -902,7 +996,12 @@ impl MidiRuntime {
                 }
             }
         }
-        let rms_norm = sum_sq.sqrt().max(1.0);
+        let min_norm = if eq_neutral {
+            1.0
+        } else {
+            self.tone.midi_max_boost_gain().max(1.0)
+        };
+        let rms_norm = sum_sq.sqrt().max(min_norm);
 
         let mut packed = [PackedChordVoice::default(); MAX_VOICES];
         for s in 0..max_poly {
@@ -957,7 +1056,6 @@ impl MidiRuntime {
         } else if let Some(free) = self.live_notes.iter().position(Option::is_none) {
             free
         } else {
-            // Voice-steal oldest pressed note.
             self.live_notes
                 .iter()
                 .enumerate()
@@ -999,11 +1097,7 @@ impl MidiRuntime {
         }
     }
 
-    pub fn step_live_mailbox_sound(
-        &mut self,
-        dt_s: f64,
-        current_limit_a: f64,
-    ) -> Option<[f32; 5]> {
+    pub fn step_live_mailbox_sound(&mut self, dt_s: f64, current_limit_a: f64) -> Option<[f32; 5]> {
         if !self.live_active && !self.live_dirty {
             return None;
         }
@@ -1012,16 +1106,18 @@ impl MidiRuntime {
             self.settings_dirty = false;
             self.settings_refresh_s = 0.0;
             self.live_dirty = true;
+            let (_, eff_attack, eff_decay, eff_sustain, eff_release) =
+                self.effective_sound_profile();
             let seq = self.next_seq() as f32;
-            let packed_env = u32::from(self.attack_ms.clamp(2, 16))
-                | (u32::from(self.decay_ms.max(20)) << 8)
-                | (u32::from(self.release_ms.max(35)) << 16);
+            let packed_env = u32::from(eff_attack.clamp(2, 24))
+                | (u32::from(eff_decay.max(20)) << 8)
+                | (u32::from(eff_release.max(22)) << 16);
             let peak = ((self.amplitude_a * self.volume) as f32).clamp(0.0, max_a);
             return Some([
                 seq,
                 SOUND_SETTINGS_MAGIC,
                 packed_env as f32,
-                (self.sustain as f32).clamp(0.0, 1.0),
+                (eff_sustain as f32).clamp(0.0, 1.0),
                 peak,
             ]);
         }
@@ -1042,7 +1138,8 @@ impl MidiRuntime {
         self.live_refresh_s = 0.0;
 
         let base_amp = (self.amplitude_a * self.volume).clamp(0.0, f64::from(max_a));
-        let inj = u32::from(self.torque_axis) | (1u32 << 1);
+        let live_harmonics = self.tone.effect != SoundEffect::Radio;
+        let inj = self.axis_mode.injection_bits() | (u32::from(live_harmonics) << 1);
 
         let mut min_p = u8::MAX;
         let mut max_p = 0u8;
@@ -1055,6 +1152,7 @@ impl MidiRuntime {
 
         let mut weights = [0.0_f64; MAX_VOICES];
         let mut sum_sq = 0.0_f64;
+        let eq_neutral = self.tone.is_neutral();
         for (s, slot) in self.live_notes.iter().enumerate() {
             if let Some((p, vel, _)) = *slot {
                 let role_w = if p == max_p {
@@ -1065,12 +1163,22 @@ impl MidiRuntime {
                     0.86
                 };
                 let vel_gain = (f64::from(vel.max(20)) / 127.0).sqrt();
-                let w = role_w * vel_gain;
+                let eq_gain = if eq_neutral {
+                    1.0
+                } else {
+                    self.tone.midi_freq_gain(f64::from(self.pitch_to_hz(p)))
+                };
+                let w = role_w * vel_gain * eq_gain;
                 weights[s] = w;
                 sum_sq += w * w;
             }
         }
-        let rms_norm = sum_sq.sqrt().max(1.0);
+        let min_norm = if eq_neutral {
+            1.0
+        } else {
+            self.tone.midi_max_boost_gain().max(1.0)
+        };
+        let rms_norm = sum_sq.sqrt().max(min_norm);
 
         let mut packed = [PackedChordVoice::default(); MAX_VOICES];
         for (s, slot) in self.live_notes.iter().enumerate() {

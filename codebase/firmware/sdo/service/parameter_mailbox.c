@@ -19,7 +19,8 @@ static bool dirty(const Parameters *parameters) {
     return false;
 }
 
-void parameters_respond(Parameters *parameters, const DriveState *drive,
+void parameters_respond(Parameters *parameters,
+                        const DriveState *drive,
                         volatile ParameterMailbox *mailbox,
                         unsigned client,
                         uint32_t status) {
@@ -32,7 +33,8 @@ void parameters_respond(Parameters *parameters, const DriveState *drive,
     response_words[4] = parameters->saved_revision;
     response_words[5] = parameters->count;
     bool rejected = false;
-    for (unsigned i = 0; i < parameters->count; ++i) rejected |= parameters->rejected[i];
+    for (unsigned i = 0; i < parameters->count; ++i)
+        rejected |= parameters->rejected[i];
     response_words[6] = (parameters->store.available ? 1u : 0u) |
                         (parameters->store.readonly ? 2u : 0u) | (dirty(parameters) ? 4u : 0u) |
                         (rejected ? 8u : 0u);
@@ -77,7 +79,8 @@ void parameters_respond(Parameters *parameters, const DriveState *drive,
         response_words[10] = definition->flags;
         if (request[4] == 0x3156494Cu) {
             response_words[10] |= 16u;
-            response_words[8] = parameter_encode(definition, parameter_config_value(&drive->config, definition->id));
+            response_words[8] = parameter_encode(
+                definition, parameter_config_value(&drive->config, definition->id));
         }
         response_words[11] = parameter_encode(definition, parameters->values[i]);
         response_words[12] = parameter_encode(definition, parameters->saved[i]);
@@ -101,7 +104,7 @@ void parameters_respond(Parameters *parameters, const DriveState *drive,
             speed = t->reports[i].speed;
             current = t->reports[i].current;
             response_words[49] = 0x54000000u | (t->finished << 20) | (i << 16) |
-                (uint32_t)(t->candidate.point[i][FT_MEAN_C] * 100 + .5f);
+                                 (uint32_t)(t->candidate.point[i][FT_MEAN_C] * 100 + .5f);
         }
         response_words[7] = state->started_us;
         response_words[8] = parameter_float_bits(fit->coulomb_a);
@@ -121,8 +124,22 @@ void parameters_respond(Parameters *parameters, const DriveState *drive,
         response_words[42] = parameter_float_bits(fit->sigma1_a_s_rad);
         response_words[43] = parameter_float_bits(fit->dynamic_residual_a);
     }
-    if (request[2] == PARAMETER_DIAGNOSTICS && status == PARAMETER_OK)
-        memcpy(response_words + 7, parameters->diagnostics, sizeof(parameters->diagnostics));
+    if (request[2] == PARAMETER_DIAGNOSTICS && status == PARAMETER_OK) {
+        if (request[3] == 0u) {
+            memcpy(response_words + 7, parameters->diagnostics, 37u * sizeof(uint32_t));
+        } else {
+            response_words[7] = 0x35544c46u;
+            memcpy(response_words + 8, parameters->diagnostics + 37, 8u * sizeof(uint32_t));
+            if (parameters->cpu_load.valid) {
+                response_words[16] = PARAMETER_CPU_LOAD_MAGIC;
+                response_words[17] = parameters->cpu_load.background_busy_bp;
+                response_words[18] = parameters->cpu_load.background_peak_us;
+                response_words[19] = parameters->cpu_load.background_skipped;
+                response_words[20] = parameters->cpu_load.communication_skipped;
+                response_words[21] = parameters->cpu_load.communication_hz;
+            }
+        }
+    }
     if (request[2] == PARAMETER_STARTUP_SOUND &&
         (status == PARAMETER_OK || status == PARAMETER_STORAGE_ERROR)) {
         const StartupSoundData *sd = &drive->startup_sound.data;
@@ -134,7 +151,8 @@ void parameters_respond(Parameters *parameters, const DriveState *drive,
                 response_words[8] = flags | ((uint32_t)sd->note_count << 16);
                 response_words[9] = (uint32_t)sd->duration_ms | ((uint32_t)sd->amplitude_ma << 16);
                 response_words[10] = (uint32_t)sd->attack_ms | ((uint32_t)sd->decay_ms << 8) |
-                                     ((uint32_t)sd->release_ms << 16) | ((uint32_t)sd->sustain_u8 << 24);
+                                     ((uint32_t)sd->release_ms << 16) |
+                                     ((uint32_t)sd->sustain_u8 << 24);
                 response_words[11] = sd->total_bytes;
                 response_words[12] = sd->crc32;
                 memcpy(response_words + 13, sd->name, STARTUP_SOUND_NAME_BYTES);

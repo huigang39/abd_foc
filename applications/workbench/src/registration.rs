@@ -9,6 +9,8 @@ static WORKBENCH: Extension = Extension {
     link_protocol: actuator_model::status::RTLINK_PROTOCOL_VERSION,
     connection_prompt: Some(crate::connection::render),
     task_prompt: Some(panels::task_prompt),
+    developer_prompt: Some(panels::developer_prompt),
+    before_exit_developer: Some(panels::before_exit_developer),
     tab_icon,
     icon_alias,
     panels: panels::PANELS,
@@ -35,6 +37,7 @@ static WORKBENCH: Extension = Extension {
     bind: panels::bind,
     dynamic_panel: panels::dynamic_panel,
     snapshot: panels::snapshot,
+    custom_action: Some(panels::custom_action),
     fast_fields: panels::FAST_FIELDS,
     project_fast: panels::project_fast,
     diagnostics: Some(Diagnostics {
@@ -48,6 +51,8 @@ static WORKBENCH: Extension = Extension {
         ready: actuator_updates::ready,
         modal_section: releases::modal_section,
     }),
+    capture_target: Some(panels::capture_target),
+    on_capture_saved: Some(panels::on_capture_saved),
 };
 
 pub fn install() {
@@ -70,6 +75,7 @@ fn icon_alias(value: &str) -> Option<&'static str> {
         "actuator" | "motor" => Some("gear"),
         "midi" => Some("music"),
         "gravity" => Some("scale"),
+        "test" => Some("clipboard-check"),
         _ => None,
     }
 }

@@ -51,7 +51,8 @@ static void fail_now(TorqueSensorState *state, uint32_t error) {
     }
 }
 
-static uint32_t checksum_failure(uint32_t errors, uint32_t start, uint32_t now, uint32_t duration) {
+PLATFORM_RAMFUNC static uint32_t
+checksum_failure(uint32_t errors, uint32_t start, uint32_t now, uint32_t duration) {
     return errors && (uint32_t)(now - start) >= duration ? errors : 0u;
 }
 
@@ -78,6 +79,17 @@ static void fail(TorqueSensorState *state, uint32_t error, uint32_t now) {
         check_failure(state, now);
     } else
         fail_now(state, error);
+}
+
+static bool starting_up(const TorqueSensorState *state, uint32_t now) {
+    return !state->received && !state->startup_ready &&
+           (uint32_t)(now - state->started_us) < state->config.startup_delay_us;
+}
+
+static void update_startup(TorqueSensorState *state, uint32_t now) {
+    if (!state->startup_ready &&
+        (uint32_t)(now - state->started_us) >= state->config.startup_delay_us)
+        state->startup_ready = true;
 }
 
 static bool timed_out(const TorqueSensorState *state, uint32_t now) {
@@ -139,11 +151,11 @@ bool torque_sensor_init(TorqueSensorState *state, const TorqueSensorConfig *conf
     if (!config || (unsigned)config->model >= torque_sensor_driver_count ||
         !(state->driver = torque_sensor_drivers[config->model]))
         return false;
-    if (!config->fresh_us || config->fresh_us >= 0x80000000U ||
-        config->retry_us >= 0x80000000U || config->startup_delay_us >= 0x80000000U ||
-        config->checksum_failure_us >= 0x80000000U || config->model == TORQUE_SENSOR_NONE ||
-        config->model != state->driver->model || !state->driver->accepted ||
-        !state->driver->frame_size || !state->driver->valid || !state->driver->extract)
+    if (!config->fresh_us || config->fresh_us >= 0x80000000U || config->retry_us >= 0x80000000U ||
+        config->startup_delay_us >= 0x80000000U || config->checksum_failure_us >= 0x80000000U ||
+        config->model == TORQUE_SENSOR_NONE || config->model != state->driver->model ||
+        !state->driver->accepted || !state->driver->frame_size || !state->driver->valid ||
+        !state->driver->extract)
         return false;
     state->config = *config;
     state->started_us = state->last_start_us = state->last_sample_us = now;
@@ -158,12 +170,14 @@ void torque_sensor_receive(TorqueSensorState *state,
                            uint32_t now) {
     if (!state || !state->configured || (!data && size))
         return;
+    update_startup(state, now);
     check_timeout(state, now);
     check_failure(state, now);
     for (size_t i = 0; i < size; ++i) {
         TorqueSensorResult result;
         const TorqueSensorEvent event = feed(state, data[i], &result);
-        if (result.data_frame)
+        const bool in_startup = starting_up(state, now);
+        if (result.data_frame && (event == TORQUE_SENSOR_SAMPLE || !in_startup))
             frame_received(state, now);
         if (event == TORQUE_SENSOR_DIAGNOSTIC) {
             state->diagnostic_status = result.status;
@@ -174,12 +188,14 @@ void torque_sensor_receive(TorqueSensorState *state,
         } else if (event == TORQUE_SENSOR_ERROR) {
             if (state->driver->smh_mode && (result.error & 0x100U))
                 state->query_pending = true;
-            fail(state, result.error, now);
+            if ((result.error & 0x100U) || !in_startup)
+                fail(state, result.error, now);
         } else if (event == TORQUE_SENSOR_SAMPLE && !state->upload_fault) {
             state->torque_nm = result.torque_nm;
             state->last_sample_us = now;
             state->have_sample = true;
             state->received = true;
+            state->startup_ready = true;
             state->start_pending = false;
             state->error = 0;
             state->checksum_errors = 0;
@@ -196,6 +212,7 @@ void torque_sensor_poll(TorqueSensorState *state,
                         void *context) {
     if (!state || !state->configured)
         return;
+    update_startup(state, now);
     check_failure(state, now);
     check_timeout(state, now);
     count_missing_frames(state, now);
@@ -220,20 +237,24 @@ void torque_sensor_poll(TorqueSensorState *state,
         }
         return;
     }
-    if (!state->startup_ready) {
-        if ((uint32_t)(now - state->started_us) < state->config.startup_delay_us)
-            return;
-        state->startup_ready = true;
-    }
-    const bool retry = state->config.retry_us &&
-                       (uint32_t)(now - state->last_sample_us) >= state->config.retry_us &&
-                       (uint32_t)(now - state->last_start_us) >= state->config.retry_us;
+    const uint32_t age = now - state->started_us;
+    const uint32_t period =
+        state->driver->sample_period_us ? state->driver->sample_period_us : 1000u;
+    const uint32_t initial_delay =
+        state->config.startup_delay_us < 2u * period ? state->config.startup_delay_us : 2u * period;
+    if (!state->startup_ready && age < initial_delay)
+        return;
+    const uint32_t retry_interval =
+        !state->received && state->config.retry_us > 50000u ? 50000u : state->config.retry_us;
+    const bool retry = retry_interval &&
+                       (uint32_t)(now - state->last_sample_us) >= retry_interval &&
+                       (uint32_t)(now - state->last_start_us) >= retry_interval;
     if (state->start_pending || retry) {
         if (state->driver->start_size &&
             send(context, state->driver->start_command, state->driver->start_size)) {
-            if (!state->start_pending)
+            if (!state->start_pending && state->startup_ready)
                 state->retries++;
-            if (!state->cadence_locked && state->driver->sample_period_us)
+            if (state->startup_ready && !state->cadence_locked && state->driver->sample_period_us)
                 frame_received(state, now);
             state->start_pending = false;
             state->last_start_us = now;
@@ -266,8 +287,11 @@ TorqueSensorSnapshot torque_sensor_snapshot(const TorqueSensorState *state, uint
 void torque_sensor_transport_error(TorqueSensorState *state, uint32_t now) {
     if (!state || !state->configured)
         return;
+    update_startup(state, now);
     memset(&state->parser, 0, sizeof(state->parser));
     state->parser.model = state->config.model;
+    if (starting_up(state, now))
+        return;
     fail(state, TORQUE_SENSOR_TRANSPORT, now);
 }
 
@@ -313,13 +337,21 @@ void torque_sensor_resume(uint32_t now) {
     const uint32_t events = sensor.pending_errors | published.events;
     const bool start_pending = sensor.start_pending;
     const bool first_start = start_pending && !sensor.received;
+    const uint32_t period =
+        sensor.driver && sensor.driver->sample_period_us ? sensor.driver->sample_period_us : 1000u;
+    uint32_t resync_us = config.fresh_us;
+    if (resync_us > 3u * period)
+        resync_us = 3u * period;
+    if (resync_us > config.startup_delay_us)
+        resync_us = config.startup_delay_us;
     uart_recover(uart_instance);
-    torque_sensor_init(&sensor, &config, first_start ? now : now - config.startup_delay_us);
+    torque_sensor_init(
+        &sensor, &config, first_start ? now : now - (config.startup_delay_us - resync_us));
     sensor.statistics = statistics;
     sensor.frames = frames;
     sensor.errors = errors;
     sensor.retries = retries;
-    sensor.startup_ready = !first_start;
+    sensor.startup_ready = !first_start && resync_us == 0u;
     sensor.start_pending = start_pending;
     sensor.last_start_us = sensor.last_sample_us = now;
     started_us = sensor.started_us;
@@ -358,7 +390,7 @@ void torque_sensor_service(uint32_t now) {
     platform_irq_restore(interrupts);
 }
 
-static TorqueSensorSnapshot sample_status(uint32_t now, bool consume) {
+PLATFORM_RAMFUNC static TorqueSensorSnapshot sample_status(uint32_t now, bool consume) {
     if (!ready)
         return (TorqueSensorSnapshot){0};
     const uint32_t interrupts = platform_irq_save();
@@ -367,6 +399,7 @@ static TorqueSensorSnapshot sample_status(uint32_t now, bool consume) {
         published.events = 0;
     platform_irq_restore(interrupts);
     const uint32_t age = now - started_us;
+    const bool startup = !result.received && !result.startup_ready && age < startup_delay_us;
     const bool timeout = result.received ? (uint32_t)(now - result.sample_us) > fresh_us
                                          : (result.startup_ready || age >= startup_delay_us) &&
                                                (uint32_t)(age - startup_delay_us) > fresh_us;
@@ -374,18 +407,18 @@ static TorqueSensorSnapshot sample_status(uint32_t now, bool consume) {
         result.error |= TORQUE_SENSOR_TIMEOUT;
     result.error |= checksum_failure(
         result.checksum_errors, result.checksum_started_us, now, checksum_failure_us);
-    if (!checksum_failure_us && uart_failed(uart_instance))
+    if (!startup && !checksum_failure_us && uart_failed(uart_instance))
         result.error |= TORQUE_SENSOR_TRANSPORT;
     if (result.error)
         result.valid = false;
     return result;
 }
 
-TorqueSensorSnapshot torque_sensor_sample(uint32_t now) {
+PLATFORM_RAMFUNC TorqueSensorSnapshot torque_sensor_sample(uint32_t now) {
     return sample_status(now, false);
 }
 
-uint32_t torque_sensor_take_errors(uint32_t now) {
+PLATFORM_RAMFUNC uint32_t torque_sensor_take_errors(uint32_t now) {
     const TorqueSensorSnapshot snapshot = sample_status(now, true);
     return snapshot.error | snapshot.events;
 }

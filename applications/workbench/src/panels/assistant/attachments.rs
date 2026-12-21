@@ -36,7 +36,7 @@ fn pasted(event: &PasteEvent) -> Result<Vec<Incoming>, String> {
         return Err(format!("每轮最多 {MAX_FILES} 个附件"));
     }
     if !event.too_large.is_empty() || event.files.iter().any(|f| f.len > data::MAX_PASTE) {
-        return Err("图片超过 64 MiB，请裁剪后添加".into());
+        return Err("图片超过 64 MiB, 请裁剪后添加".into());
     }
     Ok(event
         .files
@@ -50,13 +50,13 @@ fn dropped(event: &FileDropEvent) -> Result<Vec<Incoming>, String> {
         return from_paths(&event.uris);
     }
     if event.files.is_empty() {
-        return Err("请拖入本机文件，网页图片可以复制后粘贴".into());
+        return Err("请拖入本机文件, 网页图片可以复制后粘贴".into());
     }
     if event.files.len() > MAX_FILES {
         return Err(format!("每轮最多 {MAX_FILES} 个附件"));
     }
     if event.files.iter().any(|f| f.len > data::MAX_PASTE) {
-        return Err("图片超过 64 MiB，请裁剪后添加".into());
+        return Err("图片超过 64 MiB, 请裁剪后添加".into());
     }
     Ok(event
         .files
@@ -101,7 +101,7 @@ impl Chat {
                     None => pick_paths(
                         OpenDialog::files()
                             .multiple(true)
-                            .title("添加手册、图片或技术资料"),
+                            .title("添加手册, 图片或技术资料"),
                     )
                     .await?
                     .unwrap_or_default()

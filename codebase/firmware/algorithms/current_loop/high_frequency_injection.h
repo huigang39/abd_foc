@@ -73,7 +73,7 @@ typedef struct {
     float snare_hz, snare_env, snare_noise_env, snare_amp, clap_age_s;
     float hat_env, hat_amp, hat_decay;
     float tom_hz, tom_end_hz, tom_env, tom_amp, tom_decay, tom_noise;
-    uint8_t snare_kind;
+    uint8_t snare_kind, tom_kind;
 } SoundDrumState;
 
 #define SOUND_PCM_MAGIC 0x4D435053u
@@ -82,8 +82,15 @@ typedef struct {
 #define SOUND_PCM_RING_MASK (SOUND_PCM_RING_SIZE - 1u)
 
 enum {
+    SOUND_INJ_TORQUE_AXIS = 1u << 0,
+    SOUND_INJ_HARMONICS = 1u << 1,
+    SOUND_INJ_SPLIT_AXIS = 1u << 2
+};
+
+enum {
     SOUND_PCM_FLAG_ACTIVE = 1u << 0,
-    SOUND_PCM_FLAG_TORQUE_AXIS = 1u << 1
+    SOUND_PCM_FLAG_TORQUE_AXIS = 1u << 1,
+    SOUND_PCM_FLAG_SPLIT_AXIS = 1u << 2
 };
 
 typedef struct {
@@ -105,6 +112,7 @@ typedef struct {
 typedef struct {
     uint32_t generation, read_pos, frac_q16;
     float prev_sample, curr_sample, dc_est, smooth_out, prev_out_a, deriv_lpf, fade_gain;
+    float xover_lp1, xover_lp2, prev_d_a, prev_q_a, deriv_d_lpf, deriv_q_lpf;
     bool underrun_latched;
 } SoundPcmPlayerState;
 
@@ -124,18 +132,46 @@ extern volatile SoundPcmStream sound_pcm_stream;
 void sound_pcm_stream_init(void);
 
 float sound_pcm_step(HighFrequencyInjection *state,
-                     float dt_s, float current_limit_a,
-                     float inductance_h, float voltage_limit_v,
+                     float dt_s,
+                     float current_limit_a,
+                     float inductance_h,
+                     float voltage_limit_v,
                      float *feedforward_v);
+
+void sound_pcm_step_axes(HighFrequencyInjection *state,
+                         float dt_s,
+                         float current_limit_a,
+                         float inductance_d_h,
+                         float inductance_q_h,
+                         float voltage_limit_v,
+                         float *out_d_a,
+                         float *out_q_a,
+                         float *ff_d_v,
+                         float *ff_q_v);
 
 float high_frequency_injection_step(HighFrequencyInjection *state,
                                     const SoundFrame *frame,
-                                    uint32_t now_us, float current_limit_a);
+                                    uint32_t now_us,
+                                    float current_limit_a);
 
 float high_frequency_injection_step_with_feedforward(HighFrequencyInjection *state,
                                                      const SoundFrame *frame,
-                                                     uint32_t now_us, float current_limit_a,
-                                                     float inductance_h, float voltage_limit_v,
+                                                     uint32_t now_us,
+                                                     float current_limit_a,
+                                                     float inductance_h,
+                                                     float voltage_limit_v,
                                                      float *feedforward_v);
+
+void high_frequency_injection_step_axes(HighFrequencyInjection *state,
+                                        const SoundFrame *frame,
+                                        uint32_t now_us,
+                                        float current_limit_a,
+                                        float inductance_d_h,
+                                        float inductance_q_h,
+                                        float voltage_limit_v,
+                                        float *out_d_a,
+                                        float *out_q_a,
+                                        float *ff_d_v,
+                                        float *ff_q_v);
 
 #endif

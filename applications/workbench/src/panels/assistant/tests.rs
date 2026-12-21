@@ -204,8 +204,10 @@ fn subscription_guard() {
     assert!(server::check_usage(&json!({"ordinaryUsageAllowed":false})).is_err());
     assert!(server::check_usage(&json!({})).is_err());
     assert_eq!(
-        server::check_usage(&json!({"rateLimits":{"primary":{"usedPercent":20,"windowDurationMins":43200}}}))
-            .unwrap(),
+        server::check_usage(
+            &json!({"rateLimits":{"primary":{"usedPercent":20,"windowDurationMins":43200}}})
+        )
+        .unwrap(),
         "ChatGPT · 月额度剩余 80%"
     );
     assert!(
@@ -246,7 +248,11 @@ fn antigravity_handshake() {
     s.choice = s.choice.resolve(&s.models);
     assert!(!s.choice.model.is_empty());
     assert!(!s.choice.effort.is_empty());
-    assert!(s.account.contains("剩余"), "unexpected account: {}", s.account);
+    assert!(
+        s.account.contains("剩余"),
+        "unexpected account: {}",
+        s.account
+    );
     assert!(!s.thread.is_empty());
 }
 #[test]
@@ -265,7 +271,7 @@ fn codex_synthetic_change() {
         cancel: Arc::new(AtomicBool::new(false)),
     };
     let mut s = Session::open(Some(p.clone()), &job).unwrap();
-    s.ask(&job,"这是隔离的合成测试。用 studio_read 查看 codebase/firmware/sample.c，将 original 重命名为附件指定的名字，仅需调用 studio_edit 和 studio_check，最后回复 OK。",&[
+    s.ask(&job,"这是隔离的合成测试. 用 studio_read 查看 codebase/firmware/sample.c, 将 original 重命名为附件指定的名字, 仅需调用 studio_edit 和 studio_check, 最后回复 OK.",&[
         Attachment{name:"test.txt".into(),body:"new identifier = sensor_sample".into(),image:false}
     ], None).unwrap();
     assert!(

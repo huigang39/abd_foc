@@ -98,6 +98,7 @@ impl ProjectService {
         let available_options = build_available_feature_options(&self.configuration);
         let (selected_fault_kinds, fault_rows, fault_threshold_cards) =
             build_fault_views(&self.configuration, &available_options["faults"]);
+        let (fault_word_rows, fault_word_customized) = build_fault_word_rows(&self.configuration);
         let out_dir = out_dir_path
             .display()
             .to_string()
@@ -140,6 +141,7 @@ impl ProjectService {
         state["sensorlessFields"] = Value::Array(build_sensorless_fields(config));
         state["communicationSelection"] = json!(communication::selection(config));
         state["canfdConfig"] = control::canfd_config(config);
+        state["sharedMemory"] = communication::shared_memory_view(config);
         state["currentLoopExtras"] = control::current_loop_extras(config);
         state["currentSamplingExtras"] = control::current_sampling_extras(config);
         state["availableOptions"] = available_options;
@@ -152,7 +154,8 @@ impl ProjectService {
         state["boardNtcModel"] = Value::String(board_ntc_model);
         state["boardPresetId"] = selected_board_preset(&compact_v3["board"]);
         state["driverDevices"] = build_driver_device_state(config);
-        state["extensionCards"] = actuator_model::extensions::cards(crate::config::catalog::extensions(), config);
+        state["extensionCards"] =
+            actuator_model::extensions::cards(crate::config::catalog::extensions(), config);
         state["extensionError"] = crate::configuration::catalog()["extensionError"].clone();
         let pins = crate::neo_pins::fields(config, &peripheral_rows);
         state["peripheralRows"] = Value::Array(peripheral_rows);
@@ -168,6 +171,8 @@ impl ProjectService {
         state["flashPlan"] = flash_plan;
         state["scheduleRows"] = Value::Array(schedule_rows);
         state["faultRows"] = Value::Array(fault_rows);
+        state["faultWordRows"] = Value::Array(fault_word_rows);
+        state["faultWordCustomized"] = json!(fault_word_customized);
         state["loopRates"] = control::loop_rates(config);
         state["effectiveToolchainId"] = json!(effective_tc);
         state["effectiveOptimization"] = json!(effective_opt);
@@ -188,21 +193,49 @@ impl ProjectService {
         let mut boards = build_board_preset_list();
         boards.retain(|b| b["mcu"].as_str().is_none_or(|m| self.updates.supports(m)));
         let mut mcus = available_mcu_options();
-        mcus.retain(|v| v["value"].as_str().is_some_and(|m| self.updates.supports(m)));
+        mcus.retain(|v| {
+            v["value"]
+                .as_str()
+                .is_some_and(|m| self.updates.supports(m))
+        });
         let mut projects = self.discover_workspace_projects();
-        let active = self.project_path.as_ref().and_then(|p| p.canonicalize().ok());
-        let mut choices: Vec<_> = projects.iter().map(|row| {
-            let mcu = row["note"].as_str().unwrap_or_default();
-            let ready = self.updates.supports(mcu);
-            let note = if ready { mcu.to_owned() } else { format!("{mcu} · 未安装 SDK") };
-            let current = active.as_ref().is_some_and(|p| row["path"] == p.to_string_lossy().trim_start_matches(r"\\?\"));
-            let path = if current { &state["projectPath"] } else { &row["path"] };
-            json!({"label": row["label"], "note": note, "value": path, "sdkReady": ready})
-        }).collect();
-        if state["projectPath"].is_string() && !choices.iter().any(|item| item["value"] == state["projectPath"]) {
+        let active = self
+            .project_path
+            .as_ref()
+            .and_then(|p| p.canonicalize().ok());
+        let mut choices: Vec<_> = projects
+            .iter()
+            .map(|row| {
+                let mcu = row["note"].as_str().unwrap_or_default();
+                let ready = self.updates.supports(mcu);
+                let note = if ready {
+                    mcu.to_owned()
+                } else {
+                    format!("{mcu} · 未安装 SDK")
+                };
+                let current = active.as_ref().is_some_and(|p| {
+                    row["path"] == p.to_string_lossy().trim_start_matches(r"\\?\")
+                });
+                let path = if current {
+                    &state["projectPath"]
+                } else {
+                    &row["path"]
+                };
+                json!({"label": row["label"], "note": note, "value": path, "sdkReady": ready})
+            })
+            .collect();
+        if state["projectPath"].is_string()
+            && !choices
+                .iter()
+                .any(|item| item["value"] == state["projectPath"])
+        {
             choices.insert(0, json!({"label":state["projectName"], "note":"当前工程", "value":state["projectPath"]}));
         }
-        projects.retain(|row| row["note"].as_str().is_some_and(|mcu|self.updates.supports(mcu)));
+        projects.retain(|row| {
+            row["note"]
+                .as_str()
+                .is_some_and(|mcu| self.updates.supports(mcu))
+        });
         state["presets"] = json!({
             "workspaceProjects": projects,
             "projectChoices": choices,

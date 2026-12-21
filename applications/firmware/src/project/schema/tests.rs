@@ -22,9 +22,16 @@ fn psc3_preserves_image_sectors_when_saving_and_reopening() {
     let reopened = expand_v3_to_internal(&saved);
     assert_eq!(reopened["memory"]["firmware"]["cm33"], image);
     saved["firmware"]["memory"]["coreImages"] = json!({});
-    assert_eq!(expand_v3_to_internal(&saved)["memory"]["firmware"], json!({}));
+    assert_eq!(
+        expand_v3_to_internal(&saved)["memory"]["firmware"],
+        json!({})
+    );
     saved["firmware"]["memory"]["placementMode"] = json!("layers");
-    assert!(expand_v3_to_internal(&saved)["memory"].get("firmware").is_none());
+    assert!(
+        expand_v3_to_internal(&saved)["memory"]
+            .get("firmware")
+            .is_none()
+    );
 }
 
 #[test]
@@ -35,11 +42,13 @@ fn yita_100p_v3_validates_strict_and_preserves_custom_blocks() {
         .parent()
         .unwrap();
     let yita_path = root.join("projects/YITA_100P/YITA_100P.rtcode.json");
-    let raw: Value = serde_json::from_slice(
-        &std::fs::read(&yita_path).expect("read YITA_100P.rtcode.json"),
-    )
-    .expect("parse YITA_100P.rtcode.json");
-    assert!(is_v3(&raw), "YITA_100P.rtcode.json must be actuator-project/v3");
+    let raw: Value =
+        serde_json::from_slice(&std::fs::read(&yita_path).expect("read YITA_100P.rtcode.json"))
+            .expect("parse YITA_100P.rtcode.json");
+    assert!(
+        is_v3(&raw),
+        "YITA_100P.rtcode.json must be actuator-project/v3"
+    );
 
     let inspect_res = crate::commands::run(
         &[
@@ -64,8 +73,7 @@ fn yita_100p_v3_validates_strict_and_preserves_custom_blocks() {
     link_doc["custom"]["sdo"] = json!([{"id": "user.gain", "name": "user_gain"}]);
     std::fs::write(&link_p, serde_json::to_vec_pretty(&link_doc).unwrap()).unwrap();
 
-    let mut scope_doc: Value =
-        serde_json::from_slice(&std::fs::read(&scope_p).unwrap()).unwrap();
+    let mut scope_doc: Value = serde_json::from_slice(&std::fs::read(&scope_p).unwrap()).unwrap();
     scope_doc["custom"]["channels"] = json!([{"id": "user_ch", "label": "自定义通道"}]);
     std::fs::write(&scope_p, serde_json::to_vec_pretty(&scope_doc).unwrap()).unwrap();
 
@@ -80,6 +88,9 @@ fn extension_values_round_trip_without_requiring_the_provider() {
     let mut internal = crate::configuration::load_empty_template();
     internal["extensions"] = serde_json::json!({"notch":{"hz":123.5,"enable":false}});
     let saved = super::compact_to_v3(&internal);
-    assert_eq!(saved["firmware"]["extensions"],internal["extensions"]);
-    assert_eq!(super::expand_v3_to_internal(&saved)["extensions"],internal["extensions"]);
+    assert_eq!(saved["firmware"]["extensions"], internal["extensions"]);
+    assert_eq!(
+        super::expand_v3_to_internal(&saved)["extensions"],
+        internal["extensions"]
+    );
 }

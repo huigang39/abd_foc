@@ -19,11 +19,13 @@ const REQUIRED: [&str; 6] = [
     "catalog/templates/joint-module.rtstudio.json",
 ];
 #[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Signed {
     body: String,
     signature: String,
 }
 #[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Release {
     schema: u32,
     platform: String,
@@ -67,7 +69,8 @@ pub fn sign_components(input: &Path, output: &Path, secret: &Path) -> Result<()>
     let data = serde_json::to_vec(&Signed {
         body: STANDARD.encode(&raw),
         signature: STANDARD.encode(key(secret)?.sign(&message).as_ref()),
-    }).map_err(err)?;
+    })
+    .map_err(err)?;
     verify_components(&data)?;
     atomic(output, &data)
 }
@@ -76,7 +79,10 @@ pub fn verify_components(bytes: &[u8]) -> Result<Vec<u8>> {
     let signed: Signed = serde_json::from_slice(bytes).map_err(|_| "无法解析组件清单")?;
     let raw = decode(&signed.body)?;
     signature::UnparsedPublicKey::new(&signature::ED25519, decode(COMPONENT_KEY)?)
-        .verify(&[COMPONENT_DOMAIN, &raw].concat(), &decode(&signed.signature)?)
+        .verify(
+            &[COMPONENT_DOMAIN, &raw].concat(),
+            &decode(&signed.signature)?,
+        )
         .map_err(|_| "组件清单签名无效")?;
     Ok(raw)
 }

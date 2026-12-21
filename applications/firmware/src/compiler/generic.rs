@@ -101,7 +101,7 @@ pub(crate) fn sdk(
         && let Some(environment) = &recipe.sdk_environment
     {
         return Err(format!(
-            "未找到厂商 SDK ({environment}), 请在「组件管理」中导入平台 SDK 的 ZIP 或目录"
+            "未找到厂商 SDK ({environment}), 请在\"组件管理\"中导入平台 SDK 的 ZIP 或目录"
         ));
     }
     if let Some(root) = &sdk {

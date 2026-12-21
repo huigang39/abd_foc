@@ -27,6 +27,7 @@ pub fn nan_f64<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Err
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CallerIdentity {
     pub token: u64,
     pub owner: String,
@@ -55,6 +56,7 @@ impl CallerIdentity {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum WriteOp {
     WriteMemory {
         address: u32,
@@ -123,6 +125,7 @@ pub fn concurrent_write_warning(caller: &CallerIdentity, op: &WriteOp) -> String
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SessionIdentity {
     pub key: String,
     pub transport: String,
@@ -228,6 +231,7 @@ pub struct SessionExtras {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ActiveSessionInfo {
     pub identity: SessionIdentity,
     pub owner: String,
@@ -241,6 +245,7 @@ pub struct ActiveSessionInfo {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", rename_all_fields = "camelCase")]
 enum ShareRequest {
     Ping,
     ReadMemory {
@@ -263,6 +268,7 @@ enum ShareRequest {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 enum ShareResponse {
     Pong(ActiveSessionInfo),
     Memory(Vec<u8>),

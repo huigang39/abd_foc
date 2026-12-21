@@ -1,5 +1,6 @@
 #include "uart_port.h"
 
+#include "platform.h"
 #include "stm32h7xx.h"
 #include <string.h>
 
@@ -67,7 +68,7 @@ static const UartModel *model_of(uint8_t instance) {
     return NULL;
 }
 
-static UartState *state_of(uint8_t instance) {
+PLATFORM_RAMFUNC static UartState *state_of(uint8_t instance) {
     for (unsigned index = 0; index < sizeof models / sizeof *models; ++index)
         if (models[index].instance == instance)
             return &states[index];
@@ -154,23 +155,23 @@ bool uart_port_open(const UartConfig *config, uint32_t kernel_hz) {
     return true;
 }
 
-UartPort *uart_port_get(uint8_t instance) {
+PLATFORM_RAMFUNC UartPort *uart_port_get(uint8_t instance) {
     UartState *state = state_of(instance);
     return state ? &state->port : NULL;
 }
 
-bool uart_port_idle(uint8_t instance) {
+PLATFORM_RAMFUNC bool uart_port_idle(uint8_t instance) {
     const uint32_t status = state_of(instance)->model->usart->ISR;
     return (status & (USART_ISR_TEACK | USART_ISR_REACK)) == (USART_ISR_TEACK | USART_ISR_REACK);
 }
 
-void uart_port_transmit(uint8_t instance) {
+PLATFORM_RAMFUNC void uart_port_transmit(uint8_t instance) {
     USART_TypeDef *usart = state_of(instance)->model->usart;
     usart->ICR = USART_ICR_TCCF;
     usart->CR1 |= USART_CR1_TXEIE_TXFNFIE;
 }
 
-void uart_port_abort(uint8_t instance) {
+PLATFORM_RAMFUNC void uart_port_abort(uint8_t instance) {
     USART_TypeDef *usart = state_of(instance)->model->usart;
     if (!(usart->CR1 & (USART_CR1_TXEIE_TXFNFIE | USART_CR1_TCIE)))
         return;
@@ -180,14 +181,14 @@ void uart_port_abort(uint8_t instance) {
     usart->CR1 |= USART_CR1_UE;
 }
 
-void uart_port_reset(uint8_t instance) {
+PLATFORM_RAMFUNC void uart_port_reset(uint8_t instance) {
     UartState *state = state_of(instance);
     state->model->usart->ICR = UART_CLEAR | USART_ICR_IDLECF;
     state->model->usart->RQR = USART_RQR_RXFRQ;
     NVIC_ClearPendingIRQ(state->model->irq);
 }
 
-static void uart_interrupt(uint8_t instance) {
+PLATFORM_RAMFUNC static void uart_interrupt(uint8_t instance) {
     UartState *state = state_of(instance);
     UartPort *port = &state->port;
     USART_TypeDef *usart = state->model->usart;
@@ -230,10 +231,10 @@ static void uart_interrupt(uint8_t instance) {
     }
 }
 
-void USART2_IRQHandler(void) {
+PLATFORM_RAMFUNC void USART2_IRQHandler(void) {
     uart_interrupt(2u);
 }
 
-void USART3_IRQHandler(void) {
+PLATFORM_RAMFUNC void USART3_IRQHandler(void) {
     uart_interrupt(3u);
 }

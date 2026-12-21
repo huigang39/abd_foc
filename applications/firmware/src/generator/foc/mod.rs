@@ -47,7 +47,10 @@ pub fn module_source(root: &Path, id: &str) -> Result<Value, String> {
         .cloned()
         .collect();
     if files.is_empty() {
-        return Err(crate::terminal::tr_format!("No firmware sources found for module {id}", "代码库中没有 {id} 的源码文件"));
+        return Err(crate::terminal::tr_format!(
+            "No firmware sources found for module {id}",
+            "代码库中没有 {id} 的源码文件"
+        ));
     }
     let has_c = files.iter().any(|file| text(&file["path"]).ends_with(".c"));
     let selected: Vec<_> = files
@@ -68,10 +71,10 @@ pub fn module_source(root: &Path, id: &str) -> Result<Value, String> {
 }
 fn problem(path: &str, message: impl Into<String>) -> Value {
     let module = path.split('.').next().unwrap_or("project");
-    let title=if path=="library" {
-        crate::terminal::tr("Firmware library error","源码库检查失败")
+    let title = if path == "library" {
+        crate::terminal::tr("Firmware library error", "源码库检查失败")
     } else {
-        crate::terminal::tr("Invalid FOC configuration","FOC 配置检查失败")
+        crate::terminal::tr("Invalid FOC configuration", "FOC 配置检查失败")
     };
     json!({"id":format!("foc-{path}"),"code":"foc-configuration","level":"error","title":title,"message":message.into(),"path":path,"moduleId":module,"paramKey":path.split('.').nth(1).unwrap_or("")})
 }
@@ -93,7 +96,7 @@ fn number(
     {
         errors.push(problem(
             path,
-            crate::core_diagnostics::number_requirement(path,min,max,exclusive,false),
+            crate::core_diagnostics::number_requirement(path, min, max, exclusive, false),
         ));
         0.0
     } else {
@@ -104,7 +107,10 @@ fn integer(value: f64, path: &str, max: f64, errors: &mut Vec<Value>) -> u32 {
     if !value.is_finite() || value < 1.0 || value > max || value.fract() != 0.0 {
         errors.push(problem(
             path,
-            crate::terminal::tr_format!("{path} must be an integer from 1 to {max}", "{path} 必须能表示为 1–{max} 的整数"),
+            crate::terminal::tr_format!(
+                "{path} must be an integer from 1 to {max}",
+                "{path} 必须能表示为 1–{max} 的整数"
+            ),
         ));
         0
     } else {
@@ -115,7 +121,13 @@ fn boolean(value: &Value, path: &str, errors: &mut Vec<Value>) -> bool {
     match value.as_bool() {
         Some(value) => value,
         None => {
-            errors.push(problem(path, crate::terminal::tr_format!("Set {path} to true or false", "{path} 必须明确设置开关")));
+            errors.push(problem(
+                path,
+                crate::terminal::tr_format!(
+                    "Set {path} to true or false",
+                    "{path} 必须明确设置开关"
+                ),
+            ));
             false
         }
     }
@@ -123,14 +135,16 @@ fn boolean(value: &Value, path: &str, errors: &mut Vec<Value>) -> bool {
 pub fn direct_fault_supported(project: &Value, fault: &Value) -> bool {
     is_target(project)
         && (crate::firmware_policy::fault_mask(text(&fault["detection"]["kind"])).is_some()
-            || crate::deployment::calibration_faults::reason(text(&fault["detection"]["kind"])).is_some())
+            || crate::deployment::calibration_faults::reason(text(&fault["detection"]["kind"]))
+                .is_some())
         && crate::firmware_policy::fault_availability(project, text(&fault["detection"]["kind"]))
             .is_none()
         && matches!(text(&fault["action"]), "stop" | "brake" | "none")
         && fault["latched"].is_boolean()
         && (!crate::firmware_policy::manual_recovery_required(text(&fault["detection"]["kind"]))
             || fault["latched"] == true)
-        && ((fault["latched"] == true && matches!(text(&fault["recovery"]), "command" | "power_cycle"))
+        && ((fault["latched"] == true
+            && matches!(text(&fault["recovery"]), "command" | "power_cycle"))
             || (fault["latched"] == false && fault["recovery"] == "automatic"))
 }
 pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
@@ -146,9 +160,15 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
                 } else if crate::firmware_policy::manual_recovery_required(kind)
                     && (fault["recovery"] == "automatic" || fault["latched"] != true)
                 {
-                    crate::terminal::tr("This fault requires manual recovery or a restart.", "此故障仅支持手动恢复或重启恢复")
+                    crate::terminal::tr(
+                        "This fault requires manual recovery or a restart.",
+                        "此故障仅支持手动恢复或重启恢复",
+                    )
                 } else {
-                    crate::terminal::tr("Check the fault type, disable action and recovery mode.", "故障设置无效, 请检查类型, 失能动作和恢复方式")
+                    crate::terminal::tr(
+                        "Check the fault type, disable action and recovery mode.",
+                        "故障设置无效, 请检查类型, 失能动作和恢复方式",
+                    )
                 };
             errors.push(problem(&format!("design.faults.{index}"), message));
         }
@@ -181,20 +201,20 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         .collect();
     let distributed = crate::generator::core_deployment::CoreDeployment::requested(project);
     if distributed
-        && let Err(error) = crate::generator::core_deployment::CoreDeployment::parse(project) {
-            errors.push(problem("execution", &error));
-        }
+        && let Err(error) = crate::generator::core_deployment::CoreDeployment::parse(project)
+    {
+        errors.push(problem("execution", &error));
+    }
     if !distributed && let Some(core) = assigned.first() {
-        for module in [
-            "app-state",
-            "algo-compensator",
-            "app-params",
-        ] {
+        for module in ["app-state", "algo-compensator", "app-params"] {
             let owner = text(&project["execution"]["assignments"][module]);
             if !owner.is_empty() && owner != *core {
                 errors.push(problem(
                     &format!("execution.assignments.{module}"),
-                    crate::terminal::tr("Assign this module to the same core as the control loop.", "此模块被控制链直接调用, 必须与控制链位于同一内核"),
+                    crate::terminal::tr(
+                        "Assign this module to the same core as the control loop.",
+                        "此模块被控制链直接调用, 必须与控制链位于同一内核",
+                    ),
                 ));
             }
         }
@@ -209,7 +229,10 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     {
         errors.push(problem(
             "execution.assignments",
-            crate::terminal::tr("Assign every control module to the same core.", "请明确FOC 整个控制链的同一内核归属, 不能混用未分配与已分配模块"),
+            crate::terminal::tr(
+                "Assign every control module to the same core.",
+                "请明确FOC 整个控制链的同一内核归属, 不能混用未分配与已分配模块",
+            ),
         ));
     }
     for module in [
@@ -224,7 +247,10 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         {
             errors.push(problem(
                 &format!("{module}.enabled"),
-                crate::terminal::tr("Enable this module for both compilation and execution.", "最小 FOC 需要该模块编译并运行"),
+                crate::terminal::tr(
+                    "Enable this module for both compilation and execution.",
+                    "最小 FOC 需要该模块编译并运行",
+                ),
             ));
         }
     }
@@ -280,7 +306,10 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     if bandwidth >= current_hz / 2.0 {
         errors.push(problem(
             "algo-current.bandwidthHz",
-            crate::terminal::tr("Current loop bandwidth must be below half the actual current loop sample rate.", "电流环带宽必须低于实际电流环采样频率的一半"),
+            crate::terminal::tr(
+                "Current loop bandwidth must be below half the actual current loop sample rate.",
+                "电流环带宽必须低于实际电流环采样频率的一半",
+            ),
         ));
     }
     let feedforward = current["decoupling"] == true;
@@ -380,14 +409,22 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         .iter()
         .filter(|resource| resource["kind"] == "adc" && resource["preset"] == "phase-current")
         .enumerate()
-        .map(|(index, resource)| (crate::configuration::phase_current_role(resource, index), resource))
+        .map(|(index, resource)| {
+            (
+                crate::configuration::phase_current_role(resource, index),
+                resource,
+            )
+        })
         .collect();
     indexed.sort_by_key(|(role, _)| *role);
     let currents: Vec<_> = indexed.into_iter().map(|(_, resource)| resource).collect();
     if currents.len() != 3 {
         errors.push(problem(
             "hw-peripherals.resources",
-            crate::terminal::tr("Configure three synchronous phase current channels.", "最小 FOC 当前需要明确配置三个同时采集的相电流通道; 其他重构拓扑尚未接入"),
+            crate::terminal::tr(
+                "Configure three synchronous phase current channels.",
+                "最小 FOC 当前需要明确配置三个同时采集的相电流通道; 其他重构拓扑尚未接入",
+            ),
         ));
     }
     let mut scales = Vec::new();
@@ -442,7 +479,10 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     if tolerance >= 0.5 - rail {
         errors.push(problem(
             "firmwarePolicy.adcRailPercent",
-            crate::terminal::tr("ADC limits and offset tolerance leave no usable measurement range.", "ADC 量程边界与零偏容差没有留下有效测量范围"),
+            crate::terminal::tr(
+                "ADC limits and offset tolerance leave no usable measurement range.",
+                "ADC 量程边界与零偏容差没有留下有效测量范围",
+            ),
         ));
     }
     let measured_limit = scales
@@ -463,16 +503,23 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             if !torque.is_finite() || torque == 0.0 {
                 errors.push(problem(
                     "actuator.torqueCalibration",
-                    crate::terminal::tr("Calibration scale exceeds the firmware numeric range.", "标定比例超出固件数值范围"),
+                    crate::terminal::tr(
+                        "Calibration scale exceeds the firmware numeric range.",
+                        "标定比例超出固件数值范围",
+                    ),
                 ));
                 break;
             }
         }
     }
     let voltage_threshold = |kind: &str, fallback: &Value| {
-        array(&project["design"]["faults"]).iter().find(|f| f["detection"]["kind"] == kind)
-            .and_then(|f| f["detection"].get("thresholdV")).filter(|v| !v.is_null())
-            .cloned().unwrap_or_else(|| fallback.clone())
+        array(&project["design"]["faults"])
+            .iter()
+            .find(|f| f["detection"]["kind"] == kind)
+            .and_then(|f| f["detection"].get("thresholdV"))
+            .filter(|v| !v.is_null())
+            .cloned()
+            .unwrap_or_else(|| fallback.clone())
     };
     let bus_min = number(
         &voltage_threshold("bus_undervoltage", &driver["busVoltageMinV"]),
@@ -493,7 +540,10 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     if bus_max as f32 <= bus_min as f32 {
         errors.push(problem(
             "driver.busVoltageMaxV",
-            crate::terminal::tr("Maximum DC bus voltage must exceed the minimum at firmware precision.", "驱动器最高母线电压必须在固件数值精度下大于最低母线电压"),
+            crate::terminal::tr(
+                "Maximum DC bus voltage must exceed the minimum at firmware precision.",
+                "驱动器最高母线电压必须在固件数值精度下大于最低母线电压",
+            ),
         ));
     }
     let pole_pairs = number(
@@ -507,7 +557,10 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     if pole_pairs.fract() != 0.0 {
         errors.push(problem(
             "actuator.motor.polePairs",
-            crate::terminal::tr("Motor pole pairs must be an integer.", "电机极对数必须为整数"),
+            crate::terminal::tr(
+                "Motor pole pairs must be an integer.",
+                "电机极对数必须为整数",
+            ),
         ));
     }
     let ratio = number(
@@ -529,14 +582,20 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     if calibration_current > limit {
         errors.push(problem(
             "app-calibration.electricalZeroCurrentA",
-            crate::terminal::tr("Calibration current exceeds the motor, driver or ADC limit.", "校准电流不能超过当前电机, 驱动器与 ADC 测量范围的共同边界"),
+            crate::terminal::tr(
+                "Calibration current exceeds the motor, driver or ADC limit.",
+                "校准电流不能超过当前电机, 驱动器与 ADC 测量范围的共同边界",
+            ),
         ));
     }
     let source = text(&params("algo-current")["angleSource"]);
     if !matches!(source, "forced" | "encoder") {
         errors.push(problem(
             "algo-current.angleSource",
-            crate::terminal::tr("Select forced or encoder commutation.", "请选择明确的强拖或编码器换相角度; 滑模, 磁链与其他角度观测器尚未接入最小 FOC"),
+            crate::terminal::tr(
+                "Select forced or encoder commutation.",
+                "请选择明确的强拖或编码器换相角度; 滑模, 磁链与其他角度观测器尚未接入最小 FOC",
+            ),
         ));
     }
     if source == "encoder"
@@ -544,7 +603,10 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     {
         errors.push(problem(
             "algo-current.angleSource",
-            crate::terminal::tr("Configure and enable the motor encoder for encoder commutation.", "编码器换相需要已配置并运行的电机机械角编码器输入"),
+            crate::terminal::tr(
+                "Configure and enable the motor encoder for encoder commutation.",
+                "编码器换相需要已配置并运行的电机机械角编码器输入",
+            ),
         ));
     }
     let duty_min = number(
@@ -567,13 +629,19 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     if duty_min as f32 >= max_duty as f32 {
         errors.push(problem(
             "algo-modulation.dutyMax",
-            crate::terminal::tr("Maximum duty cycle must exceed minimum duty cycle at firmware precision.", "最大占空比必须在固件数值精度下大于最小占空比"),
+            crate::terminal::tr(
+                "Maximum duty cycle must exceed minimum duty cycle at firmware precision.",
+                "最大占空比必须在固件数值精度下大于最小占空比",
+            ),
         ));
     }
     if !matches!(text(&modulation["method"]), "svpwm" | "spwm") {
         errors.push(problem(
             "algo-modulation.method",
-            crate::terminal::tr("Select SVPWM or SPWM modulation.", "请选择已实现的 SVPWM 或 SPWM 调制"),
+            crate::terminal::tr(
+                "Select SVPWM or SPWM modulation.",
+                "请选择已实现的 SVPWM 或 SPWM 调制",
+            ),
         ));
     }
     let offset_samples = match crate::generator::timing::adc_offset_samples(project) {
@@ -584,29 +652,70 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         }
     };
     let mut config = json!({"current":{"kp_d":kp_d,"kp_q":kp_q,"ki":ki,"current_limit_a":limit,"feedforward":feedforward,"resistance_ohm":resistance,"inductance_d_h":ld,"inductance_q_h":lq,"flux_wb":flux},"modulation":{"duty_min":duty_min,"duty_max":max_duty},"adc_current_scale_a":scales,"adc_offset_tolerance":tolerance,"offset_samples":offset_samples,"sample_period_us":sample_period,"current_divider":divider,"bus_min_v":bus_min,"bus_max_v":bus_max,"pole_pairs":pole_pairs,"ratio":ratio,"calibration_current_a":calibration_current,"bus_protection_enabled":boolean(&fault_parameters["busVoltageProtectionEnabled"],"app-fault.busVoltageProtectionEnabled",&mut errors),"phase_current_protection_enabled":boolean(&fault_parameters["phaseCurrentProtectionEnabled"],"app-fault.phaseCurrentProtectionEnabled",&mut errors),"angle_source":if source=="encoder"{1}else{0}});
+    let deadtime_ns = params("hw-peripherals")["deadtimeNs"]
+        .as_f64()
+        .unwrap_or(0.0);
+    let pwm_hz_val = params("hw-peripherals")["pwmHz"].as_f64().unwrap_or(0.0);
+    let deadtime_fraction = if deadtime_ns.is_finite()
+        && deadtime_ns > 0.0
+        && pwm_hz_val.is_finite()
+        && pwm_hz_val > 0.0
+    {
+        (deadtime_ns * 1e-9 * pwm_hz_val).min(0.1)
+    } else {
+        0.0
+    };
+    config["deadtime_fraction"] = json!(deadtime_fraction);
+    config["terminal_rc_s"] = json!(0.0);
     config["actuator_peak_current_a"] = json!(motor_limit);
-    if !distributed && crate::platforms::for_project(project)
-        .is_some_and(|p| p.backend == crate::platforms::Backend::Stm32h7)
+    if !distributed
+        && crate::platforms::for_project(project)
+            .is_some_and(|p| p.backend == crate::platforms::Backend::Stm32h7)
     {
         let adapter = crate::generator::foc_board::inspect(project);
-        if adapter["parameters"]["temperature_models"][0].as_u64().unwrap_or(0) > 0 {
+        if adapter["parameters"]["terminal_voltage_scale"]
+            .as_f64()
+            .unwrap_or(0.0)
+            > 0.0
+        {
+            config["terminal_rc_s"] = json!(0.0009524);
+        }
+        if adapter["parameters"]["temperature_models"][0]
+            .as_u64()
+            .unwrap_or(0)
+            > 0
+        {
             config["board_ntc_model"] = adapter["parameters"]["temperature_models"][0].clone();
         }
         config["board_bus_scale"] = adapter["parameters"]["bus_voltage_scale"].clone();
-        for (field,key) in [("board_shunt_ohm","shuntResistanceOhm"), ("board_amp_gain","currentAmplifierGain"), ("phase_scale_a","phaseCurrentScale")] {
-            if driver[key].as_f64().is_some_and(|n|n>0.) {config[field]=driver[key].clone();}
+        for (field, key) in [
+            ("board_shunt_ohm", "shuntResistanceOhm"),
+            ("board_amp_gain", "currentAmplifierGain"),
+            ("phase_scale_a", "phaseCurrentScale"),
+        ] {
+            if driver[key].as_f64().is_some_and(|n| n > 0.) {
+                config[field] = driver[key].clone();
+            }
         }
         if crate::generator::gate_driver::is_drv8353(project) {
             config["board_gain_fixed"] = json!(true);
         }
-        if adapter["parameters"]["temperature_models"][1].as_u64().unwrap_or(0) > 0 {
+        if adapter["parameters"]["temperature_models"][1]
+            .as_u64()
+            .unwrap_or(0)
+            > 0
+        {
             config["motor_ntc_model"] = adapter["parameters"]["temperature_models"][1].clone();
         }
         if params("hw-drivers")["encoderCapability"] == "present"
             && adapter["encoderBaud"].as_u64().unwrap_or(0) > 0
         {
             config["encoder_baud"] = adapter["encoderBaud"].clone();
-            for key in ["motor_fresh_timeout_us","output_fresh_timeout_us","checksum_failure_us"] {
+            for key in [
+                "motor_fresh_timeout_us",
+                "output_fresh_timeout_us",
+                "checksum_failure_us",
+            ] {
                 config[key] = adapter["encoder"][key].clone();
             }
         }
@@ -624,25 +733,40 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         ("actuator_rated_current_a", &motor["ratedCurrentA"]),
         ("motor_rated_speed_rpm", &motor["ratedSpeedRpm"]),
         ("motor_max_speed_rpm", &motor["maxSpeedRpm"]),
-        ("rated_output_torque_nm", &actuator["reducer"]["ratedOutputTorqueNm"]),
-        ("max_output_torque_nm", &actuator["reducer"]["maxOutputTorqueNm"]),
+        (
+            "rated_output_torque_nm",
+            &actuator["reducer"]["ratedOutputTorqueNm"],
+        ),
+        (
+            "max_output_torque_nm",
+            &actuator["reducer"]["maxOutputTorqueNm"],
+        ),
     ] {
         if value.is_number() {
             config[field] = value.clone();
         }
     }
-    if driver["ratedCurrentA"].as_f64().is_some_and(|n|n>0. && n<=driver_limit as f64) {
+    if driver["ratedCurrentA"]
+        .as_f64()
+        .is_some_and(|n| n > 0. && n <= driver_limit as f64)
+    {
         config["board_rated_current_a"] = driver["ratedCurrentA"].clone();
     }
     config["board_peak_current_a"] = json!(driver_limit);
     config["torque"] = crate::generator::foc_torque_control::configuration(project, &mut errors);
-    config["output_zero_enabled"] = json!(project["instances"]["app-params"]["enabled"] == true
-        && project["instances"]["app-params"]["runtimeEnabled"] != false
-        && array(&params("app-params")["zeroing"]).iter().any(|value| value == "output_zero"));
+    config["output_zero_enabled"] = json!(
+        project["instances"]["app-params"]["enabled"] == true
+            && project["instances"]["app-params"]["runtimeEnabled"] != false
+            && array(&params("app-params")["zeroing"])
+                .iter()
+                .any(|value| value == "output_zero")
+    );
     config["position_offset_rad"] = json!(0.0);
-    config["position_output_axis"] = json!(project["instances"]["hw-drivers"]["enabled"] == true
-        && project["instances"]["hw-drivers"]["runtimeEnabled"] != false
-        && params("hw-drivers")["outputEncoderCapability"] == "present");
+    config["position_output_axis"] = json!(
+        project["instances"]["hw-drivers"]["enabled"] == true
+            && project["instances"]["hw-drivers"]["runtimeEnabled"] != false
+            && params("hw-drivers")["outputEncoderCapability"] == "present"
+    );
     config["torque_calibration"] = json!({
         "count":torque_curve.len(),
         "current_a":if torque_curve.is_empty(){vec![0.0]}else{torque_curve.iter().map(|p|p.current_a).collect()},
@@ -668,20 +792,17 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     }
     let faults = array(&project["design"]["faults"]);
     let mut fault_mask = 0u32;
-    let mut fault_codes = [0u16; 32];
+    let mut fault_codes = [0u16; rt_shared::drive_error::FAULT_CANONICAL_COUNT];
+    for cf in &*crate::deployment::fault_codes::CANONICAL_FAULTS {
+        fault_codes[cf.index] = cf.code;
+    }
     let mut calibration_policies = [0u8; 256];
     if let Err(message) = crate::deployment::fault_codes::validate(project) {
         errors.push(problem("design.faults", message));
     }
-    let mut reason_codes = [0u16; 256];
-    for reason in &*crate::deployment::calibration_faults::REASONS {
-        let wire = crate::deployment::fault_codes::reason_code(project, reason);
-        if wire != u64::from(reason.code) {
-            reason_codes[usize::from(reason.code as u8)] = wire as u16;
-        }
-    }
-    if reason_codes.iter().any(|&v| v != 0) {
-        config["fault_reason_codes"] = json!(&reason_codes[..]);
+    let fault_word_bits = crate::deployment::fault_codes::firmware_bit_map(project);
+    if fault_word_bits.iter().any(|&v| v != 0) {
+        config["fault_word_bits"] = json!(&fault_word_bits[..]);
     }
     for fault in faults {
         let kind = text(&fault["detection"]["kind"]);
@@ -689,44 +810,64 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             if !crate::deployment::calibration_faults::applicable(project, kind) {
                 continue;
             }
-            let slot = &mut calibration_policies[usize::from(reason.code as u8)];
+            let slot = &mut calibration_policies[usize::from(reason.reason)];
             if *slot != 0 {
-                errors.push(problem("design.faults", crate::terminal::tr(
-                    "Duplicate fault.", "同一故障不能重复添加")));
+                errors.push(problem(
+                    "design.faults",
+                    crate::terminal::tr("Duplicate fault.", "同一故障不能重复添加"),
+                ));
             }
             *slot = crate::deployment::calibration_faults::policy(fault);
-            if let Some(mask) = crate::firmware_policy::fault_mask(kind) {
-                fault_codes[mask.trailing_zeros() as usize] = crate::deployment::fault_codes::reason_code(project, reason) as u16;
-                fault_mask |= mask;
+            if let Some(idx) = crate::deployment::fault_codes::canonical_index(kind) {
+                fault_codes[idx] =
+                    crate::deployment::fault_codes::reason_code(project, reason) as u16;
             }
             continue;
         }
-        if let Some(mask) = crate::firmware_policy::fault_mask(text(&fault["detection"]["kind"])) {
+        if let Some(mask) = crate::firmware_policy::fault_mask(kind) {
             if fault_mask & mask != 0 {
-                errors.push(problem("design.faults", crate::terminal::tr("Each fault type can occur only once.", "同一种故障不能重复添加")));
+                errors.push(problem(
+                    "design.faults",
+                    crate::terminal::tr(
+                        "Each fault type can occur only once.",
+                        "同一种故障不能重复添加",
+                    ),
+                ));
             }
-            let code = fault["code"].as_u64().unwrap_or(0x4001);
-            for (bit, slot) in fault_codes.iter_mut().enumerate() {
-                if mask & (1u32 << bit) != 0 { *slot = code as u16; }
+            let code = fault["code"]
+                .as_u64()
+                .or_else(|| crate::deployment::fault_codes::default_code(kind).map(u64::from))
+                .unwrap_or(0x2001);
+            if let Some(idx) = crate::deployment::fault_codes::canonical_index(kind) {
+                fault_codes[idx] = code as u16;
             }
             fault_mask |= mask;
         }
     }
-    let sensorless_bit = crate::firmware_policy::fault_mask("sensorless").unwrap();
+    let sensorless_bit = crate::firmware_policy::SENSORLESS_INTERNAL_MASK;
     fault_mask &= !sensorless_bit;
     if crate::deployment::calibration_faults::sensorless_ready(project, &calibration_policies) {
         fault_mask |= sensorless_bit;
     }
-    config["fault_error_codes"] = json!(fault_codes);
+    config["fault_error_codes"] = json!(&fault_codes[..]);
     if calibration_policies.iter().any(|&flags| flags != 0) {
         config["calibration_fault_policy"] = json!(&calibration_policies[..]);
     }
     config["fault_enabled_mask"] = json!(fault_mask);
-    config["fault_restart_mask"] = json!(faults.iter().filter(|f| f["recovery"] == "power_cycle").fold(
-        0u32, |mask, f| mask | crate::firmware_policy::fault_mask(text(&f["detection"]["kind"])).unwrap_or(0)
-    ));
+    config["fault_restart_mask"] = json!(
+        faults
+            .iter()
+            .filter(|f| f["recovery"] == "power_cycle")
+            .fold(0u32, |mask, f| mask
+                | crate::firmware_policy::fault_mask(text(
+                    &f["detection"]["kind"]
+                ))
+                .unwrap_or(0))
+    );
     config["fault_latched_mask"] = json!(faults.iter().filter(|f| f["latched"] == true).fold(
-        0u32, |mask, f| mask | crate::firmware_policy::fault_mask(text(&f["detection"]["kind"])).unwrap_or(0)
+        0u32,
+        |mask, f| mask
+            | crate::firmware_policy::fault_mask(text(&f["detection"]["kind"])).unwrap_or(0)
     ));
     for (action, key) in [("none", "fault_ignore_mask"), ("brake", "fault_brake_mask")] {
         config[key] = json!(faults.iter().filter(|f| f["action"] == action).fold(
@@ -737,9 +878,9 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     }
     let selected = faults.iter().all(|f| !f["detection"].is_null());
     config["selected_fault_policies"] = json!(selected);
-    config["bus_fault_latched"] = json!(faults.iter().any(|f| f["detection"]["kind"] == "bus_voltage" && f["latched"] == true));
     config["bus_protection_enabled"] = json!(faults.iter().any(|f| matches!(
-        text(&f["detection"]["kind"]), "bus_voltage" | "bus_undervoltage" | "bus_overvoltage"
+        text(&f["detection"]["kind"]),
+        "bus_undervoltage" | "bus_overvoltage"
     )));
     config["offset_fault_enabled"] = json!(false);
     config["phase_loss_enabled"] = json!(false);
@@ -781,7 +922,10 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             .filter(|f| f["detection"]["kind"] == kind)
             .collect();
         if entries.len() > 1 {
-            errors.push(problem("design.faults", crate::terminal::tr_format!("Duplicate fault type {kind}", "{kind} 不允许重复配置")));
+            errors.push(problem(
+                "design.faults",
+                crate::terminal::tr_format!("Duplicate fault type {kind}", "{kind} 不允许重复配置"),
+            ));
         }
         config[latch] = json!(entries.first().is_some_and(|f| f["latched"] == true));
         if selected {
@@ -877,7 +1021,10 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     if !selected && faults.iter().any(|f| !f["detection"].is_null()) {
         errors.push(problem(
             "design.faults",
-            crate::terminal::tr("Remove legacy error codes before configuring per-fault policies.", "请移除旧故障码条目, 不能将旧全局保护与逐项故障策略混用"),
+            crate::terminal::tr(
+                "Remove legacy error codes before configuring per-fault policies.",
+                "请移除旧故障码条目, 不能将旧全局保护与逐项故障策略混用",
+            ),
         ));
     }
     let current_period = f64::from(sample_period) * f64::from(divider);
@@ -897,7 +1044,10 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         {
             errors.push(problem(
                 "app-scheduler",
-                crate::terminal::tr("The control rate must exceed twice the speed observer bandwidth.", "控制环频率应大于速度观测带宽的两倍"),
+                crate::terminal::tr(
+                    "The control rate must exceed twice the speed observer bandwidth.",
+                    "控制环频率应大于速度观测带宽的两倍",
+                ),
             ));
         }
         let output_axis = capabilities["speed"]["axis"] == "output";
@@ -917,7 +1067,10 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         if sensor_timeout < current_period {
             errors.push(problem(
                 &format!("hw-drivers.{timeout_key}"),
-                crate::terminal::tr("Encoder validity must cover at least one current loop sample period.", "编码器有效期必须覆盖至少一次电流环采样间隔"),
+                crate::terminal::tr(
+                    "Encoder validity must cover at least one current loop sample period.",
+                    "编码器有效期必须覆盖至少一次电流环采样间隔",
+                ),
             ));
         }
         let speed_limit = match crate::model::max_output_speed_rad_s(project) {
@@ -947,12 +1100,26 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         };
         let max_sample_interval = ((sensor_timeout + control_window_us) * 1e-6).min(phase_window_s);
         let max_sample_age = (sensor_timeout * 1e-6).min(phase_window_s);
-        let counts_key = if output_axis { "outputEncoderCountsPerRev" } else { "motorEncoderCountsPerRev" };
+        let counts_key = if output_axis {
+            "outputEncoderCountsPerRev"
+        } else {
+            "motorEncoderCountsPerRev"
+        };
         let counts = params("hw-drivers")[counts_key].as_f64().unwrap_or(0.0);
         if !counts.is_finite() || counts < 1.0 {
-            errors.push(problem(&format!("hw-drivers.{counts_key}"), crate::terminal::tr("Specify valid encoder counts per revolution for speed feedback.", "速度反馈需要有效的编码器每圈计数")));
+            errors.push(problem(
+                &format!("hw-drivers.{counts_key}"),
+                crate::terminal::tr(
+                    "Specify valid encoder counts per revolution for speed feedback.",
+                    "速度反馈需要有效的编码器每圈计数",
+                ),
+            ));
         }
-        let resolution = if counts >= 1.0 { std::f64::consts::TAU / counts } else { 0.0 };
+        let resolution = if counts >= 1.0 {
+            std::f64::consts::TAU / counts
+        } else {
+            0.0
+        };
         config["speed_observer"] = json!({
             "bandwidth_hz": capabilities["speed"]["bandwidthHz"],
             "max_sample_age_s": max_sample_age,
@@ -991,7 +1158,8 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             false
         }
     };
-    let sliding_mode_observer = match crate::generator::foc_sliding::configure(project, &mut config) {
+    let sliding_mode_observer = match crate::generator::foc_sliding::configure(project, &mut config)
+    {
         Ok(selected) => selected,
         Err(error) => {
             errors.push(problem("algo-observer.children", error));
@@ -1006,7 +1174,10 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         }
     };
     config["current"]["angle_delay_cycles"] = json!(0.0);
-    for (module, key) in [("algo-filter", "children"), ("algo-compensator", "children")] {
+    for (module, key) in [
+        ("algo-filter", "children"),
+        ("algo-compensator", "children"),
+    ] {
         if project["instances"][module]["enabled"] != true {
             continue;
         }
@@ -1019,8 +1190,13 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
                 (module, text(&child["type"])),
                 (
                     "algo-filter",
-                    "load_torque_low_pass" | "load_torque_motor_speed_notch" | "temperature_low_pass"
-                ) | ("algo-compensator", "friction" | "torque_harmonic" | "vibration_damping")
+                    "load_torque_low_pass"
+                        | "load_torque_motor_speed_notch"
+                        | "temperature_low_pass"
+                ) | (
+                    "algo-compensator",
+                    "friction" | "torque_harmonic" | "vibration_damping"
+                )
             ) {
                 continue;
             }
@@ -1041,7 +1217,10 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
                 if delay_count > 1 || child["routing"]["source"] != "feedback.angle" {
                     errors.push(problem(
                         &path,
-                        crate::terminal::tr("Connect one angle delay compensator to electrical angle feedback.", "角度延迟补偿只允许一个实例, 且必须连接电角度反馈"),
+                        crate::terminal::tr(
+                            "Connect one angle delay compensator to electrical angle feedback.",
+                            "角度延迟补偿只允许一个实例, 且必须连接电角度反馈",
+                        ),
                     ));
                 }
                 if child["enabled"] == true
@@ -1069,7 +1248,10 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             {
                 errors.push(problem(
                     &format!("algo-observer.children.{}", text(&child["id"])),
-                    crate::terminal::tr("This observer is unavailable in the selected control path.", "该观测器尚未接入当前控制链路"),
+                    crate::terminal::tr(
+                        "This observer is unavailable in the selected control path.",
+                        "该观测器尚未接入当前控制链路",
+                    ),
                 ));
             }
         }
@@ -1109,11 +1291,17 @@ pub fn inspect(root: &Path, project: &Value) -> Value {
     let adapter = crate::generator::foc_board::inspect(project);
     let mut integration = array(&adapter["issues"]).to_vec();
     if !project["build"]["lto"].is_boolean() {
-        integration.push(problem("build.lto", crate::terminal::tr("Specify whether to enable link-time optimization.", "请明确设置 LTO 开关")));
+        integration.push(problem(
+            "build.lto",
+            crate::terminal::tr(
+                "Specify whether to enable link-time optimization.",
+                "请明确设置 LTO 开关",
+            ),
+        ));
     }
     let issues: Vec<Value> = source.iter().chain(integration.iter()).cloned().collect();
     let supported = source.is_empty() && integration.is_empty();
-    json!({"template":TARGET,"sourceReady":source.is_empty(),"supported":supported,"firmwareReady":supported,"sourceIssues":source,"integrationIssues":integration,"issues":issues,"unsupported":issues.iter().map(|issue|issue["message"].clone()).collect::<Vec<_>>(),"parameters":values,"adapter":adapter,"codeLibrary":identity,"applied":[],"notes":[crate::terminal::tr("The board wiring must pass validation before a flashable image can be built.","接线通过驱动板校验后才能生成可烧录镜像。")]})
+    json!({"template":TARGET,"sourceReady":source.is_empty(),"supported":supported,"firmwareReady":supported,"sourceIssues":source,"integrationIssues":integration,"issues":issues,"unsupported":issues.iter().map(|issue|issue["message"].clone()).collect::<Vec<_>>(),"parameters":values,"adapter":adapter,"codeLibrary":identity,"applied":[],"notes":[crate::terminal::tr("The board wiring must pass validation before a flashable image can be built.","接线通过驱动板校验后才能生成可烧录镜像.")]})
 }
 pub(crate) fn c_value(value: &Value, key: &str) -> Result<String, String> {
     c_value_at(value, key, 0)
@@ -1152,7 +1340,9 @@ pub(crate) fn c_value_at(value: &Value, key: &str, depth: usize) -> Result<Strin
                     | "smoothing_us"
                     | "model"
                     | "baud"
-                    | "board_ntc_model" | "torque_fresh_us" | "torque_checksum_us"
+                    | "board_ntc_model"
+                    | "torque_fresh_us"
+                    | "torque_checksum_us"
                     | "motor_ntc_model"
                     | "encoder_baud"
                     | "torque_sensor_model"
@@ -1165,15 +1355,20 @@ pub(crate) fn c_value_at(value: &Value, key: &str, depth: usize) -> Result<Strin
                     | "de_pin"
                     | "retry_us"
                     | "fresh_us"
-                    | "adc_channels" | "adc_ports" | "adc_pins"
+                    | "adc_channels"
+                    | "adc_ports"
+                    | "adc_pins"
+                    | "terminal_adc_channels"
+                    | "terminal_adc_ports"
+                    | "terminal_adc_pins"
                     | "temperature_models"
                     | "control_interval_limit_us"
                     | "control_budget_us"
                     | "foc_budget_us"
                     | "sample_period_us"
                     | "fault_error_codes"
+                    | "fault_word_bits"
                     | "calibration_fault_policy"
-                    | "fault_reason_codes"
                     | "fault_enabled_mask"
                     | "fault_ignore_mask"
                     | "fault_brake_mask"
@@ -1279,7 +1474,10 @@ fn layered_neo_only_sizes_the_default_armclang_sdo_module() {
     ] {
         let mut alternate = project.clone();
         *alternate.pointer_mut(path).unwrap() = value;
-        assert_eq!(module_optimization(&alternate, "app-params"), alternate["build"]["optimization"]);
+        assert_eq!(
+            module_optimization(&alternate, "app-params"),
+            alternate["build"]["optimization"]
+        );
     }
     project["build"]["moduleOptimizations"] = json!({"app-params":"O3"});
     assert_eq!(module_optimization(&project, "app-params"), "O3");
@@ -1290,7 +1488,9 @@ fn check_library_version(library: &Library) -> Result<(), String> {
     if semver::Version::parse(version.trim_start_matches('v'))
         .is_ok_and(|v| v < semver::Version::new(0, 0, 1))
     {
-        return Err(format!("当前源码库为 {version}，请在组件管理中安装 0.0.1 或更新版本后再编译"));
+        return Err(format!(
+            "当前源码库为 {version}, 请在\"组件管理\"中安装 0.0.1 或更新版本后再编译"
+        ));
     }
     Ok(())
 }
@@ -1336,7 +1536,9 @@ pub fn write_project(
         false
     };
     let components = crate::generator::source::composition::Components {
-        sound: array(&project["design"]["schedule"]["tasks"]).iter().any(|task| task["id"] == crate::schedule::SOUND_TASK),
+        sound: array(&project["design"]["schedule"]["tasks"])
+            .iter()
+            .any(|task| task["id"] == crate::schedule::SOUND_TASK),
         speed,
         speed_difference: values["capabilities"]["speed"]["method"] == "difference",
         ethercat,
@@ -1351,14 +1553,22 @@ pub fn write_project(
         calibration_backup: platform.is_some_and(|p| p.supports("calibrationBackup")),
         flux_observer: values["fluxObserver"] == true,
         sliding_mode_observer: values["slidingModeObserver"] == true,
-        sensorless_calibration: values["config"]["encoder_calibration_observer"].as_u64().unwrap_or(0) != 0,
+        sensorless_calibration: values["config"]["encoder_calibration_observer"]
+            .as_u64()
+            .unwrap_or(0)
+            != 0,
     };
     use crate::deployment::fault_limits::{HEADER, Overrides};
     let thresholds = Overrides::read(project)?;
     if thresholds.requires_header()
-        && !array(&library.manifest["files"]).iter().any(|f| f["path"] == HEADER && f["fragment"] != true)
+        && !array(&library.manifest["files"])
+            .iter()
+            .any(|f| f["path"] == HEADER && f["fragment"] != true)
     {
-        return Err("当前源码库不支持所设的故障检测阈值，请在组件管理中安装源码库 0.0.1 或更高版本".into());
+        return Err(
+            "当前源码库不支持所设的故障检测阈值, 请在\"组件管理\"中安装源码库 0.0.1 或更高版本"
+                .into(),
+        );
     }
     let composition = crate::generator::source::composition::Composition::open(
         library.path("library.json")?.parent().unwrap(),
@@ -1366,7 +1576,8 @@ pub fn write_project(
         components,
     )?;
     let drivers = &project["instances"]["hw-drivers"]["parameters"];
-    let custom_enc = crate::config::catalog::external_device("encoder", text(&drivers["motorEncoderModel"]));
+    let custom_enc =
+        crate::config::catalog::external_device("encoder", text(&drivers["motorEncoderModel"]));
     let encoder_vendor = match text(&drivers["motorEncoderVendor"]) {
         _ if drivers["encoderCapability"] != "present" => "encoder-none",
         _ if custom_enc.is_some() => text(&custom_enc.unwrap()["id"]),
@@ -1374,8 +1585,9 @@ pub fn write_project(
         "jingang" | "jg" => "jg",
         _ => "encoder-none",
     };
-    let custom_torque = crate::config::catalog::external_device("torque", text(&drivers["torqueSensorModel"]))
-        .filter(|_| drivers["torqueCapability"] == "present");
+    let custom_torque =
+        crate::config::catalog::external_device("torque", text(&drivers["torqueSensorModel"]))
+            .filter(|_| drivers["torqueCapability"] == "present");
     let torque_model = text(&drivers["torqueSensorModel"]).to_ascii_lowercase();
     let torque_vendor = if drivers["torqueCapability"] != "present" {
         "torque-none"
@@ -1398,7 +1610,11 @@ pub fn write_project(
         vec![torque_vendor]
     };
     let modulation_vendor = text(&project["instances"]["algo-modulation"]["parameters"]["method"]);
-    let gate_vendor = if crate::generator::gate_driver::is_drv8353(project) { "drv8353" } else { "gpio-gate" };
+    let gate_vendor = if crate::generator::gate_driver::is_drv8353(project) {
+        "drv8353"
+    } else {
+        "gpio-gate"
+    };
     let mut files = Vec::new();
     let mut units = Vec::new();
     let mut include_dirs = BTreeSet::from(["firmware/hardware/board/config".to_owned()]);
@@ -1408,7 +1624,10 @@ pub fn write_project(
     let extensions = crate::config::catalog::extensions();
     if !extensions.is_empty() {
         let path = root.join("firmware/hardware/board/config/rt_extensions.h");
-        write(&path, actuator_model::extensions::header(extensions, project)?)?;
+        write(
+            &path,
+            actuator_model::extensions::header(extensions, project)?,
+        )?;
         files.push(json!({"moduleId":"app-params","title":"扩展配置","layer":"application","kind":"h","path":path,"primary":false}));
     }
     for file in array(&library.manifest["files"])
@@ -1428,9 +1647,7 @@ pub fn write_project(
             }
             "shared-memory" => board_ready && shared_memory,
             "algorithm-remote" => components.algorithm_remote,
-            "canfd" => {
-                board_ready && canfd && platform.is_some_and(|p| p.supports("canfd"))
-            }
+            "canfd" => board_ready && canfd && platform.is_some_and(|p| p.supports("canfd")),
             "board-common" => board_ready,
             "" => true,
             feature => {
@@ -1443,8 +1660,10 @@ pub fn write_project(
         .filter(|file| match text(&file["vendor"]) {
             "" => true,
             vendor => {
-                vendor == encoder_vendor || torque_vendors.contains(&vendor) ||
-                    vendor == modulation_vendor || vendor == gate_vendor
+                vendor == encoder_vendor
+                    || torque_vendors.contains(&vendor)
+                    || vendor == modulation_vendor
+                    || vendor == gate_vendor
             }
         })
     {
@@ -1462,7 +1681,8 @@ pub fn write_project(
             thresholds.render(&rendered)?
         } else {
             rendered
-        }.into_bytes();
+        }
+        .into_bytes();
         if board_ready
             && matches!(kind, "ld" | "sct")
             && !platform.is_some_and(|p| p.backend == crate::platforms::Backend::Generic)
@@ -1481,7 +1701,8 @@ pub fn write_project(
                 linker = plan.linker(&linker, kind, usize::from(core == "cm4"))?;
             }
             if core == "cm7"
-                && let Some(p) = platform.filter(|p| p.backend == crate::platforms::Backend::Stm32h7)
+                && let Some(p) =
+                    platform.filter(|p| p.backend == crate::platforms::Backend::Stm32h7)
             {
                 let (host, params) = p.mailbox_addresses(project);
                 linker = linker
@@ -1534,9 +1755,10 @@ pub fn write_project(
             single_core,
         );
         if let Some(plan) = &deployment
-            && !text(&file["distributedExecution"]).is_empty() {
-                execution_cores = plan.file_cores(file, assignment).into_iter().collect();
-            }
+            && !text(&file["distributedExecution"]).is_empty()
+        {
+            execution_cores = plan.file_cores(file, assignment).into_iter().collect();
+        }
         let mut generated = json!({"moduleId":id,"pageId":page.map(|p|p.id),"title":page.map_or("公共接口", |p|p.title()),"layer":file["layer"],"core":core,"executionCores":execution_cores,"kind":kind,"path":output,"primary":true,"libraryVersion":library.identity["version"]});
         if let Some(notices) = file.get("notices") {
             generated["notices"] = notices.clone();
@@ -1671,7 +1893,8 @@ pub fn write_project(
                 let pin = |key: &str| -> (u8, u8) {
                     let name = text(&row["pins"][key]);
                     if platform.is_some_and(|p| p.backend == crate::platforms::Backend::Generic) {
-                        return crate::generator::generic_board::pin(project, name).unwrap_or((0, 0));
+                        return crate::generator::generic_board::pin(project, name)
+                            .unwrap_or((0, 0));
                     }
                     let bytes = name.as_bytes();
                     let port = bytes
@@ -1686,7 +1909,8 @@ pub fn write_project(
                 };
                 let instance: u8 =
                     if platform.is_some_and(|p| p.backend == crate::platforms::Backend::Generic) {
-                        crate::generator::generic_board::instance(project, text(&row["instance"])).unwrap_or(0)
+                        crate::generator::generic_board::instance(project, text(&row["instance"]))
+                            .unwrap_or(0)
                     } else {
                         text(&row["instance"])
                             .chars()
@@ -1742,11 +1966,14 @@ pub fn write_project(
         let driver_path = root.join(driver_relative);
         let mut driver_table = String::new();
         if custom_torque.is_some() {
-            driver_table.push_str(&format!("extern const TorqueSensorDriver torque_sensor_driver_{torque_vendor};\n"));
+            driver_table.push_str(&format!(
+                "extern const TorqueSensorDriver torque_sensor_driver_{torque_vendor};\n"
+            ));
         }
         driver_table.push_str("const TorqueSensorDriver *const torque_sensor_drivers[] = {\n    [TORQUE_SENSOR_NONE] = 0,\n");
         for vendor in torque_vendors.iter().filter(|v| **v != "torque-none") {
-            let slot = custom_torque.map(|d| d["wireId"].to_string())
+            let slot = custom_torque
+                .map(|d| d["wireId"].to_string())
                 .unwrap_or_else(|| format!("TORQUE_SENSOR_{}", vendor.to_ascii_uppercase()));
             driver_table.push_str(&format!("    [{slot}] = &torque_sensor_driver_{vendor},\n"));
         }
@@ -1786,7 +2013,12 @@ pub fn write_project(
         &components.report(),
     )?;
     crate::generator::source::render::finish(&mut files)?;
-    crate::generator::configuration_map::write_report(root, project, &values["config"], &mut files)?;
+    crate::generator::configuration_map::write_report(
+        root,
+        project,
+        &values["config"],
+        &mut files,
+    )?;
     crate::generator::source::inventory::reconcile(root, &files)?;
     Ok(files)
 }
@@ -1807,5 +2039,3 @@ pub fn generate(library_root: &Path, output: &Path, project: &Value) -> Result<V
     write_json(&root.join("build/reports/manifest.json"), &manifest)?;
     Ok(json!({"id":id,"root":root,"manifest":manifest}))
 }
-
-

@@ -6,17 +6,16 @@ static const float tau = 6.28318530717958647692f;
 
 bool sliding_mode_observer_validate(const SlidingModeObserverConfig *config) {
     return config && isfinite(config->resistance_ohm) && config->resistance_ohm >= 0 &&
-        isfinite(config->inductance_d_h) && config->inductance_d_h > 0 &&
-        isfinite(config->inductance_q_h) && config->inductance_q_h > 0 &&
-        isfinite(config->gain_v) && config->gain_v > 0 &&
-        isfinite(config->boundary_a) && config->boundary_a > 0 &&
-        isfinite(config->emf_filter_hz) && config->emf_filter_hz > 0 &&
-        isfinite(config->signal_floor_v) && config->signal_floor_v > 0 &&
-        config->signal_floor_v < config->gain_v && config->valid_time_us <= 10000000u &&
-        ((config->extraction == 0 && isfinite(config->pll_bandwidth_hz) &&
-          config->pll_bandwidth_hz > 0) ||
-         (config->extraction == 1 && isfinite(config->speed_filter_hz) &&
-          config->speed_filter_hz > 0));
+           isfinite(config->inductance_d_h) && config->inductance_d_h > 0 &&
+           isfinite(config->inductance_q_h) && config->inductance_q_h > 0 &&
+           isfinite(config->gain_v) && config->gain_v > 0 && isfinite(config->boundary_a) &&
+           config->boundary_a > 0 && isfinite(config->emf_filter_hz) && config->emf_filter_hz > 0 &&
+           isfinite(config->signal_floor_v) && config->signal_floor_v > 0 &&
+           config->signal_floor_v < config->gain_v && config->valid_time_us <= 10000000u &&
+           ((config->extraction == 0 && isfinite(config->pll_bandwidth_hz) &&
+             config->pll_bandwidth_hz > 0) ||
+            (config->extraction == 1 && isfinite(config->speed_filter_hz) &&
+             config->speed_filter_hz > 0));
 }
 
 void sliding_mode_observer_reset(SlidingModeObserverState *state) {
@@ -25,8 +24,11 @@ void sliding_mode_observer_reset(SlidingModeObserverState *state) {
 }
 
 bool sliding_mode_observer_seed(const SlidingModeObserverConfig *config,
-                                SlidingModeObserverState *state, float alpha_a,
-                                float beta_a, float angle_rad, float speed_rad_s) {
+                                SlidingModeObserverState *state,
+                                float alpha_a,
+                                float beta_a,
+                                float angle_rad,
+                                float speed_rad_s) {
     sliding_mode_observer_reset(state);
     if (!state || !sliding_mode_observer_validate(config) || !isfinite(alpha_a) ||
         !isfinite(beta_a) || !isfinite(angle_rad) || !isfinite(speed_rad_s))
@@ -52,10 +54,9 @@ bool sliding_mode_observer_step(const SlidingModeObserverConfig *config,
                                 SlidingModeObserverState *state,
                                 const SlidingModeObserverInput *input,
                                 SlidingModeObserverOutput *output) {
-    if (!state || !output || !config || !input ||
-        !isfinite(input->current_alpha_a) || !isfinite(input->current_beta_a) ||
-        !isfinite(input->voltage_alpha_v) || !isfinite(input->voltage_beta_v) ||
-        !input->elapsed_us || input->elapsed_us > 1000000u)
+    if (!state || !output || !config || !input || !isfinite(input->current_alpha_a) ||
+        !isfinite(input->current_beta_a) || !isfinite(input->voltage_alpha_v) ||
+        !isfinite(input->voltage_beta_v) || !input->elapsed_us || input->elapsed_us > 1000000u)
         return invalid(state, output);
     if (!state->configuration_valid || memcmp(config, &state->configuration, sizeof(*config))) {
         if (!sliding_mode_observer_validate(config))
@@ -65,19 +66,21 @@ bool sliding_mode_observer_step(const SlidingModeObserverConfig *config,
         state->coefficients_period_us = 0;
     }
     const float dt = input->elapsed_us * 1e-6f;
-    if (!state->initialized && !sliding_mode_observer_seed(config, state,
-            input->current_alpha_a, input->current_beta_a, 0, 0))
+    if (!state->initialized &&
+        !sliding_mode_observer_seed(
+            config, state, input->current_alpha_a, input->current_beta_a, 0, 0))
         return invalid(state, output);
     if (state->coefficients_period_us != input->elapsed_us) {
         const float filter = tau * config->emf_filter_hz;
-        const float bandwidth = tau * (config->extraction == 0
-            ? config->pll_bandwidth_hz : config->speed_filter_hz);
+        const float bandwidth =
+            tau * (config->extraction == 0 ? config->pll_bandwidth_hz : config->speed_filter_hz);
         if (filter * dt > 1 || bandwidth * dt > 0.25f)
             return invalid(state, output);
-        const float delta = observer_decay_delta(-config->resistance_ohm * dt / config->inductance_d_h);
+        const float delta =
+            observer_decay_delta(-config->resistance_ohm * dt / config->inductance_d_h);
         state->model_decay = 1 + delta;
-        state->model_response = config->resistance_ohm > 1e-6f
-            ? -delta / config->resistance_ohm : dt / config->inductance_d_h;
+        state->model_response = config->resistance_ohm > 1e-6f ? -delta / config->resistance_ohm
+                                                               : dt / config->inductance_d_h;
         state->correction_scale = 1 / (config->boundary_a / config->gain_v + state->model_response);
         state->filter_weight = -observer_decay_delta(-filter * dt);
         state->speed_weight = -observer_decay_delta(-bandwidth * dt);
@@ -88,14 +91,20 @@ bool sliding_mode_observer_step(const SlidingModeObserverConfig *config,
     const float decay = state->model_decay;
     const float response = state->model_response;
     const float saliency = state->speed_rad_s * (config->inductance_d_h - config->inductance_q_h);
-    const float alpha = decay * state->current_alpha_a + response *
-        (input->voltage_alpha_v + saliency * (input->current_beta_a + state->previous_beta_a) * 0.5f);
-    const float beta = decay * state->current_beta_a + response *
-        (input->voltage_beta_v - saliency * (input->current_alpha_a + state->previous_alpha_a) * 0.5f);
-    const float za = fmaxf(-config->gain_v, fminf(config->gain_v,
-        (alpha - input->current_alpha_a) * state->correction_scale));
-    const float zb = fmaxf(-config->gain_v, fminf(config->gain_v,
-        (beta - input->current_beta_a) * state->correction_scale));
+    const float alpha =
+        decay * state->current_alpha_a +
+        response * (input->voltage_alpha_v +
+                    saliency * (input->current_beta_a + state->previous_beta_a) * 0.5f);
+    const float beta =
+        decay * state->current_beta_a +
+        response * (input->voltage_beta_v -
+                    saliency * (input->current_alpha_a + state->previous_alpha_a) * 0.5f);
+    const float za =
+        fmaxf(-config->gain_v,
+              fminf(config->gain_v, (alpha - input->current_alpha_a) * state->correction_scale));
+    const float zb =
+        fmaxf(-config->gain_v,
+              fminf(config->gain_v, (beta - input->current_beta_a) * state->correction_scale));
     state->current_alpha_a = alpha - response * za;
     state->current_beta_a = beta - response * zb;
     state->previous_alpha_a = input->current_alpha_a;
@@ -103,8 +112,10 @@ bool sliding_mode_observer_step(const SlidingModeObserverConfig *config,
     const float weight = state->filter_weight;
     state->emf_alpha_v += weight * (za - state->emf_alpha_v);
     state->emf_beta_v += weight * (zb - state->emf_beta_v);
-    const float magnitude = sqrtf(state->emf_alpha_v * state->emf_alpha_v + state->emf_beta_v * state->emf_beta_v);
-    if (!isfinite(magnitude) || !isfinite(state->current_alpha_a) || !isfinite(state->current_beta_a))
+    const float magnitude =
+        sqrtf(state->emf_alpha_v * state->emf_alpha_v + state->emf_beta_v * state->emf_beta_v);
+    if (!isfinite(magnitude) || !isfinite(state->current_alpha_a) ||
+        !isfinite(state->current_beta_a))
         return invalid(state, output);
     const float advance = state->speed_rad_s * dt;
     float sine, cosine;
@@ -118,9 +129,10 @@ bool sliding_mode_observer_step(const SlidingModeObserverConfig *config,
     }
     const float phase_x = 1 - (1 - weight) * cosine;
     const float phase_y = (1 - weight) * sine;
-    const float angle = observer_wrap_angle(observer_atan2(
-        state->direction * (state->emf_beta_v * phase_y - state->emf_alpha_v * phase_x),
-        state->direction * (state->emf_beta_v * phase_x + state->emf_alpha_v * phase_y)) +
+    const float angle = observer_wrap_angle(
+        observer_atan2(
+            state->direction * (state->emf_beta_v * phase_y - state->emf_alpha_v * phase_x),
+            state->direction * (state->emf_beta_v * phase_x + state->emf_alpha_v * phase_y)) +
         0.5f * advance);
     float phase_error = 0;
     if (!state->have_angle) {
@@ -151,13 +163,16 @@ bool sliding_mode_observer_step(const SlidingModeObserverConfig *config,
     } else {
         state->direction_elapsed_us = 0;
     }
-    const bool qualified = magnitude >= config->signal_floor_v && magnitude < config->gain_v * 0.95f &&
+    const bool qualified =
+        magnitude >= config->signal_floor_v && magnitude < config->gain_v * 0.95f &&
         fabsf(phase_error) < 0.35f && state->speed_rad_s * state->direction > 0 &&
         fabsf(state->current_alpha_a - input->current_alpha_a) < config->boundary_a * 1.25f &&
         fabsf(state->current_beta_a - input->current_beta_a) < config->boundary_a * 1.25f;
-    const bool valid = observer_qualified(qualified, input->elapsed_us, config->valid_time_us,
-        &state->valid_elapsed_us, &state->invalid_elapsed_us);
-    *output = (SlidingModeObserverOutput){state->angle_rad, state->speed_rad_s, magnitude,
-        valid};
+    const bool valid = observer_qualified(qualified,
+                                          input->elapsed_us,
+                                          config->valid_time_us,
+                                          &state->valid_elapsed_us,
+                                          &state->invalid_elapsed_us);
+    *output = (SlidingModeObserverOutput){state->angle_rad, state->speed_rad_s, magnitude, valid};
     return true;
 }

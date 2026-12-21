@@ -61,15 +61,6 @@ pub(super) fn layout_entries(
                             }
                             rows.push(row);
                         }
-                        if index == "0x4210"
-                            && let Some(&toggle_pos) = by_index.get("0x42C0")
-                        {
-                            let mut toggle = device[toggle_pos].take();
-                            if !toggle.is_null() {
-                                toggle["group"] = json!(title);
-                                rows.push(toggle);
-                            }
-                        }
                     }
                 }
                 if matched
@@ -401,6 +392,7 @@ pub(super) fn matches_filter(entry: &Value, layer: &str, page: &str, query: &str
             row["id"].as_str().unwrap_or(""),
             row["index"].as_str().unwrap_or(""),
             row["label"].as_str().unwrap_or(""),
+            row["value"].as_str().unwrap_or(""),
         ]
         .into_iter()
         .any(|s| s.to_ascii_lowercase().contains(query))
@@ -462,7 +454,7 @@ mod tests {
         assert_eq!(
             selected.iter().map(|r| heading(r)).collect::<Vec<_>>(),
             [
-                "控制环开关",
+                "可选控制环",
                 "速度源",
                 "速度源",
                 "力矩环",
@@ -489,7 +481,8 @@ mod tests {
     fn current_divider_is_first_and_board_pwm_keeps_carrier_and_deadtime() {
         let wb: Value = serde_json::from_str(include_str!(
             "../../../../../catalog/templates/joint-module.rtstudio.json"
-        )).unwrap();
+        ))
+        .unwrap();
         let code = json!({"moduleCatalog":[{"id":"algo-current","params":[
             {"key":"currentLoopDivider","type":"integer"},
             {"key":"bandwidthHz","type":"number"}
@@ -501,9 +494,18 @@ mod tests {
         assert_eq!(current.len(), 2);
         assert_eq!(current[0]["projectSchema"]["key"], "currentLoopDivider");
         assert_eq!(current[1]["projectSchema"]["key"], "bandwidthHz");
-        let pwm: Vec<_> = rows.iter().filter(|r| heading(r) == "PWM")
-            .map(|r| r["projectField"]["valuePath"].as_str().unwrap()).collect();
-        assert_eq!(pwm, ["$code/v3/board/power/pwmHz", "$code/v3/board/power/deadtimeNs"]);
+        let pwm: Vec<_> = rows
+            .iter()
+            .filter(|r| heading(r) == "PWM")
+            .map(|r| r["projectField"]["valuePath"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            pwm,
+            [
+                "$code/v3/board/power/pwmHz",
+                "$code/v3/board/power/deadtimeNs"
+            ]
+        );
         assert!(!rows.iter().any(|r| r["projectField"]["valuePath"]
             == "$code/configuration/instances/hw-peripherals/parameters/currentLoopDivider"));
     }
@@ -544,7 +546,10 @@ mod tests {
         }
         let mut both = Vec::new();
         layout_entries(&mut both, &wb, "configure", &code, |_| true);
-        let torque = both.iter().find(|r| r["projectSchema"]["key"] == "ld-uart/RX").unwrap();
+        let torque = both
+            .iter()
+            .find(|r| r["projectSchema"]["key"] == "ld-uart/RX")
+            .unwrap();
         assert_eq!(torque["group"], "力矩传感器");
         assert_eq!(torque["page"], "驱动板");
     }
@@ -567,17 +572,32 @@ mod tests {
             .iter()
             .filter_map(|row| row["projectField"]["valuePath"].as_str())
             .collect();
-        for path in ["$act/id", "$act/name", "$code/boardPresetId", "$drv/name", "$code/configuration/target/mcu"] {
+        for path in [
+            "$act/id",
+            "$act/name",
+            "$code/boardPresetId",
+            "$drv/name",
+            "$code/configuration/target/mcu",
+        ] {
             assert!(!paths.contains(&path), "unexpected SDO field {path}");
         }
-        let board = list(&wb["workspaces"]).iter()
-            .flat_map(|w| list(&w["pages"])).find(|p| p["id"] == "board").unwrap();
+        let board = list(&wb["workspaces"])
+            .iter()
+            .flat_map(|w| list(&w["pages"]))
+            .find(|p| p["id"] == "board")
+            .unwrap();
         let fields = list(&board["blocks"][0]["children"][0]["children"]);
-        for (path, op) in [("$code/boardPresetId", "apply_board_preset"),
-                           ("$drv/name", "set_pointer"), ("$code/configuration/target/mcu", "set_mcu")] {
+        for (path, op) in [
+            ("$code/boardPresetId", "apply_board_preset"),
+            ("$drv/name", "set_pointer"),
+            ("$code/configuration/target/mcu", "set_mcu"),
+        ] {
             let f = fields.iter().find(|f| f["valuePath"] == path).unwrap();
             assert_eq!(f["projectOnly"], true);
-            assert_ne!(f["requiresSdo"], true, "{path} must be visible without a device");
+            assert_ne!(
+                f["requiresSdo"], true,
+                "{path} must be visible without a device"
+            );
             assert_eq!(f["onChange"]["params"]["op"], op);
         }
         assert!(paths.contains(&"$act/motor/ntcModel"));
@@ -593,6 +613,14 @@ mod tests {
                 .any(|row| row["projectBlock"]["valuePath"] == "$code/communicationSelection")
         );
         assert!(
+            !rows.iter().any(|row| {
+                row["projectBlock"]["rowsPath"]
+                    .as_str()
+                    .is_some_and(|p| p.starts_with("$code/sharedMemory/"))
+            }),
+            "read-only shared memory tables should not appear in SDO"
+        );
+        assert!(
             rows.iter()
                 .filter(|r| r["id"]
                     .as_str()
@@ -605,10 +633,12 @@ mod tests {
     fn indexed_torque_sensor_replaces_the_project_selector_in_sdo() {
         let wb: Value = serde_json::from_str(include_str!(
             "../../../../../catalog/templates/joint-module.rtstudio.json"
-        )).unwrap();
+        ))
+        .unwrap();
         let code = json!({"sdoFieldIndices":{"$code/driverDevices/torqueDeviceId":"0x1280"}});
         for preview in [true, false] {
-            let mut rows = vec![json!({"index":"0x1280","label":"力矩传感器型号","preview":preview})];
+            let mut rows =
+                vec![json!({"index":"0x1280","label":"力矩传感器型号","preview":preview})];
             layout_entries(&mut rows, &wb, "configure", &code, |_| true);
             assert_eq!(rows.iter().filter(|r| r["index"] == "0x1280").count(), 1);
             assert!(!rows.iter().any(|r| r["projectField"]["valuePath"] == "$code/driverDevices/torqueDeviceId"));
@@ -619,8 +649,12 @@ mod tests {
     fn ntc_uses_one_indexed_project_dropdown_offline_and_device_values_online() {
         let wb: Value = serde_json::from_str(include_str!(
             "../../../../../catalog/templates/joint-module.rtstudio.json"
-        )).unwrap();
-        let paths = [("$act/motor/ntcModel", "0x11B0"), ("$code/boardNtcModel", "0x21A0")];
+        ))
+        .unwrap();
+        let paths = [
+            ("$act/motor/ntcModel", "0x11B0"),
+            ("$code/boardNtcModel", "0x21A0"),
+        ];
         let code = json!({"sdoFieldIndices": {
             "$act/motor/ntcModel": "0x11B0", "$code/boardNtcModel": "0x21A0"
         }});
@@ -649,7 +683,8 @@ mod tests {
     fn zero_readbacks_appear_once_under_calibration_with_their_original_indices() {
         let wb: Value = serde_json::from_str(include_str!(
             "../../../../../catalog/templates/joint-module.rtstudio.json"
-        )).unwrap();
+        ))
+        .unwrap();
         let code = json!({"sdoFieldIndices":{
             "$sdo/param.1240":"0x1240", "$sdo/param.1250":"0x1250",
             "$code/configuration/instances/hw-drivers/parameters/torqueSensorResidualMode":"0x1230"
@@ -663,7 +698,7 @@ mod tests {
             let mut rows = vec![
                 json!({"parameterId":0x1230,"writable":!offline,"preview":offline,"value":2}),
                 json!({"parameterId":0x1240,"writable":false,"preview":offline,"value":-0.41}),
-                json!({"parameterId":0x1250,"writable":false,"preview":offline,"value":206.6})
+                json!({"parameterId":0x1250,"writable":false,"preview":offline,"value":206.6}),
             ];
             order_entries(&mut rows, &preview, &wb, "configure");
             rows.retain(|row| visible_sdo_entry(row, offline));
@@ -755,8 +790,8 @@ mod tests {
         .unwrap();
         let code = json!({
             "faultRows": [
-                {"id": "fault-phase_loss", "codeHex": "0x4001", "displayName": "电机缺相"},
-                {"id": "fault-motor_overtemperature", "codeHex": "0x4002", "displayName": "电机过温"}
+                {"id": "fault-phase_loss", "codeHex": "0x2320", "displayName": "电机缺相"},
+                {"id": "fault-motor_overtemperature", "codeHex": "0x4310", "displayName": "电机过温"}
             ],
             "faultThresholdCards": [
                 {
@@ -789,7 +824,7 @@ mod tests {
         let fault_rows: Vec<_> = rows.iter().filter(|r| module(r).1 == "故障").collect();
         assert_eq!(
             fault_rows.iter().map(|r| heading(r)).collect::<Vec<_>>(),
-            ["故障开关", "故障表"]
+            ["可选故障", "故障表", "故障字"]
         );
         let inline = fault_rows[1]["inlineSdoEntries"].as_array().unwrap();
         assert_eq!(inline.len(), 2);
@@ -800,7 +835,12 @@ mod tests {
         assert_eq!(inline[1]["group"], "电机过温");
         assert_eq!(inline[1]["faultId"], "fault-motor_overtemperature");
         assert!(matches_filter(fault_rows[1], "全部", "故障", "0xd310"));
-        assert!(matches_filter(fault_rows[1], "全部", "故障", "最少采样点数"));
+        assert!(matches_filter(
+            fault_rows[1],
+            "全部",
+            "故障",
+            "最少采样点数"
+        ));
         assert!(matches_filter(fault_rows[1], "全部", "电机过温", ""));
         assert!(!fault_rows.iter().any(|r| r["label"] == "最少采样点数"));
     }

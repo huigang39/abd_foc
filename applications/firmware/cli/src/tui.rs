@@ -1,5 +1,7 @@
-use actuator_firmware::paths;
 use crate::cli::{self, find_option};
+use crate::terminal::{tr, tr_format};
+use crate::terminal_ui::{ACCENT, DIM, Help, PANEL, TEXT, TerminalGuard, footer};
+use actuator_firmware::paths;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers, MouseEventKind};
 use ratatui::{
     Frame,
@@ -7,8 +9,6 @@ use ratatui::{
     style::{Color, Modifier, Style},
     widgets::{Block, Borders, List, ListState, Paragraph, Tabs, Wrap},
 };
-use crate::terminal_ui::{ACCENT, DIM, Help, PANEL, TEXT, TerminalGuard, footer};
-use crate::terminal::{tr, tr_format};
 use serde_json::{Value, json};
 use std::{
     path::{Path, PathBuf},
@@ -48,7 +48,7 @@ fn project_list(root: &Path, explicit: Option<String>) -> Result<Vec<PathBuf>, S
         if !p.is_file() {
             return Err(tr_format!(
                 "Project file not found: {}",
-                "工程文件不存在，{}",
+                "工程文件不存在, {}",
                 p.display()
             ));
         }
@@ -58,7 +58,7 @@ fn project_list(root: &Path, explicit: Option<String>) -> Result<Vec<PathBuf>, S
         .map_err(|e| {
             tr_format!(
                 "Cannot read project directory: {e}",
-                "读取工程目录失败，{e}"
+                "读取工程目录失败, {e}"
             )
         })?
         .flatten()
@@ -69,7 +69,7 @@ fn project_list(root: &Path, explicit: Option<String>) -> Result<Vec<PathBuf>, S
     if list.is_empty() {
         return Err(tr(
             "No projects found. Specify a project with --project.",
-            "没有找到工程，请使用 --project 指定工程文件",
+            "没有找到工程, 请使用 --project 指定工程文件",
         )
         .into());
     }
@@ -200,7 +200,10 @@ impl App {
                         }
                         Err(e) => {
                             self.error = true;
-                            let detail = crate::terminal::build_diagnostics::message(&e, crate::terminal::lang());
+                            let detail = crate::terminal::build_diagnostics::message(
+                                &e,
+                                crate::terminal::lang(),
+                            );
                             self.status = detail
                                 .lines()
                                 .next()
@@ -422,7 +425,7 @@ impl App {
                 ),
                 (
                     "1 / 2 / 3",
-                    tr("Overview, diagnostics, task log", "概览、诊断、任务日志"),
+                    tr("Overview, diagnostics, task log", "概览, 诊断, 任务日志"),
                 ),
                 ("g", tr("Generate firmware sources", "生成源码到输出目录")),
                 ("b", tr("Generate and build firmware", "生成并编译固件")),
@@ -476,7 +479,7 @@ pub fn run(args: &[String]) -> Result<Value, String> {
             {
                 app.status = tr(
                     "Writing build artifacts. Wait for completion before quitting.",
-                    "正在写入构建产物，完成后可退出",
+                    "正在写入构建产物, 完成后可退出",
                 )
                 .into();
             } else {

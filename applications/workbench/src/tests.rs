@@ -33,12 +33,20 @@ fn project_rtstudio_json_inherits_template_and_resolves_four_companion_files() {
     );
 
     let workspaces = loaded.doc["workspaces"].as_array().unwrap();
-    assert_eq!(workspaces.len(), 3);
+    assert_eq!(workspaces.len(), 5);
     assert_eq!(workspaces[0]["kind"], "sidebar_pages");
     assert_eq!(workspaces[1]["kind"], "dock_area");
-    assert_eq!(workspaces[2]["id"], "assistant");
+    assert_eq!(workspaces[2]["id"], "test");
+    assert_eq!(workspaces[2]["title"], "测试");
     assert_eq!(workspaces[2]["kind"], "single_page");
-    assert_eq!(workspaces[2]["block"]["kind"], "assistant_panel");
+    assert_eq!(workspaces[2]["block"]["kind"], "hardware_test_panel");
+    assert_eq!(workspaces[3]["id"], "shelf");
+    assert_eq!(workspaces[3]["title"], "货架");
+    assert_eq!(workspaces[3]["kind"], "single_page");
+    assert_eq!(workspaces[3]["block"]["kind"], "shelf_panel");
+    assert_eq!(workspaces[4]["id"], "assistant");
+    assert_eq!(workspaces[4]["kind"], "single_page");
+    assert_eq!(workspaces[4]["block"]["kind"], "assistant_panel");
 
     let (active_ws, pages, docks) =
         state::initial_workspace_states(&loaded.doc, Some("operate"), None, None);
@@ -259,10 +267,15 @@ fn main_scope_and_control_docks_can_close() {
     assert_eq!(power["activeWhenPath"], "$link/disableAvailable");
     assert_eq!(power["activeLabel"], "失能");
     assert_eq!(power["onActiveClick"]["method"], "conn.disable");
-    assert_eq!(resolve(panels, "op::backup").unwrap()["blocks"][0]["kind"], "backup_panel");
+    assert_eq!(
+        resolve(panels, "op::backup").unwrap()["blocks"][0]["kind"],
+        "backup_panel"
+    );
     assert!(resolve(panels, "op::assistant").is_none());
     for preset in ws["presets"].as_array().unwrap() {
-        let tabs = preset["layout"]["bottom"]["root"]["panels"].as_array().unwrap();
+        let tabs = preset["layout"]["bottom"]["root"]["panels"]
+            .as_array()
+            .unwrap();
         assert!(tabs.iter().any(|id| id == "op::backup"));
         assert!(!tabs.iter().any(|id| id == "op::assistant"));
     }
@@ -315,5 +328,284 @@ fn transient_observation_and_characteristic_docks_are_stripped_from_persistence(
         ] {
             assert!(!state::layout_has_panel(&cleaned, transient), "{transient}");
         }
+    }
+}
+
+#[test]
+fn neo_communication_page_binds_shared_memory_cards_and_tables() {
+    crate::install();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    let wb_file = root.join("projects/NEO_75H_LD/NEO_75H_LD.rtstudio.json");
+    let loaded = workbench::load_workbench(Some(&wb_file), None, None);
+    let project_path = loaded.project_path.as_ref().expect("NEO_75H_LD project");
+    let service =
+        actuator_firmware::service::ProjectService::new(root.into(), Some(project_path)).unwrap();
+    let code = service.build_project_state();
+    let empty = json!({});
+    let dc = rtstudio_ui::data_bind::DataContext {
+        code: &code,
+        link_full: &empty,
+        link_fast: &empty,
+        scope: &empty,
+        ui: &empty,
+        aliases: &loaded.doc["aliases"],
+    };
+
+    let comm_page = loaded.doc["workspaces"][0]["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == "app-communication")
+        .expect("app-communication page");
+    let visible: Vec<_> = comm_page["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|b| dc.eval_when(&b["when"]))
+        .collect();
+    assert!(visible.iter().any(|b| b["title"] == "可选通信"));
+    assert!(!visible.iter().any(|b| b["title"] == "CAN-FD 通信参数"));
+
+    let kpi = visible
+        .iter()
+        .find(|b| b["kind"] == "kpi_grid")
+        .expect("shared memory kpi_grid");
+    let kpi_items = kpi["items"].as_array().unwrap();
+    assert_eq!(kpi_items.len(), 4);
+    for item in kpi_items {
+        let val = dc.resolve_ref(item["valuePath"].as_str().unwrap());
+        let caption = dc.resolve_ref(item["captionPath"].as_str().unwrap());
+        assert!(
+            !val.as_str().unwrap_or("").is_empty(),
+            "empty value: {item}"
+        );
+        assert!(
+            !caption.as_str().unwrap_or("").is_empty(),
+            "empty caption: {item}"
+        );
+    }
+
+    for title in ["共享内存配置", "共享内存地址映射", "特殊命令码"] {
+        let card = visible
+            .iter()
+            .find(|b| b["title"] == title)
+            .unwrap_or_else(|| panic!("missing visible card: {title}"));
+        if let Some(rt) = card["rightText"].as_str() {
+            let rendered = dc.interpolate(rt);
+            assert!(
+                !rendered.is_empty() && !rendered.contains("{{"),
+                "{rendered}"
+            );
+        }
+        let table = &card["children"][0];
+        assert_eq!(table["kind"], "data_table");
+        assert_eq!(table["projectOnly"], true);
+        let rows = dc.rows(table["rowsPath"].as_str().unwrap());
+        assert!(!rows.is_empty(), "empty rows for {title}");
+        for col in table["columns"].as_array().unwrap() {
+            let key = col["key"].as_str().unwrap();
+            assert!(
+                rows.iter()
+                    .all(|r| !r[key].as_str().unwrap_or("").is_empty()),
+                "missing column {key} in {title}"
+            );
+        }
+    }
+}
+
+#[test]
+fn flash_card_exposes_three_partition_option_buttons() {
+    crate::install();
+    let wb_file = project_profiles::yita_dir().join("YITA_100P.rtstudio.json");
+    let loaded = workbench::load_workbench(Some(&wb_file), None, None);
+    let build_page = loaded.doc["workspaces"][0]["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == "build")
+        .expect("build page");
+    let flash_card = build_page["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["title"] == "烧录固件")
+        .expect("flash card");
+    let field = flash_card["children"][0]["children"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["valuePath"] == "$link/connection/flashOptions")
+        .expect("flashOptions field");
+    assert_eq!(field["control"], "multiselect");
+    assert_eq!(field["onChange"]["method"], "conn.set");
+    assert_eq!(field["onChange"]["params"]["flashOptions"], "$value");
+    let options: Vec<(&str, &str)> = field["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| (o["value"].as_str().unwrap(), o["label"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        options,
+        vec![
+            ("overwrite_parameters", "覆盖参数区"),
+            ("clear_calibration", "清空校准区"),
+            ("clear_logs", "清空日志区"),
+        ]
+    );
+}
+
+#[test]
+fn build_page_header_exposes_build_and_flash_actions_and_stats_headers_are_bilingual() {
+    crate::install();
+    let wb_file = project_profiles::yita_dir().join("YITA_100P.rtstudio.json");
+    let loaded = workbench::load_workbench(Some(&wb_file), None, None);
+    let build_page = loaded.doc["workspaces"][0]["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == "build")
+        .expect("build page");
+    let header_actions = build_page["headerActions"]
+        .as_array()
+        .expect("build headerActions");
+    assert_eq!(header_actions.len(), 2);
+    assert_eq!(header_actions[0]["label"], "增量编译");
+    assert_eq!(header_actions[0]["onClick"]["action"], "project_build");
+    assert_eq!(
+        header_actions[0]["disableWhenErrorsPath"],
+        "$code/validation/totalErrors"
+    );
+    assert_eq!(header_actions[1]["label"], "烧录固件");
+    assert_eq!(header_actions[1]["onClick"]["method"], "conn.flash");
+
+    let stats_panel = loaded.doc["workspaces"][1]["panels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == "op::stats")
+        .expect("stats panel");
+    let headers: Vec<&str> = stats_panel["blocks"][0]["headers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| h.as_str().unwrap())
+        .collect();
+    assert_eq!(
+        headers,
+        vec![
+            "通道 (Channel)",
+            "最新值 (Latest)",
+            "平均值 (Mean)",
+            "有效值 (RMS)",
+            "峰峰值 (Pk-Pk)",
+            "最大值 (Max)",
+            "最小值 (Min)",
+        ]
+    );
+}
+
+#[test]
+fn user_mode_hides_project_workspace_and_menus_and_exposes_settings_and_schedule_theme() {
+    crate::install();
+    let loaded = workbench::load_workbench(None, None, None);
+    let workspaces = loaded.doc["workspaces"].as_array().unwrap();
+    assert_eq!(workspaces[0]["id"], "configure");
+    assert_eq!(workspaces[0]["title"], "工程");
+    assert_eq!(workspaces[0]["developerOnly"], true);
+
+    let user_ws: Vec<&str> = workspaces
+        .iter()
+        .filter(|w| w["developerOnly"] != true)
+        .filter_map(|w| w["id"].as_str())
+        .collect();
+    assert_eq!(user_ws, vec!["operate", "test", "shelf", "assistant"]);
+
+    let (default_user_ws, _, _) = state::initial_workspace_states(&loaded.doc, None, None, None);
+    assert_eq!(default_user_ws, "operate");
+    let (blocked_req_ws, _, _) =
+        state::initial_workspace_states(&loaded.doc, Some("configure"), None, None);
+    assert_eq!(blocked_req_ws, "operate");
+    let (default_dev_ws, _, _) =
+        state::initial_workspace_states_for_mode(&loaded.doc, None, None, None, true);
+    assert_eq!(default_dev_ws, "configure");
+
+    let menus = loaded.doc["topbar"]["menus"].as_array().unwrap();
+    let user_menu_ids: Vec<&str> = menus
+        .iter()
+        .filter(|m| m["developerOnly"] != true)
+        .filter_map(|m| m["id"].as_str())
+        .collect();
+    assert_eq!(user_menu_ids, vec!["appearance", "settings", "help"]);
+    let dev_menu_ids: Vec<&str> = menus.iter().filter_map(|m| m["id"].as_str()).collect();
+    assert_eq!(
+        dev_menu_ids,
+        vec!["project", "build", "appearance", "settings", "help"]
+    );
+
+    let appearance = menus.iter().find(|m| m["id"] == "appearance").unwrap();
+    let modes: Vec<&str> = appearance["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|item| item["onClick"]["mode"].as_str())
+        .collect();
+    assert_eq!(modes, vec!["system", "schedule", "light", "dark"]);
+
+    let settings = menus.iter().find(|m| m["id"] == "settings").unwrap();
+    assert_eq!(settings["title"], "设置");
+    let user_settings_actions: Vec<&str> = settings["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| item["developerOnly"] != true)
+        .filter_map(|item| item["onClick"]["action"].as_str())
+        .collect();
+    assert_eq!(
+        user_settings_actions,
+        vec!["toggle_developer_mode", "open_tools_modal"]
+    );
+    let dev_settings_actions: Vec<&str> = settings["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|item| item["onClick"]["action"].as_str())
+        .collect();
+    assert_eq!(
+        dev_settings_actions,
+        vec![
+            "toggle_developer_mode",
+            "open_components",
+            "open_tools_modal"
+        ]
+    );
+
+    let help = menus.iter().find(|m| m["id"] == "help").unwrap();
+    let help_actions: Vec<&str> = help["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|item| item["onClick"]["action"].as_str())
+        .collect();
+    assert_eq!(help_actions, vec!["open_updates", "guide"]);
+
+    let test_ws = workspaces.iter().find(|w| w["id"] == "test").unwrap();
+    assert!(test_ws.get("dockPanels").is_none());
+}
+
+#[test]
+fn embedded_ui_fonts_decode_to_misans() {
+    for raw in [
+        include_bytes!("../../../assets/fonts/MiSans-Medium.woff2").as_slice(),
+        include_bytes!("../../../assets/fonts/MiSans-Semibold.woff2").as_slice(),
+        include_bytes!("../../../assets/fonts/MiSans-Bold.woff2").as_slice(),
+    ] {
+        let decoded = nsh_core::font_data(raw).expect("WOFF2 font must decode");
+        assert_eq!(&decoded[..4], b"OTTO");
+        assert_eq!(nsh_core::font_family(&decoded).unwrap(), "MiSans");
     }
 }

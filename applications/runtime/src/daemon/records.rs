@@ -51,7 +51,9 @@ fn bits(value: &Value) -> Option<u32> {
 
 fn remember_friction(reports: &mut FrictionReports, report: &Value) -> Option<()> {
     if let Some(points) = report["temperatures"].as_array() {
-        for point in points { remember_friction(reports, point); }
+        for point in points {
+            remember_friction(reports, point);
+        }
         return Some(());
     }
     let samples = report["samples"].as_array()?;
@@ -76,7 +78,10 @@ fn remember_friction(reports: &mut FrictionReports, report: &Value) -> Option<()
         bits(&report["lugre"]["sigma0"])?,
         bits(&report["lugre"]["sigma1"])?,
     ];
-    reports.insert((steady, dynamic, report["targetC"].as_u64()), report.clone());
+    reports.insert(
+        (steady, dynamic, report["targetC"].as_u64()),
+        report.clone(),
+    );
     Some(())
 }
 
@@ -121,7 +126,7 @@ impl DeviceSession {
         let store = database::Store::open(&dir, sn, project, transport)?;
         let id = store.id;
         let friction_reports = store.friction_reports()?;
-        let (tx, rx) = mpsc::sync_channel(128);
+        let (tx, rx) = mpsc::sync_channel(512);
         let error = Arc::new(OnceLock::new());
         let writer_error = error.clone();
         let worker = thread::Builder::new()
@@ -165,24 +170,41 @@ impl DeviceSession {
     pub fn thermal_report(&self, saved: &[Value], current: &Value) -> Value {
         let mut points = Vec::new();
         for target in [20, 40, 60, 80] {
-            if let Some(point) = current["temperatures"].as_array().and_then(|v|
-                v.iter().find(|p| p["targetC"] == target)) {
+            if let Some(point) = current["temperatures"]
+                .as_array()
+                .and_then(|v| v.iter().find(|p| p["targetC"] == target))
+            {
                 points.push(point.clone());
                 continue;
             }
-            let Some(p) = saved.iter().find(|p| p["targetC"] == target) else { continue; };
+            let Some(p) = saved.iter().find(|p| p["targetC"] == target) else {
+                continue;
+            };
             let capture = || {
-                let steady = [bits(&p["coulomb"])?, bits(&p["viscous"])?, bits(&p["positive"])?,
-                              bits(&p["negative"])?, bits(&p["width"])?];
+                let steady = [
+                    bits(&p["coulomb"])?,
+                    bits(&p["viscous"])?,
+                    bits(&p["positive"])?,
+                    bits(&p["negative"])?,
+                    bits(&p["width"])?,
+                ];
                 let dynamic = [bits(&p["lugre"]["sigma0"])?, bits(&p["lugre"]["sigma1"])?];
-                let raw = self.friction_reports.get(&(steady, dynamic, p["targetC"].as_u64()))?;
+                let raw = self
+                    .friction_reports
+                    .get(&(steady, dynamic, p["targetC"].as_u64()))?;
                 ((raw["meanC"].as_f64()? - p["meanC"].as_f64()?).abs() < 0.006).then_some(raw)
             };
             points.push(capture().unwrap_or(p).clone());
         }
-        let mut view = points.iter().find(|p| p["targetC"] == current["targetC"])
-            .or_else(|| points.first()).cloned().unwrap_or_default();
-        if view.is_object() { view["temperatures"] = Value::Array(points); }
+        let mut view = points
+            .iter()
+            .find(|p| p["targetC"] == current["targetC"])
+            .or_else(|| points.first())
+            .cloned()
+            .unwrap_or_default();
+        if view.is_object() {
+            view["temperatures"] = Value::Array(points);
+        }
         view
     }
 
@@ -195,7 +217,7 @@ impl DeviceSession {
             && let Err(e) = tx.try_send(msg)
         {
             let _ = self.error.set(match e {
-                mpsc::TrySendError::Full(_) => "设备记录队列已满，记录不完整".into(),
+                mpsc::TrySendError::Full(_) => "设备记录队列已满, 记录不完整".into(),
                 mpsc::TrySendError::Disconnected(_) => "设备记录线程已退出".into(),
             });
         }
@@ -318,7 +340,7 @@ impl RtlinkDaemonState {
         let Some(session) = &self.device_session else {
             return;
         };
-        let Some(source @ ("firmware" | "profile")) = state["sdoSource"].as_str() else {
+        let Some(source @ ("firmware" | "profile" | "coe")) = state["sdoSource"].as_str() else {
             return;
         };
         let Some(all) = state["sdoEntries"].as_array() else {
@@ -366,7 +388,7 @@ impl RtlinkDaemonState {
         let dir = session.dir.display().to_string();
         self.device_session = Some(session);
         self.last_recording_error = None;
-        self.last_device_faults = (0, 0, 0);
+        self.last_device_faults = ([0; 5], [0; 5], 0);
         self.push_log(
             "info",
             "connect",
@@ -383,20 +405,26 @@ impl RtlinkDaemonState {
         if !self.connected || self.device_session.is_none() {
             return;
         }
-        let (diag, warnings) = self.diagnostics.active_masks();
-        let faults = self
+        let (mut faults, warnings) = self.effective_fault_and_warning_masks();
+        let mut error = self
             .txpdo_values
-            .get("fault_bits")
+            .get("error_code")
             .copied()
-            .unwrap_or_default() as u32
-            | diag;
-        let error = self.txpdo_values.get("error_code").copied().unwrap_or_default() as u16;
+            .unwrap_or_default() as u16;
+        if self.is_aligning_calibration() {
+            let electrical_offset = self.electrical_offset_slot();
+            let offset_only = rt_shared::drive_error::words_only_slot(&faults, electrical_offset);
+            rt_shared::drive_error::words_clear_slot(&mut faults, electrical_offset);
+            if offset_only && !rt_shared::drive_error::words_any(&faults) {
+                error = 0;
+            }
+        }
         let next = (faults, warnings, error);
         if self.last_device_faults != next {
             self.last_device_faults = next;
-            let level = if faults != 0 || error != 0 {
+            let level = if rt_shared::drive_error::words_any(&faults) || error != 0 {
                 "error"
-            } else if warnings != 0 {
+            } else if rt_shared::drive_error::words_any(&warnings) {
                 "warn"
             } else {
                 "info"
@@ -405,10 +433,10 @@ impl RtlinkDaemonState {
                 level,
                 "device",
                 rt_shared::drive_error::describe_with_diagnostics(
-                    &self.profile.diagnostics,
+                    self.active_diagnostics_profile(),
                     error,
-                    faults,
-                    warnings,
+                    &faults,
+                    &warnings,
                 ),
             );
         }

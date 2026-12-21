@@ -16,12 +16,21 @@ pub(super) fn render(
     };
     let amp_ext = setting("amplitudeA", 0.8);
     let vol_ext = setting("volumePct", 100.);
+    let bass_ext = setting("bassDb", 0.);
+    let mid_ext = setting("midDb", 0.);
+    let treble_ext = setting("trebleDb", 0.);
     let drum_vol_ext = setting("drumVolumePct", 75.);
     let rate_ext = setting("rate", 1.);
     let tr_ext = setting("transpose", 0.);
     let link_max_ext = setting("speedLinkMaxRadS", 1.5);
     let link_ref_ext = setting("speedLinkRefRadS", 1.0);
     let curr_lim_ext = setting("currentLimitA", 15.0);
+    let effect_cur = computed(move || {
+        settings.get()["midi"]["effect"]
+            .as_str()
+            .unwrap_or("off")
+            .to_owned()
+    });
     let ax_cur = computed(move || {
         settings.get()["midi"]["torqueAxis"]
             .as_str()
@@ -52,6 +61,8 @@ pub(super) fn render(
             .to_owned()
     });
     let c_ax = c.clone();
+    let c_fx = c.clone();
+    let c_tone_rst = c.clone();
     let c_drum = c.clone();
     let c_link = c.clone();
 
@@ -130,7 +141,7 @@ pub(super) fn render(
                 )
                 .child(choice_bar_reactive(
                     move || ax_cur.get(),
-                    &[("d", "d 轴"), ("q", "q 轴")],
+                    &[("d", "d 轴"), ("q", "q 轴"), ("split", "分频 (低q高d)")],
                     true,
                     false,
                     move |v| c_ax.call_rtlink("midi.set", json!({"torqueAxis": v}), None),
@@ -185,6 +196,121 @@ pub(super) fn render(
                     )),
             )
         })
+        .into_element();
+
+    let tone_is_modified = computed(move || {
+        bass_ext.get().abs() >= 0.05
+            || mid_ext.get().abs() >= 0.05
+            || treble_ext.get().abs() >= 0.05
+            || effect_cur.get() != "off"
+    });
+    let tone_header_right = Some(
+        view()
+            .flex()
+            .items_center()
+            .h(px(24.0))
+            .child(dynamic(move || {
+                if !tone_is_modified.get() {
+                    return view().into_element();
+                }
+                let cr = c_tone_rst.clone();
+                compact_btn("复位", false, move || {
+                    cr.call_rtlink("midi.set", json!({"toneReset": true}), None);
+                })
+            }))
+            .into_element(),
+    );
+    let eq_slider_ctx = c.clone();
+    let mk_eq_slider = move |lbl: &str, ext: Memo<f64>, key: &'static str| -> AnyElement {
+        let c_s = eq_slider_ctx.clone();
+        let sp_m = computed(|| 24.0_f64);
+        let u_m = computed(|| "dB".to_owned());
+        let (_, sl) = make_synced_slider(
+            ext.get_untracked(),
+            ext,
+            sp_m,
+            Some(-12.0),
+            Some(12.0),
+            None,
+            28.0,
+            false,
+            u_m,
+            live_parameter(c_s, "midi.set", key),
+        );
+        view()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w(px(74.0))
+            .gap_0p5()
+            .child(
+                text(lbl.to_owned())
+                    .text_size(px(11.0))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(pal::TEXT_SECONDARY),
+            )
+            .child(sl)
+            .into_element()
+    };
+    let tone_body = view()
+        .flex()
+        .flex_col()
+        .w_full()
+        .gap_2()
+        .child(
+            view()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .w_full()
+                .gap_2()
+                .child(mk_eq_slider("低音", bass_ext, "bassDb"))
+                .child(mk_eq_slider("中音", mid_ext, "midDb"))
+                .child(mk_eq_slider("高音", treble_ext, "trebleDb")),
+        )
+        .child(
+            view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .w_full()
+                .justify_between()
+                .gap_1p5()
+                .child(
+                    text("音效")
+                        .text_size(px(11.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(pal::TEXT_SECONDARY),
+                )
+                .child(choice_bar_reactive(
+                    move || effect_cur.get(),
+                    &[
+                        ("off", "原声"),
+                        ("reverb", "混响"),
+                        ("warm", "温暖"),
+                        ("vocal", "人声"),
+                        ("retro", "复古"),
+                        ("radio", "收音机"),
+                    ],
+                    true,
+                    false,
+                    move |v| c_fx.call_rtlink("midi.set", json!({"effect": v}), None),
+                )),
+        )
+        .child(dynamic(move || {
+            let hint = match effect_cur.get().as_str() {
+                "reverb" => "增加空间混响与尾音延展, 单声道电机更具层次感",
+                "warm" => "柔化高频并加入低频偶次谐波激励, 听感更厚实温暖",
+                "vocal" => "削减低频浑浊并突出中频人声与主旋律清晰度",
+                "retro" => "8-bit 复古电子风格, 颗粒感与清脆起音",
+                "radio" => "老式收音机 / 电话中频带通音色",
+                _ => "实时作用于 MIDI, MP3 音频与实时扬声器",
+            };
+            text(hint.to_owned())
+                .text_size(px(11.0))
+                .text_color(pal::TEXT_MUTED)
+                .into_element()
+        }))
         .into_element();
 
     let drum_header_right = Some(
@@ -248,14 +374,16 @@ pub(super) fn render(
                 "track" => {
                     let cnt = native_drum_count.get();
                     if cnt > 0 {
-                        format!("播放 MIDI 第 10 通道原曲鼓轨（{cnt} 记），底鼓带侧链闪避")
+                        format!("播放 MIDI 第 10 通道原曲鼓轨 ({cnt} 记), 底鼓带侧链闪避")
                     } else {
-                        "当前曲目无原生鼓轨，可切至节拍 / 流行 / 电子自动伴奏".to_owned()
+                        "当前曲目无原生鼓轨, 可切至节拍 / 流行 / 电子自动伴奏".to_owned()
                     }
                 }
                 "metronome" => "按曲目节拍自动生成四拍强弱节拍器".to_owned(),
-                "pop" => "按曲目节拍自动生成 4/4 流行鼓组（底鼓/军鼓/踩镲）".to_owned(),
-                "rnb" => "按曲目节拍自动生成 R&B 摇摆切分鼓点（Swing 踩镲/切分底鼓/边击）".to_owned(),
+                "pop" => "按曲目节拍自动生成 4/4 流行鼓组 (底鼓/军鼓/踩镲)".to_owned(),
+                "rnb" => {
+                    "按曲目节拍自动生成 R&B 摇摆切分鼓点 (Swing 踩镲/切分底鼓/边击)".to_owned()
+                }
                 "electronic" => "按曲目节拍自动生成四拍底鼓电子节奏与过门".to_owned(),
                 _ => String::new(),
             };
@@ -274,11 +402,7 @@ pub(super) fn render(
                     "%",
                     "drumVolumePct",
                 ))
-                .child(
-                    text(hint)
-                        .text_size(px(11.0))
-                        .text_color(pal::TEXT_MUTED),
-                )
+                .child(text(hint).text_size(px(11.0)).text_color(pal::TEXT_MUTED))
                 .into_element()
         }))
         .into_element();
@@ -325,8 +449,7 @@ pub(super) fn render(
                         let st = fast.get();
                         let conn = st["connected"] == true;
                         let eff_mode = st["effectiveMode"].as_i64().unwrap_or(9);
-                        let active =
-                            st["midi"]["playing"] == true && st["midi"]["paused"] != true;
+                        let active = st["midi"]["playing"] == true && st["midi"]["paused"] != true;
                         if conn && !matches!(eff_mode, 3 | 9) {
                             text("请切至速度模式 (CSV / PV) 以输出联动转速")
                                 .text_size(px(11.0))
@@ -341,7 +464,7 @@ pub(super) fn render(
                                 .text_color(pal::BRAND_INK)
                                 .into_element()
                         } else {
-                            text("按当前音高与力度平滑驱动转速，休止符自动减速归零")
+                            text("按当前音高与力度平滑驱动转速, 休止符自动减速归零")
                                 .text_size(px(11.0))
                                 .text_color(pal::TEXT_MUTED)
                                 .into_element()
@@ -397,8 +520,7 @@ pub(super) fn render(
                     let status_line = dynamic(move || {
                         let st = fast.get();
                         let conn = st["connected"] == true;
-                        let active =
-                            st["midi"]["playing"] == true && st["midi"]["paused"] != true;
+                        let active = st["midi"]["playing"] == true && st["midi"]["paused"] != true;
                         if conn && active {
                             let r = st["midi"]["effectiveRate"].as_f64().unwrap_or(0.0);
                             if r > 0.01 {
@@ -409,13 +531,13 @@ pub(super) fn render(
                                     .text_color(pal::BRAND_INK)
                                     .into_element()
                             } else {
-                                text("等待电机转动（低于死区已静音保持进度）")
+                                text("等待电机转动 (低于死区已静音保持进度)")
                                     .text_size(px(11.0))
                                     .text_color(pal::WARNING)
                                     .into_element()
                             }
                         } else {
-                            text("电机实际转速控制播放倍速，支持 CSV 调速或 CST 零力矩手摇")
+                            text("电机实际转速控制播放倍速, 支持 CSV 调速或 CST 零力矩手摇")
                                 .text_size(px(11.0))
                                 .text_color(pal::TEXT_MUTED)
                                 .into_element()
@@ -531,7 +653,11 @@ pub(super) fn render(
                                     c_toggle.call_rtlink(
                                         "midi.startup_toggle",
                                         json!({"enabled": on}),
-                                        Some(if on { "已开启上电音效" } else { "已关闭上电音效" }),
+                                        Some(if on {
+                                            "已开启上电音效"
+                                        } else {
+                                            "已关闭上电音效"
+                                        }),
                                     );
                                 },
                             )),
@@ -629,7 +755,11 @@ pub(super) fn render(
                 },
             ))
             .child(action_btn_flex(
-                if selecting { "完成选区" } else { "选取片段" },
+                if selecting {
+                    "完成选区"
+                } else {
+                    "选取片段"
+                },
                 Some("cursors"),
                 if selecting {
                     BtnTone::Subtle
@@ -716,10 +846,16 @@ pub(super) fn render(
             col.child(section_card("曲目", "", None, file_controls))
         })
         .child(section_card("参数", "", param_header_right, levels))
+        .child(section_card("均衡与音效", "", tone_header_right, tone_body))
         .when(!audio_mode && !live_audio_mode, |col| {
             col.child(section_card("鼓点", "", drum_header_right, drum_body))
                 .child(section_card("转速联动", "", None, speed_link_body))
-                .child(section_card("上电音效", "", startup_header_right, startup_body))
+                .child(section_card(
+                    "上电音效",
+                    "",
+                    startup_header_right,
+                    startup_body,
+                ))
         })
         .into_element()
 }

@@ -1,8 +1,11 @@
 use super::*;
 
-fn destinations(doc: &Value) -> Vec<Value> {
+fn destinations(doc: &Value, developer_mode: bool) -> Vec<Value> {
     let mut items = vec![];
     for ws in doc["workspaces"].as_array().into_iter().flatten() {
+        if !developer_mode && ws["developerOnly"] == true {
+            continue;
+        }
         for group in ["workspaces", "pages", "panels", "presets"] {
             let list = if group == "workspaces" {
                 std::slice::from_ref(ws)
@@ -38,15 +41,18 @@ fn include_open_panels(
 
 fn live_destinations(ctx: &StudioCtx) -> Vec<Value> {
     let doc = ctx.workbench.get_untracked();
-    let mut items = destinations(&doc);
+    let dev_mode = ctx.developer_mode.get_untracked();
+    let mut items = destinations(&doc, dev_mode);
     for (ws, layout) in ctx.dock_layouts.get_untracked().iter() {
+        if !ctx.workspace_allowed(ws) {
+            continue;
+        }
         let specs = doc["workspaces"]
             .as_array()
             .into_iter()
             .flatten()
             .find(|spec| spec["id"] == *ws)
-            .and_then(|spec| spec["panels"].as_array())
-            .map(Vec::as_slice)
+            .map(crate::workbench::panels::workspace_panels)
             .unwrap_or_default();
         include_open_panels(
             &mut items,
@@ -96,7 +102,7 @@ pub(super) fn list(ctx: &StudioCtx, group: &str) -> Result<Value, String> {
             .collect(),
         _ => {
             return Err(format!(
-                "未知列表 {group}，运行 rtstudio help list 查看选项"
+                "未知列表 {group}, 运行 rtstudio help list 查看选项"
             ));
         }
     };
@@ -134,9 +140,9 @@ fn resolve(
     match options.len() {
         1 => Ok(options.remove(0)),
         0 => Err(format!(
-            "找不到 {query}，运行 rtstudio list 查看可用页面和面板"
+            "找不到 {query}, 运行 rtstudio list 查看可用页面和面板"
         )),
-        _ => Err(format!("有多个同名项目 {query}，请指定完整 ID")),
+        _ => Err(format!("有多个同名项目 {query}, 请指定完整 ID")),
     }
 }
 
@@ -151,7 +157,7 @@ pub(super) fn navigate(ctx: &StudioCtx, cmd: &Value) -> Result<Value, String> {
     } else if let Some(id) = cmd["target"].as_str() {
         ("views", id)
     } else {
-        ("workspaces", ws.ok_or("请指定工作区、页面或面板")?)
+        ("workspaces", ws.ok_or("请指定工作区, 页面或面板")?)
     };
     let mut items = live_destinations(ctx);
     if matches!(group, "panels" | "views")
@@ -193,6 +199,7 @@ mod tests {
     fn match_workspace_views_without_guessing_an_unknown_id() {
         let mut doc = destinations(
             &json!({"workspaces":[{"id":"configure","pages":[{"id":"build","title":"构建"}]},{"id":"operate","panels":[{"id":"op::scope","title":"示波器"}]}]}),
+            true,
         );
         let zero = "op::scope:electrical_zero";
         include_open_panels(

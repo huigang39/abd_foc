@@ -28,17 +28,13 @@ bool boot_flash_io_contains(uint32_t address, size_t bytes) {
 
 static bool bank_for(uint32_t address, size_t bytes, FlashBank *bank) {
     BootFlashAddress location;
-    if (!boot_flash_resolve(flash_kib,
-                            (FLASH->OPTCR & FLASH_OPTCR_SWAP_BANK) != 0,
-                            address,
-                            bytes,
-                            &location))
+    if (!boot_flash_resolve(
+            flash_kib, (FLASH->OPTCR & FLASH_OPTCR_SWAP_BANK) != 0, address, bytes, &location))
         return false;
-    *bank = location.register_bank == 1
-                ? (FlashBank){&FLASH->SR1, &FLASH->CR1, &FLASH->CCR1, &FLASH->KEYR1,
-                              location.sector}
-                : (FlashBank){&FLASH->SR2, &FLASH->CR2, &FLASH->CCR2, &FLASH->KEYR2,
-                              location.sector};
+    *bank =
+        location.register_bank == 1
+            ? (FlashBank){&FLASH->SR1, &FLASH->CR1, &FLASH->CCR1, &FLASH->KEYR1, location.sector}
+            : (FlashBank){&FLASH->SR2, &FLASH->CR2, &FLASH->CCR2, &FLASH->KEYR2, location.sector};
     return true;
 }
 
@@ -151,9 +147,11 @@ bool boot_flash_io_read_corrupt(uint32_t address, size_t bytes) {
     return bytes && corrupt_bytes == bytes && corrupt_address == address;
 }
 
-__attribute__((section(".ramfunc"), noinline)) static bool
-operate(FlashBank *bank, uint32_t address, const uint32_t *words, uint32_t voltage,
-        uint32_t timeout_cycles) {
+__attribute__((section(".ramfunc"), noinline)) static bool operate(FlashBank *bank,
+                                                                   uint32_t address,
+                                                                   const uint32_t *words,
+                                                                   uint32_t voltage,
+                                                                   uint32_t timeout_cycles) {
     if (*bank->status & (FLASH_SR_QW | FLASH_SR_BSY))
         return false;
     if (*bank->control & FLASH_CR_LOCK) {
@@ -181,8 +179,8 @@ operate(FlashBank *bank, uint32_t address, const uint32_t *words, uint32_t volta
     while (*bank->status & (FLASH_SR_QW | FLASH_SR_BSY)) {
         if ((uint32_t)(DWT->CYCCNT - started) >= timeout_cycles) {
             __DSB();
-            SCB->AIRCR = (0x5fau << SCB_AIRCR_VECTKEY_Pos) |
-                         (SCB->AIRCR & SCB_AIRCR_PRIGROUP_Msk) | SCB_AIRCR_SYSRESETREQ_Msk;
+            SCB->AIRCR = (0x5fau << SCB_AIRCR_VECTKEY_Pos) | (SCB->AIRCR & SCB_AIRCR_PRIGROUP_Msk) |
+                         SCB_AIRCR_SYSRESETREQ_Msk;
             __DSB();
             for (;;)
                 __NOP();
@@ -204,7 +202,7 @@ static bool write_flash(uint32_t address, const uint32_t *words, uint32_t supply
     if (reading || !SystemCoreClock || SystemCoreClock > 480000000u || supply_mv < 1800 ||
         supply_mv > 3600 || address % bytes || !bank_for(address, bytes, &bank))
         return false;
-    const uint32_t voltage = supply_mv < 2100 ? FLASH_VOLTAGE_RANGE_1
+    const uint32_t voltage = supply_mv < 2100   ? FLASH_VOLTAGE_RANGE_1
                              : supply_mv < 2700 ? FLASH_VOLTAGE_RANGE_2
                                                 : FLASH_VOLTAGE_RANGE_3;
     const uint32_t mask = __get_PRIMASK();

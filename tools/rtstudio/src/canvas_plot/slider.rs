@@ -176,16 +176,14 @@ pub fn paint_value_slider_canvas(
     };
 
     p = p
-        .font(&format!(
-            "600 {val_font_px:.1}px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif"
-        ))
+        .font(&pal::canvas_font_ui(600, val_font_px))
         .text_align(CanvasTextAlign::Left)
         .text_baseline(CanvasTextBaseline::Middle)
         .fill_style(rgb_c(text_pri[0], text_pri[1], text_pri[2]))
         .fill_text(&val_txt, 8.5, h * 0.5);
 
     p = p
-        .font("500 11.0px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
+        .font(&pal::canvas_font_ui(500, 11.0))
         .text_align(CanvasTextAlign::Right)
         .fill_style(rgba_c(text_mut[0], text_mut[1], text_mut[2], arrow_alpha))
         .fill_text("‹›", arrow_right_x, h * 0.5);

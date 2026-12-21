@@ -15,8 +15,8 @@ static void fault_output(DriveState *state, uint32_t faults, DriveOutput *out) {
     drive_state_disable(state, out);
 
     const DriveOutput *actual = &state->sample.output;
-    if (fault_requests_brake(faults, drive_brake_mask(state)) && actual->short_circuit &&
-        actual->gate_enabled && !state->sample.frame.hardware_fault) {
+    if (drive_requests_brake(state, faults) && actual->short_circuit && actual->gate_enabled &&
+        !state->sample.frame.hardware_fault) {
         out->short_circuit = out->gate_enabled = true;
         memcpy(out->duty, actual->duty, sizeof(out->duty));
     }
@@ -67,16 +67,21 @@ void fault_update_diagnostics(DriveState *drive_state,
         !(sample_frame->source_faults & drive_config->fault_enabled_mask &
           ~drive_config->fault_ignore_mask)) {
         drive_state->reset_pending = false;
-        const uint32_t restart_mask = sensorless_policy_mask(drive_config->fault_restart_mask,
-            sensorless_response_flags(drive_state), CAL_POLICY_RESTART);
-        const uint32_t restart = restart_mask | drive_state->calibration_restart_mask;
-        drive_state->faults &= restart;
+        for (unsigned i = 0u; i < FAULT_WORD_COUNT; ++i) {
+            drive_state->reason_fault_words[i] &= drive_state->reason_restart_words[i];
+            drive_state->reason_warning_words[i] &= drive_state->reason_warning_restart_words[i];
+            drive_state->reason_brake_words[i] &= drive_state->reason_fault_words[i];
+        }
+        drive_state->faults =
+            (drive_state->faults & FAULT_CORE_MASK & drive_config->fault_restart_mask) |
+            fault_words_summary_events(drive_state->reason_fault_words);
         drive_state->policy_faults &= drive_config->fault_restart_mask;
-        drive_state->ignored_faults &= restart_mask | drive_state->calibration_warning_restart;
-        if (!(restart_mask & FAULT_SENSORLESS_CONTROL)) drive_state->sensorless_fault_reason = 0;
-        drive_state->calibration_brake_mask &= drive_state->faults;
-        if (!(drive_state->faults & drive_state->calibration_restart_mask))
-            drive_state->calibration_latched_reason = 0;
+        drive_state->ignored_faults =
+            (drive_state->ignored_faults & FAULT_CORE_MASK & drive_config->fault_restart_mask) |
+            fault_words_summary_events(drive_state->reason_warning_words);
+        if (!(drive_state->faults & FAULT_SENSORLESS_CONTROL) &&
+            !(drive_state->ignored_faults & FAULT_SENSORLESS_CONTROL))
+            drive_state->sensorless_fault_reason = 0;
         drive_state->calibrating = false;
         drive_state->calibration_error = 0;
         torque_zero_cancel(&drive_state->torque.zero);
@@ -107,17 +112,16 @@ void fault_update_diagnostics(DriveState *drive_state,
         latched = UINT32_MAX;
     drive_state->policy_faults =
         (active | (drive_state->policy_faults & latched)) & drive_config->fault_enabled_mask;
-    const uint32_t policy_mask = FAULT_CURRENT | FAULT_VOLTAGE | FAULT_CURRENT_OFFSET |
-                                 FAULT_UNDERVOLTAGE | FAULT_OVERVOLTAGE |
-                                 FAULT_PHASE_LOSS | FAULT_ELECTRICAL_OFFSET |
+    const uint32_t policy_mask = FAULT_CURRENT | FAULT_CURRENT_OFFSET | FAULT_UNDERVOLTAGE |
+                                 FAULT_OVERVOLTAGE | FAULT_PHASE_LOSS | FAULT_ELECTRICAL_OFFSET |
                                  FAULT_MOTOR_TEMPERATURE | FAULT_INVERTER_TEMPERATURE |
-                                 FAULT_FOC_TIMEOUT | FAULT_OVERSPEED | FAULT_CONTROL_OSCILLATION;
+                                 FAULT_OVERSPEED | FAULT_CONTROL_OSCILLATION;
     drive_state->ignored_faults = (drive_state->ignored_faults & ~(policy_mask & ~latched)) |
                                   (active & drive_config->fault_ignore_mask);
     drive_state->policy_faults &= ~drive_config->fault_ignore_mask;
     uint32_t events = result.events;
     if (drive_state->sample.reset_sequence == drive_state->reset_sequence)
-        events |= monitor->events & ~(uint32_t)FAULT_FOC_TIMEOUT;
+        events |= monitor->events;
 #include "composition/fault_output_encoder.inc"
     if ((events & FAULT_CALIBRATION) && drive_state->calibrating &&
         drive_state->observer_handoff_started && drive_state->calibration_kind >= 1u &&
@@ -135,14 +139,15 @@ void fault_update_diagnostics(DriveState *drive_state,
         }
         events = sensorless_response(drive_state, events, reason);
     }
-    drive_state->ignored_faults |=
-        events & drive_config->fault_enabled_mask & drive_config->fault_ignore_mask;
-    drive_state->faults |=
-        events & drive_config->fault_enabled_mask & ~drive_config->fault_ignore_mask;
+    drive_state->ignored_faults |= events & FAULT_CORE_MASK & drive_config->fault_enabled_mask &
+                                   drive_config->fault_ignore_mask;
+    drive_state->faults |= events & FAULT_CORE_MASK & drive_config->fault_enabled_mask &
+                           ~drive_config->fault_ignore_mask;
     const uint32_t blocking =
         drive_state->faults |
         (drive_state->policy_faults &
-         ~((cmd->calibrate || cmd->sensorless || control_mode_is_open_loop(cmd->mode) || cmd->mode == CONTROL_MODE_HM)
+         ~((cmd->calibrate || cmd->sensorless || control_mode_is_open_loop(cmd->mode) ||
+            cmd->mode == CONTROL_MODE_HM)
                ? (uint32_t)FAULT_ELECTRICAL_OFFSET
                : 0u));
     if (blocking) {
@@ -154,10 +159,11 @@ void fault_update_diagnostics(DriveState *drive_state,
 
 void fault_trip(DriveState *drive_state, uint32_t faults, DriveOutput *out) {
     faults = calibration_response(drive_state, faults, out);
-    drive_state->ignored_faults |=
-        faults & drive_state->config.fault_enabled_mask & drive_state->config.fault_ignore_mask;
-    drive_state->faults |=
-        faults & drive_state->config.fault_enabled_mask & ~drive_state->config.fault_ignore_mask;
+    drive_state->ignored_faults |= faults & FAULT_CORE_MASK &
+                                   drive_state->config.fault_enabled_mask &
+                                   drive_state->config.fault_ignore_mask;
+    drive_state->faults |= faults & FAULT_CORE_MASK & drive_state->config.fault_enabled_mask &
+                           ~drive_state->config.fault_ignore_mask;
     if (!(drive_state->faults | drive_state->policy_faults)) {
         drive_state_update(drive_state, out);
         return;

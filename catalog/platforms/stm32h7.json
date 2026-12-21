@@ -26,7 +26,7 @@
       "internal-flash-2": 32
     },
     "entry": {
-      "kind": "optionBytes",
+      "kind": "option_bytes",
       "alignment": 65536
     }
   },

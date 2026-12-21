@@ -1,8 +1,8 @@
-use serde_json::Value;
 pub use rt_shared::terminal::format::{Palette, display_width, render_table};
 use rt_shared::terminal::format::{
     fmt_bytes, fmt_num, render_generic, render_kv, section_title, truncate_cell,
 };
+use serde_json::Value;
 
 fn fmt_fixed(v: &Value, decimals: usize, unit: &str) -> String {
     let Some(f) = v.as_f64().filter(|f| f.is_finite()) else {
@@ -17,7 +17,9 @@ fn fmt_fixed(v: &Value, decimals: usize, unit: &str) -> String {
 
 fn render_error(p: Palette, value: &Value) -> String {
     use crate::tr;
-    let err = value["error"].as_str().unwrap_or(tr("Operation failed", "操作失败"));
+    let err = value["error"]
+        .as_str()
+        .unwrap_or(tr("Operation failed", "操作失败"));
     let mut out = format!("{} {}\n", p.red(tr("[ERROR]", "[错误]")), p.bold(err));
     if let Some(details) = value.get("details") {
         out.push('\n');
@@ -31,11 +33,7 @@ fn render_schema(p: Palette, value: &Value) -> String {
     let tool = value["tool"].as_str().unwrap_or("rtscope");
     let version = value["version"].as_str().unwrap_or("");
     let desc = value["description"].as_str().unwrap_or("");
-    let mut out = format!(
-        "{}\n  {}\n",
-        p.cyan(&format!("{tool} v{version}")),
-        desc
-    );
+    let mut out = format!("{}\n  {}\n", p.cyan(&format!("{tool} v{version}")), desc);
 
     if let Some(flags) = value["globalFlags"].as_array()
         && !flags.is_empty()
@@ -255,7 +253,10 @@ fn render_rtscope_analysis(p: Palette, value: &Value) -> String {
         ));
         out.push('\n');
         let mut t_pairs = vec![
-            (tr("RMSE", "均方根误差 (RMSE)"), fmt_num(&tracking["rmse"], 5)),
+            (
+                tr("RMSE", "均方根误差 (RMSE)"),
+                fmt_num(&tracking["rmse"], 5),
+            ),
             (
                 tr("Max Abs Error", "最大绝对误差"),
                 fmt_num(&tracking["maxAbsError"], 5),
@@ -303,7 +304,10 @@ fn render_plotted(p: Palette, value: &Value) -> String {
         "{}\n",
         section_title(
             p,
-            tr("Waveform Plot Rendered (rtscope plot)", "波形图像渲染完成 (rtscope plot)")
+            tr(
+                "Waveform Plot Rendered (rtscope plot)",
+                "波形图像渲染完成 (rtscope plot)"
+            )
         )
     );
     let pairs = vec![

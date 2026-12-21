@@ -98,17 +98,23 @@ void control_loop_step(DriveState *drive_state, uint32_t elapsed_us) {
         return;
     if (drive_config->torque.controller.enabled && !drive_state->torque.valid) {
         const uint32_t reason = drive_state->torque.feedback_error;
-        const uint32_t waiting = TORQUE_FEEDBACK_MISSING | TORQUE_FEEDBACK_MOTOR |
-                                 TORQUE_FEEDBACK_OUTPUT;
+        const uint32_t waiting =
+            TORQUE_FEEDBACK_MISSING | TORQUE_FEEDBACK_MOTOR | TORQUE_FEEDBACK_OUTPUT;
         drive_state->held_iq_a = 0;
+        drive_state->torque.last_effort_valid = false;
+        drive_state->torque.transition_pending = false;
+        drive_state->torque.transition_offset_nm = 0.0f;
+        drive_state->torque.transition_remaining_s = 0.0f;
         if (reason & ~waiting) {
             drive_state->torque.fault_reason = reason;
-            fault_trip(drive_state, reason & TORQUE_FEEDBACK_TIME ? FAULT_TIMING : FAULT_NUMERIC,
+            fault_trip(drive_state,
+                       reason & TORQUE_FEEDBACK_TIME ? FAULT_TIMING : FAULT_NUMERIC,
                        &drive_state->previous_output);
         }
         return;
     }
-    if (cmd->sensorless && !drive_config->sensorless.startup && drive_state->sample.sensorless.stage < 3) {
+    if (cmd->sensorless && !drive_config->sensorless.startup &&
+        drive_state->sample.sensorless.stage < 3) {
         drive_state->held_iq_a = 0;
         torque_control_reset_output(&drive_state->torque);
         return;

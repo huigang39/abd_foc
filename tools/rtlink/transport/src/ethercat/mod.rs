@@ -1,5 +1,6 @@
+mod adapters;
 pub mod esi;
-mod float16;
+pub mod float16;
 pub mod foe;
 pub mod master;
 mod native;
@@ -7,8 +8,9 @@ pub mod process;
 pub mod station_alias;
 pub mod timing;
 
+pub use adapters::{Adapter, adapters};
 pub use esi::{DeviceDescription, DeviceIdentity, Esi, InitCommand, Object, Pdo};
-pub use master::{Adapter, Master, Slave, adapters, available};
+pub use master::{Master, Slave, available};
 pub use process::{DataType, Entry, Layout};
 pub use station_alias::StationAlias;
 

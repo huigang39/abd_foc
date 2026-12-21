@@ -243,8 +243,9 @@ impl ProjectService {
                 ("currentAmplifierGain", "currentGain"),
             ] {
                 if periph_k == "currentGain" && crate::neo_pins::supported(&self.configuration) {
-                    if let Some(scale) = drv["phaseCurrentScale"].as_f64().filter(|v|*v>0.) {
-                        self.configuration["instances"]["hw-peripherals"]["parameters"][periph_k] = json!(1.0 / scale);
+                    if let Some(scale) = drv["phaseCurrentScale"].as_f64().filter(|v| *v > 0.) {
+                        self.configuration["instances"]["hw-peripherals"]["parameters"][periph_k] =
+                            json!(1.0 / scale);
                     }
                     continue;
                 }
@@ -256,6 +257,17 @@ impl ProjectService {
         }
 
         self.reconcile_feature_prerequisites();
+
+        if crate::neo_pins::supported(&self.configuration) {
+            let choice =
+                &self.configuration["instances"]["hw-platform"]["parameters"]["microsecondTimer"];
+            if !matches!(choice.as_str(), Some("TIM2" | "TIM5")) {
+                let timer =
+                    crate::generator::stm32_board::default_microsecond_timer(&self.configuration);
+                self.configuration["instances"]["hw-platform"]["parameters"]["microsecondTimer"] =
+                    json!(timer);
+            }
+        }
 
         let hw_snap = json!({
             "hw-platform": self.configuration["instances"]["hw-platform"]["parameters"],

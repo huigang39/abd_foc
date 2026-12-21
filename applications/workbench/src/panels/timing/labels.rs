@@ -13,7 +13,7 @@ impl Default for PwmTimingLabels {
         Self {
             isr_name: "电流环".into(),
             isr_track_title: "电流环 ISR".into(),
-            u_fund_label: "U 相基波（SVPWM）".into(),
+            u_fund_label: "U 相基波 (SVPWM)".into(),
             stages: [
                 ("编码器/变换".into(), "变换".into()),
                 ("d/q 电流 PI".into(), "PI".into()),

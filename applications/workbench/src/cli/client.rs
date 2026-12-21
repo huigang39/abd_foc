@@ -28,7 +28,7 @@ impl Session {
     }
     fn send(&self, mut socket: TcpStream, mut cmd: Value) -> Result<Value, String> {
         if cmd["cmd"] != "inspect" && !self.control {
-            return Err("当前工作台版本不支持命令控制，请保存工程并重新启动新版 rtstudio".into());
+            return Err("当前工作台版本不支持命令控制, 请保存工程并重新启动新版 rtstudio".into());
         }
         cmd["pid"] = self.pid.into();
         let timeout = if cmd["wait"] == true {
@@ -48,7 +48,7 @@ impl Session {
         let mut line = String::new();
         BufReader::new(socket)
             .read_line(&mut line)
-            .map_err(|e| format!("读取工作台响应失败，{e}"))?;
+            .map_err(|e| format!("读取工作台响应失败, {e}"))?;
         let result: Value = serde_json::from_str(&line).map_err(|_| "工作台未返回有效结果")?;
         if result["ok"] != true {
             return Err(result["error"]
@@ -103,7 +103,7 @@ fn wait_ready(pid: u64) -> Result<Value, String> {
             }
             if matches!(
                 result["startupStage"].as_str(),
-                Some("buildingTools" | "waitingForCargo")
+                Some("building_tools" | "waiting_for_cargo")
             ) {
                 until = (Instant::now() + timeout).min(deadline);
                 delay = Duration::from_millis(300);
@@ -112,7 +112,7 @@ fn wait_ready(pid: u64) -> Result<Value, String> {
             }
         }
     }
-    Err("工作台启动超时，请查看窗口状态".into())
+    Err("工作台启动超时, 请查看窗口状态".into())
 }
 
 pub(super) fn run(args: &[String]) -> Result<Value, String> {
@@ -131,7 +131,7 @@ pub(super) fn run(args: &[String]) -> Result<Value, String> {
                     let end = Instant::now() + Duration::from_secs(10);
                     while Session::discover().is_some_and(|s| s.pid == session.pid) {
                         if Instant::now() >= end {
-                            return Err("工作台仍在运行，请检查当前任务或未保存的修改".into());
+                            return Err("工作台仍在运行, 请检查当前任务或未保存的修改".into());
                         }
                         std::thread::sleep(Duration::from_millis(40));
                     }
@@ -147,7 +147,7 @@ pub(super) fn run(args: &[String]) -> Result<Value, String> {
                     std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::TimedOut
                 ) =>
             {
-                return Err(format!("连接工作台失败，{e}"));
+                return Err(format!("连接工作台失败, {e}"));
             }
             _ => {}
         }
@@ -158,5 +158,5 @@ pub(super) fn run(args: &[String]) -> Result<Value, String> {
     if cmd["cmd"] == "project" && cmd["op"] == "open" {
         return start(cmd["path"].as_str());
     }
-    Err("未找到运行中的工作台，请先运行 rtstudio start".into())
+    Err("未找到运行中的工作台, 请先运行 rtstudio start".into())
 }

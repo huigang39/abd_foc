@@ -15,7 +15,11 @@ pub(super) struct ChannelStats {
 }
 
 impl ChannelStats {
-    pub(super) fn new(mode: impl Into<String>, direction: &'static str, requested_hz: Option<f64>) -> Self {
+    pub(super) fn new(
+        mode: impl Into<String>,
+        direction: &'static str,
+        requested_hz: Option<f64>,
+    ) -> Self {
         Self {
             mode: mode.into(),
             direction,

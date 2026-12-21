@@ -6,15 +6,17 @@ mod snapshot;
 mod song;
 mod startup;
 mod tempo;
+pub mod tone;
 
 pub use audio_stream::{
-    AudioTrack, LiveVoiceProcessor, SOUND_PCM_FLAG_ACTIVE, SOUND_PCM_FLAG_TORQUE_AXIS,
-    SOUND_PCM_HEADER_BYTES, SOUND_PCM_MAGIC, SOUND_PCM_RING_MASK, SOUND_PCM_RING_SIZE,
-    SOUND_PCM_SAMPLE_RATE_HZ, SOUND_PCM_VERSION, SPECTRUM_BANDS, SPECTRUM_FFT_SIZE,
-    compute_pcm_spectrum, compute_ulaw_spectrum, decode_audio_file, ulaw_decode, ulaw_encode,
+    AudioTrack, LiveVoiceProcessor, SOUND_PCM_FLAG_ACTIVE, SOUND_PCM_FLAG_SPLIT_AXIS,
+    SOUND_PCM_FLAG_TORQUE_AXIS, SOUND_PCM_HEADER_BYTES, SOUND_PCM_MAGIC, SOUND_PCM_RING_MASK,
+    SOUND_PCM_RING_SIZE, SOUND_PCM_SAMPLE_RATE_HZ, SOUND_PCM_VERSION, SPECTRUM_BANDS,
+    SPECTRUM_FFT_SIZE, compute_pcm_spectrum, compute_ulaw_spectrum, decode_audio_file, ulaw_decode,
+    ulaw_encode,
 };
 pub use drums::{DrumKind, DrumMode, MidiDrumHit};
-pub use playback::{MidiRuntime, SpeedLinkMode};
+pub use playback::{MidiRuntime, SoundAxisMode, SpeedLinkMode};
 pub use song::{MidiNote, MidiSong, MidiTrackData};
 pub use startup::{
     STARTUP_SOUND_EMPTY_MAGIC, STARTUP_SOUND_FLAG_ENABLED, STARTUP_SOUND_FLAG_HARMONICS,
@@ -22,6 +24,7 @@ pub use startup::{
     STARTUP_SOUND_MAX_DURATION_MS, STARTUP_SOUND_MAX_NOTES, STARTUP_SOUND_NAME_BYTES,
     StartupChimeOptions, StartupChimeSummary,
 };
+pub use tone::{EQ_MAX_DB, EQ_MIN_DB, SoundEffect, ToneProcessor, ToneSettings};
 
 #[cfg(test)]
 mod tests;

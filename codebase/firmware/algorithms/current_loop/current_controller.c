@@ -31,12 +31,10 @@ bool current_controller_step_with_feedforward(const CurrentControllerConfig *con
     if (output == NULL)
         return false;
     *output = (CurrentControllerOutput){0};
-    if (controller_config == NULL || controller_state == NULL ||
-        phase_a == NULL || !isfinite(angle_rad) || !isfinite(electrical_speed_rad_s) ||
-        !isfinite(id_reference_a) || !isfinite(iq_reference_a) ||
-        !isfinite(extra_vd_ff_v) || !isfinite(extra_vq_ff_v) ||
-        !isfinite(dt_s) || dt_s <= 0.0f ||
-        !isfinite(voltage_limit_v) || voltage_limit_v <= 0.0f) {
+    if (controller_config == NULL || controller_state == NULL || phase_a == NULL ||
+        !isfinite(angle_rad) || !isfinite(electrical_speed_rad_s) || !isfinite(id_reference_a) ||
+        !isfinite(iq_reference_a) || !isfinite(extra_vd_ff_v) || !isfinite(extra_vq_ff_v) ||
+        !isfinite(dt_s) || dt_s <= 0.0f || !isfinite(voltage_limit_v) || voltage_limit_v <= 0.0f) {
         current_controller_reset(controller_state);
         return false;
     }
@@ -81,16 +79,16 @@ bool current_controller_step_with_feedforward(const CurrentControllerConfig *con
                 iq_a = -sine * current_alpha_a + cosine * current_beta_a;
     const float feedforward_d_v =
         (controller_config->feedforward
-            ? controller_config->resistance_ohm * id_reference_a -
-                  electrical_speed_rad_s * controller_config->inductance_q_h * iq_a
-            : 0.0f) +
+             ? controller_config->resistance_ohm * id_reference_a -
+                   electrical_speed_rad_s * controller_config->inductance_q_h * iq_a
+             : 0.0f) +
         extra_vd_ff_v;
     const float feedforward_q_v =
         (controller_config->feedforward
-            ? controller_config->resistance_ohm * iq_reference_a +
-                  electrical_speed_rad_s *
-                      (controller_config->inductance_d_h * id_a + controller_config->flux_wb)
-            : 0.0f) +
+             ? controller_config->resistance_ohm * iq_reference_a +
+                   electrical_speed_rad_s *
+                       (controller_config->inductance_d_h * id_a + controller_config->flux_wb)
+             : 0.0f) +
         extra_vq_ff_v;
     const float error_d_a = id_reference_a - id_a, error_q_a = iq_reference_a - iq_a;
     const float proportional_d_v = controller_config->kp_d * error_d_a,
@@ -170,10 +168,9 @@ bool current_controller_step(const CurrentControllerConfig *config,
                              float voltage_limit_v,
                              float dt_s,
                              CurrentControllerOutput *output) {
-    const float speed_rad_s =
-        state && state->have_angle && dt_s > 0
-            ? current_wrap_angle(angle_rad - state->previous_angle) / dt_s
-            : 0;
+    const float speed_rad_s = state && state->have_angle && dt_s > 0
+                                  ? current_wrap_angle(angle_rad - state->previous_angle) / dt_s
+                                  : 0;
     return current_controller_step_with_speed(config,
                                               state,
                                               phase_a,

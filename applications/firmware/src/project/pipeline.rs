@@ -238,8 +238,15 @@ impl Request<'_> {
                 }),
             );
         }
-        let mut compiled =
-            compiler_foc::compile(root, root, build_root, &mut manifest, &project, action == Action::Rebuild, report)?;
+        let mut compiled = compiler_foc::compile(
+            root,
+            root,
+            build_root,
+            &mut manifest,
+            &project,
+            action == Action::Rebuild,
+            report,
+        )?;
         if let Some(artifact) = driver_artifact {
             compiled["artifacts"].as_array_mut().unwrap().push(artifact);
         }

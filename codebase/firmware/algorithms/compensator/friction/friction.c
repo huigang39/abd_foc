@@ -8,11 +8,12 @@ bool friction_step(const FrictionConfig *config,
                    bool reference_valid,
                    float dt,
                    float *output_a) {
-    if (!state || !output_a) return false;
+    if (!state || !output_a)
+        return false;
     *output_a = 0;
-    if (!friction_validate(config) || !isfinite(output_speed_rad_s) ||
-        !isfinite(dt) || dt <= 0 || (reference_valid && !isfinite(reference_rad_s)) ||
-        !isfinite(state->output_a) || !isfinite(state->bristle_a)) {
+    if (!friction_validate(config) || !isfinite(output_speed_rad_s) || !isfinite(dt) || dt <= 0 ||
+        (reference_valid && !isfinite(reference_rad_s)) || !isfinite(state->output_a) ||
+        !isfinite(state->bristle_a)) {
         *state = (FrictionState){0};
         return false;
     }
@@ -26,22 +27,26 @@ bool friction_step(const FrictionConfig *config,
     if (config->stribeck_rad_s > 0) {
         const float ratio = speed / config->stribeck_rad_s;
         const float peak = v >= 0 ? config->static_positive_a : config->static_negative_a;
-        if (ratio < 8) magnitude += (peak - magnitude) * expf(-ratio * ratio);
+        if (ratio < 8)
+            magnitude += (peak - magnitude) * expf(-ratio * ratio);
     }
-    const float sigma0 = config->sigma0_a_rad > 0 ? config->sigma0_a_rad :
-        1000 * fmaxf(config->coulomb_a, fmaxf(config->static_positive_a, config->static_negative_a));
+    const float sigma0 =
+        config->sigma0_a_rad > 0
+            ? config->sigma0_a_rad
+            : 1000 * fmaxf(config->coulomb_a,
+                           fmaxf(config->static_positive_a, config->static_negative_a));
     float bristle = 0, damping = 0;
     if (speed > 0 && magnitude > 0 && sigma0 > 0) {
         const float rate = sigma0 * dt;
         const float fraction = -expm1f(-rate * speed / magnitude);
         const float delta = (copysignf(magnitude, v) - state->bristle_a) * fraction;
         bristle = state->bristle_a + delta;
-        if (rate > 0) damping = config->sigma1_a_s_rad * (delta / rate);
+        if (rate > 0)
+            damping = config->sigma1_a_s_rad * (delta / rate);
     }
     const float r = reference_valid ? 1 : fminf(1, speed / config->transition_rad_s);
     const float weight = r * (1.5f - .5f * r * r);
-    const float requested = config->gain *
-        (weight * (bristle + damping) + config->viscous_a_s * v);
+    const float requested = config->gain * (weight * (bristle + damping) + config->viscous_a_s * v);
     if (!isfinite(requested) || !isfinite(bristle)) {
         *state = (FrictionState){0};
         return false;

@@ -27,7 +27,10 @@ fn canonical_string(path: &Path) -> String {
         .to_string()
 }
 
-fn acquire_bus_lease_if_daemon(interface: &str, caller: &str) -> Result<Option<ExclusiveLeaseGuard>, String> {
+fn acquire_bus_lease_if_daemon(
+    interface: &str,
+    caller: &str,
+) -> Result<Option<ExclusiveLeaseGuard>, String> {
     if let Some(active) = find_ethercat_session_any(Some(interface))? {
         if active.owner == "rtlink connect" {
             return acquire_exclusive_lease(&active, caller).map(Some);
@@ -230,7 +233,9 @@ pub(crate) fn run_connect(args: &[String]) -> Result<Value, String> {
         }
     }
 
-    let status_dir = std::env::temp_dir().join("rtlink").join("connect_handshake");
+    let status_dir = std::env::temp_dir()
+        .join("rtlink")
+        .join("connect_handshake");
     std::fs::create_dir_all(&status_dir).map_err(|e| e.to_string())?;
     let status_path = status_dir.join(format!(
         "connect_ecat_{}_{}.json",
@@ -459,9 +464,13 @@ fn encode_sdo_value(kind: &str, value_str: &str) -> Result<Vec<u8>, String> {
         "string" | "utf8" => Ok(value_str.as_bytes().to_vec()),
         "hex" | "bytes" => decode_hex(value_str),
         _ => Err(if crate::is_zh() {
-            format!("未知 SDO 数据类型\"{kind}\". 可选: u8, i8, u16, i16, u32, i32, f32, string, hex")
+            format!(
+                "未知 SDO 数据类型\"{kind}\". 可选: u8, i8, u16, i16, u32, i32, f32, string, hex"
+            )
         } else {
-            format!("Unknown SDO data type \"{kind}\". Expected: u8, i8, u16, i16, u32, i32, f32, string, hex")
+            format!(
+                "Unknown SDO data type \"{kind}\". Expected: u8, i8, u16, i16, u32, i32, f32, string, hex"
+            )
         }),
     }
 }
@@ -589,12 +598,12 @@ pub(crate) fn run(
                 .find(|candidate| candidate.position == slave_pos)
                 .cloned()
                 .ok_or_else(|| {
-            if crate::is_zh() {
-                format!("未找到从站 {slave_pos}")
-            } else {
-                format!("Slave {slave_pos} not found on bus")
-            }
-        })?;
+                    if crate::is_zh() {
+                        format!("未找到从站 {slave_pos}")
+                    } else {
+                        format!("Slave {slave_pos} not found on bus")
+                    }
+                })?;
             let result = master.station_alias(&expected, new_alias)?;
             Ok(json!({
                 "interface": interface,
@@ -637,12 +646,12 @@ pub(crate) fn run(
                 .find(|candidate| candidate.position == slave_pos)
                 .cloned()
                 .ok_or_else(|| {
-            if crate::is_zh() {
-                format!("未找到从站 {slave_pos}")
-            } else {
-                format!("Slave {slave_pos} not found on bus")
-            }
-        })?;
+                    if crate::is_zh() {
+                        format!("未找到从站 {slave_pos}")
+                    } else {
+                        format!("Slave {slave_pos} not found on bus")
+                    }
+                })?;
             if !target_slave.foe() {
                 return Err(format!("从站 {slave_pos} 未开启 FoE 固件升级支持"));
             }

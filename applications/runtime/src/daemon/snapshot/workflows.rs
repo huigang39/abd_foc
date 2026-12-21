@@ -2,8 +2,12 @@ use super::*;
 
 impl RtlinkDaemonState {
     pub(in crate::daemon) fn serialize_workflows(&self) -> Vec<Value> {
-        let mut out = Vec::with_capacity(self.profile.workflows.len());
-        for (idx, wf) in self.profile.workflows.iter().enumerate() {
+        let workflow_defs: &[Value] = self
+            .tchl_active
+            .as_ref()
+            .map_or(&self.profile.workflows, |t| &t.workflows);
+        let mut out = Vec::with_capacity(workflow_defs.len());
+        for (idx, wf) in workflow_defs.iter().enumerate() {
             let wf_id = wf["id"].as_str().unwrap_or("");
             let phase = self
                 .workflow_states
@@ -24,13 +28,21 @@ impl RtlinkDaemonState {
                 0u32
             };
             let cal_bits = if self.connected && wf_id == "friction_id" && self.has_canfd_pdo() {
-                self.parameters.thermal_models.iter().fold(cal_bits, |bits, p| {
-                    bits | match p["targetC"].as_u64() {
-                        Some(20) => 0x100, Some(40) => 0x200,
-                        Some(60) => 0x400, Some(80) => 0x800, _ => 0,
-                    }
-                })
-            } else { cal_bits };
+                self.parameters
+                    .thermal_models
+                    .iter()
+                    .fold(cal_bits, |bits, p| {
+                        bits | match p["targetC"].as_u64() {
+                            Some(20) => 0x100,
+                            Some(40) => 0x200,
+                            Some(60) => 0x400,
+                            Some(80) => 0x800,
+                            _ => 0,
+                        }
+                    })
+            } else {
+                cal_bits
+            };
             let hw_calibrated = self.connected
                 && wf["completedMask"]
                     .as_u64()
@@ -68,7 +80,8 @@ impl RtlinkDaemonState {
                 .collect();
             let thermal = wf_id == "friction_id" && !variants_out.is_empty();
             let point_count = ((cal_bits >> 8) & 15).count_ones();
-            let idle = self.connected && !matches!(
+            let idle = self.connected
+                && !matches!(
                     phase,
                     WorkflowPhase::Running { .. } | WorkflowPhase::PendingConfirm
                 );
@@ -138,7 +151,9 @@ impl RtlinkDaemonState {
                 format!("已辨识 {point_count}/4")
             } else if thermal && hw_calibrated {
                 "普通模型 · 0/4".to_owned()
-            } else { completed_lbl.to_owned() };
+            } else {
+                completed_lbl.to_owned()
+            };
             let requires_confirm = workflow::requires_confirmation(wf);
             let scatter_len = self.workflow_scatter.get(wf_id).map_or(0, Vec::len);
             let mut row = json!({

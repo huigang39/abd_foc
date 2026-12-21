@@ -6,6 +6,7 @@ use std::{
 };
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Catalog {
     name: String,
     messages: BTreeMap<String, String>,

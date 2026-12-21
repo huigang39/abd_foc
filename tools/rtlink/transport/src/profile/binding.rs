@@ -84,13 +84,8 @@ impl ObjectEntry {
     }
 
     pub fn scalar_type(&self) -> Result<ScalarType, String> {
-        ScalarType::from_name(&self.data_type).ok_or_else(|| {
-            format!(
-                "对象\"{}\"的类型\"{}\"不支持",
-                self.key(),
-                self.data_type
-            )
-        })
+        ScalarType::from_name(&self.data_type)
+            .ok_or_else(|| format!("对象\"{}\"的类型\"{}\"不支持", self.key(), self.data_type))
     }
 
     pub fn raw_to_physical(&self, raw_val: f64) -> f64 {
@@ -212,18 +207,12 @@ impl ObjectEntry {
         if let Some(min) = self.min
             && val < min - 1e-9
         {
-            return Err(format!(
-                "对象\"{}\"输入值 {val} 小于下限 {min}",
-                self.key()
-            ));
+            return Err(format!("对象\"{}\"输入值 {val} 小于下限 {min}", self.key()));
         }
         if let Some(max) = self.max
             && val > max + 1e-9
         {
-            return Err(format!(
-                "对象\"{}\"输入值 {val} 大于上限 {max}",
-                self.key()
-            ));
+            return Err(format!("对象\"{}\"输入值 {val} 大于上限 {max}", self.key()));
         }
         Ok(val)
     }
@@ -325,7 +314,7 @@ impl ObjectEntry {
                     return Ok(mem);
                 }
                 Err(format!(
-                    "对象\"{}\"未定义 J-Link 内存地址、ELF 符号或邮箱偏移 (address / symbol / mailboxOffset)",
+                    "对象\"{}\"未定义 J-Link 内存地址, ELF 符号或邮箱偏移 (address / symbol / mailboxOffset)",
                     self.key()
                 ))
             }
@@ -387,7 +376,8 @@ impl ObjectEntry {
 
     fn adhoc_index(alias: Option<String>, index: String, data_type: &str) -> Result<Self, String> {
         parse_object_index(&index)?;
-        ScalarType::from_name(data_type).ok_or_else(|| format!("不支持的对象类型\"{data_type}\""))?;
+        ScalarType::from_name(data_type)
+            .ok_or_else(|| format!("不支持的对象类型\"{data_type}\""))?;
         let name = alias.unwrap_or_else(|| index.clone());
         Ok(Self {
             index: Some(index),
@@ -442,24 +432,26 @@ impl ObjectEntry {
             }
             if parse_hex_or_u32(parts[1], "SubIndex").is_ok() {
                 let index = format!("{}:{}", parts[0], parts[1]);
-                let data_type = parts.get(2).copied().filter(|s| !s.is_empty()).unwrap_or("u32");
+                let data_type = parts
+                    .get(2)
+                    .copied()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("u32");
                 return Self::adhoc_index(alias_opt, index, data_type);
             }
         }
 
-        let (sym_name, explicit_ty) = if parts.len() == 2 && ScalarType::from_name(parts[1]).is_some() {
-            (parts[0], Some(parts[1]))
-        } else {
-            (clean, None)
-        };
+        let (sym_name, explicit_ty) =
+            if parts.len() == 2 && ScalarType::from_name(parts[1]).is_some() {
+                (parts[0], Some(parts[1]))
+            } else {
+                (clean, None)
+            };
         if let Some(vars) = loaded_symbols
-            && let Some(found) = vars
-                .iter()
-                .find(|v| v.name == sym_name)
-                .or_else(|| {
-                    let suffix = format!(".{sym_name}");
-                    vars.iter().find(|v| v.name.ends_with(&suffix))
-                })
+            && let Some(found) = vars.iter().find(|v| v.name == sym_name).or_else(|| {
+                let suffix = format!(".{sym_name}");
+                vars.iter().find(|v| v.name.ends_with(&suffix))
+            })
         {
             let mut entry = Self::from_symbol(found, "ELF", true);
             if let Some(alias) = alias_opt {

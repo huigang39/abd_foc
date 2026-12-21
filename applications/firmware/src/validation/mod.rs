@@ -237,5 +237,3 @@ pub fn validate_project(project: &Value) -> Vec<Value> {
     issues.extend(crate::generator::schedule::validate(project));
     issues
 }
-
-

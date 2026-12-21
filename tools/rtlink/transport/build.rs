@@ -15,7 +15,11 @@ fn live_targets() {
         if let Some(core) = debug["liveSwdCore"].as_str() {
             let device = debug["device"].as_str().expect("missing debug device");
             assert!(!core.is_empty() && !device.is_empty());
-            assert!(rules.insert(device.to_ascii_lowercase(), core.to_owned()).is_none());
+            assert!(
+                rules
+                    .insert(device.to_ascii_lowercase(), core.to_owned())
+                    .is_none()
+            );
         }
     }
     let table = rules.into_iter().collect::<Vec<_>>();

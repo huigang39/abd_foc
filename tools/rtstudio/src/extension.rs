@@ -1,7 +1,17 @@
 use crate::state::StudioCtx;
 use nsh_core::prelude::AnyElement;
 use serde_json::{Map, Value};
-use std::{path::PathBuf, sync::OnceLock};
+use std::{
+    path::{Path, PathBuf},
+    sync::OnceLock,
+};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CaptureTarget {
+    pub dir: PathBuf,
+    pub prefix: String,
+    pub label: String,
+}
 
 pub struct Panel {
     pub kind: &'static str,
@@ -38,6 +48,8 @@ pub struct Extension {
     pub link_protocol: u64,
     pub connection_prompt: Option<fn(&StudioCtx) -> AnyElement>,
     pub task_prompt: Option<fn(&StudioCtx) -> AnyElement>,
+    pub developer_prompt: Option<fn(&StudioCtx) -> AnyElement>,
+    pub before_exit_developer: Option<fn(&StudioCtx) -> bool>,
     pub tab_icon: fn(&str) -> Option<&'static str>,
     pub icon_alias: fn(&str) -> Option<&'static str>,
     pub panels: &'static [Panel],
@@ -45,10 +57,13 @@ pub struct Extension {
     pub dynamic_panel: fn(&str) -> Option<Value>,
     pub bind: fn(&StudioCtx),
     pub snapshot: fn(&StudioCtx, &Value, &mut Value),
+    pub custom_action: Option<fn(&StudioCtx, &Value) -> Result<Value, String>>,
     pub fast_fields: &'static [&'static str],
     pub project_fast: fn(&Value, &mut Map<String, Value>),
     pub diagnostics: Option<Diagnostics>,
     pub updates: Option<Updates>,
+    pub capture_target: Option<fn(&StudioCtx) -> Option<CaptureTarget>>,
+    pub on_capture_saved: Option<fn(&StudioCtx, &Path)>,
 }
 
 impl Extension {
@@ -60,6 +75,8 @@ impl Extension {
         link_protocol: 1,
         connection_prompt: None,
         task_prompt: None,
+        developer_prompt: None,
+        before_exit_developer: None,
         tab_icon: |_| None,
         icon_alias: |_| None,
         panels: &[],
@@ -67,10 +84,13 @@ impl Extension {
         dynamic_panel: |_| None,
         bind: |_| {},
         snapshot: |_, _, _| {},
+        custom_action: None,
         fast_fields: &[],
         project_fast: |_, _| {},
         diagnostics: None,
         updates: None,
+        capture_target: None,
+        on_capture_saved: None,
     };
 
     pub fn panel(&self, kind: &str) -> Option<&'static Panel> {

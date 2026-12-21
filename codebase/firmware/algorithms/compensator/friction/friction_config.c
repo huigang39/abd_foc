@@ -16,6 +16,6 @@ bool friction_validate(const FrictionConfig *config) {
                config->stribeck_rad_s == 0) ||
               (isfinite(config->static_positive_a) && isfinite(config->static_negative_a) &&
                config->static_positive_a >= config->coulomb_a &&
-               config->static_negative_a >= config->coulomb_a &&
-               isfinite(config->stribeck_rad_s) && config->stribeck_rad_s > 0))));
+               config->static_negative_a >= config->coulomb_a && isfinite(config->stribeck_rad_s) &&
+               config->stribeck_rad_s > 0))));
 }

@@ -7,7 +7,8 @@ use nsh_core::{
 use rtstudio_ui::{
     theme::{icon_svg, pal},
     widgets::{
-        BtnTone, action_btn, choice_bar_reactive, compact_btn, compact_icon_btn, editable_input,
+        BtnTone, action_btn, compact_btn, compact_icon_btn, editable_input, page_header_bar,
+        page_header_title,
     },
 };
 
@@ -200,16 +201,10 @@ fn changes(chat: Chat, ctx: StudioCtx, r: Rc<Review>) -> AnyElement {
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .px_3()
+                .px_3p5()
                 .py_2()
                 .flex_wrap()
-                .child(icon_svg("split", 15.).text_color(pal::brand_ink()))
-                .child(
-                    text("暂存变更")
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(pal::TEXT_PRIMARY),
-                )
+                .child(page_header_title("split", "暂存变更"))
                 .child(
                     text(format!("{count} 个文件"))
                         .text_xs()
@@ -241,9 +236,9 @@ fn changes(chat: Chat, ctx: StudioCtx, r: Rc<Review>) -> AnyElement {
                                         nsh_core::element::ClipboardWrite::Failed
                                     ) {
                                         patch_copied.set(true);
-                                        nsh_core::element::timer(
-                                            std::time::Duration::from_millis(1500),
-                                        )
+                                        nsh_core::element::timer(std::time::Duration::from_millis(
+                                            1500,
+                                        ))
                                         .await;
                                         patch_copied.set(false);
                                     }
@@ -266,7 +261,7 @@ fn changes(chat: Chat, ctx: StudioCtx, r: Rc<Review>) -> AnyElement {
                         chat.history.update(|h| {
                             h.push(Message::new(
                                 "ABD-FOC",
-                                "已放弃暂存修改，下一次发送将新建会话。",
+                                "已放弃暂存修改, 下一次发送将新建会话.",
                             ))
                         });
                         chat.archive.save(chat);
@@ -321,11 +316,9 @@ pub(crate) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
     let current = ctx.clone();
     let input_ctx = ctx.clone();
     let drop_ctx = ctx.clone();
-    let browsing = computed(move || chat.tab.get() == Tab::History);
     let reviewing =
         computed(move || chat.tab.get() == Tab::Changes && chat.review.with(Option::is_some));
-    let show_input =
-        computed(move || !browsing.get() && !reviewing.get() && chat.unlock.get().is_none());
+    let show_input = computed(move || !reviewing.get());
     let path_ctx = ctx.clone();
     let stop_ctx = ctx.clone();
     let fast = ctx.link_fast;
@@ -336,91 +329,61 @@ pub(crate) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
                 || (s["connected"] == true && s["rxpdoValues"]["controlword"].as_f64() == Some(15.))
         })
     });
-    let bar = view()
-        .flex()
-        .flex_row()
-        .items_center()
-        .flex_wrap()
-        .w_full()
-        .flex_shrink_0()
-        .gap_2()
-        .px_4()
-        .py_2()
-        .bg(pal::card_bg())
-        .border_b_1()
-        .border_color(pal::BORDER)
-        .child(icon_svg("sparkles", 17.).text_color(pal::brand_ink()))
-        .child(
-            text("AI 助手")
-                .text_sm()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(pal::TEXT_PRIMARY)
-                .mr_2(),
-        )
-        .child(choice_bar_reactive(
-            move || if chat.dev.get() { "dev" } else { "read" }.into(),
-            &[("read", "用户模式"), ("dev", "开发者模式")],
-            true,
-            false,
-            move |m| {
-                let dev = m == "dev";
-                if !dev {
-                    chat.unlock.set(None);
-                }
-                if dev == chat.dev.get_untracked() || chat.busy.get_untracked() {
-                    return;
-                }
-                if chat.review.get_untracked().is_some() {
-                    chat.tab.set(Tab::Changes);
-                    return;
-                }
-                if dev {
-                    chat.unlock.set(Some(Rc::new(developer::Request::Switch)));
-                } else {
-                    chat.reset();
-                    chat.draft.set(String::new());
-                    chat.dev.set(false);
-                }
-            },
-        ))
+    let bar = page_header_bar()
+        .child(page_header_title("sparkles", "AI 助手"))
         .child(dynamic(move || {
-            if chat.dev.get() {
-                let c = path_ctx.clone();
+            let show_dev = chat.dev.get();
+            let review = chat.review.get();
+            if !show_dev && review.is_none() {
+                return view().into_element();
+            }
+            let c = path_ctx.clone();
+            let mut row = view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(view().w(px(1.0)).h(px(14.0)).bg(pal::BORDER));
+            if show_dev {
                 let path = chat
                     .root
                     .get()
                     .as_deref()
                     .map(display_path)
                     .unwrap_or_else(|| "选择源码库".into());
-                return view()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_1()
-                    .child(compact_icon_btn(
-                        "folder",
-                        "选择源码库",
-                        false,
-                        move || chat.pick_root(&c),
-                    ))
-                    .child(text(path).text_xs().text_color(pal::TEXT_SECONDARY))
-                    .into_element();
+                row = row.child(
+                    view()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .child(compact_icon_btn(
+                            "folder",
+                            "选择源码库",
+                            false,
+                            move || chat.pick_root(&c),
+                        ))
+                        .child(text(path).text_xs().text_color(pal::TEXT_SECONDARY)),
+                );
             }
-            view().into_element()
-        }))
-        .child(dynamic(move || match chat.review.get() {
-            Some(_) if reviewing.get() => rtstudio_ui::widgets::compact_btn_with_icon(
-                "返回对话",
-                Some("guide-left"),
-                false,
-                move || chat.tab.set(Tab::Chat),
-            ),
-            Some(r) => compact_btn(
-                format!("查看变更 ({})", r.diff.len()),
-                true,
-                move || chat.tab.set(Tab::Changes),
-            ),
-            None => view().into_element(),
+            if let Some(r) = review {
+                let btn = if reviewing.get() {
+                    rtstudio_ui::widgets::compact_btn_with_icon(
+                        "返回对话",
+                        Some("guide-left"),
+                        false,
+                        move || chat.tab.set(Tab::Chat),
+                    )
+                } else {
+                    compact_btn(
+                        format!("查看变更 ({})", r.diff.len()),
+                        true,
+                        move || chat.tab.set(Tab::Changes),
+                    )
+                };
+                row = row.child(btn);
+            }
+            row.into_element()
         }))
         .child(view().flex_1())
         .child(dynamic(move || {
@@ -429,7 +392,7 @@ pub(crate) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
             }
             let c = stop_ctx.clone();
             action_btn(
-                "失能停机",
+                "失能",
                 Some("power-off"),
                 BtnTone::Danger,
                 false,
@@ -443,7 +406,7 @@ pub(crate) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
             let probing = chat.is_probing() && chat.models.get().is_empty();
             let s = chat.status.get();
             let label = if s.is_empty() && probing {
-                "正在检查登录…".to_owned()
+                "正在检查登录...".to_owned()
             } else {
                 s
             };
@@ -477,37 +440,6 @@ pub(crate) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
                     chat.launch(Task::Probe)
                 })
             }
-        }))
-        .child(dynamic(move || {
-            if browsing.get() {
-                action_btn(
-                    "返回对话",
-                    Some("close"),
-                    BtnTone::Outline,
-                    false,
-                    move || chat.tab.set(Tab::Chat),
-                )
-            } else {
-                action_btn(
-                    "历史对话",
-                    Some("clock"),
-                    BtnTone::Outline,
-                    false,
-                    move || {
-                        chat.unlock.set(None);
-                        chat.tab.set(Tab::History);
-                    },
-                )
-            }
-        }))
-        .child(dynamic(move || {
-            action_btn(
-                "新对话",
-                Some("plus"),
-                BtnTone::Outline,
-                chat.busy.get(),
-                move || chat.new_conversation(),
-            )
         }));
 
     view()
@@ -516,9 +448,6 @@ pub(crate) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
         .size_full()
         .min_h(px(0.))
         .min_w(px(0.))
-        .rounded_lg()
-        .border_1()
-        .border_color(pal::BORDER)
         .overflow_hidden()
         .bg(pal::app_bg())
         .on_file_drop(move |e: &nsh_core::element::FileDropEvent| {
@@ -527,41 +456,56 @@ pub(crate) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
             }
         })
         .child(bar)
-        .child(dynamic(move || {
-            if !chat.archive.problem.get() {
-                return view().into_element();
-            }
-            text("对话未能保存，请检查本机存储空间和权限")
-                .text_xs()
-                .px_4()
-                .py_1()
-                .text_color(pal::TEXT_SECONDARY)
-                .into_element()
-        }))
-        .child(dynamic(move || {
-            if let Some(request) = chat.unlock.get() {
-                return developer::prompt(chat, request);
-            }
-            match chat.tab.get() {
-                Tab::Chat => conversation(chat),
-                Tab::History => archive::render(chat),
-                Tab::Files => files(chat),
-                Tab::Changes => {
-                    if let Some(r) = chat.review.get() {
-                        changes(chat, current.clone(), r)
-                    } else {
-                        conversation(chat)
-                    }
-                }
-            }
-        }))
-        .child(dynamic(move || {
-            if !show_input.get() {
-                view().into_element()
-            } else {
-                composer(&input_ctx, chat)
-            }
-        }))
+        .child(
+            view()
+                .flex()
+                .flex_row()
+                .flex_1()
+                .w_full()
+                .min_h(px(0.))
+                .min_w(px(0.))
+                .overflow_hidden()
+                .child(archive::sidebar(ctx, chat))
+                .child(
+                    view()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .h_full()
+                        .min_h(px(0.))
+                        .min_w(px(0.))
+                        .overflow_hidden()
+                        .child(dynamic(move || {
+                            if !chat.archive.problem.get() {
+                                return view().into_element();
+                            }
+                            text("对话未能保存, 请检查本机存储空间和权限")
+                                .text_xs()
+                                .px_4()
+                                .py_1()
+                                .text_color(pal::TEXT_SECONDARY)
+                                .into_element()
+                        }))
+                        .child(dynamic(move || match chat.tab.get() {
+                            Tab::Chat | Tab::History => conversation(chat),
+                            Tab::Files => files(chat),
+                            Tab::Changes => {
+                                if let Some(r) = chat.review.get() {
+                                    changes(chat, current.clone(), r)
+                                } else {
+                                    conversation(chat)
+                                }
+                            }
+                        }))
+                        .child(dynamic(move || {
+                            if !show_input.get() {
+                                view().into_element()
+                            } else {
+                                composer(&input_ctx, chat)
+                            }
+                        })),
+                ),
+        )
         .into_element()
 }
 
@@ -603,9 +547,9 @@ fn composer(ctx: &StudioCtx, chat: Chat) -> AnyElement {
                     if let Some(item) = chat.intent.get() {
                         item.placeholder().to_owned()
                     } else if chat.dev.get() {
-                        "描述开发需求，输入 / 选择任务".to_owned()
+                        "描述开发需求, 输入 / 选择任务".to_owned()
                     } else {
-                        "输入问题，/ 选择任务".to_owned()
+                        "输入问题, / 选择任务".to_owned()
                     }
                 })
                 .on_submit(move |s: &str| commands.submit(&submit_ctx, s)),
@@ -626,7 +570,7 @@ fn composer(ctx: &StudioCtx, chat: Chat) -> AnyElement {
                 ))
                 .child(dynamic(move || {
                     if chat.importing.get() {
-                        return text("正在添加附件…")
+                        return text("正在添加附件...")
                             .text_xs()
                             .text_color(pal::TEXT_MUTED)
                             .into_element();
@@ -673,8 +617,8 @@ fn composer(ctx: &StudioCtx, chat: Chat) -> AnyElement {
         .items_center()
         .flex_shrink_0()
         .w_full()
-        .px_5()
-        .pb_4()
+        .px_3p5()
+        .pb_2p5()
         .pt_1()
         .child(input)
         .into_element()

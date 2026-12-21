@@ -3,8 +3,7 @@ use serde_json::{Value, json};
 pub const ADAPTER: &str = "hpm5e3y-ytd";
 pub(crate) const APP_ENTRY_OFFSET: u64 = 0x3000;
 pub fn is_target(p: &Value) -> bool {
-    crate::platforms::for_project(p)
-        .is_some_and(|p| p.backend == crate::platforms::Backend::Hpm5e)
+    crate::platforms::for_project(p).is_some_and(|p| p.backend == crate::platforms::Backend::Hpm5e)
 }
 pub fn memory_policy(_p: &Value) -> Value {
     json!({"version":"hpm5e3y-default-cache-v3","mode":"platform-default","rv32":{"instructionCache":true,"dataCache":true},"regions":[{"address":0xF0200000u32,"size":32768,"cacheable":false,"bufferable":false,"shareable":true},{"address":0x01200000u32,"size":262144,"cacheable":true,"writePolicy":"write-back","shareable":false}],"adcTransport":"dual-adc-preemption-dma-ahb-sram","privateState":"axi-sram","debugMailbox":"ahb-sram","hardwareVerified":true})
@@ -80,7 +79,7 @@ pub fn inspect(p: &Value) -> Value {
         require(
             sensors[key] == hw["hw-drivers"][key],
             &format!("hw-drivers.{key}"),
-            "栅极使能必须为 PF06 低电平有效，栅极驱动器不使用 SPI 寄存器配置",
+            "栅极使能必须为 PF06 低电平有效, 栅极驱动器不使用 SPI 寄存器配置",
         );
     }
 
@@ -300,13 +299,21 @@ pub fn inspect(p: &Value) -> Value {
                 .as_u64()
                 .unwrap_or_else(|| {
                     let bits = sensors["encoderBits"].as_u64().unwrap_or(0);
-                    if (1..=24).contains(&bits) { 1u64 << bits } else { 0 }
+                    if (1..=24).contains(&bits) {
+                        1u64 << bits
+                    } else {
+                        0
+                    }
                 });
             let o_counts = sensors["outputEncoderCountsPerRev"]
                 .as_u64()
                 .unwrap_or_else(|| {
                     let bits = sensors["outputEncoderBits"].as_u64().unwrap_or(0);
-                    if (1..=24).contains(&bits) { 1u64 << bits } else { 0 }
+                    if (1..=24).contains(&bits) {
+                        1u64 << bits
+                    } else {
+                        0
+                    }
                 });
             require(
                 valid_layout
@@ -353,10 +360,7 @@ pub fn inspect(p: &Value) -> Value {
     let hi = param("algo-modulation")["dutyMax"].as_f64().unwrap_or(1.0);
     let period = 1e9 / (hz.max(1) as f64);
     require(
-        lo > 0.0
-            && lo < hi
-            && hi <= 1.0
-            && period * lo > 2.0 * dead as f64,
+        lo > 0.0 && lo < hi && hi <= 1.0 && period * lo > 2.0 * dead as f64,
         "algo-modulation",
         "最小占空比有效脉宽必须大于两倍死区, 最大占空比不能超过 1",
     );
@@ -438,35 +442,41 @@ pub fn flash(p: &Value) -> Result<Value, String> {
     }
     let dep = crate::deployment::inspect(p);
     let loader = if dep.boot == crate::deployment::BootMode::External {
-        Some(crate::deployment::external_boot_range(p, bank).ok_or("外部引导模式下镜像基址须避开引导区")?)
+        Some(
+            crate::deployment::external_boot_range(p, bank)
+                .ok_or("外部引导模式下镜像基址须避开引导区")?,
+        )
     } else {
         None
     };
     let mut used: Vec<(u64, u64)> = loader.into_iter().collect();
-    let mut resolve_span = |placement: &Value, min_sectors: usize, label: &str| -> Result<(u64, u64), String> {
-        let pids = array(&placement["sectorIds"]);
-        if placement["bankId"] != bank["id"] || pids.len() < min_sectors {
-            return Err(format!("{label} 至少需要连续分配 {min_sectors} 个片内 xpi0 扇区"));
-        }
-        let mut ranges = Vec::with_capacity(pids.len());
-        for pid in pids {
-            let pid_str = text(pid);
-            let &(_, start, end) = sector_ranges
-                .iter()
-                .find(|(sid, _, _)| sid == pid_str)
-                .ok_or_else(|| format!("{label} 包含未知扇区"))?;
-            if used.iter().any(|&(a, b)| start < b && end > a) {
-                return Err("HPM Flash 分区重叠或重复".into());
+    let mut resolve_span =
+        |placement: &Value, min_sectors: usize, label: &str| -> Result<(u64, u64), String> {
+            let pids = array(&placement["sectorIds"]);
+            if placement["bankId"] != bank["id"] || pids.len() < min_sectors {
+                return Err(format!(
+                    "{label} 至少需要连续分配 {min_sectors} 个片内 xpi0 扇区"
+                ));
             }
-            used.push((start, end));
-            ranges.push((start, end));
-        }
-        ranges.sort_unstable();
-        if ranges.windows(2).any(|pair| pair[0].1 != pair[1].0) {
-            return Err(format!("{label} 所选扇区必须连续"));
-        }
-        Ok((ranges[0].0, ranges.last().unwrap().1))
-    };
+            let mut ranges = Vec::with_capacity(pids.len());
+            for pid in pids {
+                let pid_str = text(pid);
+                let &(_, start, end) = sector_ranges
+                    .iter()
+                    .find(|(sid, _, _)| sid == pid_str)
+                    .ok_or_else(|| format!("{label} 包含未知扇区"))?;
+                if used.iter().any(|&(a, b)| start < b && end > a) {
+                    return Err("HPM Flash 分区重叠或重复".into());
+                }
+                used.push((start, end));
+                ranges.push((start, end));
+            }
+            ranges.sort_unstable();
+            if ranges.windows(2).any(|pair| pair[0].1 != pair[1].0) {
+                return Err(format!("{label} 所选扇区必须连续"));
+            }
+            Ok((ranges[0].0, ranges.last().unwrap().1))
+        };
 
     let managed_bootloader = p["build"]["bootloader"]["enabled"] == true;
     let layered = memory["placementMode"] == "layers";
@@ -492,7 +502,8 @@ pub fn flash(p: &Value) -> Result<Value, String> {
         (hw_start, max_end - hw_start, Some(layers))
     } else {
         let (fw_start, fw_end) = resolve_span(&memory["firmware"]["rv32"], minimum, "RV32 固件")?;
-        if !managed_bootloader && dep.boot == crate::deployment::BootMode::None && fw_start != base {
+        if !managed_bootloader && dep.boot == crate::deployment::BootMode::None && fw_start != base
+        {
             return Err("RV32 固件须从 s0 起连续分配至少 16 KiB".into());
         }
         (fw_start, fw_end - fw_start, None)
@@ -542,9 +553,8 @@ pub fn flash(p: &Value) -> Result<Value, String> {
         out["layers"] = layers;
     }
     if let Some((start, end)) = loader {
-        out["preserved"] = json!([{"name":"external Bootloader","address":start,"maxBytes":end-start}]);
+        out["preserved"] =
+            json!([{"name":"external Bootloader","address":start,"maxBytes":end-start}]);
     }
     Ok(out)
 }
-
-

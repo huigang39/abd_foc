@@ -7,10 +7,12 @@ fn validate_platforms(params: &Value) -> Result<Value, String> {
     };
     for doc in params["platforms"].as_array().ok_or("缺少平台定义")? {
         let platform: platforms::Platform = serde_json::from_value(doc["after"].clone())
-            .map_err(|e| format!("平台描述无效，{e}"))?;
+            .map_err(|e| format!("平台描述无效, {e}"))?;
         platform.validate()?;
         if let Some(id) = doc["before"].as_str() {
-            if id != platform.id { return Err("不能更改现有平台的标识".into()); }
+            if id != platform.id {
+                return Err("不能更改现有平台的标识".into());
+            }
             registry.platforms.retain(|p| p.id != id);
         } else if platform.backend != platforms::Backend::Generic {
             return Err("新增平台应使用现有 generic 构建接口".into());
@@ -44,7 +46,7 @@ fn handle_request(
             Ok(Value::Null)
         }
         "project.state" => Ok(state.build_project_state()),
-        "extensions.validatePlatforms" => validate_platforms(params),
+        "extensions.validate_platforms" => validate_platforms(params),
         "components.install" => state.updates.install_batch(params).map(|results| {
             state.library_check.clear();
             let count = results.iter().filter(|r| r["ok"] == true).count();
@@ -60,13 +62,19 @@ fn handle_request(
                 Some("components.switch") => "switch_component",
                 _ => "import_component",
             };
-            state.apply_mutation(&json!({"op":op,"path":params["path"],"component":params["component"],
-                                         "versionId":params["versionId"]}))
+            state.apply_mutation(
+                &json!({"op":op,"path":params["path"],"component":params["component"],
+                                         "versionId":params["versionId"]}),
+            )
         }
         "project.mutate" => state.apply_mutation(params),
         "project.open" => match params["path"].as_str() {
             Some(p) => state
-                .load_project_inner(Path::new(p), params["syncProfiles"] != false, params["allowMissingSdk"] != true)
+                .load_project_inner(
+                    Path::new(p),
+                    params["syncProfiles"] != false,
+                    params["allowMissingSdk"] != true,
+                )
                 .map(|()| state.build_project_state()),
             None => Err("缺少文件路径参数".into()),
         },
@@ -101,7 +109,7 @@ fn handle_request(
         "test.contracts" => {
             crate::commands::contracts::export_contracts(&state.root, Some(&state.configuration))
         }
-        _ => Err(format!("不支持的服务方法：{method}")),
+        _ => Err(format!("不支持的服务方法: {method}")),
     };
 
     match result {

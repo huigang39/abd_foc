@@ -8,7 +8,8 @@ pub(super) fn render_device_table(
     source: &str,
 ) -> AnyElement {
     let offline = source == "offline";
-    let can_store = source == "firmware";
+    let is_coe = source == "coe";
+    let can_store = matches!(source, "firmware" | "coe");
     let fast = ctx.link_fast;
     let enabled = computed(move || {
         let state = fast.get();
@@ -31,19 +32,23 @@ pub(super) fn render_device_table(
         .to_owned();
     let search_ph = block["searchPlaceholder"]
         .as_str()
-        .unwrap_or("搜索参数 / 索引…")
+        .unwrap_or("搜索参数 / 索引...")
         .to_owned();
     let c = ctx.clone();
     let entries = computed(move || {
         with_tracked_data(&c, false, false, |dc| {
             let mut rows = dc.rows(&entries_path).to_vec();
-            let workbench = c.workbench.get();
-            order_entries(&mut rows, &dc.code["sdoPreview"], &workbench, &workspace);
-            rows.retain(|entry| visible_sdo_entry(entry, offline));
-            if !rows.is_empty() {
-                layout_entries(&mut rows, &workbench, &workspace, dc.code, |when| {
-                    dc.eval_when(when)
-                });
+            if is_coe {
+                rows.retain(|entry| visible_sdo_entry(entry, offline));
+            } else {
+                let workbench = c.workbench.get();
+                order_entries(&mut rows, &dc.code["sdoPreview"], &workbench, &workspace);
+                rows.retain(|entry| visible_sdo_entry(entry, offline));
+                if !rows.is_empty() {
+                    layout_entries(&mut rows, &workbench, &workspace, dc.code, |when| {
+                        dc.eval_when(when)
+                    });
+                }
             }
             Rc::new(rows)
         })
@@ -148,21 +153,7 @@ pub(super) fn render_device_table(
     let cr = ctx.clone();
     let cs = ctx.clone();
     let ct = ctx.clone();
-    let header = view()
-        .flex()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .justify_between()
-        .w_full()
-        .min_h(px(40.))
-        .px_3p5()
-        .py_1()
-        .gap_2()
-        .flex_shrink_0()
-        .bg(pal::card_bg())
-        .border_b_1()
-        .border_color(pal::BORDER)
+    let header = page_header_bar()
         .child(
             view()
                 .flex()
@@ -180,23 +171,12 @@ pub(super) fn render_device_table(
                             .find(|e| module(e).1 == name)
                             .map(|e| module(e).2.to_owned())
                             .unwrap_or_else(|| "sdo".into());
-                        view()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .child(icon_svg(&icon, 15.).text_color(pal::TEXT_PRIMARY))
-                            .child(
-                                text(if name == "全部" {
-                                    "全部参数".into()
-                                } else {
-                                    name
-                                })
-                                .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(pal::TEXT_PRIMARY),
-                            )
-                            .into_element()
+                        let label = if name == "全部" {
+                            "全部参数".into()
+                        } else {
+                            name
+                        };
+                        page_header_title(&icon, label)
                     }))
                 })
                 .child(search),
@@ -336,6 +316,138 @@ fn selected_page(entries: Entries, group: Signal<String>) -> Memo<String> {
 enum Display {
     Device { offline: bool, enabled: Memo<bool> },
     Backup { calibration: Option<&'static str> },
+    Snapshot,
+}
+
+pub fn render_sdo_snapshot_table(
+    ctx: &StudioCtx,
+    entries: Memo<Rc<Vec<Value>>>,
+    group: Signal<String>,
+    query: Signal<String>,
+    header_extra: Option<AnyElement>,
+) -> AnyElement {
+    let layer = signal("全部".to_owned());
+    let compact = signal(false);
+    let active = selected_page(entries, group);
+    let search_width = signal(180_f32);
+    let search = view()
+        .flex_1()
+        .min_w(px(140.))
+        .h(px(30.))
+        .on_layout(
+            move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
+                let w = b.size.width.0.floor().max(1.);
+                if (w - search_width.get_untracked()).abs() >= 2. {
+                    search_width.set(w);
+                }
+            },
+        )
+        .child(dynamic(move || {
+            command_search_box(
+                query,
+                "搜索参数名, 模块或索引...".to_owned(),
+                search_width.get(),
+                None,
+                None,
+                None,
+                move || {
+                    let arr = entries.get();
+                    let mut out = Vec::with_capacity(arr.len());
+                    for e in arr.iter() {
+                        let grp = module(e).1.to_owned();
+                        let id = e["id"].as_str().unwrap_or("").to_owned();
+                        let lbl = e["label"].as_str().unwrap_or(&id).to_owned();
+                        let sec = heading(e).to_owned();
+                        let idx_s = e["index"].as_str().unwrap_or("").to_owned();
+                        let val_s = e["value"].as_str().unwrap_or("").to_owned();
+                        let section_head = if sec.is_empty() || sec == grp {
+                            grp.clone()
+                        } else {
+                            format!("{grp} · {sec}")
+                        };
+                        out.push(CommandSearchEntry {
+                            id: format!("{grp}||{lbl}"),
+                            label: lbl,
+                            group: section_head,
+                            icon: Some("sdo"),
+                            hint: idx_s.clone(),
+                            keywords: vec![id, grp, sec, idx_s, val_s],
+                            disabled: false,
+                            checked: false,
+                        });
+                    }
+                    out
+                },
+                move |picked| {
+                    let mut parts = picked.splitn(2, "||");
+                    if let (Some(grp), Some(lbl)) = (parts.next(), parts.next()) {
+                        layer.set("全部".into());
+                        group.set(grp.to_owned());
+                        query.set(lbl.to_owned());
+                    }
+                },
+            )
+        }));
+
+    let mut header = page_header_bar().child(
+        view()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_3()
+            .flex_1()
+            .min_w(px(220.))
+            .child(dynamic(move || {
+                let name = active.get();
+                let icon = entries
+                    .get()
+                    .iter()
+                    .find(|e| module(e).1 == name)
+                    .map(|e| module(e).2.to_owned())
+                    .unwrap_or_else(|| "sdo".into());
+                let label = if name == "全部" {
+                    "全部参数".into()
+                } else {
+                    name
+                };
+                page_header_title(&icon, label)
+            }))
+            .child(search),
+    );
+    if let Some(extra) = header_extra {
+        header = header.child(extra);
+    }
+
+    let c = ctx.clone();
+    view()
+        .flex()
+        .flex_col()
+        .size_full()
+        .min_w(px(0.))
+        .min_h(px(0.))
+        .bg(pal::app_bg())
+        .on_layout(
+            move |bounds: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
+                let narrow = bounds.size.width.0 < 980.;
+                if narrow != compact.get_untracked() {
+                    compact.set(narrow);
+                }
+            },
+        )
+        .child(header)
+        .child(dynamic(move || {
+            grouped_body(
+                &c,
+                entries,
+                active,
+                group,
+                layer,
+                query,
+                compact.get(),
+                Display::Snapshot,
+            )
+        }))
+        .into_element()
 }
 
 fn grouped_body(
@@ -349,15 +461,17 @@ fn grouped_body(
     display: Display,
 ) -> AnyElement {
     let offline = matches!(display, Display::Device { offline: true, .. });
-    let stored = matches!(display, Display::Backup { .. });
+    let is_backup = matches!(display, Display::Backup { .. });
+    let stored = matches!(display, Display::Backup { .. } | Display::Snapshot);
     let calibration = match display {
         Display::Backup { calibration } => calibration,
-        Display::Device { .. } => None,
+        Display::Device { .. } | Display::Snapshot => None,
     };
     let nav = computed(move || match display {
         Display::Backup { .. } => backup::backup_navigation(&entries.get(), calibration.is_some()),
-        Display::Device { .. } => navigation(&entries.get()),
+        Display::Device { .. } | Display::Snapshot => navigation(&entries.get()),
     });
+    let c_sw = ctx.clone();
     let c_nav = ctx.clone();
     let c_tbl = ctx.clone();
     view()
@@ -369,7 +483,14 @@ fn grouped_body(
         .overflow_hidden()
         .child(
             view()
-                .w(px(if compact && !stored { 144. } else { 188. }))
+                .w(move || {
+                    let w = c_sw.responsive().sidebar_width;
+                    px(if compact && !is_backup {
+                        (w * 0.72).clamp(160.0, 210.0).round()
+                    } else {
+                        w
+                    })
+                })
                 .h_full()
                 .flex_shrink_0()
                 .border_r_1()
@@ -378,7 +499,7 @@ fn grouped_body(
                     settings_navigation(
                         &c_nav,
                         "",
-                        if stored { "backup" } else { "sdo" },
+                        if is_backup { "backup" } else { "sdo" },
                         &nav.get(),
                         active,
                         move |page| {
@@ -401,7 +522,7 @@ fn grouped_body(
                     let q = query.get().trim().to_ascii_lowercase();
                     let motor_enabled = match display {
                         Display::Device { enabled, .. } => enabled.get(),
-                        Display::Backup { .. } => false,
+                        Display::Backup { .. } | Display::Snapshot => false,
                     };
                     let mut buckets: Vec<(&str, &str, Vec<&Value>)> = Vec::new();
                     if calibration.is_some() && q.is_empty() {
@@ -429,10 +550,14 @@ fn grouped_body(
                         if !stored && rows.is_empty() && offline {
                             return view().size_full().into_element();
                         }
-                        let msg = if stored {
+                        let msg = if is_backup {
                             "无匹配记录"
                         } else if rows.is_empty() {
-                            "无可调参数"
+                            if matches!(display, Display::Snapshot) {
+                                "暂无参数快照"
+                            } else {
+                                "无可调参数"
+                            }
                         } else {
                             "无匹配参数"
                         };
@@ -450,9 +575,9 @@ fn grouped_body(
                         .flex()
                         .flex_col()
                         .w_full()
-                        .max_w(px(1080.))
-                        .gap_3p5()
-                        .p(px(if compact { 8. } else { 16. }));
+                        .max_w(px(1680.))
+                        .gap_2p5()
+                        .p(px(if compact { 8. } else { 10. }));
                     let use_toc = !compact && buckets.len() > 1;
                     for (idx, (_, title, items)) in buckets.into_iter().enumerate() {
                         provide_context(toc.for_block(idx as u32));
@@ -469,18 +594,25 @@ fn grouped_body(
                                     .into_element()
                             });
                         let header_right = source.or_else(|| {
-                            (!stored).then(|| {
-                                items.iter().find_map(|entry| {
-                                    let block = entry.get("projectBlock")?;
-                                    (block["kind"] == "data_table")
-                                        .then(|| block["detailCardsPath"].as_str())
-                                        .flatten()
-                                        .map(|path| render_table_details_toggle(&c_tbl, path))
+                            (!stored)
+                                .then(|| {
+                                    items.iter().find_map(|entry| {
+                                        let block = entry.get("projectBlock")?;
+                                        (block["kind"] == "data_table")
+                                            .then(|| block["detailCardsPath"].as_str())
+                                            .flatten()
+                                            .map(|path| render_table_details_toggle(&c_tbl, path))
+                                    })
                                 })
-                            }).flatten()
+                                .flatten()
                         });
                         if calibration.is_some() && title == backup::SUMMARY {
-                            col = col.child(section_card(title.to_owned(), "", None, backup::summary(&items)));
+                            col = col.child(section_card(
+                                title.to_owned(),
+                                "",
+                                None,
+                                backup::summary(&items),
+                            ));
                             continue;
                         }
                         if items.is_empty() {
@@ -552,7 +684,21 @@ fn grouped_body(
                                     row.name = short.to_owned();
                                 }
                             }
+                            if !stored {
+                                table.sort_by_key(|row| {
+                                    matches!(
+                                        row.name.as_str(),
+                                        "限幅" | "力矩限幅" | "电流限幅" | "输出限幅"
+                                    )
+                                });
+                            }
                             reference_only &= table.iter().all(|r| r.index.is_some());
+                            let value_heading = match display {
+                                Display::Backup { .. } => "保存值",
+                                Display::Snapshot => "数值",
+                                Display::Device { .. } if reference_only => "参考值",
+                                Display::Device { .. } => "数值",
+                            };
                             body = body.child(parameter_table(
                                 table,
                                 if stored {
@@ -560,13 +706,7 @@ fn grouped_body(
                                 } else {
                                     ParameterColumns::Indexed { compact }
                                 },
-                                if stored {
-                                    "保存值"
-                                } else if reference_only {
-                                    "参考值"
-                                } else {
-                                    "数值"
-                                },
+                                value_heading,
                             ));
                         }
                         col = col.child(section_card(
@@ -589,11 +729,48 @@ fn grouped_body(
                                 .h_full()
                                 .child(view().flex().flex_col().items_center().w_full().child(col)),
                         )
-                        .when(use_toc, |v| v.child(render_page_toc_rail(toc)))
+                        .when(use_toc, |v| {
+                            v.child(render_page_toc_rail_responsive(
+                                toc,
+                                Some(c_tbl.viewport_width),
+                                None,
+                            ))
+                        })
                         .into_element()
                 })),
         )
         .into_element()
+}
+
+fn sdo_enum_options(
+    map: &serde_json::Map<String, Value>,
+    min: Option<f64>,
+    max: Option<f64>,
+) -> Vec<Value> {
+    let mut entries: Vec<(&String, &Value)> = map.iter().collect();
+    entries.sort_by(
+        |(ka, _), (kb, _)| match (ka.parse::<i64>(), kb.parse::<i64>()) {
+            (Ok(a), Ok(b)) => a.cmp(&b),
+            _ => ka.cmp(kb),
+        },
+    );
+    entries
+        .into_iter()
+        .map(|(k, v)| {
+            let val_v = k
+                .parse::<i64>()
+                .map(|i| json!(i))
+                .unwrap_or_else(|_| json!(k));
+            let out_of_range = val_v
+                .as_f64()
+                .is_some_and(|n| min.is_some_and(|lo| n < lo) || max.is_some_and(|hi| n > hi));
+            json!({
+                "value": val_v,
+                "label": v.as_str().unwrap_or(k),
+                "disabled": out_of_range
+            })
+        })
+        .collect()
 }
 
 pub(in crate::renderer) fn parameter_row(
@@ -636,27 +813,10 @@ pub(in crate::renderer) fn parameter_row(
             .into_element()
     } else if editable {
         if let Some(map) = opts_obj.filter(|m| !m.is_empty()) {
-            let mut entries: Vec<(&String, &Value)> = map.iter().collect();
-            entries.sort_by(|(ka, _), (kb, _)| match (ka.parse::<i64>(), kb.parse::<i64>()) {
-                (Ok(a), Ok(b)) => a.cmp(&b),
-                _ => ka.cmp(kb),
-            });
-            let dd_opts: Vec<Value> = entries
-                .into_iter()
-                .map(|(k, v)| {
-                    let val_v = k
-                        .parse::<i64>()
-                        .map(|i| json!(i))
-                        .unwrap_or_else(|_| json!(k));
-                    json!({
-                        "value": val_v,
-                        "label": v.as_str().unwrap_or(k)
-                    })
-                })
-                .collect();
+            let dd_opts = sdo_enum_options(map, min, max);
             let c_wr = c_tbl.clone();
             let k_wr = key.clone();
-            dropdown_select(cur_val, &dd_opts, "-", 360.0, move |v| {
+            choice_or_dropdown_select(cur_val, &dd_opts, "-", 360.0, false, move |v| {
                 SdoAction::Stage.send(&c_wr, json!({"key": k_wr, "value": v}));
             })
         } else {
@@ -701,9 +861,41 @@ pub(in crate::renderer) fn parameter_row(
         field: val_cell,
         range: range_txt,
         disabled: locked,
+        span_range: false,
     }
 }
 
 mod backup;
 use backup::backup_row;
 pub use backup::render_backup_table;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn observer_sdo_enum_options_keep_binary_options_and_disable_out_of_range() {
+        let map = json!({"1": "磁链", "2": "滑模"})
+            .as_object()
+            .unwrap()
+            .clone();
+
+        let both = sdo_enum_options(&map, Some(1.0), Some(2.0));
+        assert_eq!(
+            both,
+            vec![
+                json!({"value": 1, "label": "磁链", "disabled": false}),
+                json!({"value": 2, "label": "滑模", "disabled": false}),
+            ]
+        );
+
+        let flux_only = sdo_enum_options(&map, Some(1.0), Some(1.0));
+        assert_eq!(
+            flux_only,
+            vec![
+                json!({"value": 1, "label": "磁链", "disabled": false}),
+                json!({"value": 2, "label": "滑模", "disabled": true}),
+            ]
+        );
+    }
+}

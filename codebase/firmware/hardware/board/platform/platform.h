@@ -12,6 +12,9 @@
 #endif
 
 #include "platform_port.h"
+#ifndef PLATFORM_RAMFUNC
+#define PLATFORM_RAMFUNC
+#endif
 uint32_t platform_entry(void);
 uint32_t platform_clock_hz(void);
 bool platform_watchdog_start(void);

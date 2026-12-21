@@ -37,7 +37,10 @@ impl ObjectIo {
         {
             Some(symbols::load(path)?.variables)
         } else if need_symbols {
-            return Err("解析符号对象需要通过 --elf <fw.elf> 或 profile.connection.elf 提供 ELF 文件".into());
+            return Err(
+                "解析符号对象需要通过 --elf <fw.elf> 或 profile.connection.elf 提供 ELF 文件"
+                    .into(),
+            );
         } else {
             None
         };
@@ -88,9 +91,13 @@ impl ObjectIo {
                             }
                             _ => {
                                 return Err(if crate::is_zh() {
-                                    format!("检测到多个 J-Link ({probes:?}), 请通过 --probe <S/N> 指定")
+                                    format!(
+                                        "检测到多个 J-Link ({probes:?}), 请通过 --probe <S/N> 指定"
+                                    )
                                 } else {
-                                    format!("Multiple J-Link probes detected ({probes:?}); pass --probe <S/N>")
+                                    format!(
+                                        "Multiple J-Link probes detected ({probes:?}); pass --probe <S/N>"
+                                    )
                                 });
                             }
                         }
@@ -204,9 +211,9 @@ impl ObjectIo {
                 } else {
                     return Err("J-Link 会话未打开".into());
                 };
-                scalar
-                    .decode(&bytes, little_endian)
-                    .ok_or_else(|| format!("对象\"{}\"读取到的原始数值无效 (NaN/Inf)", entry.key()))?
+                scalar.decode(&bytes, little_endian).ok_or_else(|| {
+                    format!("对象\"{}\"读取到的原始数值无效 (NaN/Inf)", entry.key())
+                })?
             }
             ResolvedBinding::BusObject {
                 index,

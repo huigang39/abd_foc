@@ -23,7 +23,7 @@ fn timing_spans(divider: u32) -> (f64, f64, f64) {
 }
 
 pub(super) fn render(ctx: &StudioCtx, block: &Value) -> AnyElement {
-    let h_px = block["height"].as_f64().unwrap_or(392.0) as f32;
+    let h_px = block["height"].as_f64().unwrap_or(480.0) as f32;
     let labels = Rc::new(PwmTimingLabels::from_block(block));
 
     let paths = TimingPaths::new(block);

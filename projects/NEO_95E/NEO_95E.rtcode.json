@@ -701,7 +701,7 @@
     "faultRules": [
       {
         "id": "fault-overcurrent",
-        "code": 4097,
+        "code": 8976,
         "name": "过流",
         "source": "app-fault",
         "severity": "critical",
@@ -715,7 +715,7 @@
       },
       {
         "id": "fault-overvoltage-bus_undervoltage",
-        "code": 16392,
+        "code": 12832,
         "name": "母线欠压",
         "source": "app-fault",
         "severity": "critical",
@@ -730,7 +730,7 @@
       },
       {
         "id": "fault-overvoltage-bus_overvoltage",
-        "code": 16393,
+        "code": 12816,
         "name": "母线过压",
         "source": "app-fault",
         "severity": "critical",
@@ -745,7 +745,7 @@
       },
       {
         "id": "fault-electrical-offset",
-        "code": 12289,
+        "code": 28962,
         "name": "电角度偏置",
         "source": "app-fault",
         "severity": "error",
@@ -759,7 +759,7 @@
       },
       {
         "id": "fault-current-offset",
-        "code": 16385,
+        "code": 8720,
         "name": "相电流偏置错误",
         "source": "app-fault",
         "severity": "error",
@@ -773,7 +773,7 @@
       },
       {
         "id": "motor_overtemperature-1",
-        "code": 16386,
+        "code": 17168,
         "name": "MOTOR_OVERTEMPERATURE",
         "source": "hw-peripherals",
         "severity": "error",
@@ -790,7 +790,7 @@
       },
       {
         "id": "fault-inverter_overtemperature",
-        "code": 16387,
+        "code": 16912,
         "name": "INVERTER_OVERTEMPERATURE",
         "source": "hw-peripherals",
         "severity": "error",
@@ -807,7 +807,7 @@
       },
       {
         "id": "fault-foc-interrupt-timeout",
-        "code": 16388,
+        "code": 24835,
         "name": "FOC_INTERRUPT_TIMEOUT",
         "source": "app-scheduler",
         "severity": "error",
@@ -822,7 +822,7 @@
       },
       {
         "id": "fault-encoder_timeout",
-        "code": 25004,
+        "code": 29441,
         "name": "ENCODER_TIMEOUT",
         "source": "hw-drivers",
         "severity": "error",
@@ -838,7 +838,7 @@
       },
       {
         "id": "fault-encoder_checksum",
-        "code": 25005,
+        "code": 29442,
         "name": "ENCODER_CHECKSUM",
         "source": "hw-drivers",
         "severity": "error",
@@ -853,7 +853,7 @@
       },
       {
         "id": "fault-overspeed",
-        "code": 16390,
+        "code": 33793,
         "name": "超速保护",
         "source": "app-fault",
         "severity": "critical",
@@ -869,7 +869,7 @@
       },
       {
         "id": "fault-control-oscillation",
-        "code": 16391,
+        "code": 34321,
         "name": "振荡保护",
         "source": "app-fault",
         "severity": "critical",
@@ -885,9 +885,9 @@
         }
       },
       {
-        "id": "fault-calibration_c0f5",
+        "id": "fault-calibration_6201",
         "name": "无感控制锁定超时",
-        "code": 49397,
+        "code": 25089,
         "source": "app-fault",
         "severity": "error",
         "action": "stop",
@@ -895,13 +895,13 @@
         "recovery": "command",
         "description": "无感控制锁定超时，未能在规定时间内稳定锁定",
         "detection": {
-          "kind": "calibration_c0f5"
+          "kind": "calibration_6201"
         }
       },
       {
-        "id": "fault-calibration_c0f6",
+        "id": "fault-calibration_6202",
         "name": "无感控制失锁或转速超差",
-        "code": 49398,
+        "code": 25090,
         "source": "app-fault",
         "severity": "error",
         "action": "stop",
@@ -909,13 +909,13 @@
         "recovery": "command",
         "description": "无感控制失锁或转速超差",
         "detection": {
-          "kind": "calibration_c0f6"
+          "kind": "calibration_6202"
         }
       },
       {
-        "id": "fault-calibration_c0f8",
+        "id": "fault-calibration_6203",
         "name": "无感控制配置无效",
-        "code": 49400,
+        "code": 25091,
         "source": "app-fault",
         "severity": "error",
         "action": "stop",
@@ -923,13 +923,13 @@
         "recovery": "command",
         "description": "无感控制配置无效，启动参数或高频注入参数未通过检查",
         "detection": {
-          "kind": "calibration_c0f8"
+          "kind": "calibration_6203"
         }
       },
       {
-        "id": "fault-calibration_c0f9",
+        "id": "fault-calibration_6204",
         "name": "无感控制输入无效",
-        "code": 49401,
+        "code": 25092,
         "source": "app-fault",
         "severity": "error",
         "action": "stop",
@@ -937,13 +937,13 @@
         "recovery": "command",
         "description": "无感控制输入无效，控制周期、目标转速、电流指令或高频注入电流采样无效",
         "detection": {
-          "kind": "calibration_c0f9"
+          "kind": "calibration_6204"
         }
       },
       {
-        "id": "fault-calibration_c0fa",
+        "id": "fault-calibration_6205",
         "name": "高频注入极性辨识失败",
-        "code": 49402,
+        "code": 25093,
         "source": "app-fault",
         "severity": "error",
         "action": "stop",
@@ -951,7 +951,7 @@
         "recovery": "command",
         "description": "无感控制高频注入极性辨识失败，正反向有效样本不足或电流响应对比度过低",
         "detection": {
-          "kind": "calibration_c0fa"
+          "kind": "calibration_6205"
         }
       }
     ],
@@ -991,11 +991,11 @@
       "encoder_checksum",
       "overspeed",
       "control_oscillation",
-      "calibration_c0f5",
-      "calibration_c0f6",
-      "calibration_c0f8",
-      "calibration_c0f9",
-      "calibration_c0fa"
+      "calibration_6201",
+      "calibration_6202",
+      "calibration_6203",
+      "calibration_6204",
+      "calibration_6205"
     ],
     "protocol": {
       "transport": "shared_memory",

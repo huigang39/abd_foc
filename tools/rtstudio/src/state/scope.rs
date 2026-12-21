@@ -4,7 +4,9 @@ pub(crate) type ScopeGroupMap = BTreeMap<String, (Vec<u32>, bool)>;
 pub(crate) type ScopeSelectionMap = BTreeMap<String, ScopeSelection>;
 
 fn is_persisted_scope_id(panel_id: &str) -> bool {
-    let base = panel_id.split_once("::sub").map_or(panel_id, |(root, _)| root);
+    let base = panel_id
+        .split_once("::sub")
+        .map_or(panel_id, |(root, _)| root);
     let tail = base.rsplit_once("::").map_or(base, |(_, after)| after);
     match tail.split_once(':') {
         Some((_, suffix)) => !suffix.is_empty() && suffix.chars().all(|c| c.is_ascii_digit()),
@@ -129,8 +131,7 @@ fn serialize_scope_settings(
 }
 
 impl StudioCtx {
-    pub(crate) fn load_scope_settings(
-    ) -> (bool, PositionView, ScopeSelectionMap, ScopeGroupMap) {
+    pub(crate) fn load_scope_settings() -> (bool, PositionView, ScopeSelectionMap, ScopeGroupMap) {
         let doc = std::fs::read(ToolPathsConfig::config_dir().join("scope.json"))
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
@@ -247,9 +248,9 @@ impl StudioCtx {
 
 mod presets;
 mod spectrum;
-pub(crate) use spectrum::{Band, SpectrumView, SpectrumViews};
 pub(crate) use presets::{ScopeSelection, ScopeTimeView, ScopeViewMode};
 use presets::{WorkflowScope, active_workflow_scope};
+pub(crate) use spectrum::{Band, SpectrumView, SpectrumViews};
 
 fn next_scope_id(
     layout: Option<&DockAreaLayout>,
@@ -278,13 +279,10 @@ impl StudioCtx {
     pub fn spawn_new_scope_panel(&self) -> Result<String, String> {
         let (workspace, base) = self.scope_target().ok_or("工作台未配置示波器")?;
         let layouts = self.dock_layouts.get_untracked();
-        let floating: std::collections::BTreeSet<String> = self
-            .floating_panels
-            .get_untracked()
-            .into_keys()
-            .collect();
-        let panel = next_scope_id(layouts.get(&workspace), &floating, &base)
-            .ok_or("示波器面板已达上限")?;
+        let floating: std::collections::BTreeSet<String> =
+            self.floating_panels.get_untracked().into_keys().collect();
+        let panel =
+            next_scope_id(layouts.get(&workspace), &floating, &base).ok_or("示波器面板已达上限")?;
         self.scope_spectra.borrow_mut().remove(&panel);
         if let Some((children, _)) = self.scope_groups.borrow_mut().remove(&panel) {
             for child in children {
@@ -435,8 +433,14 @@ mod tests {
         );
         assert!(restored_sel["op::scope"].hidden.contains("iq_a"));
         assert_eq!(restored_sel["op::scope"].window, Some(5.0));
-        assert_eq!(restored_sel["op::scope"].scale_mode.as_deref(), Some("single"));
-        assert_eq!(restored_sel["op::scope::sub1"].channels, vec!["load_torque_nm"]);
+        assert_eq!(
+            restored_sel["op::scope"].scale_mode.as_deref(),
+            Some("single")
+        );
+        assert_eq!(
+            restored_sel["op::scope::sub1"].channels,
+            vec!["load_torque_nm"]
+        );
         assert!(!restored_sel.contains_key("op::scope:electrical_zero"));
         assert_eq!(restored_grp.get("op::scope"), Some(&(vec![1], false)));
         assert!(!restored_grp.contains_key("op::scope:electrical_zero"));

@@ -20,44 +20,85 @@ EXE_SUFFIX = ".exe" if os.name == "nt" else ""
 CORE_BINS = ("rtstudio", "rtcode", "rtlink", "rtscope")
 DEFAULT_SDO_PROJECT = ROOT / "projects" / "NEO_75H_LD" / "NEO_75H_LD.rtcode.json"
 
-QUICK_STEPS = ("architecture", "firmware", "rust")
-LEVEL_STEPS = {
-    "l1": ("architecture", "firmware", "rust", "build-bins", "sdo-integration", "cli-smoke"),
-    "l2": ("build-bins", "project-matrix", "contracts"),
-    "l3": ("build-bins", "sil-e2e", "rtstudio-gui"),
-    "l4-dryrun": ("build-bins", "hil-dryrun"),
+QUICK_STEPS = ("architecture", "code-style", "firmware-unit", "rust")
+GUI_STEPS = ("host-ui", "sim-gui")
+
+LAYER_STEPS = {
+    "sil": (
+        "architecture",
+        "code-style",
+        "rust",
+        "build-bins",
+        "cli-smoke",
+        "host-ui",
+        "firmware-unit",
+        "firmware-sdo",
+        "firmware-contracts",
+        "firmware-matrix",
+        "sim-headless",
+        "sim-gui",
+    ),
+    "host": ("architecture", "code-style", "rust", "build-bins", "cli-smoke", "host-ui"),
+    "firmware": ("firmware-unit", "build-bins", "firmware-sdo", "firmware-contracts", "firmware-matrix"),
+    "sim": ("build-bins", "sim-headless", "sim-gui"),
+    "hil-dryrun": ("build-bins", "hil-dryrun"),
+    "hardware-dryrun": ("build-bins", "hil-dryrun"),
 }
+
 ALL_STEPS = (
     "architecture",
-    "firmware",
+    "code-style",
     "rust",
     "build-bins",
-    "project-matrix",
-    "contracts",
-    "sdo-integration",
     "cli-smoke",
-    "sil-e2e",
-    "hil-dryrun",
-    "rtstudio-gui",
+    "host-ui",
+    "firmware-unit",
+    "firmware-sdo",
+    "firmware-contracts",
+    "firmware-matrix",
+    "sim-headless",
+    "sim-gui",
 )
+
+ALL_KNOWN_STEPS = (*ALL_STEPS, "hil-dryrun")
+
+STEP_LAYERS = {
+    "architecture": "SIL / host",
+    "code-style": "SIL / host",
+    "rust": "SIL / host",
+    "build-bins": "SIL / build",
+    "cli-smoke": "SIL / host",
+    "host-ui": "SIL / host",
+    "firmware-unit": "SIL / firmware",
+    "firmware-sdo": "SIL / firmware",
+    "firmware-contracts": "SIL / firmware",
+    "firmware-matrix": "SIL / firmware",
+    "sim-headless": "SIL / sim",
+    "sim-gui": "SIL / sim",
+    "hil-dryrun": "HIL / dryrun",
+}
+
 STEP_DESCRIPTIONS = {
-    "architecture": "[L1] 依赖边界与 codebase/library.json 清单检查",
-    "firmware": "[L1] 主机侧 C 固件单元测试与源码测试探针自检",
-    "rust": "[L1] Rust 工作区全部单元测试",
-    "build-bins": "[L1] 构建或校验 rtstudio/rtcode/rtlink/rtscope 二进制",
-    "project-matrix": "[L2] 17 个执行器工程配置校验 + 描述包 + 代码生成 (+ 可选交叉编译)",
-    "contracts": "[L2] SDO 字典 / PDO 映射 / Flash 布局 Golden Snapshot 契约比对",
-    "sdo-integration": "[L1] 固件代码生成 + SDO/Flash 集成回归",
-    "cli-smoke": "[L1] rtcode CLI/JSON-RPC 与 rtscope 10 万点波形分析回归",
-    "sil-e2e": "[L3] 无头虚拟执行器全链路 SIL E2E (连接/SDO/标定/故障/示波器联动)",
-    "hil-dryrun": "[L4] 实板台架冒烟脚本虚拟执行器自检 (NEO + YITA)",
-    "rtstudio-gui": "[L3] RTStudio 隔离桌面回归 (示波器/热重载/虚拟执行器全流程 E2E)",
+    "architecture": "[SIL/host] 模块依赖边界与 codebase/library.json 清单检查",
+    "code-style": "[SIL/host] 命名约定, Serde 契约, 零注释与 rustfmt/clang-format 格式门禁",
+    "rust": "[SIL/host] Rust 工作区全部单元测试 (rtstudio / rtcode / rtlink / rtscope)",
+    "build-bins": "[SIL/build] 构建或校验 rtstudio / rtcode / rtlink / rtscope 二进制",
+    "cli-smoke": "[SIL/host] rtcode CLI/JSON-RPC 与 rtscope 波形分析回归",
+    "host-ui": "[SIL/host] RTStudio 桌面 UI 回归 (示波器/布局热重载/浮窗/测试工作区)",
+    "firmware-unit": "[SIL/firmware] 主机侧 C 固件全部单元测试与源码测试探针自检",
+    "firmware-sdo": "[SIL/firmware] 固件代码生成 + SDO/Flash 集成回归",
+    "firmware-contracts": "[SIL/firmware] SDO 字典 / PDO 映射 / Flash ABI Golden Snapshot 契约比对",
+    "firmware-matrix": "[SIL/firmware] 17 个执行器工程配置校验 + 描述包 + 代码生成 (+ 可选交叉编译)",
+    "sim-headless": "[SIL/sim] 无头虚拟执行器全清单仿真 (对齐 catalog/hardware_tests.json 全量用例)",
+    "sim-gui": "[SIL/sim] RTStudio 桌面工作台 + 虚拟执行器全链路端到端仿真",
+    "hil-dryrun": "[HIL/dryrun] 实机台架冒烟脚本虚拟干跑自检 (NEO + YITA)",
 }
 
 
 @dataclass
 class StepResult:
     name: str
+    layer: str
     status: str
     seconds: float
     detail: str = ""
@@ -112,13 +153,13 @@ def resolve_cc(explicit: Optional[str]) -> str:
         ):
             if win_path.is_file():
                 return str(win_path)
-    raise StepFailure("未找到可用的主机 C 编译器（gcc/clang），可通过 --cc 指定路径")
+    raise StepFailure("未找到可用的主机 C 编译器 (gcc/clang), 可通过 --cc 指定路径")
 
 
 def resolve_cargo(env: Dict[str, str]) -> str:
     found = shutil.which("cargo", path=env.get("PATH"))
     if not found:
-        raise StepFailure("未找到 cargo，请确认 Rust 工具链已加入 PATH")
+        raise StepFailure("未找到 cargo, 请确认 Rust 工具链已加入 PATH")
     return found
 
 
@@ -195,18 +236,15 @@ def last_line(proc: subprocess.CompletedProcess, fallback: str) -> str:
     return fallback
 
 
+
 def step_architecture(ctx: "RunContext") -> str:
-    run_cmd([sys.executable, ROOT / "tests" / "l1" / "architecture.py"], env=ctx.env, verbose=ctx.verbose)
-    return "4 项边界与清单检查通过"
+    run_cmd([sys.executable, ROOT / "tests" / "sil" / "host" / "architecture.py"], env=ctx.env, verbose=ctx.verbose)
+    return "4 项模块边界与源码清单检查通过"
 
 
-def step_firmware(ctx: "RunContext") -> str:
-    proc = run_cmd(
-        [sys.executable, ROOT / "tests" / "l1" / "firmware" / "run.py", "--cc", ctx.cc, "-j", str(ctx.jobs)],
-        env=ctx.env,
-        verbose=ctx.verbose,
-    )
-    return last_line(proc, "主机侧 C 固件测试通过")
+def step_code_style(ctx: "RunContext") -> str:
+    run_cmd([sys.executable, ROOT / "tests" / "sil" / "host" / "code_style.py"], env=ctx.env, verbose=ctx.verbose)
+    return "9 项命名, 标点, 零注释与代码格式门禁通过"
 
 
 def step_rust(ctx: "RunContext") -> str:
@@ -255,75 +293,12 @@ def step_build_bins(ctx: "RunContext") -> str:
     return verify_bin_dir(ctx.bin_dir, ctx.env, ctx.verbose)
 
 
-def step_project_matrix(ctx: "RunContext") -> str:
-    proc = run_cmd(
-        [
-            sys.executable,
-            ROOT / "tests" / "l2" / "matrix.py",
-            "--bin-dir",
-            ctx.bin_dir,
-            "--cross-build",
-            ctx.cross_build,
-            "-j",
-            str(ctx.jobs),
-        ],
-        env=ctx.env,
-        verbose=ctx.verbose,
-        timeout=900 if ctx.cross_build != "never" else 300,
-    )
-    return last_line(proc, "全工程矩阵校验通过")
-
-
-def step_contracts(ctx: "RunContext") -> str:
-    cmd: List[object] = [
-        sys.executable,
-        ROOT / "tests" / "l2" / "contracts.py",
-        "--bin-dir",
-        ctx.bin_dir,
-        "--cc",
-        ctx.cc,
-    ]
-    if ctx.update_snapshots:
-        cmd.append("--update")
-    proc = run_cmd(cmd, env=ctx.env, verbose=ctx.verbose, timeout=120)
-    return last_line(proc, "Golden Snapshot 契约校验通过")
-
-
-def step_sdo_integration(ctx: "RunContext") -> str:
-    rtcode = ctx.bin_dir / f"rtcode{EXE_SUFFIX}"
-    if not rtcode.is_file():
-        raise StepFailure(f"未找到 {rtcode}，请先运行 build-bins 或通过 --bin-dir 指定目录")
-    if not DEFAULT_SDO_PROJECT.is_file():
-        raise StepFailure(f"未找到 SDO 集成基准工程: {DEFAULT_SDO_PROJECT}")
-    with tempfile.TemporaryDirectory(prefix="abd-sdo-integration-") as tmp:
-        out_dir = Path(tmp)
-        run_cmd(
-            [rtcode, "generate", "--project", DEFAULT_SDO_PROJECT, "--output", out_dir, "--quiet"],
-            env=ctx.env,
-            verbose=ctx.verbose,
-            timeout=120,
-        )
-        proc = run_cmd(
-            [
-                sys.executable,
-                ROOT / "tests" / "l1" / "firmware" / "integration" / "actuator_sdo.py",
-                out_dir,
-                "--cc",
-                ctx.cc,
-            ],
-            env=ctx.env,
-            verbose=ctx.verbose,
-            timeout=120,
-        )
-    return last_line(proc, "NEO_75H_LD 代码生成与 SDO 集成测试通过")
-
-
 def step_cli_smoke(ctx: "RunContext") -> str:
     rtcode = ctx.bin_dir / f"rtcode{EXE_SUFFIX}"
     rtscope = ctx.bin_dir / f"rtscope{EXE_SUFFIX}"
     for binary in (rtcode, rtscope):
         if not binary.is_file():
-            raise StepFailure(f"未找到 {binary}，请先运行 build-bins 或通过 --bin-dir 指定目录")
+            raise StepFailure(f"未找到 {binary}, 请先运行 build-bins 或通过 --bin-dir 指定目录")
     with tempfile.TemporaryDirectory(prefix="abd-cli-smoke-") as tmp:
         work = Path(tmp)
         proc = run_cmd(
@@ -334,7 +309,12 @@ def step_cli_smoke(ctx: "RunContext") -> str:
         )
         json.loads(proc.stdout)
         reqs = [
-            {"jsonrpc": "2.0", "id": 1, "method": "project.open", "params": {"path": str(DEFAULT_SDO_PROJECT), "syncProfiles": False, "allowMissingSdk": True}},
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "project.open",
+                "params": {"path": str(DEFAULT_SDO_PROJECT), "syncProfiles": False, "allowMissingSdk": True},
+            },
             {"jsonrpc": "2.0", "id": 2, "method": "project.state", "params": {}},
             {"jsonrpc": "2.0", "id": 3, "method": "test.contracts", "params": {}},
         ]
@@ -390,14 +370,124 @@ def step_cli_smoke(ctx: "RunContext") -> str:
     return "rtcode CLI/RPC 与 rtscope 波形分析回归通过"
 
 
-def step_sil_e2e(ctx: "RunContext") -> str:
+def step_host_ui(ctx: "RunContext") -> str:
+    for name in CORE_BINS:
+        binary = ctx.bin_dir / f"{name}{EXE_SUFFIX}"
+        if not binary.is_file():
+            raise StepFailure(f"未找到 {binary}, 请先运行 build-bins 或通过 --bin-dir 指定目录")
+    (ROOT / "target").mkdir(exist_ok=True)
+    for script, timeout in (
+        ("scope_navigation.py", 120),
+        ("live_presentation.py", 180),
+        ("hardware_test_ui.py", 150),
+    ):
+        run_cmd(
+            [sys.executable, ROOT / "tests" / "sil" / "host" / script, "--bin-dir", ctx.bin_dir],
+            env=ctx.env,
+            verbose=ctx.verbose,
+            timeout=timeout,
+        )
+    return "scope_navigation + live_presentation + hardware_test_ui 通过"
+
+
+
+def step_firmware_unit(ctx: "RunContext") -> str:
     proc = run_cmd(
-        [sys.executable, ROOT / "tests" / "l3" / "virtual_e2e.py", "--bin-dir", ctx.bin_dir],
+        [sys.executable, ROOT / "tests" / "sil" / "firmware" / "run.py", "--cc", ctx.cc, "-j", str(ctx.jobs)],
         env=ctx.env,
         verbose=ctx.verbose,
-        timeout=120,
     )
-    return last_line(proc, "无头虚拟执行器全链路 SIL E2E 通过")
+    return last_line(proc, "主机侧 C 固件单元测试通过")
+
+
+def step_firmware_sdo(ctx: "RunContext") -> str:
+    rtcode = ctx.bin_dir / f"rtcode{EXE_SUFFIX}"
+    if not rtcode.is_file():
+        raise StepFailure(f"未找到 {rtcode}, 请先运行 build-bins 或通过 --bin-dir 指定目录")
+    if not DEFAULT_SDO_PROJECT.is_file():
+        raise StepFailure(f"未找到 SDO 集成基准工程: {DEFAULT_SDO_PROJECT}")
+    with tempfile.TemporaryDirectory(prefix="abd-sdo-integration-") as tmp:
+        out_dir = Path(tmp)
+        run_cmd(
+            [rtcode, "generate", "--project", DEFAULT_SDO_PROJECT, "--output", out_dir, "--quiet"],
+            env=ctx.env,
+            verbose=ctx.verbose,
+            timeout=120,
+        )
+        proc = run_cmd(
+            [
+                sys.executable,
+                ROOT / "tests" / "sil" / "firmware" / "integration" / "actuator_sdo.py",
+                out_dir,
+                "--cc",
+                ctx.cc,
+            ],
+            env=ctx.env,
+            verbose=ctx.verbose,
+            timeout=120,
+        )
+    return last_line(proc, "NEO_75H_LD 代码生成与 SDO 集成测试通过")
+
+
+def step_firmware_contracts(ctx: "RunContext") -> str:
+    cmd: List[object] = [
+        sys.executable,
+        ROOT / "tests" / "sil" / "firmware" / "contracts.py",
+        "--bin-dir",
+        ctx.bin_dir,
+        "--cc",
+        ctx.cc,
+    ]
+    if ctx.update_snapshots:
+        cmd.append("--update")
+    proc = run_cmd(cmd, env=ctx.env, verbose=ctx.verbose, timeout=120)
+    return last_line(proc, "Golden Snapshot 契约校验通过")
+
+
+def step_firmware_matrix(ctx: "RunContext") -> str:
+    proc = run_cmd(
+        [
+            sys.executable,
+            ROOT / "tests" / "sil" / "firmware" / "matrix.py",
+            "--bin-dir",
+            ctx.bin_dir,
+            "--cross-build",
+            ctx.cross_build,
+            "-j",
+            str(ctx.jobs),
+        ],
+        env=ctx.env,
+        verbose=ctx.verbose,
+        timeout=900 if ctx.cross_build != "never" else 300,
+    )
+    return last_line(proc, "全工程矩阵校验通过")
+
+
+
+def step_sim_headless(ctx: "RunContext") -> str:
+    proc = run_cmd(
+        [sys.executable, ROOT / "tests" / "sil" / "sim" / "virtual_e2e.py", "--bin-dir", ctx.bin_dir],
+        env=ctx.env,
+        verbose=ctx.verbose,
+        timeout=150,
+    )
+    return last_line(proc, "无头虚拟执行器全清单 SIL 仿真通过")
+
+
+def step_sim_gui(ctx: "RunContext") -> str:
+    for name in CORE_BINS:
+        binary = ctx.bin_dir / f"{name}{EXE_SUFFIX}"
+        if not binary.is_file():
+            raise StepFailure(f"未找到 {binary}, 请先运行 build-bins 或通过 --bin-dir 指定目录")
+    (ROOT / "target").mkdir(exist_ok=True)
+    proc = run_cmd(
+        [sys.executable, ROOT / "tests" / "sil" / "sim" / "virtual_actuator_e2e.py", "--bin-dir", ctx.bin_dir],
+        env=ctx.env,
+        verbose=ctx.verbose,
+        timeout=180,
+    )
+    return last_line(proc, "RTStudio GUI + 虚拟执行器全链路仿真通过")
+
 
 
 def step_hil_dryrun(ctx: "RunContext") -> str:
@@ -405,7 +495,7 @@ def step_hil_dryrun(ctx: "RunContext") -> str:
         run_cmd(
             [
                 sys.executable,
-                ROOT / "tests" / "l4" / "hil_smoke.py",
+                ROOT / "tests" / "hil" / "hil_smoke.py",
                 "--board",
                 board,
                 "--transport",
@@ -423,41 +513,23 @@ def step_hil_dryrun(ctx: "RunContext") -> str:
             verbose=ctx.verbose,
             timeout=90,
         )
-    return "NEO + YITA 台架冒烟套件虚拟干跑通过"
-
-
-def step_rtstudio_gui(ctx: "RunContext") -> str:
-    for name in CORE_BINS:
-        binary = ctx.bin_dir / f"{name}{EXE_SUFFIX}"
-        if not binary.is_file():
-            raise StepFailure(f"未找到 {binary}，请先运行 build-bins 或通过 --bin-dir 指定目录")
-    (ROOT / "target").mkdir(exist_ok=True)
-    for script, timeout in (
-        ("scope_navigation.py", 120),
-        ("live_presentation.py", 150),
-        ("virtual_actuator_e2e.py", 150),
-    ):
-        run_cmd(
-            [sys.executable, ROOT / "tests" / "l3" / script, "--bin-dir", ctx.bin_dir],
-            env=ctx.env,
-            verbose=ctx.verbose,
-            timeout=timeout,
-        )
-    return "scope_navigation + live_presentation + virtual_actuator_e2e 通过"
+    return "NEO + YITA 实机冒烟脚本虚拟干跑通过"
 
 
 STEP_HANDLERS: Dict[str, Callable[["RunContext"], str]] = {
     "architecture": step_architecture,
-    "firmware": step_firmware,
+    "code-style": step_code_style,
     "rust": step_rust,
     "build-bins": step_build_bins,
-    "project-matrix": step_project_matrix,
-    "contracts": step_contracts,
-    "sdo-integration": step_sdo_integration,
     "cli-smoke": step_cli_smoke,
-    "sil-e2e": step_sil_e2e,
+    "host-ui": step_host_ui,
+    "firmware-unit": step_firmware_unit,
+    "firmware-sdo": step_firmware_sdo,
+    "firmware-contracts": step_firmware_contracts,
+    "firmware-matrix": step_firmware_matrix,
+    "sim-headless": step_sim_headless,
+    "sim-gui": step_sim_gui,
     "hil-dryrun": step_hil_dryrun,
-    "rtstudio-gui": step_rtstudio_gui,
 }
 
 
@@ -480,10 +552,11 @@ def select_steps(args: argparse.Namespace) -> List[str]:
     if args.only:
         unknown = [s for s in args.only if s not in STEP_HANDLERS]
         if unknown:
-            raise SystemExit(f"未知测试项: {', '.join(unknown)}（可用: {', '.join(ALL_STEPS)}）")
-        steps = [s for s in ALL_STEPS if s in set(args.only)]
-    elif args.level:
-        steps = list(ALL_STEPS if args.level == "all" else LEVEL_STEPS[args.level])
+            raise SystemExit(f"未知测试项: {', '.join(unknown)} (可用: {', '.join(ALL_KNOWN_STEPS)})")
+        wanted = set(args.only)
+        steps = [s for s in ALL_KNOWN_STEPS if s in wanted]
+    elif args.layer:
+        steps = list(ALL_STEPS if args.layer == "all" else LAYER_STEPS[args.layer])
     elif args.quick:
         steps = list(QUICK_STEPS)
     else:
@@ -494,36 +567,47 @@ def select_steps(args: argparse.Namespace) -> List[str]:
     if unknown_skip:
         raise SystemExit(f"未知 --skip 项: {', '.join(unknown_skip)}")
     if args.ci and not args.with_gui:
-        skip.add("rtstudio-gui")
+        skip.update(GUI_STEPS)
     if args.skip_gui:
-        skip.add("rtstudio-gui")
+        skip.update(GUI_STEPS)
     return [s for s in steps if s not in skip]
 
 
 def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="ABD-FOC 统一 L1-L4 回归与发版门禁入口",
+        description="ABD-FOC 测试入口 (tests/sil 全自动软件测试 | tests/hil 实机人工验收)",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--quick", action="store_true", help="快速模式：architecture / firmware / rust")
-    mode.add_argument("--ci", action="store_true", help="CI 模式：运行 L1 + L2 + 无头 L3 + L4 干跑（默认跳过桌面 GUI）")
-    mode.add_argument("--level", choices=("l1", "l2", "l3", "l4-dryrun", "all"), help="按测试层级选择套件")
+    mode.add_argument("--quick", action="store_true", help="快速 SIL: architecture / code-style / firmware-unit / rust")
+    mode.add_argument(
+        "--ci",
+        action="store_true",
+        help="CI 模式: 运行全部无头 SIL 测试 (默认跳过桌面 GUI, 可用 --with-gui 开启)",
+    )
+    mode.add_argument(
+        "--layer",
+        "--level",
+        "--suite",
+        dest="layer",
+        choices=("sil", "host", "firmware", "sim", "all", "hil-dryrun", "hardware-dryrun"),
+        help="按测试域选择套件: sil/all(全部自动 SIL) / host / firmware / sim / hil-dryrun",
+    )
     parser.add_argument("--list", action="store_true", help="列出全部测试项并退出")
     parser.add_argument("--only", nargs="+", metavar="STEP", help="仅运行指定测试项")
     parser.add_argument("--skip", nargs="+", metavar="STEP", help="跳过指定测试项")
-    parser.add_argument("--skip-gui", action="store_true", help="跳过 RTStudio 桌面 GUI 回归")
-    parser.add_argument("--with-gui", action="store_true", help="在 --ci 模式下仍执行 RTStudio 桌面 GUI 回归")
+    parser.add_argument("--skip-gui", action="store_true", help="跳过需要桌面窗口的 GUI 测试 (host-ui / sim-gui)")
+    parser.add_argument("--with-gui", action="store_true", help="在 --ci 模式下仍执行桌面 GUI 测试")
     parser.add_argument(
         "--cross-build",
         choices=("never", "auto", "always"),
         default="never",
-        help="L2 全工程矩阵交叉编译策略（默认 never；发版或本地有工具链时可传 auto）",
+        help="固件层全工程矩阵交叉编译策略 (默认 never; 本地有工具链时可传 auto)",
     )
-    parser.add_argument("--update-snapshots", action="store_true", help="更新 L2 Golden Snapshot 基线")
-    parser.add_argument("--bin-dir", type=Path, help="使用已构建的二进制目录（打包脚本传入，避免重复编译）")
+    parser.add_argument("--update-snapshots", action="store_true", help="更新固件层契约 Golden Snapshot 基线")
+    parser.add_argument("--bin-dir", type=Path, help="使用已构建的二进制目录 (打包脚本传入, 避免重复编译)")
     parser.add_argument("--profile", choices=("debug", "release"), default="debug", help="未指定 --bin-dir 时的 Cargo 构建配置")
-    parser.add_argument("--cc", help="主机侧 C 固件测试编译器（默认自动探测 gcc/clang）")
+    parser.add_argument("--cc", help="主机侧 C 固件测试编译器 (默认自动探测 gcc/clang)")
     parser.add_argument("-j", "--jobs", type=int, default=max(1, min(4, os.cpu_count() or 2)), help="并发任务数")
     parser.add_argument("--offline", action="store_true", help="向 cargo 透传 --offline")
     parser.add_argument("--keep-going", action="store_true", help="某项失败后继续运行其余测试项并统一汇总")
@@ -536,16 +620,18 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
 def render_markdown_report(report: Dict[str, object]) -> str:
     verdict = "PASS" if report["ok"] else "FAIL"
     lines = [
-        f"### ABD-FOC 回归与发版门禁报告 (`{report['commit']}`) — {verdict}",
+        f"### ABD-FOC SIL 测试报告 (`{report['commit']}`) — {verdict}",
         "",
         f"- 平台: `{report['platform']['system']} ({report['platform']['machine']})` | Python `{report['platform']['python']}`",
-        f"- 汇总: **{verdict}**（{report['passed']} 通过 / {report['failed']} 失败 / {report['skipped']} 跳过，总耗时 {report['totalSeconds']}s）",
+        f"- 汇总: **{verdict}** ({report['passed']} 通过 / {report['failed']} 失败 / {report['skipped']} 跳过, 总耗时 {report['totalSeconds']}s)",
         "",
-        "| 测试项 | 状态 | 耗时 | 说明 |",
-        "| --- | --- | ---: | --- |",
+        "| 分组 | 测试项 | 状态 | 耗时 | 说明 |",
+        "| --- | --- | --- | ---: | --- |",
     ]
     for step in report["steps"]:
-        lines.append(f"| `{step['name']}` | **{step['status']}** | {step['seconds']:.2f}s | {step['detail']} |")
+        lines.append(
+            f"| {step['layer']} | `{step['name']}` | **{step['status']}** | {step['seconds']:.2f}s | {step['detail']} |"
+        )
     lines.append("")
     return "\n".join(lines)
 
@@ -559,9 +645,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 pass
     args = parse_args(argv)
     if args.list:
-        for name in ALL_STEPS:
+        print("SIL 全自动测试 (tests/sil/) 与可选 HIL 脚本干跑:", flush=True)
+        for name in ALL_KNOWN_STEPS:
             tag = "[quick]" if name in QUICK_STEPS else "       "
-            print(f"  {name:<16} {tag}  {STEP_DESCRIPTIONS[name]}")
+            print(f"  {name:<20} {tag}  {STEP_DESCRIPTIONS[name]}")
+        print("\nHIL 实机测试 (tests/hil/): 请连接真实板卡并在 RTStudio 左侧栏\"测试\"工作区执行人工验收.", flush=True)
         return 0
 
     if args.jobs < 1:
@@ -569,11 +657,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     steps = select_steps(args)
     if not steps:
-        print("没有需要执行的测试项。", flush=True)
+        print("没有需要执行的测试项.", flush=True)
         return 0
 
     try:
-        need_cc = bool({"firmware", "contracts", "sdo-integration"} & set(steps))
+        need_cc = bool({"firmware-unit", "firmware-contracts", "firmware-sdo"} & set(steps))
         cc = resolve_cc(args.cc) if need_cc else (args.cc or "")
         env = build_env(cc if need_cc else None)
         need_cargo = bool({"architecture", "rust", "build-bins"} & set(steps))
@@ -605,7 +693,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     commit = git_head()
     print(
-        f"ABD-FOC 回归门禁 | commit={commit} | os={platform.system()} ({platform.machine()}) | steps={len(steps)}",
+        f"ABD-FOC 测试入口 | commit={commit} | os={platform.system()} ({platform.machine()}) | steps={len(steps)}",
         flush=True,
     )
     if need_cc:
@@ -622,23 +710,35 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         try:
             detail = STEP_HANDLERS[name](ctx)
             elapsed = time.monotonic() - started
-            results.append(StepResult(name=name, status="PASS", seconds=round(elapsed, 2), detail=detail))
+            results.append(
+                StepResult(name=name, layer=STEP_LAYERS[name], status="PASS", seconds=round(elapsed, 2), detail=detail)
+            )
             print(f"  PASS ({elapsed:.2f}s) {detail}", flush=True)
         except (StepFailure, subprocess.TimeoutExpired) as err:
             elapsed = time.monotonic() - started
             failed = True
             message = str(err)
-            results.append(StepResult(name=name, status="FAIL", seconds=round(elapsed, 2), detail=message))
+            results.append(
+                StepResult(name=name, layer=STEP_LAYERS[name], status="FAIL", seconds=round(elapsed, 2), detail=message)
+            )
             print(f"  FAIL ({elapsed:.2f}s) {message}", flush=True)
             output = getattr(err, "output", "")
             if output:
                 tail = output.splitlines()[-80:]
                 if len(output.splitlines()) > 80:
-                    print("  --- 输出尾部（最后 80 行）---", flush=True)
+                    print("  --- 输出尾部 (最后 80 行) ---", flush=True)
                 print("\n".join(tail), flush=True)
             if not args.keep_going:
                 for remaining in steps[index:]:
-                    results.append(StepResult(name=remaining, status="SKIP", seconds=0.0, detail="前序失败已中止"))
+                    results.append(
+                        StepResult(
+                            name=remaining,
+                            layer=STEP_LAYERS[remaining],
+                            status="SKIP",
+                            seconds=0.0,
+                            detail="前序失败已中止",
+                        )
+                    )
                 break
 
     total_seconds = round(time.monotonic() - started_all, 2)
@@ -648,7 +748,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     print("\n=== 测试汇总 ===", flush=True)
     for item in results:
-        print(f"  {item.status:<4}  {item.name:<16}  {item.seconds:>6.2f}s  {item.detail}", flush=True)
+        print(f"  {item.status:<4}  [{item.layer}]  {item.name:<18}  {item.seconds:>6.2f}s  {item.detail}", flush=True)
     print(
         f"总计: {passed_count} 通过, {failed_count} 失败, {skipped_count} 跳过 | 总耗时 {total_seconds:.2f}s",
         flush=True,

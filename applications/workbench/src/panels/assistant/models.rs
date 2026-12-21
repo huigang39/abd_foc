@@ -6,10 +6,10 @@ use rtstudio_ui::{
 };
 use serde::{Deserialize, Serialize};
 
-pub(super) const TEXT_ONLY: &str = "当前模型不支持图片，请切换到支持图片的模型";
+pub(super) const TEXT_ONLY: &str = "当前模型不支持图片, 请切换到支持图片的模型";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum Provider {
     #[default]
     Codex,
@@ -201,6 +201,7 @@ fn strip_effort_suffix(title: &str) -> &str {
     trimmed
 }
 #[derive(Default, Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct Choice {
     #[serde(default)]
     pub provider: Provider,

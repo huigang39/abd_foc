@@ -4,14 +4,22 @@
 #include <string.h>
 
 static float midi_pitch_to_hz(uint8_t pitch) {
-    /* C0..B0 (MIDI notes 12..23) in Hz, exact 12-TET A4=440 Hz. */
-    static const float base_hz[12] = {
-        16.3515978f, 17.3239144f, 18.3540480f, 19.4454365f,
-        20.6017223f, 21.8267645f, 23.1246514f, 24.4997147f,
-        25.9565436f, 27.5000000f, 29.1352351f, 30.8677063f
-    };
-    if (pitch < 12u) pitch = 12u;
-    if (pitch > 118u) pitch = 118u;
+    static const float base_hz[12] = {16.3515978f,
+                                      17.3239144f,
+                                      18.3540480f,
+                                      19.4454365f,
+                                      20.6017223f,
+                                      21.8267645f,
+                                      23.1246514f,
+                                      24.4997147f,
+                                      25.9565436f,
+                                      27.5000000f,
+                                      29.1352351f,
+                                      30.8677063f};
+    if (pitch < 12u)
+        pitch = 12u;
+    if (pitch > 118u)
+        pitch = 118u;
     const unsigned semitone = pitch % 12u;
     const unsigned octave = (pitch / 12u) - 1u;
     const float hz = ldexpf(base_hz[semitone], (int)octave);
@@ -40,8 +48,8 @@ static bool startup_sound_step(DriveState *state, uint32_t now_us) {
     StartupSoundState *startup = &state->startup_sound;
     const DriveCommand *command = &state->command;
     const bool host_wants_control =
-        command->valid && (command->enable || command->calibrate || command->zero_torque ||
-                           command->reset_fault);
+        command->valid &&
+        (command->enable || command->calibrate || command->zero_torque || command->reset_fault);
     if (!startup->pending || startup->done) {
         startup->active = false;
         startup->capturing_offset = false;
@@ -54,7 +62,8 @@ static bool startup_sound_step(DriveState *state, uint32_t now_us) {
     const uint32_t blocking =
         (state->faults | state->policy_faults) & ~(uint32_t)FAULT_ELECTRICAL_OFFSET;
     if (blocking || state->calibrating || state->torque.zero.active || state->reset_pending ||
-        !startup->data.stored || startup->data.note_count == 0u || startup->data.duration_ms == 0u) {
+        !startup->data.stored || startup->data.note_count == 0u ||
+        startup->data.duration_ms == 0u) {
         startup_sound_cancel(state, true);
         return true;
     }
@@ -88,7 +97,8 @@ static bool startup_sound_step(DriveState *state, uint32_t now_us) {
 
     const uint32_t task_period_us = state->config.task_period_us[TASK_SOUND];
     uint32_t dt_us = startup->started ? (uint32_t)(now_us - startup->last_step_us) : task_period_us;
-    if (dt_us > 50000u) dt_us = 50000u;
+    if (dt_us > 50000u)
+        dt_us = 50000u;
     startup->last_step_us = now_us;
     startup->started = true;
     startup->active = true;
@@ -101,7 +111,6 @@ static bool startup_sound_step(DriveState *state, uint32_t now_us) {
     const float peak_a = fmaxf(0.05f, fminf((float)data->amplitude_ma * 1e-3f, max_startup_a));
     SoundReference ref = {
         .polyphonic = true,
-        /* Always inject on d-axis (bit 0 = 0) during power-on startup chime for zero-torque safety. */
         .injection = data->harmonics ? 2u : 0u,
         .attack_s = (float)(data->attack_ms < 2u ? 2u : data->attack_ms) * 1e-3f,
         .decay_s = (float)(data->decay_ms < 2u ? 2u : data->decay_ms) * 1e-3f,
@@ -116,7 +125,6 @@ static bool startup_sound_step(DriveState *state, uint32_t now_us) {
         uint8_t picked_roles[SOUND_VOICE_COUNT];
         unsigned picked_count = 0;
 
-        /* Select up to 4 active notes: highest pitch (melody), lowest pitch (bass), then loudest inner notes. */
         int16_t candidates[STARTUP_SOUND_MAX_NOTES];
         unsigned cand_count = 0;
         for (unsigned i = 0; i < data->note_count; ++i) {
@@ -126,14 +134,14 @@ static bool startup_sound_step(DriveState *state, uint32_t now_us) {
             if (cursor_ms < (uint32_t)n->start_ms + (uint32_t)n->duration_ms)
                 candidates[cand_count++] = (int16_t)i;
         }
-        /* Insertion sort candidates by pitch descending, then start_ms descending. */
         for (unsigned i = 1; i < cand_count; ++i) {
             const int16_t key = candidates[i];
             const StartupSoundNote *kn = &data->notes[key];
             unsigned j = i;
             while (j > 0) {
                 const StartupSoundNote *pn = &data->notes[candidates[j - 1u]];
-                if (pn->pitch > kn->pitch || (pn->pitch == kn->pitch && pn->start_ms >= kn->start_ms))
+                if (pn->pitch > kn->pitch ||
+                    (pn->pitch == kn->pitch && pn->start_ms >= kn->start_ms))
                     break;
                 candidates[j] = candidates[j - 1u];
                 --j;
@@ -152,7 +160,6 @@ static bool startup_sound_step(DriveState *state, uint32_t now_us) {
             picked[1] = candidates[cand_count - 1u];
             picked_roles[1] = SOUND_ROLE_BASS;
             picked_count = 2;
-            /* Pick loudest inner notes for remaining slots. */
             bool used[STARTUP_SOUND_MAX_NOTES] = {false};
             used[0] = true;
             used[cand_count - 1u] = true;
@@ -160,14 +167,16 @@ static bool startup_sound_step(DriveState *state, uint32_t now_us) {
                 unsigned best = 0;
                 int best_vel = -1;
                 for (unsigned i = 1; i + 1u < cand_count; ++i) {
-                    if (used[i]) continue;
+                    if (used[i])
+                        continue;
                     const int v = (int)data->notes[candidates[i]].velocity;
                     if (v > best_vel) {
                         best_vel = v;
                         best = i;
                     }
                 }
-                if (best_vel < 0) break;
+                if (best_vel < 0)
+                    break;
                 used[best] = true;
                 picked[picked_count] = candidates[best];
                 picked_roles[picked_count] = SOUND_ROLE_HARMONY;
@@ -183,10 +192,10 @@ static bool startup_sound_step(DriveState *state, uint32_t now_us) {
                 picked_roles[picked_count - 1u] = SOUND_ROLE_BASS;
         }
 
-        /* Release finished voice slots. */
         for (unsigned s = 0; s < SOUND_VOICE_COUNT; ++s) {
             const int16_t cur = startup->voice_slots[s];
-            if (cur < 0) continue;
+            if (cur < 0)
+                continue;
             bool still_active = false;
             for (unsigned k = 0; k < picked_count; ++k) {
                 if (picked[k] == cur) {
@@ -199,7 +208,6 @@ static bool startup_sound_step(DriveState *state, uint32_t now_us) {
                 startup->voice_note_ids[s] = 0;
             }
         }
-        /* Assign newly active notes to free slots. */
         for (unsigned k = 0; k < picked_count; ++k) {
             const int16_t idx = picked[k];
             bool assigned = false;
@@ -209,7 +217,8 @@ static bool startup_sound_step(DriveState *state, uint32_t now_us) {
                     break;
                 }
             }
-            if (assigned) continue;
+            if (assigned)
+                continue;
             for (unsigned s = 0; s < SOUND_VOICE_COUNT; ++s) {
                 if (startup->voice_slots[s] < 0) {
                     startup->voice_slots[s] = idx;
@@ -225,7 +234,8 @@ static bool startup_sound_step(DriveState *state, uint32_t now_us) {
         float sum_sq = 0.0f;
         for (unsigned s = 0; s < SOUND_VOICE_COUNT; ++s) {
             const int16_t idx = startup->voice_slots[s];
-            if (idx < 0) continue;
+            if (idx < 0)
+                continue;
             uint8_t role = SOUND_ROLE_HARMONY;
             for (unsigned k = 0; k < picked_count; ++k) {
                 if (picked[k] == idx) {
@@ -235,7 +245,7 @@ static bool startup_sound_step(DriveState *state, uint32_t now_us) {
             }
             slot_roles[s] = role;
             const float role_w = role == SOUND_ROLE_MELODY ? 1.18f
-                               : role == SOUND_ROLE_BASS   ? 1.02f
+                                 : role == SOUND_ROLE_BASS ? 1.02f
                                                            : 0.82f;
             const uint8_t vel = data->notes[idx].velocity < 20u ? 20u : data->notes[idx].velocity;
             const float w = role_w * sqrtf((float)vel * (1.0f / 127.0f));
@@ -245,7 +255,8 @@ static bool startup_sound_step(DriveState *state, uint32_t now_us) {
         const float rms_norm = fmaxf(1.0f, sqrtf(sum_sq));
         for (unsigned s = 0; s < SOUND_VOICE_COUNT; ++s) {
             const int16_t idx = startup->voice_slots[s];
-            if (idx < 0) continue;
+            if (idx < 0)
+                continue;
             const StartupSoundNote *n = &data->notes[idx];
             ref.voices[s] = (SoundVoiceReference){
                 .frequency_hz = midi_pitch_to_hz(n->pitch),
@@ -256,7 +267,10 @@ static bool startup_sound_step(DriveState *state, uint32_t now_us) {
                 .role = slot_roles[s],
             };
         }
-        sound_prepare(&state->sound_synthesis, &state->sound, &ref, now_us,
+        sound_prepare(&state->sound_synthesis,
+                      &state->sound,
+                      &ref,
+                      now_us,
                       task_period_us,
                       state->config.sample_period_us * state->config.current_divider,
                       current_limit_a);
@@ -270,7 +284,10 @@ static bool startup_sound_step(DriveState *state, uint32_t now_us) {
         if (startup->release_elapsed_us >= tail_us) {
             startup_sound_cancel(state, true);
         } else {
-            sound_prepare(&state->sound_synthesis, &state->sound, &ref, now_us,
+            sound_prepare(&state->sound_synthesis,
+                          &state->sound,
+                          &ref,
+                          now_us,
                           task_period_us,
                           state->config.sample_period_us * state->config.current_divider,
                           current_limit_a);
@@ -296,8 +313,11 @@ void sound_step(DriveState *state, uint32_t now_us) {
         state->sound_synthesis = (SoundSynthesis){0};
         return;
     }
-    sound_prepare(&state->sound_synthesis, &state->sound, &command->sound, now_us,
-        state->config.task_period_us[TASK_SOUND],
-        state->config.sample_period_us * state->config.current_divider,
-        state->config.current.current_limit_a);
+    sound_prepare(&state->sound_synthesis,
+                  &state->sound,
+                  &command->sound,
+                  now_us,
+                  state->config.task_period_us[TASK_SOUND],
+                  state->config.sample_period_us * state->config.current_divider,
+                  state->config.current.current_limit_a);
 }

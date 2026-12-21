@@ -1,29 +1,68 @@
 use super::*;
 
+pub fn page_header_bar() -> View {
+    view()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .content_center()
+        .justify_between()
+        .w_full()
+        .min_h(px(40.0))
+        .px_3p5()
+        .py_1()
+        .gap_2()
+        .flex_shrink_0()
+        .bg(pal::card_bg())
+        .border_b_1()
+        .border_color(pal::BORDER)
+}
+
+pub fn page_header_title(icon: &str, title: impl Into<String>) -> AnyElement {
+    view()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .flex_shrink_0()
+        .child(icon_svg(icon, 15.0).text_color(pal::TEXT_PRIMARY))
+        .child(
+            text(title.into())
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(pal::TEXT_PRIMARY),
+        )
+        .into_element()
+}
+
 pub fn kpi_tile(
     label: impl Into<String>,
     value: impl Into<String>,
     unit: impl Into<String>,
-    _sub: Option<String>,
+    sub: Option<String>,
 ) -> AnyElement {
     let lbl = label.into();
     let val = value.into();
     let u = unit.into();
+    let sub = sub.filter(|s| !s.is_empty());
     view()
         .flex()
         .flex_col()
         .justify_between()
         .flex_1()
-        .min_w(px(128.0))
+        .min_w(px(140.0))
         .px_3()
         .py_2()
         .rounded(px(10.0))
-        .bg(pal::card_subtle())
+        .bg(pal::card_bg())
         .border_1()
         .border_color(pal::BORDER)
+        .overflow_hidden()
         .gap_1()
         .child(
             text(lbl)
+                .min_w(px(0.0))
                 .text_xs()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(pal::TEXT_MUTED),
@@ -32,19 +71,38 @@ pub fn kpi_tile(
             view()
                 .flex()
                 .flex_row()
+                .flex_wrap()
                 .items_baseline()
+                .min_w(px(0.0))
+                .w_full()
                 .gap_1()
                 .child(
                     text(val)
+                        .min_w(px(0.0))
                         .app_class("tabular-nums")
                         .text_sm()
+                        .line_height(px(18.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(pal::TEXT_PRIMARY),
                 )
                 .when(!u.is_empty(), |s| {
-                    s.child(text(u).text_xs().text_color(pal::TEXT_FAINT))
+                    s.child(
+                        text(u)
+                            .text_xs()
+                            .line_height(px(18.0))
+                            .text_color(pal::TEXT_FAINT),
+                    )
                 }),
         )
+        .when_some(sub, |card, note| {
+            card.child(
+                text(note)
+                    .min_w(px(0.0))
+                    .text_xs()
+                    .line_height(px(16.0))
+                    .text_color(pal::TEXT_MUTED),
+            )
+        })
         .into_element()
 }
 
@@ -148,8 +206,8 @@ pub fn section_card_stateful(
         .flex()
         .flex_col()
         .w_full()
-        .p_3p5()
-        .gap_3()
+        .p_3()
+        .gap_2p5()
         .child(body);
     if !card_enabled {
         body_wrap = body_wrap

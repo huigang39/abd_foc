@@ -15,7 +15,7 @@ pub struct Style {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Document {
     schema: u32,
     #[serde(default)]
@@ -37,16 +37,58 @@ pub struct Layout {
     pub pages: BTreeMap<String, Page>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ResponsiveMetrics {
+    pub scale: f32,
+    pub sidebar_width: f32,
+    pub toc_width: f32,
+    pub page_padding: f32,
+    pub gap: f32,
+    pub nav_row_height: f32,
+    pub nav_font_size: f32,
+    pub show_toc: bool,
+}
+
+impl Layout {
+    pub fn responsive(&self, viewport_w: f32) -> ResponsiveMetrics {
+        let vw = if viewport_w > 0.0 { viewport_w } else { 1320.0 };
+        let scale = (vw / 1680.0).clamp(0.74, 1.12);
+        let t = (scale - 0.74) / (1.12 - 0.74);
+        let base_sidebar = self.sidebar_width.map(f32::from).unwrap_or(296.0);
+        let sidebar_width = (base_sidebar * scale).clamp(216.0, 328.0).round();
+        let toc_width = (f32::from(self.toc_width) * scale)
+            .clamp(164.0, 240.0)
+            .round();
+        let page_padding = (f32::from(self.page_padding) * scale)
+            .clamp(8.0, 12.0)
+            .round();
+        let gap = (f32::from(self.gap) * scale).clamp(8.0, 12.0).round();
+        let nav_row_height = (31.0 + t * 6.0).round();
+        let nav_font_size = ((12.0 + t * 1.5) * 2.0).round() * 0.5;
+        let show_toc = vw >= 1040.0;
+        ResponsiveMetrics {
+            scale,
+            sidebar_width,
+            toc_width,
+            page_padding,
+            gap,
+            nav_row_height,
+            nav_font_size,
+            show_toc,
+        }
+    }
+}
+
 impl Default for Layout {
     fn default() -> Self {
         Self {
             sidebar_width: None,
-            toc_width: 164,
-            column_min_width: 710,
+            toc_width: 212,
+            column_min_width: 540,
             column_max_width: None,
-            gap: 12,
-            page_padding: 16,
-            row_padding: 5,
+            gap: 10,
+            page_padding: 10,
+            row_padding: 4,
             pages: BTreeMap::new(),
         }
     }
@@ -62,7 +104,7 @@ pub struct Page {
 
 fn parse_rgb(s: &str) -> Result<u32, String> {
     if s.len() != 7 || !s.starts_with('#') || !s[1..].bytes().all(|c| c.is_ascii_hexdigit()) {
-        return Err(format!("无效颜色 {s}，请使用 #RRGGBB"));
+        return Err(format!("无效颜色 {s}, 请使用 #RRGGBB"));
     }
     u32::from_str_radix(&s[1..], 16).map_err(|e| e.to_string())
 }
@@ -75,9 +117,9 @@ impl Style {
             layout: l,
         } = serde_json::from_value(value).map_err(|e| e.to_string())?;
         if schema != 1
-            || !matches!(l.toc_width, 128..=240)
-            || l.sidebar_width.is_some_and(|w| !(156..=260).contains(&w))
-            || !matches!(l.column_min_width, 660..=1080)
+            || !matches!(l.toc_width, 128..=320)
+            || l.sidebar_width.is_some_and(|w| !(156..=360).contains(&w))
+            || !matches!(l.column_min_width, 480..=1080)
             || l.column_max_width
                 .is_some_and(|w| w < l.column_min_width || w > 1800)
             || !matches!(l.gap, 4..=32)
@@ -197,10 +239,28 @@ mod tests {
         .unwrap();
         let mut file: Value =
             serde_json::from_str(include_str!("../../../../catalog/ui.json")).unwrap();
-        Style::parse(file.clone())
-            .unwrap()
-            .validate_pages(&doc)
-            .unwrap();
+        let default_style = Style::parse(file.clone()).unwrap();
+        default_style.validate_pages(&doc).unwrap();
+        let pages = doc["workspaces"][0]["pages"].as_array().unwrap();
+        for single in [
+            "overview",
+            "app-communication",
+            "app-fault",
+            "app-scheduler",
+        ] {
+            let blocks = pages.iter().find(|p| p["id"] == single).unwrap()["blocks"]
+                .as_array()
+                .unwrap();
+            let (_, split, _) = default_style.page(single, blocks);
+            assert_eq!(split, 0, "{single} should render as single column");
+        }
+        for two_col in ["actuator", "board", "build"] {
+            let blocks = pages.iter().find(|p| p["id"] == two_col).unwrap()["blocks"]
+                .as_array()
+                .unwrap();
+            let (_, split, wide) = default_style.page(two_col, blocks);
+            assert!(split > 0 && wide, "{two_col} should render as two columns");
+        }
         file["colors"]["PRIMARY"] = json!(["#102030", "#aabbcc"]);
         file["layout"]["pages"]["actuator"] =
             json!({"order":["电机参数","执行器选型"],"secondColumn":"减速器参数"});
@@ -227,5 +287,18 @@ mod tests {
         assert!(Style::parse(file).is_err());
         assert!(Style::parse(json!({"schema":1,"layout":{"rowPadding":0}})).is_err());
         assert!(Style::parse(json!({"schema":1,"action":"rpc"})).is_err());
+
+        let layout = Layout::default();
+        let narrow = layout.responsive(960.0);
+        let medium = layout.responsive(1440.0);
+        let wide = layout.responsive(1920.0);
+        assert!(!narrow.show_toc);
+        assert!(medium.show_toc);
+        assert!(wide.show_toc);
+        assert!(narrow.sidebar_width < medium.sidebar_width);
+        assert!(medium.sidebar_width < wide.sidebar_width);
+        assert!(narrow.toc_width < medium.toc_width);
+        assert!(medium.toc_width < wide.toc_width);
+        assert!(narrow.nav_row_height < wide.nav_row_height);
     }
 }

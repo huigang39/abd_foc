@@ -6,7 +6,7 @@ pub fn schema() -> Value {
         "version": env!("CARGO_PKG_VERSION"),
         "description": tr(
             "Real-time waveform oscilloscope (rtstudio Desktop GUI, shared Daemon & TUI), FFT spectrum analyzer, and headless multi-panel SVG/PNG plotter CLI",
-            "实时波形示波器（RTStudio 工作台、共享 Daemon 与 TUI 终端）、FFT 频谱分析与多面板无头 SVG/PNG 绘图工具"
+            "实时波形示波器 (RTStudio 工作台, 共享 Daemon 与 TUI 终端), FFT 频谱分析与多面板无头 SVG/PNG 绘图工具"
         ),
         "globalFlags": [
             {"flag": "--lang <en|zh>", "description": tr("CLI display language (default: en)", "命令行显示语言 (默认: en)")},
@@ -123,7 +123,7 @@ pub fn schema() -> Value {
                     "[--host <127.0.0.1>]",
                     "[--port <8088>]"
                 ],
-                "description": tr("Notify a running scope service or RTStudio GUI (--gui) instance of a fault banner or clear it with --clear", "向运行中的示波器服务或 RTStudio 工作台（--gui）推送故障告警横幅，或使用 --clear 清除")
+                "description": tr("Notify a running scope service or RTStudio GUI (--gui) instance of a fault banner or clear it with --clear", "向运行中的示波器服务或 RTStudio 工作台 (--gui) 推送故障告警横幅, 或使用 --clear 清除")
             }
         ],
         "examples": [

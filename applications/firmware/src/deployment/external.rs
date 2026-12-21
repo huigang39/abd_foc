@@ -50,7 +50,7 @@ fn parse_address(input: &Value) -> Result<u64, String> {
 pub(crate) fn set_jump_address(project: &mut Value, input: &Value) -> Result<(), String> {
     let deployment = inspect(project);
     if deployment.boot != BootMode::External {
-        return Err("只有外部保留模式可以设置跳转地址".into());
+        return Err("只有\"外部保留\"模式可以设置跳转地址".into());
     }
     let address = parse_address(input)?;
     if jump_address(project) == Some(address) {

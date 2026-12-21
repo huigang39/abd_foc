@@ -319,7 +319,10 @@ pub fn values(project: &Value, id: &str) -> Result<Value, String> {
                 || procedures.iter().any(|procedure| {
                     !matches!(
                         text(procedure),
-                        "electrical_zero" | "motor_encoder_nonlinear" | "friction" | "torque_ripple"
+                        "electrical_zero"
+                            | "motor_encoder_nonlinear"
+                            | "friction"
+                            | "torque_ripple"
                     )
                 })
             {
@@ -375,5 +378,3 @@ pub fn values(project: &Value, id: &str) -> Result<Value, String> {
         _ => return Err(format!("{id} 尚无模块实现")),
     })
 }
-
-

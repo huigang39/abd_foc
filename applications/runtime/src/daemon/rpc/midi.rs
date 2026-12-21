@@ -34,7 +34,11 @@ pub(super) fn handle(
         }
         "midi.set" => {
             let prev_link = state.midi.speed_link;
+            let prev_tone = state.midi.tone;
             state.midi.set_params(params);
+            if state.midi.tone != prev_tone {
+                state.audio.set_tone(state.midi.tone);
+            }
             if state.midi.speed_link != prev_link
                 && state.midi.speed_link == actuator_motion::midi::SpeedLinkMode::MusicToSpeed
                 && state.connected
@@ -43,7 +47,7 @@ pub(super) fn handle(
                 state.push_log(
                     "info",
                     "midi",
-                    "已选择「乐动转速」模式，请切换至速度模式 (CSV / PV) 以输出联动转速",
+                    "已选择\"乐动转速\"模式, 请切换至速度模式 (CSV / PV) 以输出联动转速",
                 );
             }
             state.revision += 1;
@@ -51,13 +55,22 @@ pub(super) fn handle(
         }
         "midi.toggle_play" => {
             if !state.connected {
-                return Err("尚未连接关节设备，无法播放 MIDI".into());
+                return Err("尚未连接关节设备, 无法播放 MIDI".into());
             }
-            if state.transport == "ethercat" && !state.has_ethercat_pdo() {
-                return Err("当前 EtherCAT 设备不支持周期 PDO 发声".into());
+            if state.transport == "ethercat"
+                && (!state.has_ethercat_pdo()
+                    || (state.ethercat_pdo_active && !state.ethercat_has_rx_tuning))
+            {
+                return Err(
+                    if state.ethercat_pdo_active && !state.ethercat_has_rx_tuning {
+                        "当前 EtherCAT 协议/PDO 档位不含发声槽位 (请使用 J-Link 或包含调参组的原生 ABD-FOC EtherCAT)".into()
+                    } else {
+                        "当前 EtherCAT 设备不支持周期 PDO 发声".into()
+                    },
+                );
             }
             if state.gravity_running() {
-                return Err("重力控制进行中，无法播放 MIDI".into());
+                return Err("重力控制进行中, 无法播放 MIDI".into());
             }
             state.midi_preview_auto_disable = false;
             state.midi.clip_end_s = None;
@@ -92,13 +105,22 @@ pub(super) fn handle(
         }
         "midi.preview_clip" => {
             if !state.connected {
-                return Err("尚未连接关节设备，无法试播片段".into());
+                return Err("尚未连接关节设备, 无法试播片段".into());
             }
-            if state.transport == "ethercat" && !state.has_ethercat_pdo() {
-                return Err("当前 EtherCAT 设备不支持周期 PDO 发声".into());
+            if state.transport == "ethercat"
+                && (!state.has_ethercat_pdo()
+                    || (state.ethercat_pdo_active && !state.ethercat_has_rx_tuning))
+            {
+                return Err(
+                    if state.ethercat_pdo_active && !state.ethercat_has_rx_tuning {
+                        "当前 EtherCAT 协议/PDO 档位不含发声槽位 (请使用 J-Link 或包含调参组的原生 ABD-FOC EtherCAT)".into()
+                    } else {
+                        "当前 EtherCAT 设备不支持周期 PDO 发声".into()
+                    },
+                );
             }
             if state.gravity_running() {
-                return Err("重力控制进行中，无法播放 MIDI".into());
+                return Err("重力控制进行中, 无法播放 MIDI".into());
             }
             let dur = state.midi.duration_s();
             if dur <= 0.05 {
@@ -168,11 +190,20 @@ pub(super) fn handle(
             if !state.connected {
                 return Err("尚未连接关节设备".into());
             }
-            if state.transport == "ethercat" && !state.has_ethercat_pdo() {
-                return Err("当前 EtherCAT 设备不支持周期 PDO 发声".into());
+            if state.transport == "ethercat"
+                && (!state.has_ethercat_pdo()
+                    || (state.ethercat_pdo_active && !state.ethercat_has_rx_tuning))
+            {
+                return Err(
+                    if state.ethercat_pdo_active && !state.ethercat_has_rx_tuning {
+                        "当前 EtherCAT 协议/PDO 档位不含发声槽位 (请使用 J-Link 或包含调参组的原生 ABD-FOC EtherCAT)".into()
+                    } else {
+                        "当前 EtherCAT 设备不支持周期 PDO 发声".into()
+                    },
+                );
             }
             if state.gravity_running() {
-                return Err("重力控制进行中，无法演奏".into());
+                return Err("重力控制进行中, 无法演奏".into());
             }
             let pitch = params
                 .get("pitch")
@@ -227,16 +258,16 @@ pub(super) fn handle(
         }
         "audio.toggle_play" => {
             if !state.connected {
-                return Err("尚未连接关节设备，无法推流播放音频".into());
+                return Err("尚未连接关节设备, 无法推流播放音频".into());
             }
             if !state.has_seqlock_mailbox() {
                 return Err("MP3 实时推流需要通过 J-Link 连接关节".into());
             }
             if state.gravity_running() {
-                return Err("重力控制进行中，无法播放音频".into());
+                return Err("重力控制进行中, 无法播放音频".into());
             }
             if state.pcm_stream_addr().is_none() {
-                return Err("当前固件暂不支持 MP3 音频流，请重新编译并烧录固件".into());
+                return Err("当前固件暂不支持 MP3 音频流, 请重新编译并烧录固件".into());
             }
             state.midi.stop();
             if state.audio.playing && !state.audio.paused {
@@ -289,16 +320,16 @@ pub(super) fn handle(
                 return Ok(state.build_full_state());
             }
             if !state.connected {
-                return Err("尚未连接关节设备，无法开启电机扬声器/麦克风".into());
+                return Err("尚未连接关节设备, 无法开启电机扬声器/麦克风".into());
             }
             if !state.has_seqlock_mailbox() {
                 return Err("电机扬声器/麦克风需要通过 J-Link 连接关节".into());
             }
             if state.gravity_running() {
-                return Err("重力控制进行中，无法开启实时音频流".into());
+                return Err("重力控制进行中, 无法开启实时音频流".into());
             }
             if state.pcm_stream_addr().is_none() {
-                return Err("当前固件暂不支持音频流，请重新编译并烧录固件".into());
+                return Err("当前固件暂不支持音频流, 请重新编译并烧录固件".into());
             }
             state.midi.stop();
             let label = state.audio.start_mic(requested_source, requested_device)?;

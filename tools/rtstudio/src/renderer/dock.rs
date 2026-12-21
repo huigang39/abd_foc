@@ -2,10 +2,18 @@ use super::*;
 use crate::workbench::panels::{Activity, playback, resolve as resolve_dock_panel_spec};
 use nsh_core::{TouchEvent, TouchPhase, element::desktop, geometry::Bounds};
 
-fn outside_release(start: Point<Points>, end: Point<Points>, content: Bounds<Points>) -> Option<Point<Points>> {
+fn outside_release(
+    start: Point<Points>,
+    end: Point<Points>,
+    content: Bounds<Points>,
+) -> Option<Point<Points>> {
     let delta = end - start;
-    if delta.x.0.hypot(delta.y.0) < 6. ||
-        (end.x >= px(0.) && end.y >= px(0.) && end.x < content.size.width && end.y < content.size.height) {
+    if delta.x.0.hypot(delta.y.0) < 6.
+        || (end.x >= px(0.)
+            && end.y >= px(0.)
+            && end.x < content.size.width
+            && end.y < content.size.height)
+    {
         return None;
     }
     Some(content.origin + end)
@@ -38,12 +46,40 @@ fn detachable(tab: View, ctx: &StudioCtx, id: &str) -> View {
             _ => {}
         }
     })
-    .on_context_menu(move |_: &ContextMenuEvent| crate::shell::detach_panel(&menu,&menu_panel,None))
+    .on_context_menu(move |_: &ContextMenuEvent| {
+        crate::shell::detach_panel(&menu, &menu_panel, None)
+    })
 }
 
 pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElement {
+    render_dock_area_shell(ctx, ws_spec, || {
+        view()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size_full()
+            .bg(pal::app_bg())
+            .child(text("无已打开面板").text_xs().text_color(pal::TEXT_FAINT))
+            .into_element()
+    })
+}
+
+pub(super) fn render_hosted_dock_workspace(
+    ctx: &StudioCtx,
+    ws_spec: &Value,
+    render_main: impl Fn() -> AnyElement + 'static,
+) -> AnyElement {
+    render_dock_area_shell(ctx, ws_spec, render_main)
+}
+
+fn render_dock_area_shell(
+    ctx: &StudioCtx,
+    ws_spec: &Value,
+    render_empty: impl Fn() -> AnyElement + 'static,
+) -> AnyElement {
     let ws_id = ws_spec["id"].as_str().unwrap_or("operate").to_owned();
-    let panels = Rc::new(ws_spec["panels"].as_array().cloned().unwrap_or_default());
+    let doc = ctx.workbench.get_untracked();
+    let panels = Rc::new(crate::workbench::panels::dock_panels(&doc, ws_spec));
 
     let panel_opts: Vec<DockPanelOptions> = panels
         .iter()
@@ -89,6 +125,7 @@ pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElem
     let panels_for_render = panels;
     let c_panel = ctx.clone();
     let c_tab = ctx.clone();
+    let c_change = ctx.clone();
     let floating = ctx.floating_panels;
     let ws_for_change = ws_id;
 
@@ -148,7 +185,7 @@ pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElem
                 anchor
             };
             let is_active = tab.active;
-            let closable = tab.closable;
+            let closable = p_spec.as_deref().is_none_or(|p| p["closable"] != false);
             let pid_close = tab.panel.clone();
             let area_close = ref_for_tab.clone();
 
@@ -210,7 +247,7 @@ pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElem
                             .hover(|h| h.bg(pal::ACTIVE_SURFACE))
                             .on_press(move || {
                                 if let Some(api) = area_close.api::<DockAreaApi>() {
-                                    api.close_panel(pid_close.clone());
+                                    api.remove_panel(pid_close.clone());
                                 }
                             })
                             .child(icon_svg("close", 10.0).text_color(pal::TEXT_FAINT)),
@@ -323,19 +360,7 @@ pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElem
                 .border_2()
                 .border_color(pal::DROP_ZONE_BORDER)
         })
-        .render_empty(|_: &DockPlacement| {
-            view()
-                .flex()
-                .items_center()
-                .justify_center()
-                .size_full()
-                .bg(pal::app_bg())
-                .child(
-                    text("无已打开面板")
-                        .text_xs()
-                        .text_color(pal::TEXT_FAINT),
-                )
-        })
+        .render_empty(move |_: &DockPlacement| render_empty())
         .render_panel(move |panel: &DockPanel| {
             let pid = panel.id.as_str();
             let Some(p_spec) = resolve_dock_panel_spec(&panels_for_render, pid) else {
@@ -362,7 +387,7 @@ pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElem
         .on_layout_change(move |next: &DockAreaLayout| {
             let mut map = layouts_sig.get_untracked();
             map.insert(ws_for_change.clone(), next.clone());
-            persist_dock_layouts(&map);
+            c_change.persist_workspace_dock_layouts(&map);
             layouts_sig.set(map);
         })
         .component_ref(&area_ref)
@@ -388,16 +413,25 @@ mod tests {
     use super::*;
     #[test]
     fn drag_must_end_outside_the_window_not_just_the_panel() {
-        let pt = |x,y| Point::new(px(x),px(y));
-        let area = Bounds { origin: pt(-900.,100.),size: Size::new(px(880.),px(640.)) };
-        assert_eq!(outside_release(pt(320.,25.),pt(0.,639.),area),None);
-        assert_eq!(outside_release(pt(878.,25.),pt(880.,25.),area),None);
-        assert_eq!(outside_release(pt(320.,25.),pt(940.,60.),area),Some(pt(40.,160.)));
-        assert_eq!(outside_release(pt(320.,25.),pt(300.,-40.),area),Some(pt(-600.,60.)));
+        let pt = |x, y| Point::new(px(x), px(y));
+        let area = Bounds {
+            origin: pt(-900., 100.),
+            size: Size::new(px(880.), px(640.)),
+        };
+        assert_eq!(outside_release(pt(320., 25.), pt(0., 639.), area), None);
+        assert_eq!(outside_release(pt(878., 25.), pt(880., 25.), area), None);
+        assert_eq!(
+            outside_release(pt(320., 25.), pt(940., 60.), area),
+            Some(pt(40., 160.))
+        );
+        assert_eq!(
+            outside_release(pt(320., 25.), pt(300., -40.), area),
+            Some(pt(-600., 60.))
+        );
     }
 }
 
-pub(crate) fn render_dock_panel_body(ctx: &StudioCtx, p_spec: &Value) -> AnyElement {
+pub fn render_dock_panel_body(ctx: &StudioCtx, p_spec: &Value) -> AnyElement {
     let layout_mode = p_spec["layout"].as_str().unwrap_or("scroll");
     let mut blocks = p_spec["blocks"].as_array().cloned().unwrap_or_default();
     for block in &mut blocks {
@@ -422,7 +456,11 @@ pub(crate) fn render_dock_panel_body(ctx: &StudioCtx, p_spec: &Value) -> AnyElem
         .cloned()
         .collect();
     let stack = render_panel_blocks(ctx, &body_blocks);
-    let content = scroll().w_full().min_h(px(0.)).bg(pal::app_bg()).child(stack);
+    let content = scroll()
+        .w_full()
+        .min_h(px(0.))
+        .bg(pal::app_bg())
+        .child(stack);
     if let Some(header) = header {
         view()
             .size_full()
@@ -475,8 +513,7 @@ fn render_panel_blocks(ctx: &StudioCtx, blocks: &[Value]) -> AnyElement {
             .and_then(|c| c["path"].as_str())
             .is_some_and(path_needs_fast_link)
     });
-    let conds: Rc<Vec<Option<Value>>> =
-        Rc::new(trailing.iter().map(|(c, _)| c.clone()).collect());
+    let conds: Rc<Vec<Option<Value>>> = Rc::new(trailing.iter().map(|(c, _)| c.clone()).collect());
     let c_vis = ctx.clone();
     let visible = computed(move || {
         with_tracked_data(&c_vis, needs_fast, false, |dc| {
@@ -525,6 +562,12 @@ fn render_panel_blocks(ctx: &StudioCtx, blocks: &[Value]) -> AnyElement {
             .child(tail)
             .into_element()
     } else {
-        view().flex().flex_col().w_full().p_2p5().child(tail).into_element()
+        view()
+            .flex()
+            .flex_col()
+            .w_full()
+            .p_2p5()
+            .child(tail)
+            .into_element()
     }
 }

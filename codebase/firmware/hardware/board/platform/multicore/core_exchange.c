@@ -1,4 +1,5 @@
 #include "core_exchange.h"
+#include "platform.h"
 #include <string.h>
 
 _Static_assert(ATOMIC_INT_LOCK_FREE == 2, "core exchange needs atomic word loads and stores");
@@ -22,7 +23,8 @@ void core_exchange_recover(CoreExchange *exchange) {
     atomic_store_explicit(&exchange->sequence, next ? next : 2u, memory_order_release);
 }
 
-bool core_exchange_publish(CoreExchange *exchange, const void *source, size_t bytes) {
+PLATFORM_RAMFUNC bool
+core_exchange_publish(CoreExchange *exchange, const void *source, size_t bytes) {
     if (!exchange || !source || !bytes || bytes > CORE_EXCHANGE_WORDS * sizeof(uint32_t))
         return false;
     const uint32_t previous = atomic_load_explicit(&exchange->sequence, memory_order_relaxed);
@@ -51,10 +53,10 @@ bool core_exchange_publish(CoreExchange *exchange, const void *source, size_t by
     return true;
 }
 
-bool core_exchange_receive(const CoreExchange *exchange,
-                           void *destination,
-                           size_t bytes,
-                           uint32_t *sequence) {
+PLATFORM_RAMFUNC bool core_exchange_receive(const CoreExchange *exchange,
+                                            void *destination,
+                                            size_t bytes,
+                                            uint32_t *sequence) {
     if (!exchange || !destination || !sequence || !bytes ||
         bytes > CORE_EXCHANGE_WORDS * sizeof(uint32_t))
         return false;

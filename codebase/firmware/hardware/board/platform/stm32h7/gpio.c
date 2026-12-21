@@ -1,8 +1,9 @@
 #include "gpio.h"
 
+#include "platform.h"
 #include "stm32h7xx.h"
 
-static GPIO_TypeDef *gpio_port(uint8_t letter) {
+PLATFORM_RAMFUNC static GPIO_TypeDef *gpio_port(uint8_t letter) {
     static GPIO_TypeDef *const ports[] = {GPIOA, GPIOB, GPIOC, GPIOD, GPIOE, GPIOF, GPIOG, GPIOH};
     return letter >= 1u && letter <= 8u ? ports[letter - 1u] : NULL;
 }
@@ -22,7 +23,7 @@ bool gpio_output_start(uint8_t port, uint8_t pin, bool high) {
     return true;
 }
 
-void gpio_write(uint8_t port, uint8_t pin, bool high) {
+PLATFORM_RAMFUNC void gpio_write(uint8_t port, uint8_t pin, bool high) {
     GPIO_TypeDef *gpio = gpio_port(port);
     if (!gpio || pin >= 16u)
         return;

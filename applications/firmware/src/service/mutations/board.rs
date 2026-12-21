@@ -55,8 +55,22 @@ impl ProjectService {
             }
             return Ok(());
         }
-        let variant = neo_board_variants().find(|a| a["id"] == target_id);
-        let base_id = if variant.is_some() { "neo" } else { target_id };
+        let canonical_target = canonical_neo_board_id(target_id);
+        let variants = neo_board_variants();
+        let variant = variants
+            .iter()
+            .find(|(vid, _, _)| *vid == canonical_target)
+            .map(|(_, _, asset)| *asset);
+        let effective_id = if variant.is_some() {
+            canonical_target
+        } else {
+            target_id
+        };
+        let base_id = if variant.is_some() {
+            "neo"
+        } else {
+            effective_id
+        };
         let found = configuration::catalog()["boardPresets"]
             .as_array()
             .into_iter()
@@ -65,10 +79,13 @@ impl ProjectService {
             .ok_or_else(|| format!("找不到驱动板预设 {target_id}"))?;
         let keep_platform = variant.is_some() && crate::neo_pins::supported(&self.configuration);
         let prev_drv_params = self.configuration["instances"]["hw-drivers"]["parameters"].clone();
+        let prev_periph_resources =
+            self.configuration["instances"]["hw-peripherals"]["parameters"]["resources"].clone();
         let had_enc = prev_drv_params["encoderCapability"] == "present";
+        let had_torque = prev_drv_params["torqueCapability"] == "present";
         let mut drv = configuration::localized(found["driver"].clone());
         let preset_placements = drv.as_object_mut().and_then(|v| v.remove("placements"));
-        drv["id"] = json!(target_id);
+        drv["id"] = json!(effective_id);
         drv["name"] = found["name"].clone();
         let mcu = drv["mcu"]
             .as_str()
@@ -141,10 +158,10 @@ impl ProjectService {
                 arr.push(drv);
             }
         }
-        self.configuration["catalog"]["activeDriverId"] = json!(target_id);
+        self.configuration["catalog"]["activeDriverId"] = json!(effective_id);
         if let Some(asms) = self.configuration["catalog"]["assemblies"].as_array_mut() {
             for a in asms {
-                a["driverId"] = json!(target_id);
+                a["driverId"] = json!(effective_id);
             }
         }
 
@@ -172,6 +189,46 @@ impl ProjectService {
                 asset,
                 &asset["boardConfig"],
             )?;
+            if keep_platform
+                && had_torque
+                && let (Some(prev_obj), Some(cur_obj)) = (
+                    prev_drv_params.as_object(),
+                    self.configuration["instances"]["hw-drivers"]["parameters"].as_object_mut(),
+                )
+            {
+                let old_tq_res = prev_obj
+                    .get("torqueSensorResource")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned);
+                let new_tq_res = cur_obj
+                    .get("torqueSensorResource")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned);
+                for (k, v) in prev_obj {
+                    if k.starts_with("torque") {
+                        cur_obj.insert(k.clone(), v.clone());
+                    }
+                }
+                if let (Some(old_id), Some(prev_res), Some(cur_res)) = (
+                    old_tq_res.as_deref(),
+                    prev_periph_resources.as_array(),
+                    self.configuration["instances"]["hw-peripherals"]["parameters"]["resources"]
+                        .as_array_mut(),
+                ) {
+                    if let Some(new_id) = new_tq_res.as_deref() {
+                        cur_res.retain(|r| r["id"].as_str() != Some(new_id));
+                    }
+                    cur_res.retain(|r| r["id"].as_str() != Some(old_id));
+                    cur_res.extend(
+                        prev_res
+                            .iter()
+                            .filter(|r| r["id"].as_str() == Some(old_id))
+                            .cloned(),
+                    );
+                }
+            }
         }
         self.normalize_current();
         Ok(())

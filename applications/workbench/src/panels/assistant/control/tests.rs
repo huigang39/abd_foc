@@ -1,12 +1,12 @@
 use super::plan::{build, report};
 use super::*;
 
-fn op(name: &str, value: f64, ms: u64) -> Operation {
+fn op(name: &str, value: f64, duration_ms: u64) -> Operation {
     Operation::Device {
         action: name.into(),
         index: "0x9320".into(),
         value,
-        ms,
+        duration_ms,
     }
 }
 fn fixture() -> (Value, Value, Value) {
@@ -304,7 +304,7 @@ fn countdown_refreshes_the_mounted_label() {
         initial
             .items
             .iter()
-            .any(|item| label(item, "仅本次有效，剩余 90 秒"))
+            .any(|item| label(item, "仅本次有效, 剩余 90 秒"))
     );
     let trigger = initial
         .items
@@ -324,7 +324,7 @@ fn countdown_refreshes_the_mounted_label() {
         update
             .items
             .iter()
-            .any(|item| label(item, "仅本次有效，剩余 89 秒"))
+            .any(|item| label(item, "仅本次有效, 剩余 89 秒"))
     );
 }
 

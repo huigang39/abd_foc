@@ -37,19 +37,16 @@ bool boot_start_io_peer_held(unsigned core) {
 }
 
 bool boot_start_io_release_peer(unsigned core, uint32_t vector) {
-    if (!boot_start_io_peer_held(core) || vector % 65536 ||
-        !boot_flash_io_contains(vector, 65536))
+    if (!boot_start_io_peer_held(core) || vector % 65536 || !boot_flash_io_contains(vector, 65536))
         return false;
     if (core == 1) {
-        MODIFY_REG(SYSCFG->UR2, SYSCFG_UR2_BCM7_ADD0,
-                   (vector >> 16) << SYSCFG_UR2_BCM7_ADD0_Pos);
+        MODIFY_REG(SYSCFG->UR2, SYSCFG_UR2_BCM7_ADD0, (vector >> 16) << SYSCFG_UR2_BCM7_ADD0_Pos);
         MODIFY_REG(SYSCFG->UR3, SYSCFG_UR3_BCM7_ADD1, vector >> 16);
         if (((SYSCFG->UR2 & SYSCFG_UR2_BCM7_ADD0) >> SYSCFG_UR2_BCM7_ADD0_Pos) != vector >> 16 ||
             (SYSCFG->UR3 & SYSCFG_UR3_BCM7_ADD1) != vector >> 16)
             return false;
     } else {
-        MODIFY_REG(SYSCFG->UR3, SYSCFG_UR3_BCM4_ADD0,
-                   (vector >> 16) << SYSCFG_UR3_BCM4_ADD0_Pos);
+        MODIFY_REG(SYSCFG->UR3, SYSCFG_UR3_BCM4_ADD0, (vector >> 16) << SYSCFG_UR3_BCM4_ADD0_Pos);
         MODIFY_REG(SYSCFG->UR4, SYSCFG_UR4_BCM4_ADD1, vector >> 16);
         if (((SYSCFG->UR3 & SYSCFG_UR3_BCM4_ADD0) >> SYSCFG_UR3_BCM4_ADD0_Pos) != vector >> 16 ||
             (SYSCFG->UR4 & SYSCFG_UR4_BCM4_ADD1) != vector >> 16)
@@ -62,8 +59,10 @@ bool boot_start_io_release_peer(unsigned core, uint32_t vector) {
     return !boot_start_io_peer_held(core);
 }
 
-__attribute__((naked, noinline, noreturn)) static void
-enter_application(uint32_t stack __attribute__((unused)), uint32_t address __attribute__((unused))) {
+__attribute__((naked, noinline, noreturn)) static void enter_application(uint32_t stack
+                                                                         __attribute__((unused)),
+                                                                         uint32_t address
+                                                                         __attribute__((unused))) {
     __asm volatile("movs r2, #0\n"
                    "msr control, r2\n"
                    "msr basepri, r2\n"
@@ -92,8 +91,8 @@ bool boot_start_io_enter(const BootStartEntry *entry) {
     uint32_t words[2];
     BootStartEntry validated;
     if (!boot_flash_io_read(entry->vector, words, sizeof(words)) ||
-        !boot_start_validate_entry(entry->core, entry->vector, entry->image_bytes, words,
-                                   &validated) ||
+        !boot_start_validate_entry(
+            entry->core, entry->vector, entry->image_bytes, words, &validated) ||
         entry->stack != validated.stack || entry->entry != validated.entry)
         return false;
     const uint32_t stack = validated.stack;
@@ -163,15 +162,13 @@ wait_for_entry(BootParkShared *shared, uint32_t owner, BootStartEntry *entry) {
     }
 }
 
-_Noreturn void boot_park_io_wait(BootParkShared *shared,
-                                const BootConfiguration *configuration) {
+_Noreturn void boot_park_io_wait(BootParkShared *shared, const BootConfiguration *configuration) {
     __disable_irq();
     BootStartPlan plan;
     BootRegion application = {0};
     const unsigned core = current_core();
     if (!shared || (uintptr_t)shared % _Alignof(BootParkShared) ||
-        !boot_start_plan(configuration, &plan) || core != plan.peer ||
-        !boot_start_io_initialize())
+        !boot_start_plan(configuration, &plan) || core != plan.peer || !boot_start_io_initialize())
         for (;;)
             __WFE();
     for (unsigned i = 0; i < configuration->image_count; ++i)

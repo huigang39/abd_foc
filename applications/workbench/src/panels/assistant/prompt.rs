@@ -7,9 +7,9 @@ use rtstudio_ui::{
 };
 use serde::Deserialize;
 
-pub(super) const INSTRUCTIONS: &str = r#"主动和用户一起推进任务。先做必要的只读检查，能查到的信息自己查。需求宽泛、存在几个合理方向、缺少关键条件，或新发现会影响下一步时，立即用 studio_ask 弹窗，把有意义的选择交给用户。不要自行决定用户偏好、只在文字里反问或列完表格就结束。
-先用一句话说明发现和选择的影响，优先问最影响下一步的一题，紧密相关的问题可合并为一至三题。根据实际数据给出二至四个有区别的中文选项，说明选完会做什么。有依据时把推荐项排在首位并标「（推荐）」。无合适选项可用空数组，用户始终可自填。
-收到回答就沿选定方向继续。出现新的关键分支时可再次提问。已明确、已回答、简单查询或用户要求直接执行的事项不要重复询问。普通提问和设备确认分开，不询问凭据。回答只表达本轮意图，不能授权操作设备、绕过检查或自动写入文件。"#;
+pub(super) const INSTRUCTIONS: &str = r#"主动和用户一起推进任务. 先做必要的只读检查, 能查到的信息自己查. 需求宽泛, 存在几个合理方向, 缺少关键条件, 或新发现会影响下一步时, 立即用 studio_ask 弹窗, 把有意义的选择交给用户. 不要自行决定用户偏好, 只在文字里反问或列完表格就结束.
+先用一句话说明发现和选择的影响, 优先问最影响下一步的一题, 紧密相关的问题可合并为一至三题. 根据实际数据给出二至四个有区别的中文选项, 说明选完会做什么. 有依据时把推荐项排在首位并标"(推荐)". 无合适选项可用空数组, 用户始终可自填.
+收到回答就沿选定方向继续. 出现新的关键分支时可再次提问. 已明确, 已回答, 简单查询或用户要求直接执行的事项不要重复询问. 普通提问和设备确认分开, 不询问凭据. 回答只表达本轮意图, 不能授权操作设备, 绕过检查或自动写入文件."#;
 
 pub(super) fn tool() -> Value {
     json!({"type":"function","name":"studio_ask",
@@ -24,18 +24,20 @@ pub(super) fn tool() -> Value {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct OptionItem {
     label: String,
     #[serde(default)]
     description: String,
 }
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Question {
     id: String,
     header: String,
     question: String,
-    #[serde(default, rename = "isSecret")]
-    secret: bool,
+    #[serde(default)]
+    is_secret: bool,
     options: Option<Vec<OptionItem>>,
 }
 
@@ -65,7 +67,7 @@ fn parse(data: &Value) -> Result<Vec<Question>, String> {
     }
     let mut ids = std::collections::BTreeSet::new();
     for q in &qs {
-        if q.secret {
+        if q.is_secret {
             return Err("AI 助手不接收密钥或密码".into());
         }
         if q.id.trim().is_empty()
@@ -100,13 +102,13 @@ pub(super) fn wait(
         .map_err(|_| "面板已关闭")?;
     loop {
         if job.cancel.load(Ordering::Relaxed) {
-            return Err("已取消选择，本轮修改未应用".into());
+            return Err("已取消选择, 本轮修改未应用".into());
         }
         match rx.recv_timeout(Duration::from_millis(180)) {
             Ok(v) => return Ok(v),
             Err(mpsc::RecvTimeoutError::Timeout) if alive() => continue,
-            Err(mpsc::RecvTimeoutError::Timeout) => return Err("AI 助手已断开，请重试".into()),
-            Err(_) => return Err("已取消选择，本轮修改未应用".into()),
+            Err(mpsc::RecvTimeoutError::Timeout) => return Err("AI 助手已断开, 请重试".into()),
+            Err(_) => return Err("已取消选择, 本轮修改未应用".into()),
         }
     }
 }
@@ -482,7 +484,7 @@ mod tests {
     }
     fn data() -> Value {
         json!({"questions":[
-        {"id":"part","header":"型号","question":"使用哪一款？","options":[{"label":"A","description":"现有型号"},{"label":"B","description":"新增型号"}]},
+        {"id":"part","header":"型号","question":"使用哪一款?","options":[{"label":"A","description":"现有型号"},{"label":"B","description":"新增型号"}]},
         {"id":"bus","header":"接口","question":"指定接口","options":null}]})
     }
     #[test]
@@ -549,7 +551,7 @@ mod tests {
         let stop = job.cancel.clone();
         let worker = std::thread::spawn(move || {
             let mut s = Session::open(None, &job)?;
-            s.ask(&job, "这是交互测试。请只调用一次 studio_ask，询问测试名称，提供 A 和 B 两个选项，等待用户回答。只原样输出收到的答案。", &[], None)
+            s.ask(&job, "这是交互测试. 请只调用一次 studio_ask, 询问测试名称, 提供 A 和 B 两个选项, 等待用户回答. 只原样输出收到的答案.", &[], None)
         });
         let mut asked = false;
         let mut received = false;

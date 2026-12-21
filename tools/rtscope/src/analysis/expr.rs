@@ -177,7 +177,10 @@ fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                 i += 2;
             }
             _ => {
-                return Err(format!("表达式包含不支持的字符 '{}'", src[i..].chars().next().unwrap_or('?')));
+                return Err(format!(
+                    "表达式包含不支持的字符 '{}'",
+                    src[i..].chars().next().unwrap_or('?')
+                ));
             }
         }
     }
@@ -452,12 +455,48 @@ impl Expr {
                             }
                         }
                         BinOp::Pow => l.powf(r),
-                        BinOp::Lt => if l < r { 1.0 } else { 0.0 },
-                        BinOp::Le => if l <= r { 1.0 } else { 0.0 },
-                        BinOp::Gt => if l > r { 1.0 } else { 0.0 },
-                        BinOp::Ge => if l >= r { 1.0 } else { 0.0 },
-                        BinOp::Eq => if (l - r).abs() <= 1e-9 { 1.0 } else { 0.0 },
-                        BinOp::Ne => if (l - r).abs() > 1e-9 { 1.0 } else { 0.0 },
+                        BinOp::Lt => {
+                            if l < r {
+                                1.0
+                            } else {
+                                0.0
+                            }
+                        }
+                        BinOp::Le => {
+                            if l <= r {
+                                1.0
+                            } else {
+                                0.0
+                            }
+                        }
+                        BinOp::Gt => {
+                            if l > r {
+                                1.0
+                            } else {
+                                0.0
+                            }
+                        }
+                        BinOp::Ge => {
+                            if l >= r {
+                                1.0
+                            } else {
+                                0.0
+                            }
+                        }
+                        BinOp::Eq => {
+                            if (l - r).abs() <= 1e-9 {
+                                1.0
+                            } else {
+                                0.0
+                            }
+                        }
+                        BinOp::Ne => {
+                            if (l - r).abs() > 1e-9 {
+                                1.0
+                            } else {
+                                0.0
+                            }
+                        }
                         BinOp::And | BinOp::Or => unreachable!(),
                     }
                 }
@@ -476,9 +515,9 @@ impl Expr {
                 "asin" if args.len() == 1 => args[0].eval_inner(x, vars).clamp(-1.0, 1.0).asin(),
                 "acos" if args.len() == 1 => args[0].eval_inner(x, vars).clamp(-1.0, 1.0).acos(),
                 "atan" if args.len() == 1 => args[0].eval_inner(x, vars).atan(),
-                "atan2" if args.len() == 2 => {
-                    args[0].eval_inner(x, vars).atan2(args[1].eval_inner(x, vars))
-                }
+                "atan2" if args.len() == 2 => args[0]
+                    .eval_inner(x, vars)
+                    .atan2(args[1].eval_inner(x, vars)),
                 "exp" if args.len() == 1 => args[0].eval_inner(x, vars).exp(),
                 "ln" if args.len() == 1 => {
                     let v = args[0].eval_inner(x, vars);
@@ -509,9 +548,9 @@ impl Expr {
                 "max" if args.len() == 2 => {
                     args[0].eval_inner(x, vars).max(args[1].eval_inner(x, vars))
                 }
-                "pow" if args.len() == 2 => {
-                    args[0].eval_inner(x, vars).powf(args[1].eval_inner(x, vars))
-                }
+                "pow" if args.len() == 2 => args[0]
+                    .eval_inner(x, vars)
+                    .powf(args[1].eval_inner(x, vars)),
                 "clamp" if args.len() == 3 => {
                     let v = args[0].eval_inner(x, vars);
                     let lo = args[1].eval_inner(x, vars);

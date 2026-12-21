@@ -5,20 +5,23 @@ pub const ADAPTER: &str = "stm32h745-neo";
 pub(crate) const TIMER_POINTER: &str = "/instances/hw-platform/parameters/microsecondTimer";
 
 pub(crate) fn default_microsecond_timer(project: &Value) -> &'static str {
-    if crate::generator::foc_policy::shared_memory_enabled(project) { "TIM5" } else { "TIM2" }
+    if crate::generator::foc_policy::shared_memory_enabled(project) {
+        "TIM5"
+    } else {
+        "TIM2"
+    }
 }
 
 pub(crate) fn microsecond_timer(project: &Value, choice: &Value) -> Result<&'static str, String> {
     let timer = match choice.as_str() {
         Some("TIM2") => "TIM2",
         Some("TIM5") => "TIM5",
-        Some("auto") => default_microsecond_timer(project),
         None if choice.is_null() => default_microsecond_timer(project),
-        _ => return Err("微秒计时器仅支持自动、TIM2 或 TIM5".into()),
+        _ => return Err("微秒计时器仅支持 TIM2 或 TIM5".into()),
     };
     let resources = &project["instances"]["hw-peripherals"]["parameters"]["resources"];
     if array(resources).iter().any(|r| r["instance"] == timer) {
-        return Err(format!("{timer} 已分配给其他外设，无法用作微秒计时器"));
+        return Err(format!("{timer} 已分配给其他外设, 无法用作微秒计时器"));
     }
     Ok(timer)
 }
@@ -68,7 +71,9 @@ pub fn inspect(project: &Value) -> Value {
         }
     };
     equal(
-        &json!(crate::configuration::canonical_mcu(text(&project["target"]["mcu"]))),
+        &json!(crate::configuration::canonical_mcu(text(
+            &project["target"]["mcu"]
+        ))),
         json!("STM32H745"),
         "target.mcu",
     );
@@ -123,7 +128,14 @@ pub fn inspect(project: &Value) -> Value {
     }
     for (key, value) in [
         ("gateDriverCapability", json!("present")),
-        ("gateDriverEnableLevel", json!(if crate::generator::gate_driver::is_drv8353(project) { "high" } else { "low" })),
+        (
+            "gateDriverEnableLevel",
+            json!(if crate::generator::gate_driver::is_drv8353(project) {
+                "high"
+            } else {
+                "low"
+            }),
+        ),
     ] {
         equal(&sensors[key], value, &format!("hw-drivers.{key}"));
     }
@@ -135,7 +147,10 @@ pub fn inspect(project: &Value) -> Value {
         issues.push(issue("execution", error));
     }
     if crate::generator::foc_policy::ethercat_enabled(project)
-        && !matches!(crate::generator::foc_policy::ethercat_core(project), "cm7" | "cm4")
+        && !matches!(
+            crate::generator::foc_policy::ethercat_core(project),
+            "cm7" | "cm4"
+        )
     {
         issues.push(issue(
             "execution.assignments.app-communication",
@@ -143,8 +158,14 @@ pub fn inspect(project: &Value) -> Value {
         ));
     }
     let resources = array(&board["resources"]);
-    if !crate::neo_pins::gate_options(project).iter().any(|o|o["value"]==sensors["gateDriverEnablePin"]) {
-        issues.push(issue("hw-drivers.gateDriverEnablePin", "使能 GPIO 不可用或与外设引脚冲突"));
+    if !crate::neo_pins::gate_options(project)
+        .iter()
+        .any(|o| o["value"] == sensors["gateDriverEnablePin"])
+    {
+        issues.push(issue(
+            "hw-drivers.gateDriverEnablePin",
+            "使能 GPIO 不可用或与外设引脚冲突",
+        ));
     }
     let mut adc = crate::neo_pins::AdcPins::default();
     let phase: Vec<_> = resources
@@ -153,7 +174,10 @@ pub fn inspect(project: &Value) -> Value {
         .collect();
     let mut phase_cycles = Vec::new();
     let mut bits = Vec::new();
-    for (index,(instance, role)) in [("ADC1","u"),("ADC2","v"),("ADC3","w")].into_iter().enumerate() {
+    for (index, (instance, role)) in [("ADC1", "u"), ("ADC2", "v"), ("ADC3", "w")]
+        .into_iter()
+        .enumerate()
+    {
         if let Some(position) = phase.iter().position(|r| r["instance"] == instance)
             && crate::configuration::phase_current_role(phase[position], position) != role
         {
@@ -202,7 +226,7 @@ pub fn inspect(project: &Value) -> Value {
         .unwrap_or(Value::Null);
     if bus.len() != 1
         || bus[0]["instance"] != "ADC3"
-        || !adc.assign(project,bus[0],3)
+        || !adc.assign(project, bus[0], 3)
         || bus[0]["settings"]["trigger"] != "HRTIM1"
     {
         issues.push(issue(
@@ -248,15 +272,18 @@ pub fn inspect(project: &Value) -> Value {
     }
     let hz = board["pwmHz"].as_f64().unwrap_or(0.0);
     let adc_trigger_divider = crate::generator::timing::adc_trigger_divider(project);
-    if !(10000.0..=100000.0).contains(&hz) || hz.fract() != 0. || (200000000.0 / hz).fract() != 0.0 {
+    if !(10000.0..=100000.0).contains(&hz) || hz.fract() != 0. || (200000000.0 / hz).fract() != 0.0
+    {
         issues.push(issue(
             "hw-peripherals.pwmHz",
             "PWM 需在 10–100 kHz 之间且整除 200 MHz 定时器时钟",
         ));
     }
     if hz > 40_000. && adc_trigger_divider == 1 {
-        issues.push(issue("hw-peripherals.currentLoopDivider",
-            "高频 PWM 需分频至 10–40 kHz 的整数微秒采样周期，例如 100 kHz 配 5 分频"));
+        issues.push(issue(
+            "hw-peripherals.currentLoopDivider",
+            "高频 PWM 需分频至 10–40 kHz 的整数微秒采样周期, 例如 100 kHz 配 5 分频",
+        ));
     }
     let deadtime = board["deadtimeNs"].as_f64().unwrap_or(f64::NAN);
     if !deadtime.is_finite() || deadtime <= 0.0 || deadtime > 2555.0 || deadtime % 5.0 != 0.0 {
@@ -272,7 +299,10 @@ pub fn inspect(project: &Value) -> Value {
             "当前ADC参考电压必须在1.62..3.6V内",
         ));
     }
-    let duty_min = minimum_duty(project,p("algo-modulation")["dutyMin"].as_f64().unwrap_or(0.0)) as f32;
+    let duty_min = minimum_duty(
+        project,
+        p("algo-modulation")["dutyMin"].as_f64().unwrap_or(0.0),
+    ) as f32;
     let duty_max = p("algo-modulation")["dutyMax"].as_f64().unwrap_or(1.0) as f32;
     let period_ns = 1e9f32 / hz as f32;
     let phase_time = phase_cycles
@@ -308,6 +338,66 @@ pub fn inspect(project: &Value) -> Value {
             "请填写当前驱动器实际母线采样分压比例",
         ));
     }
+    let terminal: Vec<_> = resources
+        .iter()
+        .filter(|r| r["preset"] == "terminal-voltage")
+        .collect();
+    let mut terminal_scale = 0.0_f64;
+    let mut terminal_cycles = 0.0_f64;
+    let mut terminal_channels = [0u8; 3];
+    let mut terminal_ports = [0u8; 3];
+    let mut terminal_pins = [0u8; 3];
+    if !terminal.is_empty() {
+        let mut ok = terminal.len() == 3;
+        let mut t_cycles = Vec::new();
+        for (phase_idx, instance) in [(0usize, "ADC3"), (1usize, "ADC1"), (2usize, "ADC2")] {
+            let selected: Vec<_> = terminal
+                .iter()
+                .filter(|r| r["instance"] == instance)
+                .collect();
+            if selected.len() != 1 {
+                ok = false;
+                continue;
+            }
+            let r = selected[0];
+            if let Some((ch, port, pin)) = crate::neo_pins::adc_pin(project, r)
+                && r["settings"]["trigger"] == "HRTIM1"
+                && r["settings"]["adcBits"].as_u64() == Some(adc_bits)
+            {
+                terminal_channels[phase_idx] = ch;
+                terminal_ports[phase_idx] = port;
+                terminal_pins[phase_idx] = pin;
+                t_cycles.push(r["settings"]["sampleCycles"].as_f64().unwrap_or(f64::NAN));
+            } else {
+                ok = false;
+            }
+        }
+        let scale = driver["terminalVoltageScale"].as_f64().unwrap_or(0.0);
+        if !ok
+            || !scale.is_finite()
+            || scale <= 0.0
+            || !(scale as f32 * reference as f32).is_finite()
+            || t_cycles.len() != 3
+            || t_cycles.iter().any(|c| !CYCLES.contains(c))
+            || t_cycles.windows(2).any(|w| w[0] != w[1])
+        {
+            issues.push(issue(
+                "hw-peripherals.resources",
+                "三相端电压采样需按 U->ADC3, V->ADC1, W->ADC2 配置有效引脚, HRTIM1 触发, 相同采样周期及转换系数",
+            ));
+        } else {
+            terminal_scale = scale;
+            terminal_cycles = t_cycles[0];
+            if (phase_time + bus_time + terminal_cycles as f32 + adc_bits as f32 * 1.5 + 7.5) * 40.0
+                >= period_ns * 0.5
+            {
+                issues.push(issue(
+                    "hw-peripherals.resources",
+                    "含端电压的三rank ADC转换必须在半PWM周期内完成",
+                ));
+            }
+        }
+    }
     let uart: Vec<_> = resources
         .iter()
         .filter(|r| r["instance"] == "USART2")
@@ -322,8 +412,10 @@ pub fn inspect(project: &Value) -> Value {
     if encoder_wired
         && (uart.len() != 1
             || uart[0]["kind"] != "uart"
-            || !["TX","RX","DE"].iter().all(|key|uart[0]["pins"][*key].is_string())
-            || !crate::neo_pins::valid(project,uart[0])
+            || !["TX", "RX", "DE"]
+                .iter()
+                .all(|key| uart[0]["pins"][*key].is_string())
+            || !crate::neo_pins::valid(project, uart[0])
             || uart[0]["settings"]["physical"] != "rs485"
             || uart[0]["settings"]["parity"] != "none"
             || uart[0]["settings"]["stopBits"] != "1"
@@ -335,7 +427,7 @@ pub fn inspect(project: &Value) -> Value {
     {
         issues.push(issue(
             "hw-peripherals.resources.USART2",
-            "编码器接口须为 USART2 有效 TX/RX/DE 引脚、RS-485 8N1，波特率须与驱动参数一致且整除 100 MHz",
+            "编码器接口须为 USART2 有效 TX/RX/DE 引脚, RS-485 8N1, 波特率须与驱动参数一致且整除 100 MHz",
         ));
     }
     let bits_key_for = |prefix: &str| -> String {
@@ -603,9 +695,7 @@ pub fn inspect(project: &Value) -> Value {
         };
         let channel = match (text(&resource["name"]), text(&resource["instance"])) {
             ("驱动板温度", "ADC2") if adc.assign(project, resource, 4) => Some(0),
-            ("电机温度 UV 相", "ADC1") if adc.assign(project, resource, 5) => {
-                Some(1)
-            }
+            ("电机温度 UV 相", "ADC1") if adc.assign(project, resource, 5) => Some(1),
             _ => None,
         };
         let cycles = resource["settings"]["sampleCycles"].as_f64().unwrap_or(0.0);
@@ -635,7 +725,10 @@ pub fn inspect(project: &Value) -> Value {
             || !text(&resource["settings"]["trigger"]).is_empty()
         {
             if motor_channel && model == 0 {
-                issues.push(issue("actuator.motor.ntcModel","电机温度采样需先在电机参数中配置 NTC 型号;本板电机温度通道为 ADC1 空闲输入,使用软件触发"));
+                issues.push(issue(
+                    "actuator.motor.ntcModel",
+                    "电机温度采样需先在\"电机参数\"中配置 NTC 型号; 本板电机温度通道为 ADC1 空闲输入, 使用软件触发",
+                ));
             } else {
                 issues.push(issue(&format!("hw-peripherals.resources.{}",text(&resource["id"])),"温度采样需配置 NTC 型号, 匹配电流 ADC 分辨率;本板支持驱动板 ADC2 空闲输入, 电机 UV ADC1 空闲输入,使用软件触发"));
             }
@@ -683,22 +776,27 @@ pub fn inspect(project: &Value) -> Value {
             {
                 issues.push(issue(
                     "design.faults",
-                    format!("{title}阈值必须位于已配置温度传感器的 {min}~{max} °C 量程内"),
+                    format!("\"{title}\"阈值必须位于已配置温度传感器的 {min}~{max} °C 量程内"),
                 ));
             }
         } else {
             issues.push(issue(
                 "design.faults",
-                format!("{title}需要已接入的对应温度采样通道及有效 NTC 型号"),
+                format!("\"{title}\"需要已接入的对应温度采样通道及有效 NTC 型号"),
             ));
         }
     }
     let torque = crate::generator::foc_torque::inspect(project, &mut issues);
-    if torque["enabled"] == true && resources.iter().any(|r|r["instance"]=="USART3" && !crate::neo_pins::valid(project,r)) {
-        issues.push(issue("hw-peripherals.resources.USART3", "力矩传感器引脚无效或与其他外设冲突"));
+    if torque["enabled"] == true
+        && resources
+            .iter()
+            .any(|r| r["instance"] == "USART3" && !crate::neo_pins::valid(project, r))
+    {
+        issues.push(issue(
+            "hw-peripherals.resources.USART3",
+            "力矩传感器引脚无效或与其他外设冲突",
+        ));
     }
-    let parameters = json!({"pwm_hz":hz,"adc_trigger_divider":adc_trigger_divider,"deadtime_ns":deadtime,"adc_clock_hz":25000000,"adc_bits":adc_bits,"adc_channels":adc.channels,"adc_ports":adc.ports,"adc_pins":adc.pins,"phase_sample_cycles":phase_cycles,"bus_sample_cycles":bus_cycles,"adc_reference_v":board["adcReferenceV"],"bus_voltage_scale":bus_scale,"duty_min":duty_min,"duty_max":p("algo-modulation")["dutyMax"],"temperature_models":temperature_models,"temperature_sample_cycles":temperature_cycles,"temperature_divider_ohm":temperature_dividers});
+    let parameters = json!({"pwm_hz":hz,"adc_trigger_divider":adc_trigger_divider,"deadtime_ns":deadtime,"adc_clock_hz":25000000,"adc_bits":adc_bits,"adc_channels":adc.channels,"adc_ports":adc.ports,"adc_pins":adc.pins,"phase_sample_cycles":phase_cycles,"bus_sample_cycles":bus_cycles,"adc_reference_v":board["adcReferenceV"],"bus_voltage_scale":bus_scale,"duty_min":duty_min,"duty_max":p("algo-modulation")["dutyMax"],"temperature_models":temperature_models,"temperature_sample_cycles":temperature_cycles,"temperature_divider_ohm":temperature_dividers,"terminal_voltage_scale":terminal_scale,"terminal_sample_cycles":terminal_cycles,"terminal_adc_channels":terminal_channels,"terminal_adc_ports":terminal_ports,"terminal_adc_pins":terminal_pins});
     json!({"id":ADAPTER,"ready":issues.is_empty(),"parameters":parameters,"encoder":encoder,"encoderBaud":baud,"torque":torque,"issues":issues,"memoryPolicy":effective_memory_policy(project),"effectiveCoreConfigs":effective_core_configs(project),"clocks":{"adcKernelHz":50000000,"adcHz":25000000,"usart2Hz":100000000},"flash":flash})
 }
-
-

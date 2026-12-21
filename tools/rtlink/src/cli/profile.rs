@@ -59,8 +59,7 @@ fn discover_profile_with_session(args: &[String]) -> Result<Option<DeviceProfile
     }
     let explicit_nic = find_option(args, "--interface")
         .filter(|s| !s.eq_ignore_ascii_case("swd") && !s.eq_ignore_ascii_case("jtag"));
-    if let Ok(Some(sess)) =
-        crate::session_share::find_ethercat_session_any(explicit_nic.as_deref())
+    if let Ok(Some(sess)) = crate::session_share::find_ethercat_session_any(explicit_nic.as_deref())
         && let Some(prof_path) = sess.extras.profile.as_deref()
         && Path::new(prof_path).is_file()
     {
@@ -83,7 +82,11 @@ struct ObjectConnection<'a> {
 
 impl ObjectConnection<'_> {
     fn symbols(&self) -> Result<Option<symbols::Symbols>, String> {
-        self.elf_path.as_deref().filter(|p| p.is_file()).map(symbols::load).transpose()
+        self.elf_path
+            .as_deref()
+            .filter(|p| p.is_file())
+            .map(symbols::load)
+            .transpose()
     }
 
     fn entry(&self, name: &str, loaded: Option<&symbols::Symbols>) -> Result<ObjectEntry, String> {
@@ -114,7 +117,9 @@ impl ObjectConnection<'_> {
         if !entries.is_empty() {
             let mut io = self.open(entries)?;
             for &entry in entries {
-                let binding = entry.resolve_for_transport(io.transport, io.symbols.as_deref()).ok();
+                let binding = entry
+                    .resolve_for_transport(io.transport, io.symbols.as_deref())
+                    .ok();
                 let val = io.read_entry(entry)?;
                 rows.push(entry_json(entry, val, binding.as_ref()));
             }
@@ -130,7 +135,9 @@ fn resolve_conn<'a>(
     let transport = resolve_transport(args, profile);
     let requested_probe = explicit_jlink_probe(args)?;
     let active_jlink = if transport != Some(TransportKind::Ethercat) {
-        crate::session_share::find_jlink_session(requested_probe).ok().flatten()
+        crate::session_share::find_jlink_session(requested_probe)
+            .ok()
+            .flatten()
     } else {
         None
     };
@@ -221,11 +228,7 @@ fn binding_label(binding: Option<&ResolvedBinding>, entry: &ObjectEntry) -> Stri
     }
 }
 
-fn entry_json(
-    entry: &ObjectEntry,
-    physical: f64,
-    binding: Option<&ResolvedBinding>,
-) -> Value {
+fn entry_json(entry: &ObjectEntry, physical: f64, binding: Option<&ResolvedBinding>) -> Value {
     json!({
         "id": entry.key(),
         "name": entry.display_name(),
@@ -272,11 +275,7 @@ pub(crate) fn run_sdo(
                     .iter()
                     .filter(|e| {
                         group_filter.as_ref().is_none_or(|g| {
-                            e.group
-                                .as_deref()
-                                .unwrap_or("")
-                                .to_lowercase()
-                                .contains(g)
+                            e.group.as_deref().unwrap_or("").to_lowercase().contains(g)
                         }) && kw_filter.as_ref().is_none_or(|kw| {
                             e.key().to_lowercase().contains(kw)
                                 || e.display_name().to_lowercase().contains(kw)
@@ -323,7 +322,13 @@ pub(crate) fn run_sdo(
                     None => 0,
                 };
                 let kind = find_option(rest, "--type");
-                return ethercat_cli::read_raw_coe_sdo(&nic, conn.slave, index, sub_idx, kind.as_deref());
+                return ethercat_cli::read_raw_coe_sdo(
+                    &nic,
+                    conn.slave,
+                    index,
+                    sub_idx,
+                    kind.as_deref(),
+                );
             }
 
             let ids = collect_options(rest, "--id");
@@ -358,7 +363,9 @@ pub(crate) fn run_sdo(
                 };
                 let kind = required_option(rest, "--type")?;
                 let val_str = required_option(rest, "--value")?;
-                return ethercat_cli::write_raw_coe_sdo(&nic, conn.slave, index, sub_idx, &kind, &val_str);
+                return ethercat_cli::write_raw_coe_sdo(
+                    &nic, conn.slave, index, sub_idx, &kind, &val_str,
+                );
             }
 
             let mut pairs: Vec<(String, String)> = Vec::new();
@@ -504,10 +511,7 @@ pub(crate) fn run_pdo(
                     .iter()
                     .map(|e| {
                         let jlink_b = e
-                            .resolve_for_transport(
-                                Some(TransportKind::Jlink),
-                                loaded_syms,
-                            )
+                            .resolve_for_transport(Some(TransportKind::Jlink), loaded_syms)
                             .ok();
                         let bus_b = e
                             .resolve_for_transport(Some(TransportKind::Ethercat), None)
@@ -541,7 +545,10 @@ pub(crate) fn run_pdo(
             let mut entries: Vec<ObjectEntry> = Vec::new();
             if !cli_tx.is_empty() {
                 for spec in &cli_tx {
-                    let head = spec.rsplit_once('@').map(|(h, _)| h).unwrap_or(spec.as_str());
+                    let head = spec
+                        .rsplit_once('@')
+                        .map(|(h, _)| h)
+                        .unwrap_or(spec.as_str());
                     entries.push(conn.entry(head, symbols.as_ref())?);
                 }
             } else if let Some(prof) = &profile {
@@ -729,8 +736,7 @@ fn run_pdo_stream(
 
     let (active_jlink_opt, probe, device, debug_interface, default_speed_khz) =
         if explicit_jlink || auto_on_jlink {
-            let active =
-                crate::session_share::require_jlink_session(explicit_jlink_probe(args)?)?;
+            let active = crate::session_share::require_jlink_session(explicit_jlink_probe(args)?)?;
             let (p, dev, iface, khz) = jlink_cli::session_connection_params(&active, args)?;
             (Some(active), Some(p), Some(dev), iface, khz)
         } else {
@@ -892,7 +898,8 @@ fn run_pdo_stream(
             Some(raw) => Some(parse_u16(&raw, "--gui-port")?),
             None => None,
         };
-        let port = crate::gui_bridge::ensure_gui_running(!has_flag(args, "--no-open"), explicit_gui_port)?;
+        let port =
+            crate::gui_bridge::ensure_gui_running(!has_flag(args, "--no-open"), explicit_gui_port)?;
         let panels: Vec<Vec<String>> = collect_options(args, "--panel")
             .into_iter()
             .map(|spec| {

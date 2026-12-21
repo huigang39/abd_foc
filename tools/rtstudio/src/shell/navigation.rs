@@ -26,7 +26,14 @@ pub(super) fn render_activity_rail(ctx: &StudioCtx) -> AnyElement {
                 .gap(px(2.0))
                 .child(dynamic(move || {
                     let wb = c.workbench.get();
-                    let workspaces = wb["workspaces"].as_array().cloned().unwrap_or_default();
+                    let dev_mode = c.developer_mode.get();
+                    let workspaces: Vec<Value> = wb["workspaces"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter(|ws| dev_mode || ws["developerOnly"] != true)
+                        .cloned()
+                        .collect();
                     let aliases = wb["aliases"].clone();
 
                     let mut palette_tabs = tabs()
@@ -39,9 +46,9 @@ pub(super) fn render_activity_rail(ctx: &StudioCtx) -> AnyElement {
                         .gap(px(2.0))
                         .indicator_class("inset-x-0 rounded-[7px] shadow-2xs")
                         .indicator_style(|s| {
-                            s.bg(pal::TOOL_ON_BG)
+                            s.bg(pal::brand_soft())
                                 .border_1()
-                                .border_color(pal::TOOL_ON_BORDER)
+                                .border_color(pal::brand_border())
                         });
 
                     for ws in workspaces {

@@ -147,24 +147,26 @@ fn device_log_preserves_counters_and_decodes_events() {
     let mut log = record(0xa020, 4, &u64::MAX.to_le_bytes());
     log.extend(record(0xa016, 4, &668_238_604u64.to_le_bytes()));
     log.extend(record(0xa017, 4, &51_714_970u64.to_le_bytes()));
-    log.extend(record(0xa015, 3, &80u32.to_le_bytes()));
     log.extend(record(0xa025, 3, &5u32.to_le_bytes()));
     log.extend(record(0xa003, 3, &17u32.to_le_bytes()));
-    log.extend(record(0xa028, 3, &0xc052u32.to_le_bytes()));
+    log.extend(record(0xa028, 3, &0xff43u32.to_le_bytes()));
     let report = replay(2, None, &log, false).unwrap();
+    assert_eq!(report["rows"].as_array().unwrap().len(), 6);
     assert_eq!(report["rows"][0]["value"], "故障或警告变化 (5)");
-    assert_eq!(report["rows"][1]["label"], "故障字");
+    assert_eq!(report["rows"][1]["label"], "故障字 · 执行器");
     assert_eq!(report["rows"][1]["value"], "0x0011");
-    assert_eq!(report["rows"][2]["value"], "80");
+    assert_eq!(report["rows"][2]["value"], "668.238604");
     assert_eq!(report["rows"][2]["unit"], "s");
-    assert_eq!(report["rows"][3]["value"], "668.238604");
+    assert_eq!(report["rows"][3]["value"], "51.71497");
     assert_eq!(report["rows"][3]["unit"], "s");
-    assert_eq!(report["rows"][4]["value"], "51.71497");
+    assert_eq!(report["rows"][4]["label"], "本次运行时长");
+    assert_eq!(report["rows"][4]["value"], "18446744073709.551615");
     assert_eq!(report["rows"][4]["unit"], "s");
-    assert_eq!(report["rows"][5]["value"], "18446744073709.551615");
-    assert_eq!(report["rows"][5]["unit"], "s");
-    assert_eq!(report["rows"][6]["label"], "故障码");
-    assert_eq!(report["rows"][6]["value"], "0xC052 · 摩擦辨识 · 电流或速度超过辨识限制");
+    assert_eq!(report["rows"][5]["label"], "故障码");
+    assert_eq!(
+        report["rows"][5]["value"],
+        "0xFF43 · 摩擦辨识 · 电流或速度超过辨识限制"
+    );
 }
 
 #[test]
@@ -196,8 +198,13 @@ fn expired_corrupt_and_overwritten_snapshots_do_not_poison_the_live_cache() {
 #[test]
 fn mapped_log_codes_use_the_saved_detector_not_the_new_project() {
     for (wire, original, expected) in [
-        (0x5555u32, 0xc052u32, "0x5555 · 摩擦辨识 · 电流或速度超过辨识限制"),
-        (0xc052, 0, "0xC052"),
+        (
+            0x5555u32,
+            0xff43u32,
+            "0x5555 · 摩擦辨识 · 电流或速度超过辨识限制",
+        ),
+        (0x8110u32, 0x8110u32, "0x8110 · 监控 · 控制指令超时或无效"),
+        (0xff43, 0, "0xFF43"),
     ] {
         let mut log = record(0xa028, 3, &wire.to_le_bytes());
         log.extend(record(0xa029, 3, &original.to_le_bytes()));

@@ -16,114 +16,113 @@
     "$drvPtr": "/catalog/drivers/{$code/activeDriverIndex}"
   },
   "uiState": {
-    "control_tab": "motion",
-    "motion_input_mode": "manual",
-    "pdo_tab": "txpdo",
-    "target_draft": 0.0
+    "controlTab": "motion",
+    "motionInputMode": "manual",
+    "pdoTab": "txpdo",
+    "targetDraft": 0.0
   },
   "guide": [
     {
       "target": "workspace:configure",
-      "title": "打开工程配置",
+      "title": "打开工程",
       "action": "点击左侧的齿轮",
-      "hint": "从这里检查硬件、算法和构建设置。整个指引可以离线完成。",
+      "hint": "从这里检查硬件, 算法和构建设置. 整个指引可以离线完成.",
       "icon": "settings",
       "page": "overview"
     },
     {
       "target": "page:overview",
       "title": "认识当前工程",
-      "action": "点击「概览」",
-      "hint": "先看工程名称和目标芯片。以后换工程，可以从顶部「工程」菜单打开。",
+      "action": "点击\"概览\"",
+      "hint": "先看工程名称和目标芯片. 以后换工程, 可以从顶部\"工程\"菜单打开.",
       "icon": "overview",
       "page": "overview"
     },
     {
       "target": "page:actuator",
       "title": "核对执行器",
-      "action": "点击「执行器」",
-      "hint": "这里可以选择与实物对应的模板，核对电机、减速器和传感器。",
+      "action": "点击\"执行器\"",
+      "hint": "这里可以选择与实物对应的模板, 核对电机, 减速器和传感器.",
       "icon": "actuator",
       "page": "actuator"
     },
     {
       "target": "toc:电机参数",
       "title": "用目录快速定位",
-      "action": "点击右侧「电机参数」",
-      "hint": "目录会把页面滚到对应卡片。核对极对数、额定电流和峰值电流。",
+      "action": "点击右侧\"电机参数\"",
+      "hint": "目录会把页面滚到对应卡片. 核对极对数, 额定电流和峰值电流.",
       "icon": "actuator",
       "page": "actuator"
     },
     {
       "target": "page:board",
       "title": "找到驱动板配置",
-      "action": "点击「驱动板」",
-      "hint": "同一系列的驱动板也可能采用不同的栅极驱动器或引脚定义，请先核对预设模板。",
+      "action": "点击\"驱动板\"",
+      "hint": "同一系列的驱动板也可能采用不同的栅极驱动器或引脚定义, 请先核对预设模板.",
       "icon": "board",
       "page": "board"
     },
     {
       "target": "toc:时钟",
       "title": "查看时钟与计时器",
-      "action": "点击右侧「时钟」",
-      "hint": "主频下方是微秒计时器。这里先了解位置，无需修改。",
+      "action": "点击右侧\"时钟\"",
+      "hint": "主频下方是微秒计时器. 这里先了解位置, 无需修改.",
       "icon": "clock",
       "page": "board"
     },
     {
       "target": "page:build",
       "title": "检查构建环境",
-      "action": "点击「构建」",
-      "hint": "先看顶部的环境检查。源码库或平台 SDK 缺失时，可以从「组件管理」导入。",
+      "action": "点击\"构建\"",
+      "hint": "先看顶部的环境检查. 源码库或平台 SDK 缺失时, 可以从\"组件管理\"导入.",
       "icon": "build",
       "page": "build"
     },
     {
       "target": "toc:编译固件",
       "title": "找到编译入口",
-      "action": "点击右侧目录「编译固件」",
-      "hint": "这次只定位到卡片。正式编译前，请先核对启动引导和跳转地址。",
+      "action": "点击右侧目录\"编译固件\"",
+      "hint": "这次只定位到卡片. 正式编译前, 请先核对启动引导和跳转地址.",
       "icon": "build",
       "page": "build"
     },
     {
       "target": "settings",
       "title": "打开连接设置",
-      "action": "点击顶部「连接设置」",
-      "hint": "查看 J-Link、EtherCAT 或 CAN-FD 的连接选项。这一步不会连接设备。",
+      "action": "点击顶部\"连接设置\"",
+      "hint": "查看 J-Link, EtherCAT 或 CAN-FD 的连接选项. 这一步不会连接设备.",
       "icon": "settings",
       "panel": "op::connection"
     },
     {
-      "target": "open:op::sdo",
-      "fromPanel": "op::connection",
+      "target": "tab:op::sdo",
       "title": "查看设备参数",
-      "action": "点击连接设置右上角的「SDO」",
-      "hint": "离线时可以预览工程参数。连接设备后才能读取设备里的实际值。",
+      "action": "点击\"SDO\"标签",
+      "hint": "离线时可以预览工程参数. 连接设备后才能读取设备里的实际值.",
       "icon": "sdo",
       "panel": "op::sdo"
     },
     {
       "target": "sdo:执行器",
       "title": "区分两类参数",
-      "action": "点击 SDO 左侧「执行器」",
-      "hint": "带索引的参数可直接按权限在线读写；无索引的工程配置需重新编译并烧录后生效。",
+      "action": "点击 SDO 左侧\"执行器\"",
+      "hint": "带索引的参数可直接按权限在线读写; 无索引的工程配置需重新编译并烧录后生效.",
       "icon": "actuator",
       "panel": "op::sdo"
     },
     {
       "target": "tab:op::pdo",
       "title": "认识实时数据",
-      "action": "点击「PDO」标签",
-      "hint": "TxPDO 显示设备反馈，RxPDO 显示接收的指令。可以为示波器挑选通道。",
+      "action": "点击\"PDO\"标签",
+      "hint": "TxPDO 显示设备反馈, RxPDO 显示接收的指令. 可以为示波器挑选通道.",
       "icon": "pdo",
       "panel": "op::pdo"
     },
     {
       "target": "tab:op::scope",
       "title": "找到示波器",
-      "action": "点击「示波器」标签",
-      "hint": "连接后，已选通道的曲线会出现在这里。未连接时曲线区为空。",
+      "action": "点击\"示波器\"标签",
+      "hint": "连接后, 已选通道的曲线会出现在这里. 未连接时曲线区为空.",
       "icon": "scope",
       "panel": "op::scope"
     }
@@ -136,10 +135,11 @@
       {
         "id": "project",
         "title": "工程",
+        "developerOnly": true,
         "includeWorkspaceProjects": true,
         "items": [
           { "label": "新建工程", "onClick": { "action": "project_new" } },
-          { "label": "打开工程…", "shortcut": "⌘O", "onClick": { "action": "project_open" } },
+          { "label": "打开工程...", "shortcut": "⌘O", "onClick": { "action": "project_open" } },
           { "separator": true },
           { "label": "保存工程", "shortcut": "⌘S", "onClick": { "action": "project_save" } }
         ]
@@ -147,6 +147,7 @@
       {
         "id": "build",
         "title": "构建",
+        "developerOnly": true,
         "items": [
           {
             "label": "重新检查",
@@ -181,8 +182,20 @@
         "items": [
           { "heading": "主题" },
           { "label": "跟随系统", "onClick": { "action": "set_appearance", "mode": "system" } },
+          { "label": "跟随时间", "shortcut": "07:00-19:00", "onClick": { "action": "set_appearance", "mode": "schedule" } },
           { "label": "浅色", "onClick": { "action": "set_appearance", "mode": "light" } },
           { "label": "深色", "onClick": { "action": "set_appearance", "mode": "dark" } }
+        ]
+      },
+      {
+        "id": "settings",
+        "title": "设置",
+        "items": [
+          { "heading": "工作模式" },
+          { "label": "开发者模式", "onClick": { "action": "toggle_developer_mode" } },
+          { "separator": true },
+          { "label": "组件管理...", "developerOnly": true, "onClick": { "action": "open_components" } },
+          { "label": "服务设置...", "onClick": { "action": "open_tools_modal" } }
         ]
       },
       {
@@ -191,9 +204,8 @@
         "items": [
           { "heading": "ABD-FOC" },
           { "separator": true },
-          { "label": "新手指引", "onClick": { "action": "guide", "step": "start" } },
-          { "label": "组件管理…", "onClick": { "action": "open_components" } },
-          { "label": "服务设置…", "onClick": { "action": "open_tools_modal" } }
+          { "label": "软件更新...", "onClick": { "action": "open_updates" } },
+          { "label": "新手指引", "onClick": { "action": "guide", "step": "start" } }
         ]
       }
     ],
@@ -244,13 +256,18 @@
   "workspaces": [
     {
       "id": "configure",
-      "title": "配置",
+      "title": "工程",
       "icon": "configure",
       "kind": "sidebar_pages",
+      "developerOnly": true,
       "sidebarTitle": "",
-      "sidebarWidth": 188,
+      "sidebarWidth": 308,
       "defaultPage": "overview",
       "errorCountPath": "$code/validation/totalErrors",
+      "headerActions": [
+        { "label": "增量编译", "icon": "build", "tone": "primary", "disableWhenErrorsPath": "$code/validation/totalErrors", "onClick": { "action": "project_build" } },
+        { "label": "烧录固件", "icon": "download", "tone": "primary", "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.flash", "params": {}, "toast": "固件烧录完成" } }
+      ],
       "groups": [
         {
           "title": "",
@@ -273,8 +290,8 @@
             { "id": "app-control", "title": "控制环", "icon": "app-control", "errorPath": "$code/validation/pageCounts/app-control" },
             { "id": "algo-modulation", "title": "调制器", "icon": "algo-modulation", "errorPath": "$code/validation/pageCounts/algo-modulation" },
             { "id": "algo-observer", "title": "观测器", "icon": "algo-observer", "errorPath": "$code/validation/pageCounts/algo-observer" },
-            { "id": "algo-filter", "title": "滤波器", "icon": "algo-filter", "errorPath": "$code/validation/pageCounts/algo-filter" },
             { "id": "algo-compensator", "title": "补偿器", "icon": "algo-compensator", "errorPath": "$code/validation/pageCounts/algo-compensator" },
+            { "id": "algo-filter", "title": "滤波器", "icon": "algo-filter", "errorPath": "$code/validation/pageCounts/algo-filter" },
             { "id": "app-calibration", "title": "校准", "icon": "app-calibration", "errorPath": "$code/validation/pageCounts/app-calibration" }
           ]
         },
@@ -648,7 +665,7 @@
             },
             {
               "kind": "card",
-              "title": "传感器开关",
+              "title": "可选传感器",
               "children": [
                 {
                   "kind": "field",
@@ -1097,7 +1114,7 @@
           "blocks": [
             {
               "kind": "card",
-              "title": "观测器开关",
+              "title": "可选观测器",
               "children": [
                 {
                   "kind": "field",
@@ -1126,34 +1143,6 @@
           ]
         },
         {
-          "id": "algo-filter",
-          "title": "滤波器",
-          "icon": "algo-filter",
-          "maxWidth": 1080,
-          "blocks": [
-            {
-              "kind": "card",
-              "title": "滤波器开关",
-              "children": [
-                {
-                  "kind": "field",
-                  "control": "multiselect",
-                  "label": "",
-                  "valuePath": "$code/compiledChildren/algo-filter",
-                  "optionsPath": "$code/availableOptions/filter",
-                  "onChange": {
-                    "action": "rpc",
-                    "service": "rtcode",
-                    "method": "project.mutate",
-                    "params": { "op": "set_compiled_children", "moduleId": "algo-filter", "types": "$value" }
-                  }
-                }
-              ]
-            },
-            { "kind": "catalog_module", "moduleId": "algo-filter", "hideToggle": true, "onlyGrouped": true }
-          ]
-        },
-        {
           "id": "algo-compensator",
           "title": "补偿器",
           "icon": "algo-compensator",
@@ -1161,7 +1150,7 @@
           "blocks": [
             {
               "kind": "card",
-              "title": "补偿器开关",
+              "title": "可选补偿器",
               "children": [
                 {
                   "kind": "field",
@@ -1179,6 +1168,34 @@
               ]
             },
             { "kind": "catalog_module", "moduleId": "algo-compensator", "hideToggle": true, "onlyGrouped": true }
+          ]
+        },
+        {
+          "id": "algo-filter",
+          "title": "滤波器",
+          "icon": "algo-filter",
+          "maxWidth": 1080,
+          "blocks": [
+            {
+              "kind": "card",
+              "title": "可选滤波器",
+              "children": [
+                {
+                  "kind": "field",
+                  "control": "multiselect",
+                  "label": "",
+                  "valuePath": "$code/compiledChildren/algo-filter",
+                  "optionsPath": "$code/availableOptions/filter",
+                  "onChange": {
+                    "action": "rpc",
+                    "service": "rtcode",
+                    "method": "project.mutate",
+                    "params": { "op": "set_compiled_children", "moduleId": "algo-filter", "types": "$value" }
+                  }
+                }
+              ]
+            },
+            { "kind": "catalog_module", "moduleId": "algo-filter", "hideToggle": true, "onlyGrouped": true }
           ]
         },
         {
@@ -1217,14 +1234,14 @@
                   "deadtimePath": "$code/v3/board/power/deadtimeNs",
                   "isrName": "FOC 中断",
                   "isrTrackTitle": "FOC 中断",
-                  "uFundLabel": "U 相基波（SVPWM）",
+                  "uFundLabel": "U 相 CCR (1−D)",
                   "stages": [
                     { "title": "编码器/变换", "short": "变换" },
                     { "title": "d/q 电流 PI", "short": "PI" },
                     { "title": "SVPWM 调制", "short": "SVPWM" },
                     { "title": "CCR 装载 ↗", "short": "装载↗" }
                   ],
-                  "height": 396
+                  "height": 480
                 }
               ]
             },
@@ -1240,7 +1257,8 @@
                     {
                       "key": "priority",
                       "title": "优先级",
-                      "width": 112,
+                      "width": 116,
+                      "controlWidth": 80,
                       "tone": "accent",
                       "control": "select",
                       "readonlyKey": "readonly",
@@ -1294,7 +1312,7 @@
           "blocks": [
             {
               "kind": "card",
-              "title": "控制环开关",
+              "title": "可选控制环",
               "children": [
                 {
                   "kind": "field",
@@ -1357,7 +1375,7 @@
           "blocks": [
             {
               "kind": "card",
-              "title": "通信开关",
+              "title": "可选通信",
               "children": [
                 {
                   "kind": "field",
@@ -1436,6 +1454,112 @@
                   ]
                 }
               ]
+            },
+            {
+              "kind": "kpi_grid",
+              "when": { "path": "$code/communicationSelection", "contains": "shared_memory" },
+              "items": [
+                {
+                  "label": "共享内存基址",
+                  "valuePath": "$code/sharedMemory/baseAddress",
+                  "captionPath": "$code/sharedMemory/regionSummary"
+                },
+                {
+                  "label": "协议标识",
+                  "valuePath": "$code/sharedMemory/protocolMagic",
+                  "captionPath": "$code/sharedMemory/protocolTag"
+                },
+                {
+                  "label": "核间分工",
+                  "valuePath": "$code/sharedMemory/coreTopology",
+                  "captionPath": "$code/sharedMemory/coreSummary"
+                },
+                {
+                  "label": "轮询 / 超时",
+                  "valuePath": "$code/sharedMemory/pollRateText",
+                  "captionPath": "$code/sharedMemory/timeoutSummary"
+                }
+              ]
+            },
+            {
+              "kind": "card",
+              "title": "共享内存配置",
+              "when": { "path": "$code/communicationSelection", "contains": "shared_memory" },
+              "headerActions": [
+                {
+                  "label": "调度频率",
+                  "icon": "app-scheduler",
+                  "tone": "ghost",
+                  "onClick": { "action": "navigate", "workspace": "configure", "page": "app-scheduler" }
+                },
+                {
+                  "label": "超时保护",
+                  "icon": "app-fault",
+                  "tone": "ghost",
+                  "onClick": { "action": "navigate", "workspace": "configure", "page": "app-fault" }
+                },
+                {
+                  "label": "时钟配置",
+                  "icon": "board",
+                  "tone": "ghost",
+                  "onClick": { "action": "navigate", "workspace": "configure", "page": "board" }
+                }
+              ],
+              "children": [
+                {
+                  "kind": "data_table",
+                  "projectOnly": true,
+                  "rowsPath": "$code/sharedMemory/configRows",
+                  "minWidth": 720,
+                  "columns": [
+                    { "key": "name", "title": "配置项", "width": 124, "tone": "primary" },
+                    { "key": "value", "title": "当前生效值", "width": 248, "tone": "accent", "monospace": true },
+                    { "key": "detail", "title": "说明", "flex": true, "tone": "muted" }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "card",
+              "title": "共享内存地址映射",
+              "rightText": "{{$code/sharedMemory/addressRangeText}}",
+              "when": { "path": "$code/communicationSelection", "contains": "shared_memory" },
+              "children": [
+                {
+                  "kind": "data_table",
+                  "projectOnly": true,
+                  "rowsPath": "$code/sharedMemory/memoryMapRows",
+                  "groupBy": "group",
+                  "minWidth": 760,
+                  "columns": [
+                    { "key": "offset", "title": "偏移", "width": 126, "tone": "accent", "monospace": true },
+                    { "key": "address", "title": "物理地址", "width": 104, "tone": "muted", "monospace": true },
+                    { "key": "name", "title": "字段", "width": 156, "tone": "primary" },
+                    { "key": "dataType", "title": "类型 / 长度", "width": 118, "tone": "accent", "monospace": true },
+                    { "key": "description", "title": "说明", "flex": true, "tone": "muted" }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "card",
+              "title": "特殊命令码",
+              "rightText": "偏移 0x1080 · u8",
+              "when": { "path": "$code/communicationSelection", "contains": "shared_memory" },
+              "children": [
+                {
+                  "kind": "data_table",
+                  "projectOnly": true,
+                  "rowsPath": "$code/sharedMemory/specialCommandRows",
+                  "minWidth": 720,
+                  "columns": [
+                    { "key": "code", "title": "命令码", "width": 68, "tone": "accent", "monospace": true },
+                    { "key": "flags", "title": "内部标志", "width": 84, "tone": "muted", "monospace": true },
+                    { "key": "name", "title": "操作", "width": 164, "tone": "primary" },
+                    { "key": "description", "title": "说明", "flex": true, "tone": "muted" }
+                  ]
+                }
+              ]
             }
           ]
         },
@@ -1447,7 +1571,7 @@
           "blocks": [
             {
               "kind": "card",
-              "title": "校准功能开关",
+              "title": "可选校准",
               "children": [
                 {
                   "kind": "field",
@@ -1502,7 +1626,7 @@
           "blocks": [
             {
               "kind": "card",
-              "title": "故障开关",
+              "title": "可选故障",
               "children": [
                 {
                   "kind": "field",
@@ -1528,12 +1652,12 @@
                   "kind": "data_table",
                   "rowsPath": "$code/faultRows",
                   "detailCardsPath": "$code/faultThresholdCards",
-                  "reorderable": true,
-                  "minWidth": 826,
+                  "minWidth": 886,
                   "groupBy": "group",
                   "subgroupBy": "subgroup",
                   "columns": [
                     { "key": "codeHex", "title": "故障码", "width": 80, "tone": "primary" },
+                    { "key": "bitLabel", "title": "故障位", "width": 64 },
                     { "key": "displayName", "title": "名称", "width": 204, "tone": "primary" },
                     { "key": "reason", "title": "原因", "flex": true },
                     {
@@ -1555,7 +1679,7 @@
                     {
                       "key": "actionUi",
                       "title": "触发",
-                      "width": 110,
+                      "width": 114,
                       "control": "select",
                       "options": [
                         { "value": "none", "label": "无动作" },
@@ -1572,7 +1696,7 @@
                     {
                       "key": "recovery",
                       "title": "恢复",
-                      "width": 118,
+                      "width": 104,
                       "control": "select",
                       "rowOptionsKey": "recoveryOptions",
                       "onChange": {
@@ -1585,6 +1709,66 @@
                   ]
                 }
               ]
+            },
+            {
+              "kind": "card",
+              "title": "故障字",
+              "subtitle": "5 个 32 位故障字 (执行器 / 驱动板 / 软件 / 校准 / 辨识) 与全部 77 项故障一一对应, 无汇总聚合位; 拖拽行或选择目标故障字与故障位可跨字调整, 故障码固定遵循 CiA 402 分类标准.",
+              "headerActions": [
+                {
+                  "label": "恢复默认排列",
+                  "tone": "ghost",
+                  "when": { "path": "$code/faultWordCustomized", "eq": true },
+                  "onClick": {
+                    "action": "rpc",
+                    "service": "rtcode",
+                    "method": "project.mutate",
+                    "params": { "op": "reset_fault_word" }
+                  }
+                }
+              ],
+              "children": [
+                {
+                  "kind": "data_table",
+                  "rowsPath": "$code/faultWordRows",
+                  "reorderable": true,
+                  "reorderOp": "move_fault_bit",
+                  "minWidth": 788,
+                  "columns": [
+                    {
+                      "key": "wordIndex",
+                      "title": "故障字",
+                      "width": 132,
+                      "control": "select",
+                      "rowOptionsKey": "wordOptions",
+                      "onChange": {
+                        "action": "rpc",
+                        "service": "rtcode",
+                        "method": "project.mutate",
+                        "params": { "op": "set_fault_bit", "faultId": "{{$row/id}}", "word": "$value" }
+                      }
+                    },
+                    {
+                      "key": "bitIndex",
+                      "title": "故障位",
+                      "width": 96,
+                      "control": "select",
+                      "rowOptionsKey": "bitOptions",
+                      "onChange": {
+                        "action": "rpc",
+                        "service": "rtcode",
+                        "method": "project.mutate",
+                        "params": { "op": "set_fault_bit", "faultId": "{{$row/id}}", "bit": "$value" }
+                      }
+                    },
+                    { "key": "maskHex", "title": "掩码", "width": 114, "tone": "muted" },
+                    { "key": "category", "title": "分类", "width": 72 },
+                    { "key": "displayName", "title": "名称", "flex": true, "tone": "primary" },
+                    { "key": "codesText", "title": "故障码", "width": 96 },
+                    { "key": "statusText", "title": "状态", "width": 90, "tone": "muted" }
+                  ]
+                }
+              ]
             }
           ]
         },
@@ -1593,6 +1777,10 @@
           "title": "构建",
           "icon": "build",
           "maxWidth": 1080,
+          "headerActions": [
+            { "label": "增量编译", "icon": "build", "tone": "primary", "disableWhenErrorsPath": "$code/validation/totalErrors", "onClick": { "action": "project_build" } },
+            { "label": "烧录固件", "icon": "download", "tone": "primary", "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.flash", "params": {}, "toast": "固件烧录完成" } }
+          ],
           "blocks": [
             {
               "kind": "card",
@@ -1706,7 +1894,7 @@
                     {
                       "kind": "field",
                       "control": "boolean",
-                      "label": "链接时优化（LTO）",
+                      "label": "链接时优化 (LTO)",
                       "valuePath": "$code/configuration/build/lto",
                       "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "/build/lto", "value": "$value" } }
                     },
@@ -1755,13 +1943,13 @@
                   "kind": "data_table",
                   "when": { "path": "$ui/edit_flash", "eq": true },
                   "rowsPath": "$code/flashPlan/rows",
-                  "minWidth": 648,
+                  "minWidth": 552,
                   "columns": [
-                    { "key": "title", "title": "分区", "width": 90, "tone": "primary" },
+                    { "key": "title", "title": "分区", "width": 76, "tone": "primary" },
                     {
                       "key": "startSector",
                       "title": "起始扇区",
-                      "width": 178,
+                      "width": 156,
                       "control": "select",
                       "optionsPath": "$code/flashPlan/sectorOptions",
                       "onChange": {
@@ -1774,7 +1962,7 @@
                     {
                       "key": "endSector",
                       "title": "结束扇区",
-                      "width": 178,
+                      "width": 156,
                       "control": "select",
                       "optionsPath": "$code/flashPlan/sectorOptions",
                       "rangeStartKey": "startSector",
@@ -1785,7 +1973,7 @@
                         "params": { "op": "set_flash_end", "region": "{{$row/region}}", "sector": "$value" }
                       }
                     },
-                    { "key": "allocatedText", "title": "容量", "width": 95, "tone": "muted" },
+                    { "key": "allocatedText", "title": "容量", "width": 74, "tone": "muted" },
                     { "key": "addressText", "title": "基址", "flex": true, "tone": "muted" }
                   ]
                 }
@@ -1802,10 +1990,10 @@
                     {
                       "kind": "field",
                       "control": "button",
-                      "label": "固件镜像文件",
+                      "label": "固件文件",
                       "rangeText": ".hex / .bin / .elf",
                       "valuePath": "$link/connection/firmwareFile",
-                      "buttonLabel": "选择固件…",
+                      "buttonLabel": "选择固件...",
                       "buttonIcon": "folder",
                       "tone": "outline",
                       "onClick": {
@@ -1861,10 +2049,15 @@
                     },
                     {
                       "kind": "field",
-                      "control": "boolean",
-                      "label": "不覆盖参数区",
-                      "valuePath": "$link/connection/flashPreserveParameters",
-                      "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "flashPreserveParameters": "$value" } }
+                      "control": "multiselect",
+                      "label": "烧录选项",
+                      "valuePath": "$link/connection/flashOptions",
+                      "options": [
+                        { "value": "overwrite_parameters", "label": "覆盖参数区" },
+                        { "value": "clear_calibration", "label": "清空校准区" },
+                        { "value": "clear_logs", "label": "清空日志区" }
+                      ],
+                      "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "flashOptions": "$value" } }
                     }
                   ]
                 },
@@ -1980,13 +2173,13 @@
             {
               "kind": "segmented_tabs",
               "variant": "underline",
-              "valuePath": "$ui/control_tab",
+              "valuePath": "$ui/controlTab",
               "options": [
                 { "value": "motion", "label": "运动" },
                 { "value": "calibration", "label": "校准" },
                 { "value": "status", "label": "状态" }
               ],
-              "onChange": { "action": "set_ui", "key": "control_tab", "value": "$value" }
+              "onChange": { "action": "set_ui", "key": "controlTab", "value": "$value" }
             },
             {
               "kind": "motion_command_panel",
@@ -1995,13 +2188,13 @@
                   "kind": "torque_loop",
                   "label": "力矩闭环",
                   "testId": "motion-torque-loop",
-                  "tooltip": "通过 PDO 实时切换力矩闭环。关闭后将绕过力矩环限幅与扰动补偿，切换瞬间输出力矩可能突变。"
+                  "tooltip": "通过 PDO 实时切换力矩闭环. 关闭后将绕过力矩环限幅与扰动补偿, 切换瞬间输出力矩可能突变."
                 },
                 {
                   "kind": "sensorless",
                   "label": "无感",
                   "testId": "motion-sensorless",
-                  "tooltip": "通过控制字切换无感运行，无需编码器电角度零位即可使能。强拖启动支持 CSV/PV，高频注入支持闭环模式。"
+                  "tooltip": "通过控制字切换无感运行, 无需编码器电角度零位即可使能. 强拖启动支持 CSV/PV, 高频注入支持闭环模式."
                 }
               ],
               "tuning": [
@@ -2031,16 +2224,16 @@
                   "anchors": { "param.4230": 0.01 }
                 }
               ],
-              "when": { "path": "$ui/control_tab", "eq": "motion" }
+              "when": { "path": "$ui/controlTab", "eq": "motion" }
             },
             {
               "kind": "workflow_list",
-              "when": { "path": "$ui/control_tab", "eq": "calibration" },
+              "when": { "path": "$ui/controlTab", "eq": "calibration" },
               "workflowsPath": "$link/workflows"
             },
             {
               "kind": "device_status",
-              "when": { "path": "$ui/control_tab", "eq": "status" }
+              "when": { "path": "$ui/controlTab", "eq": "status" }
             }
           ]
         },
@@ -2053,7 +2246,7 @@
           "blocks": [
             {
               "kind": "pdo_table",
-              "tabStateKey": "pdo_tab",
+              "tabStateKey": "pdoTab",
               "tabs": [
                 { "id": "txpdo", "label": "TxPDO", "entriesPath": "$link/txpdoEntries", "valuesPath": "$link/txpdoValues", "requireConnected": true, "scopeToggle": true },
                 { "id": "rxpdo", "label": "RxPDO", "entriesPath": "$link/rxpdoEntries", "valuesPath": "$link/rxpdoActualValues", "requireConnected": true, "scopeToggle": true },
@@ -2085,7 +2278,7 @@
               "navigationWorkspace": "configure",
               "entriesPath": "$link/sdoEntries",
               "allGroupsLabel": "全部模块",
-              "searchPlaceholder": "搜索参数名、模块或索引…",
+              "searchPlaceholder": "搜索参数名, 模块或索引...",
               "refreshLabel": "读取",
               "saveLabel": "写入"
             }
@@ -2121,7 +2314,7 @@
             {
               "kind": "searchable_table",
               "rowsPath": "$link/watchVariables",
-              "searchPlaceholder": "搜索变量…",
+              "searchPlaceholder": "搜索变量...",
               "columns": [
                 { "key": "name", "title": "变量 / 通道", "width": 180, "tone": "primary" },
                 { "key": "type", "title": "类型", "width": 76, "tone": "accent" },
@@ -2142,20 +2335,12 @@
               "title": "J-Link 连接设置",
               "when": { "path": "$link/transport", "eq": "jlink" },
               "headerActions": [
-                { "label": "SDO", "icon": "sdo", "tone": "outline", "onClick": { "action": "open_panel", "workspace": "operate", "panel": "op::sdo" } },
                 { "label": "变量监视", "icon": "variables", "tone": "outline", "onClick": { "action": "open_panel", "workspace": "operate", "panel": "op::variables" } },
                 {
                   "label": "刷新调试器",
                   "icon": "refresh",
                   "tone": "outline",
                   "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.refresh_probes", "params": {}, "toast": "调试器列表已刷新" }
-                },
-                {
-                  "label": "重启设备",
-                  "icon": "refresh",
-                  "tone": "outline",
-                  "disabledWhen": { "path": "$link/connected", "ne": true },
-                  "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.reboot", "params": {}, "toast": "已发送重启指令" }
                 }
               ],
               "children": [
@@ -2191,14 +2376,15 @@
                       "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "jlinkMode": "$value" } }
                     },
                     { "kind": "field", "control": "slider_number", "label": "调试速度", "valuePath": "$link/connection/jlinkSpeedKhz", "unit": "kHz", "min": 100, "max": 50000, "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "jlinkSpeedKhz": "$value" } } },
-                    { "kind": "field", "control": "slider_number", "label": "采样频率", "valuePath": "$link/connection/sampleHz", "unit": "Hz", "min": 10, "max": 50000, "defaultMax": 5000, "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "sampleHz": "$value" } } },
+                    { "kind": "field", "control": "slider_number", "label": "采样频率", "valuePath": "$link/connection/sampleHz", "unit": "Hz", "min": 10, "max": 50000, "defaultMax": 30000, "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "sampleHz": "$value" } } },
                     {
                       "kind": "field",
                       "control": "text",
-                      "label": "固件符号文件（.elf）",
+                      "label": "符号文件",
+                      "rangeText": ".elf",
                       "valuePath": "$link/connection/elfPath",
                       "trailingAction": {
-                        "label": "浏览…",
+                        "label": "浏览...",
                         "icon": "folder",
                         "onClick": {
                           "action": "pick_path",
@@ -2219,7 +2405,6 @@
               "title": "EtherCAT 连接设置",
               "when": { "path": "$link/transport", "eq": "ethercat" },
               "headerActions": [
-                { "label": "SDO", "icon": "sdo", "tone": "outline", "onClick": { "action": "open_panel", "workspace": "operate", "panel": "op::sdo" } },
                 {
                   "label": "刷新网卡",
                   "icon": "refresh",
@@ -2256,19 +2441,11 @@
               "title": "CAN-FD 连接设置",
               "when": { "path": "$link/transport", "eq": "canfd" },
               "headerActions": [
-                { "label": "SDO", "icon": "sdo", "tone": "outline", "onClick": { "action": "open_panel", "workspace": "operate", "panel": "op::sdo" } },
                 {
                   "label": "刷新适配器",
                   "icon": "refresh",
                   "tone": "outline",
                   "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.refresh_canfd", "params": {}, "toast": "CAN-FD 适配器已刷新" }
-                },
-                {
-                  "label": "重启设备",
-                  "icon": "refresh",
-                  "tone": "outline",
-                  "disabledWhen": { "path": "$link/connected", "ne": true },
-                  "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.reboot", "params": {}, "toast": "已发送重启指令" }
                 }
               ],
               "children": [
@@ -2361,6 +2538,7 @@
           "title": "日志",
           "icon": "logs",
           "closable": true,
+          "placement": "bottom",
           "layout": "fill",
           "blocks": [
             { "kind": "log_table", "rowsPath": "$link/logs" }
@@ -2371,24 +2549,43 @@
           "title": "统计",
           "icon": "stats",
           "closable": true,
+          "placement": "bottom",
           "layout": "fill",
           "blocks": [
             {
               "kind": "stats_table",
               "rowsPath": "$scope/statsRows",
               "headers": [
-                "通道",
-                "最新值",
-                "平均值",
+                "通道 (Channel)",
+                "最新值 (Latest)",
+                "平均值 (Mean)",
                 "有效值 (RMS)",
-                "峰峰值",
-                "最大值",
-                "最小值"
+                "峰峰值 (Pk-Pk)",
+                "最大值 (Max)",
+                "最小值 (Min)"
               ]
             }
           ]
         }
       ]
+    },
+    {
+      "id": "test",
+      "title": "测试",
+      "icon": "clipboard-check",
+      "kind": "single_page",
+      "liveTelemetry": true,
+      "persistLayout": false,
+      "customDockHost": true,
+      "defaultDockPlacement": "right",
+      "block": { "kind": "hardware_test_panel" }
+    },
+    {
+      "id": "shelf",
+      "title": "货架",
+      "icon": "shelf",
+      "kind": "single_page",
+      "block": { "kind": "shelf_panel" }
     },
     {
       "id": "assistant",

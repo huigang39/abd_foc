@@ -3,18 +3,45 @@
 
 static uint32_t sensorless_response(DriveState *state, uint32_t events, uint8_t reason) {
     const uint32_t bit = FAULT_SENSORLESS_CONTROL;
-    if (!(events & bit)) return events;
-    if (state->faults & bit) return events & ~bit;
-    const DriveConfig *config = &state->config;
-    const uint8_t flags = sensorless_reason(reason) ? config->calibration_fault_policy[reason] : 0;
-    if (!(flags & CAL_POLICY_ENABLED) && !(config->fault_enabled_mask & bit))
+    if (!(events & bit))
+        return events;
+    const unsigned idx =
+        sensorless_reason(reason) ? fault_reason_index(reason) : FAULT_CANONICAL_COUNT;
+    if (idx >= FAULT_CANONICAL_COUNT)
         return events & ~bit;
-    state->sensorless_fault_reason = sensorless_reason(reason) ? reason : 0;
-    const bool report = (sensorless_policy_mask(config->fault_ignore_mask, flags, CAL_POLICY_REPORT) & bit) != 0;
-    if (report || (flags & CAL_POLICY_WARNING)) state->ignored_faults |= bit;
-    if (!report) state->faults |= bit;
+    const DriveConfig *config = &state->config;
+    const uint8_t flags = config->calibration_fault_policy[reason];
+    const bool has_policy = (flags & CAL_POLICY_ENABLED) != 0u;
+    if (!has_policy && !(config->fault_enabled_mask & bit))
+        return events & ~bit;
+    const unsigned slot = fault_canonical_slot(idx);
+    state->sensorless_fault_reason = reason;
+    const bool report = has_policy ? ((flags & CAL_POLICY_REPORT) != 0u)
+                                   : ((config->fault_ignore_mask & bit) != 0u);
+    const bool warning = (flags & CAL_POLICY_WARNING) != 0u;
+    const bool restart = has_policy ? ((flags & CAL_POLICY_RESTART) != 0u)
+                                    : ((config->fault_restart_mask & bit) != 0u);
+    const bool brake =
+        has_policy ? ((flags & CAL_POLICY_BRAKE) != 0u) : ((config->fault_brake_mask & bit) != 0u);
+    if (report || warning) {
+        fault_words_set_slot(state->reason_warning_words, slot);
+        if (restart)
+            fault_words_set_slot(state->reason_warning_restart_words, slot);
+        state->ignored_faults |= bit;
+    }
+    if (!report) {
+        if (!fault_words_has_slot(state->reason_fault_words, slot)) {
+            fault_words_set_slot(state->reason_fault_words, slot);
+            if (restart)
+                fault_words_set_slot(state->reason_restart_words, slot);
+            if (brake)
+                fault_words_set_slot(state->reason_brake_words, slot);
+        }
+        state->faults |= bit;
+    }
     return events & ~bit;
 }
+
 static void overspeed_reset(DriveState *drive_state) {
     drive_state->overspeed_have_angle = false;
     drive_state->overspeed_filtered_rad_s = 0.0f;
@@ -58,9 +85,10 @@ static void overspeed_check(DriveState *drive_state,
         drive_state->overspeed_filtered_rad_s = 0.0f;
     }
     if (speed_abs > cfg->overspeed_limit_rad_s) {
-        const uint32_t remaining = cfg->overspeed_duration_us > drive_state->overspeed_elapsed_us
-                                       ? cfg->overspeed_duration_us - drive_state->overspeed_elapsed_us
-                                       : 0u;
+        const uint32_t remaining =
+            cfg->overspeed_duration_us > drive_state->overspeed_elapsed_us
+                ? cfg->overspeed_duration_us - drive_state->overspeed_elapsed_us
+                : 0u;
         drive_state->overspeed_elapsed_us += elapsed_us < remaining ? elapsed_us : remaining;
         if (drive_state->overspeed_elapsed_us >= cfg->overspeed_duration_us)
             drive_state->overspeed_active = true;
@@ -137,9 +165,9 @@ static bool oscillation_tracker_step(OscillationTracker *tracker,
             if (tracker->count < OSCILLATION_MAX_REVERSALS)
                 ++tracker->count;
             if (tracker->count >= needed_reversals) {
-                const uint8_t oldest_idx = (uint8_t)((tracker->head + OSCILLATION_MAX_REVERSALS -
-                                                      needed_reversals) %
-                                                     OSCILLATION_MAX_REVERSALS);
+                const uint8_t oldest_idx =
+                    (uint8_t)((tracker->head + OSCILLATION_MAX_REVERSALS - needed_reversals) %
+                              OSCILLATION_MAX_REVERSALS);
                 const uint32_t span_us = now_us - tracker->reversal_us[oldest_idx];
                 if (span_us <= window_us)
                     return true;
@@ -156,10 +184,8 @@ static bool oscillation_tracker_step(OscillationTracker *tracker,
     return false;
 }
 
-static void oscillation_check(DriveState *drive_state,
-                              uint32_t now_us,
-                              uint32_t elapsed_us,
-                              bool running) {
+static void
+oscillation_check(DriveState *drive_state, uint32_t now_us, uint32_t elapsed_us, bool running) {
     const DriveConfig *cfg = &drive_state->config;
     if (!cfg->oscillation_enabled || !fault_enabled(cfg, FAULT_CONTROL_OSCILLATION) || !running ||
         !elapsed_us || drive_state->calibrating || drive_state->command.calibrate ||
@@ -191,14 +217,16 @@ static void oscillation_check(DriveState *drive_state,
     }
 }
 
-static void fault_software_check(DriveState *drive_state, FaultDiagnostics *result,
-    const DriveMonitor *monitor, uint32_t now, uint32_t elapsed_us) {
+static void fault_software_check(DriveState *drive_state,
+                                 FaultDiagnostics *result,
+                                 const DriveMonitor *monitor,
+                                 uint32_t now,
+                                 uint32_t elapsed_us) {
     const DriveConfig *drive_config = &drive_state->config;
     const DriveCommand *cmd = &drive_state->command;
     DriveOutput *out = &drive_state->previous_output;
+    (void)monitor;
 
-    if (drive_state->sample.reset_sequence == drive_state->reset_sequence)
-        result->active |= monitor->events & drive_config->fault_enabled_mask & FAULT_FOC_TIMEOUT;
     overspeed_check(drive_state,
                     &drive_state->sample.frame,
                     elapsed_us,
@@ -218,7 +246,7 @@ static void fault_software_check(DriveState *drive_state, FaultDiagnostics *resu
                          (uint32_t)(now - cmd->issued_us) > drive_config->command_timeout_us)))
         result->events |= FAULT_COMMAND;
     if ((cmd->calibrate && !(cmd->calibration_kind ? drive_config->encoder_calibration_enabled
-                                                : drive_config->calibration_enabled)) ||
+                                                   : drive_config->calibration_enabled)) ||
         (cmd->calibrate && cmd->enable))
         result->events |= FAULT_COMMAND;
     if (cmd->enable &&

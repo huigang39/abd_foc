@@ -21,7 +21,7 @@ const WAVE_FORMAT_EXTENSIBLE: u16 = 0xFFFE;
 const CALLBACK_EVENT: u32 = 0x0005_0000;
 const WHDR_DONE: u32 = 0x0000_0001;
 const BUFFER_COUNT: usize = 4;
-const BLOCK_SAMPLES: usize = 320; // 20 ms @ 16 kHz
+const BLOCK_SAMPLES: usize = 320;
 
 const COINIT_MULTITHREADED: u32 = 0;
 const CLSCTX_ALL: u32 = 23;
@@ -32,7 +32,7 @@ const AUDCLNT_STREAMFLAGS_LOOPBACK: u32 = 0x0002_0000;
 const AUDCLNT_BUFFERFLAGS_SILENT: u32 = 0x0000_0002;
 const S_OK: HResult = 0;
 const S_FALSE: HResult = 1;
-const RPC_E_CHANGED_MODE: HResult = -2_147_417_850; // 0x80010106
+const RPC_E_CHANGED_MODE: HResult = -2_147_417_850;
 
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -257,7 +257,7 @@ impl PlatformCapture {
                     Ok((cap, format!("虚拟扬声器 ({})", dev.label)))
                 } else {
                     Err(
-                        "未检测到 Windows 虚拟音频线（如 VB-Cable）。请直接切换到「系统声音」免驱播放本机音频，或安装免费 VB-Cable 后将系统输出设为 CABLE Input。"
+                        "未检测到 Windows 虚拟音频线 (如 VB-Cable). 请直接切换到\"系统声音\"免驱播放本机音频, 或安装免费 VB-Cable 后将系统输出设为 CABLE Input."
                             .into(),
                     )
                 }
@@ -322,10 +322,7 @@ impl PlatformCapture {
                 let hr = unsafe { get_default(enumerator, E_RENDER, E_CONSOLE, &mut device) };
                 unsafe { com_release(enumerator) };
                 if hr < 0 || device.is_null() {
-                    return Err(format!(
-                        "未找到 Windows 默认播放设备 (0x{:08X})",
-                        hr as u32
-                    ));
+                    return Err(format!("未找到 Windows 默认播放设备 (0x{:08X})", hr as u32));
                 }
 
                 let mut audio_client: *mut c_void = ptr::null_mut();
@@ -351,8 +348,10 @@ impl PlatformCapture {
                 }
 
                 let mut mix_fmt_ptr: *mut WaveFormatEx = ptr::null_mut();
-                let get_mix: unsafe extern "system" fn(*mut c_void, *mut *mut WaveFormatEx) -> HResult =
-                    unsafe { std::mem::transmute(*com_vtable(audio_client).add(8)) };
+                let get_mix: unsafe extern "system" fn(
+                    *mut c_void,
+                    *mut *mut WaveFormatEx,
+                ) -> HResult = unsafe { std::mem::transmute(*com_vtable(audio_client).add(8)) };
                 let hr = unsafe { get_mix(audio_client, &mut mix_fmt_ptr) };
                 if hr < 0 || mix_fmt_ptr.is_null() {
                     unsafe { com_release(audio_client) };
@@ -384,7 +383,6 @@ impl PlatformCapture {
                     (samples_per_sec, usize::from(ch.max(1)), is_float, bits)
                 };
 
-                // 100 ms buffer in 100-ns units
                 let initialize: unsafe extern "system" fn(
                     *mut c_void,
                     u32,
@@ -418,7 +416,11 @@ impl PlatformCapture {
                     *mut *mut c_void,
                 ) -> HResult = unsafe { std::mem::transmute(*com_vtable(audio_client).add(14)) };
                 let hr = unsafe {
-                    get_service(audio_client, &IID_IAUDIO_CAPTURE_CLIENT, &mut capture_client)
+                    get_service(
+                        audio_client,
+                        &IID_IAUDIO_CAPTURE_CLIENT,
+                        &mut capture_client,
+                    )
                 };
                 if hr < 0 || capture_client.is_null() {
                     unsafe { com_release(audio_client) };
@@ -463,9 +465,9 @@ impl PlatformCapture {
                         break;
                     }
                     if pkt_frames == 0 {
-                        // Feed silence gently when Windows render graph is idle so motor ring never underruns.
                         if shared.available() < 640 {
                             ulaw_scratch.clear();
+                            dsp.set_tone(shared.tone());
                             let lvl = dsp.process_f32(
                                 &silent_10ms,
                                 SOUND_PCM_SAMPLE_RATE_HZ,
@@ -543,6 +545,7 @@ impl PlatformCapture {
                             }
                             if !mono_scratch.is_empty() {
                                 ulaw_scratch.clear();
+                                dsp.set_tone(shared.tone());
                                 let lvl = dsp.process_f32(
                                     &mono_scratch,
                                     src_rate,
@@ -631,7 +634,7 @@ impl PlatformCapture {
                 unsafe {
                     CloseHandle(event);
                 }
-                shared.set_error(format!("无法打开 Windows 音频输入设备（错误码 {open_res}）"));
+                shared.set_error(format!("无法打开 Windows 音频输入设备 (错误码 {open_res})"));
                 return;
             }
             event_slot.store(event as usize, Ordering::Release);
@@ -676,15 +679,13 @@ impl PlatformCapture {
                     break;
                 }
                 for i in 0..BUFFER_COUNT {
-                    let done = unsafe {
-                        std::ptr::read_volatile(&headers[i].flags) & WHDR_DONE != 0
-                    };
+                    let done =
+                        unsafe { std::ptr::read_volatile(&headers[i].flags) & WHDR_DONE != 0 };
                     if !done {
                         continue;
                     }
-                    let recorded_bytes = unsafe {
-                        std::ptr::read_volatile(&headers[i].bytes_recorded) as usize
-                    };
+                    let recorded_bytes =
+                        unsafe { std::ptr::read_volatile(&headers[i].bytes_recorded) as usize };
                     let sample_n = (recorded_bytes / 2).min(pcm_buffers[i].len());
                     if sample_n > 0 {
                         mono_scratch.clear();
@@ -694,6 +695,7 @@ impl PlatformCapture {
                                 .map(|&s| f32::from(s) * (1.0 / 32768.0)),
                         );
                         ulaw_scratch.clear();
+                        dsp.set_tone(shared.tone());
                         let level = dsp.process_f32(
                             &mono_scratch,
                             SOUND_PCM_SAMPLE_RATE_HZ,

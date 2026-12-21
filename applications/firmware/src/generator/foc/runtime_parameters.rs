@@ -18,6 +18,14 @@ struct Field {
     min: f64,
     max: f64,
     encoding: Encoding,
+    requires_reboot: bool,
+}
+
+fn is_reboot_field(id: u32) -> bool {
+    matches!(
+        id,
+        0x7007 | 0x700B | 0x700E | 0x7010 | 0x6108 | 0x6109 | 0x710A | 0x7112
+    )
 }
 
 fn fields(values: &Value) -> Vec<Field> {
@@ -50,6 +58,7 @@ fn fields(values: &Value) -> Vec<Field> {
                 min,
                 max,
                 encoding,
+                requires_reboot: is_reboot_field(id),
             });
         }
     };
@@ -67,7 +76,16 @@ fn fields(values: &Value) -> Vec<Field> {
             add(id, path, "电机参数", label, unit, 1e-10, 1e6, Float);
         }
     }
-    add(0x7007, "pole_pairs", "电机参数", "极对数", "对", 1., 65535., Integer);
+    add(
+        0x7007,
+        "pole_pairs",
+        "电机参数",
+        "极对数",
+        "对",
+        1.,
+        65535.,
+        Integer,
+    );
     for (id, path, label, unit) in [
         (0x7008, "actuator_rated_current_a", "额定电流", "A"),
         (0x7009, "motor_rated_speed_rpm", "额定速度", "rpm"),
@@ -75,36 +93,153 @@ fn fields(values: &Value) -> Vec<Field> {
     ] {
         add(id, path, "电机参数", label, unit, 1e-6, 1e6, Float);
     }
-    add(0x700B, "ratio", "减速器参数", "减速比", ":1", 1., 1e6, Float);
+    add(
+        0x700B,
+        "ratio",
+        "减速器参数",
+        "减速比",
+        ":1",
+        1.,
+        1e6,
+        Float,
+    );
     for (id, path, label) in [
         (0x700C, "rated_output_torque_nm", "额定输出力矩"),
         (0x700D, "max_output_torque_nm", "峰值输出力矩"),
     ] {
         add(id, path, "减速器参数", label, "N·m", 0., 1e6, Float);
     }
-    add(0x7108, "board_rated_current_a","电流采样","额定电流","A",0.001,100000.,Float);
-    add(0x710A, "board_ntc_model","驱动板选型","NTC 型号","",1.,4.,Integer);
-    add(0x7112, "board_bus_scale","电压采样","母线电压转换系数","V/V",0.001,10000.,Float);
-    for (bit,id,path,group,label,min) in [
-        (4,0x7231,"command_timeout_us","指令超时","指令超时",0.001),
-        (12,0x7232,"motor_fresh_timeout_us","编码器通信超时","电机轴编码器超时",0.001),
-        (12,0x7233,"output_fresh_timeout_us","编码器通信超时","输出轴编码器超时",0.001),
-        (13,0x7234,"checksum_failure_us","编码器校验","持续失败时间",0.),
-        (26,0x7235,"torque_fresh_us","力矩传感器超时","通信超时",0.001),
-        (27,0x7236,"torque_checksum_us","力矩传感器校验","持续失败时间",0.),
+    add(
+        0x7108,
+        "board_rated_current_a",
+        "电流采样",
+        "额定电流",
+        "A",
+        0.001,
+        100000.,
+        Float,
+    );
+    add(
+        0x710A,
+        "board_ntc_model",
+        "驱动板选型",
+        "NTC 型号",
+        "",
+        1.,
+        4.,
+        Integer,
+    );
+    add(
+        0x7112,
+        "board_bus_scale",
+        "电压采样",
+        "母线电压转换系数",
+        "V/V",
+        0.001,
+        10000.,
+        Float,
+    );
+    let has_fault = |kind: &str| {
+        crate::firmware_policy::fault_mask(kind).is_some_and(|mask| flags & u64::from(mask) != 0)
+    };
+    for (kind, id, path, group, label, min) in [
+        (
+            "command",
+            0x7231,
+            "command_timeout_us",
+            "指令超时",
+            "指令超时",
+            0.001,
+        ),
+        (
+            "encoder_timeout",
+            0x7232,
+            "motor_fresh_timeout_us",
+            "编码器通信超时",
+            "电机轴编码器超时",
+            0.001,
+        ),
+        (
+            "encoder_timeout",
+            0x7233,
+            "output_fresh_timeout_us",
+            "编码器通信超时",
+            "输出轴编码器超时",
+            0.001,
+        ),
+        (
+            "encoder_checksum",
+            0x7234,
+            "checksum_failure_us",
+            "编码器校验",
+            "持续失败时间",
+            0.,
+        ),
+        (
+            "torque_timeout",
+            0x7235,
+            "torque_fresh_us",
+            "力矩传感器超时",
+            "通信超时",
+            0.001,
+        ),
+        (
+            "torque_checksum",
+            0x7236,
+            "torque_checksum_us",
+            "力矩传感器校验",
+            "持续失败时间",
+            0.,
+        ),
     ] {
-        if flags & (1u64<<bit)!=0 {
-            add(id,path,group,label,"ms",min,2147483.5,Milliseconds);
+        if has_fault(kind) {
+            add(id, path, group, label, "ms", min, 2147483.5, Milliseconds);
         }
     }
-    add(0x700E, "motor_ntc_model", "电机参数", "NTC 型号", "", 1., 4., Integer);
-    add(0x7010, "encoder_baud", "编码器", "编码器波特率", "bps", 9600., 6250000., Integer);
-    add(0x6108, "torque_sensor_model", "力矩传感器", "力矩传感器型号", "", 1., 3., Integer);
-    add(0x6109, "torque_sensor_baud", "力矩传感器", "力矩传感器波特率", "bps", 9600., 6250000., Integer);
+    add(
+        0x700E,
+        "motor_ntc_model",
+        "电机参数",
+        "NTC 型号",
+        "",
+        1.,
+        4.,
+        Integer,
+    );
+    add(
+        0x7010,
+        "encoder_baud",
+        "编码器",
+        "编码器波特率",
+        "bps",
+        9600.,
+        6250000.,
+        Integer,
+    );
+    add(
+        0x6108,
+        "torque_sensor_model",
+        "力矩传感器",
+        "力矩传感器型号",
+        "",
+        1.,
+        3.,
+        Integer,
+    );
+    add(
+        0x6109,
+        "torque_sensor_baud",
+        "力矩传感器",
+        "力矩传感器波特率",
+        "bps",
+        9600.,
+        6250000.,
+        Integer,
+    );
     let max_divider = (1e6 / config["task_period_us"][3].as_f64().unwrap_or(1e6))
         .floor()
         .clamp(1., 65535.);
-    let outer_divider_label = if config["torque"]["controller"]["enabled"] == true {
+    let outer_divider_label = if config["torque"]["controller"]["configured"] == true {
         "力矩环分频系数"
     } else {
         "控制任务分频系数"
@@ -191,17 +326,7 @@ fn fields(values: &Value) -> Vec<Field> {
             Float,
         );
     }
-    if config["torque"]["controller"]["enabled"] == true {
-        add(
-            0x6008,
-            "torque.controller.limit_nm",
-            "力矩环",
-            "力矩上限",
-            "N·m",
-            0.,
-            1e6,
-            Float,
-        );
+    if config["torque"]["controller"]["configured"] == true {
         add(
             0x6009,
             "loop_dividers.torque",
@@ -341,7 +466,7 @@ fn fields(values: &Value) -> Vec<Field> {
     let bus_min = config["bus_min_v"].as_f64().unwrap_or(0.);
     let bus_max = config["bus_max_v"].as_f64().unwrap_or(0.);
     if config["bus_protection_enabled"] == true {
-        if flags & 8 != 0 {
+        if has_fault("bus_undervoltage") {
             add(
                 0x7207,
                 "bus_min_v",
@@ -353,7 +478,7 @@ fn fields(values: &Value) -> Vec<Field> {
                 Float,
             );
         }
-        if flags & 0x10000000 != 0 {
+        if has_fault("bus_overvoltage") {
             add(
                 0x7208,
                 "bus_max_v",
@@ -366,9 +491,9 @@ fn fields(values: &Value) -> Vec<Field> {
             );
         }
     }
-    for (mask, base, sensor, group, paths) in [
+    for (kind, base, sensor, group, paths) in [
         (
-            0x80000,
+            "motor_overtemperature",
             0x7210,
             "motor_temperature",
             "电机过温",
@@ -379,7 +504,7 @@ fn fields(values: &Value) -> Vec<Field> {
             ],
         ),
         (
-            0x100000,
+            "inverter_overtemperature",
             0x7220,
             "inverter_temperature",
             "驱动板过温",
@@ -390,7 +515,7 @@ fn fields(values: &Value) -> Vec<Field> {
             ],
         ),
     ] {
-        if flags & mask == 0 {
+        if !has_fault(kind) {
             continue;
         }
         let trip = config[sensor]["trip_c"].as_f64().unwrap_or(0.);
@@ -414,7 +539,8 @@ pub(crate) fn preview(values: &Value) -> Vec<Value> {
     fields(values).into_iter().map(|f| json!({
         "storage":f.id,
         "group":f.group,"label":f.name,"unit":f.unit,"value":f.value,"min":f.min,"max":f.max,
-        "integer":matches!(f.encoding,Encoding::Integer),"writable":false,"preview":true,"requiresDisabled":true
+        "integer":matches!(f.encoding,Encoding::Integer),"writable":false,"preview":true,
+        "requiresDisabled":true,"requiresReboot":f.requires_reboot
     })).collect()
 }
 
@@ -467,10 +593,11 @@ pub(super) fn header(values: &Value) -> Result<String, String> {
                 f.group, f.name, f.value, f.min, f.max
             ));
         }
-        let flags = if matches!(f.encoding, Encoding::Integer) {
-            "PARAMETER_DISABLED | PARAMETER_INTEGER"
-        } else {
-            "PARAMETER_DISABLED"
+        let flags = match (matches!(f.encoding, Encoding::Integer), f.requires_reboot) {
+            (true, true) => "PARAMETER_DISABLED | PARAMETER_INTEGER | PARAMETER_REBOOT",
+            (true, false) => "PARAMETER_DISABLED | PARAMETER_INTEGER",
+            (false, true) => "PARAMETER_DISABLED | PARAMETER_REBOOT",
+            (false, false) => "PARAMETER_DISABLED",
         };
         writeln!(source,"    add(parameters, limits, 0x{:04X}, PARAMETER_FLOAT32, {flags},\n        \"{}\", \"{}\", \"{}\", {:.9e}f, {:.9e}f);",f.id,f.group,f.name,f.unit,f.min,f.max).unwrap();
     }

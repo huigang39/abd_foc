@@ -202,7 +202,7 @@
         "oscillatorHz": null,
         "busClockHz": null,
         "timerClockHz": null,
-        "microsecondTimer": "auto",
+        "microsecondTimer": null,
         "coreConfigs": {},
         "flashKiB": null,
         "eraseKiB": null,

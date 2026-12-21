@@ -44,9 +44,9 @@ typedef struct DriveConfig {
     uint32_t control_interval_limit_us, control_budget_us, foc_budget_us;
     uint32_t fault_enabled_mask, fault_ignore_mask, fault_brake_mask;
     uint32_t fault_restart_mask, fault_latched_mask;
-    uint16_t fault_error_codes[32];
+    uint16_t fault_error_codes[FAULT_CANONICAL_COUNT];
+    uint8_t fault_word_bits[FAULT_CANONICAL_COUNT];
     uint8_t calibration_fault_policy[256];
-    const uint16_t *fault_reason_codes;
     uint32_t task_period_us[TASK_COUNT];
     uint8_t task_priority[TASK_COUNT];
     float adc_rail;
@@ -87,8 +87,9 @@ typedef struct DriveConfig {
     bool offset_on_enable;
     uint32_t sample_period_us, current_divider, command_timeout_us;
     float bus_min_v, bus_max_v, pole_pairs, ratio, calibration_current_a;
+    float deadtime_fraction, terminal_rc_s;
     bool bus_protection_enabled, phase_current_protection_enabled;
-    bool selected_fault_policies, bus_fault_latched, current_fault_latched;
+    bool selected_fault_policies, current_fault_latched;
     bool offset_fault_enabled, offset_fault_latched;
     bool phase_loss_enabled, phase_loss_latched, electrical_fault_enabled, electrical_fault_latched;
     uint32_t phase_loss_duration_us;
@@ -144,8 +145,10 @@ typedef struct DriveState {
     uint32_t encoder_calibration_progress;
     float electrical_offset_rad, encoder_direction;
     uint32_t faults, policy_faults, ignored_faults, reset_sequence, mode_sequence;
-    uint32_t calibration_brake_mask, calibration_restart_mask, calibration_warning_restart;
-    uint8_t calibration_latched_reason, sensorless_fault_reason;
+    uint32_t reason_fault_words[FAULT_WORD_COUNT], reason_warning_words[FAULT_WORD_COUNT];
+    uint32_t reason_brake_words[FAULT_WORD_COUNT], reason_restart_words[FAULT_WORD_COUNT];
+    uint32_t reason_warning_restart_words[FAULT_WORD_COUNT];
+    uint8_t sensorless_fault_reason;
     uint32_t temperature_active, temperature_warnings;
     bool configured, aligned, calibrating, was_enable, was_calibrate, reset_pending;
     bool sensorless_active;
@@ -177,14 +180,14 @@ typedef struct DriveState {
 #include "composition/drive_feedback_state.inc"
 } DriveState;
 
-static inline uint8_t sensorless_response_flags(const DriveState *state) {
-    return state->sensorless_fault_reason
-        ? state->config.calibration_fault_policy[state->sensorless_fault_reason] : 0u;
-}
-
-static inline uint32_t drive_brake_mask(const DriveState *state) {
-    return sensorless_policy_mask(state->config.fault_brake_mask, sensorless_response_flags(state),
-                                  CAL_POLICY_BRAKE) | state->calibration_brake_mask;
+static inline bool drive_requests_brake(const DriveState *state, uint32_t core_faults) {
+    const uint32_t core = core_faults & FAULT_CORE_MASK;
+    const bool any_reason = fault_words_any(state->reason_fault_words);
+    if (!core && !any_reason)
+        return false;
+    if (core && !fault_requests_brake(core, state->config.fault_brake_mask))
+        return false;
+    return !any_reason || fault_words_subset(state->reason_fault_words, state->reason_brake_words);
 }
 
 bool drive_init(DriveState *state, const DriveConfig *config);

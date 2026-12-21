@@ -15,7 +15,7 @@ pub(crate) fn read(bin: &Path, dir: &Path, export: Option<(&str, i64)>) -> Resul
     }
     let output = cmd.output().map_err(|e| e.to_string())?;
     let doc: Value = serde_json::from_slice(&output.stdout)
-        .map_err(|_| "无法读取设备记录，请检查 RTLink 版本")?;
+        .map_err(|_| "无法读取设备记录, 请检查 RTLink 版本")?;
     if !output.status.success() || doc["ok"] == false {
         return Err(doc["error"].as_str().unwrap_or("读取失败").to_owned());
     }
@@ -125,11 +125,12 @@ pub(super) fn render(ctx: &StudioCtx, state: &Value) -> AnyElement {
                 .replace('T', " ");
             let ctx = ctx.clone();
             let dir = dir.clone();
-            let note = if item["recordingError"].is_string() || (!curve && item["endedAt"].is_null()) {
-                " · 记录不完整"
-            } else {
-                ""
-            };
+            let note =
+                if item["recordingError"].is_string() || (!curve && item["endedAt"].is_null()) {
+                    " · 记录不完整"
+                } else {
+                    ""
+                };
             count += 1;
             list = list.child(
                 view()
@@ -214,7 +215,7 @@ pub(super) fn render(ctx: &StudioCtx, state: &Value) -> AnyElement {
                         .items_center()
                         .justify_between()
                         .child(
-                            text(if busy { "正在处理…" } else { "" })
+                            text(if busy { "正在处理..." } else { "" })
                                 .text_xs()
                                 .text_color(pal::TEXT_SECONDARY),
                         )

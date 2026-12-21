@@ -72,8 +72,11 @@ impl Catalog {
             }
             modes.entry(code as i64).or_insert_with(|| Mode {
                 unit: unit.to_owned(),
-                position: quantity == "position" || matches!(unit, "rad" | "deg")
-                    || (quantity.is_empty() && unit.is_empty() && matches!(code as i64, 1 | 8 | -128)),
+                position: quantity == "position"
+                    || matches!(unit, "rad" | "deg")
+                    || (quantity.is_empty()
+                        && unit.is_empty()
+                        && matches!(code as i64, 1 | 8 | -128)),
                 span,
                 velocity_ff: item["velocityFeedforward"]
                     .as_bool()
@@ -100,7 +103,9 @@ impl Catalog {
     }
 
     pub(in crate::daemon) fn position_target(&self, code: i64) -> bool {
-        self.modes.get(&code).map_or(matches!(code, 1 | 8 | -128), |mode| mode.position)
+        self.modes
+            .get(&code)
+            .map_or(matches!(code, 1 | 8 | -128), |mode| mode.position)
     }
 
     pub(in crate::daemon) fn feedforward(&self, code: i64) -> (bool, bool) {

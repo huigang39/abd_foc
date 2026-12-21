@@ -30,7 +30,7 @@ pub(super) fn prepare(ctx: &StudioCtx, op: &Operation) -> Result<Plan, String> {
         || ctx.sdo_pending.get_untracked().is_some()
         || ctx.pending_edits.get_untracked() != 0
     {
-        return Err("工程或设备操作未结束，请稍后再试".into());
+        return Err("工程或设备操作未结束, 请稍后再试".into());
     }
     build(
         op,
@@ -57,7 +57,7 @@ pub(super) fn build(
         action,
         index,
         value,
-        ms,
+        duration_ms: ms,
     } = op
     else {
         return Err("无效请求".into());
@@ -81,13 +81,13 @@ pub(super) fn build(
         return Ok(Plan {
             title: "构建固件".into(),
             preview: None,
-            detail: format!("工程 {name}\n将生成工程配置并编译固件，更新该工程的构建产物。"),
+            detail: format!("工程 {name}\n将生成工程配置并编译固件, 更新该工程的构建产物."),
             command: json!({"cmd":"project","op":"build","wait":true}),
             guard: project,
         });
     }
     if full["assistedControlVersion"] != 1 || full["connected"] != connected {
-        return Err("连接状态尚未同步或 RTLink 版本过旧，未下发操作".into());
+        return Err("连接状态尚未同步或 RTLink 版本过旧, 未下发操作".into());
     }
     if action == "connect" || action == "flash" {
         if connected || in_use {
@@ -100,7 +100,7 @@ pub(super) fn build(
             title: "连接关节".into(),
             preview: None,
             detail: format!(
-                "工程 {name}\n{}\n按当前连接设置打开设备编号选择窗口。",
+                "工程 {name}\n{}\n按当前连接设置打开设备编号选择窗口.",
                 fast["connectionSummary"].as_str().unwrap_or("")
             ),
             command: json!({"cmd":"connection_prompt"}),
@@ -133,24 +133,26 @@ pub(super) fn build(
     ]);
     let (title, detail, command) = match action.as_str() {
         "disconnect" if !in_use => (
-            "断开连接", "停止本次设备通信和记录。".into(), rpc("conn.disconnect", params)
+            "断开连接", "停止本次设备通信和记录.".into(), rpc("conn.disconnect", params)
         ),
         "disable" => (
-            "失能停机", "撤销使能，同时中止正在运行的运动或校准。".into(), rpc("conn.disable", params)
+            "失能",
+            "撤销使能, 同时中止正在运行的运动或校准.".into(),
+            rpc("conn.disable", params),
         ),
         "neutral" if fast["jogActive"] != true => (
             "归零指令",
-            "位置模式保持执行时的当前位置，其他模式目标清零。前馈清零。".into(),
+            "位置模式保持执行时的当前位置, 其他模式目标清零. 前馈清零.".into(),
             rpc("control.zero", json!({"deviceSessionId":id,"expectedMode":mode})),
         ),
         "enable" if !in_use => (
             "使能关节",
-            "关节即将通电使能并输出力矩。位置模式保持当前位置，其他模式目标值与前馈均清零。请确认现场安全并可随时停机。".into(),
+            "关节即将通电使能并输出力矩. 位置模式保持当前位置, 其他模式目标值与前馈均清零. 请确认现场安全并可随时停机.".into(),
             rpc("control.enable_neutral", params),
         ),
         "jog" => jog(fast, *value, *ms, params)?,
         "sdo_refresh" => (
-            "读取 SDO", "从当前设备重新读取 SDO。".into(), rpc("sdo.refresh", params)
+            "读取 SDO", "从当前设备重新读取 SDO.".into(), rpc("sdo.refresh", params)
         ),
         "sdo_tune" | "sdo_stage" | "sdo_save" => sdo(fast, full, action, index, *value, in_use, params)?,
         _ => return Err("未知操作或设备当前状态不允许执行".into()),
@@ -188,7 +190,7 @@ fn jog(fast: &Value, value: f64, ms: u64, mut params: Value) -> ActionPlan {
             .iter()
             .any(|k| commands[*k].as_f64().unwrap_or(0.) != 0.)
     {
-        return Err("试转要求 CSV 已使能，目标与前馈为零，且没有其他运动任务".into());
+        return Err("试转要求 CSV 已使能, 目标与前馈为零, 且没有其他运动任务".into());
     }
     if !(100..=60000).contains(&ms)
         || value == 0.
@@ -201,7 +203,7 @@ fn jog(fast: &Value, value: f64, ms: u64, mut params: Value) -> ActionPlan {
     params["speed"] = value.into();
     params["durationMs"] = ms.into();
     let info = format!(
-        "CSV 输出轴 {value:+} rad/s，持续 {ms} ms\n按指令估算位移 {:+.5} rad。到时由 RTLink 下发失能。请确认行程充足、台架固定且现场可立即停机。",
+        "CSV 输出轴 {value:+} rad/s, 持续 {ms} ms\n按指令估算位移 {:+.5} rad. 到时由 RTLink 下发失能. 请确认行程充足, 台架固定且现场可立即停机.",
         value * (ms as f64) * 0.001
     );
     Ok(("限时试转", info, rpc("control.jog", params)))
@@ -229,7 +231,7 @@ fn sdo(
         params["requireDisabled"] = true.into();
         (
             "写入全部暂存的 SDO",
-            "设备会保存当前全部暂存值，包括此前手动暂存的修改。重启后生效。".into(),
+            "设备会保存当前全部暂存值, 包括此前手动暂存的修改. 重启后生效.".into(),
             rpc("sdo.save_flash", params),
         )
     } else {
@@ -254,7 +256,7 @@ fn sdo(
             return Err("此项要求先失能".into());
         }
         if temporary && row["activeValue"].is_null() {
-            return Err("此项没有独立临时值，未写入".into());
+            return Err("此项没有独立临时值, 未写入".into());
         }
         if !row["min"].as_f64().is_some_and(|n| value >= n)
             || !row["max"].as_f64().is_some_and(|n| value <= n)
@@ -271,9 +273,9 @@ fn sdo(
         params["temporary"] = temporary.into();
         params["requireDisabled"] = row["requiresDisabled"].clone();
         let (title, note) = if temporary {
-            ("临时调节 SDO", "立即改变运行值，不保存。")
+            ("临时调节 SDO", "立即改变运行值, 不保存.")
         } else {
-            ("暂存 SDO", "写到设备暂存区，不执行持久化。")
+            ("暂存 SDO", "写到设备暂存区, 不执行持久化.")
         };
         (
             title,
@@ -325,7 +327,7 @@ fn flash(code: &Value, conn: &Value, guard: Value) -> Result<Plan, String> {
         .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
         .ok_or("缺少固件摘要")?;
     let detail = format!(
-        "工程 {} · {device} · J-Link S/N {probe}\n{}\nSHA-256 {}…\n将覆盖固件、写入工程参数并重启目标板。请确认目标板已失能且现场有人看护。",
+        "工程 {} · {device} · J-Link S/N {probe}\n{}\nSHA-256 {}...\n将覆盖固件, 写入工程参数并重启目标板. 请确认目标板已失能且现场有人看护.",
         code["projectName"].as_str().unwrap_or(""),
         display_path(&path),
         &digest[..16]
@@ -367,15 +369,15 @@ pub(super) fn report(cmd: &Value, result: &Value) -> Value {
             v.as_f64()
                 .or_else(|| v.as_bool().map(|v| f64::from(u8::from(v))))
         }) else {
-            return json!({"ok":false,"error":"未取得写入后的读回值，禁止自动重试"});
+            return json!({"ok":false,"error":"未取得写入后的读回值, 禁止自动重试"});
         };
         if state["deviceSessionId"] != p["expectedSessionId"]
             || Some(actual as f32) != p["value"].as_f64().map(|v| v as f32)
         {
-            return json!({"ok":false,"error":"设备或读回值不符，请人工核对"});
+            return json!({"ok":false,"error":"设备或读回值不符, 请人工核对"});
         }
         return json!({"ok":true,"readBack":actual});
     }
-    json!({"ok":true,"message":result["message"].as_str().unwrap_or("请求已下发，实际运行状态请核对反馈"),
+    json!({"ok":true,"message":result["message"].as_str().unwrap_or("请求已下发, 实际运行状态请核对反馈"),
         "connected":state["connected"],"enabled":state["enabled"],"jogActive":state["jogActive"]})
 }

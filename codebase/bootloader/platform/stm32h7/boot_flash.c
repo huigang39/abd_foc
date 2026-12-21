@@ -1,13 +1,10 @@
 #include "boot_flash.h"
 #include "boot_flash_io.h"
 
-bool boot_flash_resolve(uint16_t flash_kib,
-                        bool swapped,
-                        uint32_t address,
-                        size_t bytes,
-                        BootFlashAddress *location) {
-    if (!location || !bytes || (flash_kib != 1024 && flash_kib != 2048) ||
-        address < 0x08000000u || address >= 0x08200000u)
+bool boot_flash_resolve(
+    uint16_t flash_kib, bool swapped, uint32_t address, size_t bytes, BootFlashAddress *location) {
+    if (!location || !bytes || (flash_kib != 1024 && flash_kib != 2048) || address < 0x08000000u ||
+        address >= 0x08200000u)
         return false;
     const uint32_t base = address < 0x08100000u ? 0x08000000u : 0x08100000u;
     const uint32_t capacity = (uint32_t)flash_kib * 512u;
@@ -15,8 +12,8 @@ bool boot_flash_resolve(uint16_t flash_kib,
     if (offset >= capacity || bytes > capacity - offset)
         return false;
     *location = (BootFlashAddress){.register_bank = base == 0x08100000u ? 2u : 1u,
-                                  .physical_bank = ((base == 0x08100000u) != swapped) ? 2u : 1u,
-                                  .sector = offset / BOOT_FLASH_SECTOR_BYTES};
+                                   .physical_bank = ((base == 0x08100000u) != swapped) ? 2u : 1u,
+                                   .sector = offset / BOOT_FLASH_SECTOR_BYTES};
     return true;
 }
 
@@ -109,11 +106,11 @@ BootStorage boot_flash_open(BootFlash *flash,
         if (configuration->data[i].bytes && !valid_region(configuration->data[i]))
             return (BootStorage){0};
     *flash = (BootFlash){.configuration = *configuration,
-                        .context = context,
-                        .quiesce = quiet,
-                        .service = poll,
-                        .supply_mv = supply_mv,
-                        .initialized = true};
+                         .context = context,
+                         .quiesce = quiet,
+                         .service = poll,
+                         .supply_mv = supply_mv,
+                         .initialized = true};
     return (BootStorage){.context = flash,
                          .quiesce = quiesce,
                          .read = read_flash,

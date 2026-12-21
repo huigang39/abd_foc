@@ -36,7 +36,7 @@ typedef struct {
 #define STARTUP_SOUND_HEADER_BYTES 40u
 #define STARTUP_SOUND_NOTE_BYTES 6u
 #define STARTUP_SOUND_MAX_NOTES 120u
-#define STARTUP_SOUND_MAX_BYTES \
+#define STARTUP_SOUND_MAX_BYTES                                                                    \
     (STARTUP_SOUND_HEADER_BYTES + STARTUP_SOUND_MAX_NOTES * STARTUP_SOUND_NOTE_BYTES)
 #define STARTUP_SOUND_MAX_DURATION_MS 15000u
 #define STARTUP_SOUND_MAX_AMPLITUDE_MA 20000u
@@ -89,8 +89,12 @@ typedef struct {
 
 bool startup_sound_parse(const uint8_t *blob, uint32_t size, uint32_t crc32, StartupSoundData *out);
 
-void sound_prepare(SoundSynthesis *state, SoundFrame *frame, const SoundReference *reference,
-                   uint32_t now_us, uint32_t task_period_us, uint32_t sample_period_us,
+void sound_prepare(SoundSynthesis *state,
+                   SoundFrame *frame,
+                   const SoundReference *reference,
+                   uint32_t now_us,
+                   uint32_t task_period_us,
+                   uint32_t sample_period_us,
                    float current_limit_a);
 
 struct DriveState;

@@ -20,7 +20,10 @@ impl AppState {
             ethercat::adapters()
                 .unwrap_or_default()
                 .into_iter()
-                .map(|a| (a.name, a.description))
+                .map(|a| {
+                    let display = a.display_name();
+                    (a.name, display)
+                })
                 .collect()
         } else {
             Vec::new()

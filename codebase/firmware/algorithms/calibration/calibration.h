@@ -5,8 +5,10 @@
 #include <stdint.h>
 
 static inline float calibration_blend(float u) {
-    if (u <= 0) return 0;
-    if (u >= 1) return 1;
+    if (u <= 0)
+        return 0;
+    if (u >= 1)
+        return 1;
     return u * u * u * (10 + u * (6 * u - 15));
 }
 

@@ -5,8 +5,8 @@ static METADATA_CACHE: RwLock<Option<&'static Value>> = RwLock::new(None);
 static CATALOG_CACHE: RwLock<Option<&'static Value>> = RwLock::new(None);
 
 fn build_metadata() -> Value {
-    let mut metadata: Value = serde_json::from_str(include_str!("model_metadata.json"))
-        .expect("bundled model metadata");
+    let mut metadata: Value =
+        serde_json::from_str(include_str!("model_metadata.json")).expect("bundled model metadata");
     let catalog = catalog();
     let tuple_fields = |fields: &Value| -> Value {
         json!(
@@ -56,19 +56,22 @@ fn build_metadata() -> Value {
     }
     metadata["fixedFunctions"] = json!(fixed);
     metadata["calibrationDrives"] = catalog["calibrationDrives"].clone();
-    let faults: Vec<_> = array(&catalog["faults"]).iter().map(|preset| {
-        json!({"id":preset["id"],"title":preset["title"],"source":preset["source"],
+    let faults: Vec<_> = array(&catalog["faults"])
+        .iter()
+        .map(|preset| {
+            json!({"id":preset["id"],"title":preset["title"],"source":preset["source"],
             "fields":preset["fields"]})
-    }).collect();
+        })
+        .collect();
     metadata["faultPresets"] = json!(faults);
     metadata
 }
 
 fn build_catalog() -> Value {
-    let mut catalog =
-        crate::configuration::localized(crate::configuration::catalog().clone());
-    let contracts: Value = serde_json::from_str(include_str!("../generator/schemas/contracts.json"))
-        .expect("bundled C contracts");
+    let mut catalog = crate::configuration::localized(crate::configuration::catalog().clone());
+    let contracts: Value =
+        serde_json::from_str(include_str!("../generator/schemas/contracts.json"))
+            .expect("bundled C contracts");
     for module in catalog["modules"].as_array_mut().unwrap() {
         let id = text(&module["id"]).to_owned();
         if let Some(extra) = contracts["modules"][&id].as_object() {
@@ -410,8 +413,10 @@ pub(crate) fn legacy_child(child: &Value) -> bool {
     })
 }
 pub(crate) fn child_visible(child: &Value, field: &Value) -> bool {
-    if child["type"] == "current_calibration" && child["parameters"]["captureOnEnable"] != true
-        && field[0] != "captureOnEnable" {
+    if child["type"] == "current_calibration"
+        && child["parameters"]["captureOnEnable"] != true
+        && field[0] != "captureOnEnable"
+    {
         return false;
     }
     let options = &field[3];
@@ -695,5 +700,3 @@ pub fn runtime_configuration(project: &Value) -> Result<Value, String> {
         json!({"schemaVersion":3,"kind":"runtime-configuration","deviceBinding":"pending","entries":entries,"functions":functions,"legacyConfiguration":{"motion":motion},"legacyBindings":{"consumers":legacy_consumers(project),"observer":legacy_observer(project),"algorithms":legacy}}),
     )
 }
-
-

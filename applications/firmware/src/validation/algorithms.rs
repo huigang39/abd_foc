@@ -1046,7 +1046,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             "pending",
             "旧连接待替换",
             format!(
-                "{}仍保留旧信号连接\"{}\". 请在控制环中显式移除旧连接, 再使用固定功能配置; 旧连接不会自动执行",
+                "\"{}\"仍保留旧信号连接\"{}\". 请在\"控制环\"中显式移除旧连接, 再使用固定功能配置; 旧连接不会自动执行",
                 text(&binding["label"]),
                 text(&binding["signalLabel"])
             ),
@@ -1058,5 +1058,3 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
     }
     issues
 }
-
-

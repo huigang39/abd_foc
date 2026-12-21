@@ -68,9 +68,13 @@ bool torque_processing_execute(void *context,
         memcpy(&request, input, sizeof(request));
         response.state = request.state;
         if (request.reference_valid > 1 || !friction_validate(&request.config) ||
-            !friction_step(
-                &request.config, &response.state, request.speed, request.reference,
-                request.reference_valid != 0, request.dt, &response.output))
+            !friction_step(&request.config,
+                           &response.state,
+                           request.speed,
+                           request.reference,
+                           request.reference_valid != 0,
+                           request.dt,
+                           &response.output))
             return false;
         memcpy(output, &response, sizeof(response));
         *output_bytes = sizeof(response);
@@ -83,9 +87,13 @@ bool torque_processing_execute(void *context,
             return false;
         memcpy(&request, input, sizeof(request));
         if (!torque_harmonic_validate(&request.config) ||
-            !torque_harmonic_correction(
-                &request.config, request.phase, request.speed, request.output_phase,
-                request.output_speed, request.dt, &response))
+            !torque_harmonic_correction(&request.config,
+                                        request.phase,
+                                        request.speed,
+                                        request.output_phase,
+                                        request.output_speed,
+                                        request.dt,
+                                        &response))
             return false;
         memcpy(output, &response, sizeof(response));
         *output_bytes = sizeof(response);

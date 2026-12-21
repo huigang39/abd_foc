@@ -53,12 +53,12 @@ static void apply_pdo_tuning(HostState *host_state, DriveState *drive, const Dri
     if (want_torque_enable && want_torque_disable)
         return;
     if (want_torque_enable || want_torque_disable) {
-        if (!limits->torque.controller.enabled)
+        if (!torque_controller_configured(&limits->torque.controller))
             return;
         next.torque.controller.enabled = want_torque_enable;
     }
     if (mask & (HOST_TUNING_TORQUE_KT | HOST_TUNING_TORQUE_KS | HOST_TUNING_TORQUE_KV)) {
-        if (!limits->torque.controller.enabled)
+        if (!torque_controller_configured(&limits->torque.controller))
             return;
         if (mask & HOST_TUNING_TORQUE_KT) {
             if (!isfinite(staged[5]) || staged[5] < 0.0f || staged[5] > 1000.0f)
@@ -78,16 +78,17 @@ static void apply_pdo_tuning(HostState *host_state, DriveState *drive, const Dri
         if (!torque_controller_validate(&next.torque.controller))
             return;
     }
-    if (drive->config.torque.controller.enabled != next.torque.controller.enabled) {
-        memset(&drive->torque.controller, 0, sizeof(drive->torque.controller));
-        drive->torque.compensation_nm = 0.0f;
-        drive->torque.damping_nm = 0.0f;
-        drive->torque.report_harmonics = (ReportHarmonics){0};
-        drive->torque.motion_reference_valid = false;
-        drive->torque.reference_speed_rad_s = 0.0f;
-        memset(&drive->torque.dob, 0, sizeof(drive->torque.dob));
-        memset(&drive->torque.vibration_damping, 0, sizeof(drive->torque.vibration_damping));
+    if (mask & HOST_TUNING_TORQUE_LIMIT) {
+        if (!(torque_controller_configured(&limits->torque.controller) ||
+              limits->torque_calibration.count != 0u) ||
+            !isfinite(staged[8]) || staged[8] < 0.0f || staged[8] > 1e6f)
+            return;
+        next.torque.controller.limit_nm = staged[8];
+        if (!torque_controller_validate(&next.torque.controller))
+            return;
     }
+    if (drive->config.torque.controller.enabled != next.torque.controller.enabled)
+        torque_control_transition_loop(&drive->torque, &next.torque);
     drive->config = next;
 }
 
@@ -146,8 +147,7 @@ void host_parameters(HostState *host_state, DriveState *drive, const DriveConfig
         }
         case 2:
             if (write) {
-                if (!isfinite(v[0]) || v[0] <= drive_config.modulation.duty_min ||
-                    v[0] > 1.0f) {
+                if (!isfinite(v[0]) || v[0] <= drive_config.modulation.duty_min || v[0] > 1.0f) {
                     status = 3u;
                     break;
                 }

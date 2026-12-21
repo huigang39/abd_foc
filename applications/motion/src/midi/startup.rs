@@ -110,7 +110,9 @@ impl MidiRuntime {
         } else {
             opts.start_s
         };
-        let start_s = requested_start.max(0.0).min((track.duration_s - 0.05).max(0.0));
+        let start_s = requested_start
+            .max(0.0)
+            .min((track.duration_s - 0.05).max(0.0));
         let max_real_s = opts.max_duration_s.clamp(0.3, 15.0);
         let max_song_end_s = (start_s + max_real_s * rate).min(track.duration_s);
 
@@ -127,7 +129,8 @@ impl MidiRuntime {
             if real_start_ms < 0.0 || real_start_ms >= f64::from(STARTUP_SOUND_MAX_DURATION_MS) {
                 continue;
             }
-            let start_ms = (real_start_ms as u32).min(u32::from(STARTUP_SOUND_MAX_DURATION_MS - 1)) as u16;
+            let start_ms =
+                (real_start_ms as u32).min(u32::from(STARTUP_SOUND_MAX_DURATION_MS - 1)) as u16;
             let dur_ms = (real_dur_ms as u32)
                 .clamp(15, u32::from(STARTUP_SOUND_MAX_DURATION_MS - start_ms))
                 as u16;
@@ -148,8 +151,6 @@ impl MidiRuntime {
             }
         }
 
-        // Compact simultaneous dense chords down to the 4 voices the firmware can actually play
-        // (preserve highest melody, lowest bass, and loudest inner voices; deduplicate same pitch).
         let mut compacted: Vec<(u16, u16, u8, u8)> = Vec::with_capacity(notes.len());
         let mut i = 0;
         while i < notes.len() {
@@ -166,8 +167,8 @@ impl MidiRuntime {
                 compacted.extend(group);
             } else {
                 let mut picked = Vec::with_capacity(4);
-                picked.push(group[0]); // highest melody
-                picked.push(*group.last().unwrap()); // lowest bass
+                picked.push(group[0]);
+                picked.push(*group.last().unwrap());
                 let mut inner: Vec<(u16, u16, u8, u8)> = group[1..group.len() - 1].to_vec();
                 inner.sort_by(|a, b| b.3.cmp(&a.3).then_with(|| b.2.cmp(&a.2)));
                 picked.extend(inner.into_iter().take(2));
@@ -181,14 +182,12 @@ impl MidiRuntime {
 
         let max_notes = opts
             .max_blob_bytes
-            .map(|cap| {
-                cap.saturating_sub(STARTUP_SOUND_HEADER_BYTES) / STARTUP_SOUND_NOTE_BYTES
-            })
+            .map(|cap| cap.saturating_sub(STARTUP_SOUND_HEADER_BYTES) / STARTUP_SOUND_NOTE_BYTES)
             .unwrap_or(STARTUP_SOUND_MAX_NOTES)
             .min(STARTUP_SOUND_MAX_NOTES);
         if max_notes == 0 {
             return Err(format!(
-                "设备参数区剩余空间不足（剩余 {} 字节），无法写入上电音效",
+                "设备参数区剩余空间不足 (剩余 {} 字节), 无法写入上电音效",
                 opts.max_blob_bytes.unwrap_or(0)
             ));
         }
@@ -201,7 +200,7 @@ impl MidiRuntime {
                 && cap < STARTUP_SOUND_MAX_BYTES
             {
                 return Err(format!(
-                    "所选片段音符过多（{orig_notes} 音符 / 需 {orig_bytes} 字节），当前设备参数区剩余空间仅 {cap} 字节（最多约 {max_notes} 音符），请缩短选取片段"
+                    "所选片段音符过多 ({orig_notes} 音符 / 需 {orig_bytes} 字节), 当前设备参数区剩余空间仅 {cap} 字节 (最多约 {max_notes} 音符), 请缩短选取片段"
                 ));
             }
             notes.truncate(max_notes);
@@ -235,13 +234,9 @@ impl MidiRuntime {
         });
 
         let name_bytes = encode_utf8_name(&self.song.name);
-        let clean_name = String::from_utf8_lossy(
-            name_bytes
-                .split(|&b| b == 0)
-                .next()
-                .unwrap_or_default(),
-        )
-        .into_owned();
+        let clean_name =
+            String::from_utf8_lossy(name_bytes.split(|&b| b == 0).next().unwrap_or_default())
+                .into_owned();
 
         let note_count = notes.len() as u16;
         let total_len = STARTUP_SOUND_HEADER_BYTES + notes.len() * STARTUP_SOUND_NOTE_BYTES;

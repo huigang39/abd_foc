@@ -32,7 +32,7 @@ static float target(const uint8_t data[16], unsigned offset) {
 }
 
 static bool calibration_command(uint8_t command) {
-    return command == 1u || (command >= 5u && command <= 11u);
+    return command == 1u || (command >= 5u && command <= 11u) || (command >= 15u && command <= 19u);
 }
 
 void shared_memory_transport_init(SharedMemoryTransport *state, SharedMemoryPort port) {
@@ -61,7 +61,9 @@ void shared_memory_transport_init(SharedMemoryTransport *state, SharedMemoryPort
     }
 }
 
-void shared_memory_transport_receive(SharedMemoryTransport *state, const DriveConfig *config, uint32_t now_us) {
+void shared_memory_transport_receive(SharedMemoryTransport *state,
+                                     const DriveConfig *config,
+                                     uint32_t now_us) {
     if (state->host.owner && !config->command_timeout_us &&
         now_us - state->host.last_command_us > 100000u) {
         state->host.owner = 0;
@@ -84,8 +86,9 @@ void shared_memory_transport_receive(SharedMemoryTransport *state, const DriveCo
     const uint8_t special = state->memory[0x1080];
     payload[23] = special;
     atomic_thread_fence(memory_order_seq_cst);
-    if (expected != checksum_crc32(payload, sizeof(payload)) || sequence != word(state, od(0x60ff)) ||
-        expected != word(state, od(0x607a)) || special != state->memory[0x1080])
+    if (expected != checksum_crc32(payload, sizeof(payload)) ||
+        sequence != word(state, od(0x60ff)) || expected != word(state, od(0x607a)) ||
+        special != state->memory[0x1080])
         return;
     state->sequence = sequence;
     state->checksum = expected;
@@ -96,11 +99,23 @@ void shared_memory_transport_receive(SharedMemoryTransport *state, const DriveCo
     mailbox->sequence = sequence;
     mailbox->controlword = controlword;
     mailbox->mode = mode;
-    mailbox->flags = special == 2u ? 16u : special == 5u ? 32u : special == 6u ? 136u
-                     : special == 7u ? 24u : special == 8u ? 8u : special == 9u ? 1u
-                     : special == 10u ? 128u : special == 11u ? 129u
-                     : special == 12u ? 130u : special == 13u ? 131u
-                     : special == 14u ? 132u : 0u;
+    mailbox->flags = special == 2u    ? 16u
+                     : special == 5u  ? 32u
+                     : special == 6u  ? 136u
+                     : special == 7u  ? 24u
+                     : special == 8u  ? 8u
+                     : special == 9u  ? 1u
+                     : special == 10u ? 128u
+                     : special == 11u ? 129u
+                     : special == 12u ? 130u
+                     : special == 13u ? 131u
+                     : special == 14u ? 132u
+                     : special == 15u ? 0x90u
+                     : special == 16u ? 0x91u
+                     : special == 17u ? 0x92u
+                     : special == 18u ? 0x93u
+                     : special == 19u ? 0x94u
+                                      : 0u;
     if (special == 0u && calibration_command(state->special))
         mailbox->flags = 2u;
     if (special != 1u || (controlword & 0x88u))
@@ -123,8 +138,9 @@ void shared_memory_transport_receive(SharedMemoryTransport *state, const DriveCo
     memcpy(&mailbox->values[0], values, 4);
     mailbox->values[1] = target(values, mode == 1 || mode == 8 || mode == -128 ? 12u : 4u);
     const bool feedforward = mode == 1 || mode == 3 || mode == 8 || mode == 9 || mode == -128;
-    mailbox->values[2] = target(values, config->torque_calibration.count
-        ? (feedforward ? 6u : 10u) : (feedforward ? 14u : 8u));
+    mailbox->values[2] = target(values,
+                                config->torque_calibration.count ? (feedforward ? 6u : 10u)
+                                                                 : (feedforward ? 14u : 8u));
     atomic_thread_fence(memory_order_seq_cst);
     mailbox->commit += 2u;
     if (!mailbox->commit)
@@ -132,22 +148,31 @@ void shared_memory_transport_receive(SharedMemoryTransport *state, const DriveCo
 }
 
 void shared_memory_transport_feedback(SharedMemoryTransport *state,
-                                const DriveFrame *frame,
-                                const DriveConfig *config,
-                                const DriveOutput *output) {
+                                      const DriveFrame *frame,
+                                      const DriveConfig *config,
+                                      const DriveOutput *output) {
     host_feedback(&state->host, &state->mailbox, frame, config, output);
     const HostFeedback *feedback = &state->mailbox.feedback;
     if (!state->host.owner || state->host.timed_out || state->host.command_bad)
         state->combined_stage = 0;
+    uint32_t wire_faults[FAULT_WORD_COUNT];
+    fault_words_encode(output->fault_words, config->fault_word_bits, wire_faults);
+    const unsigned electrical_slot =
+        fault_slot_encode(FAULT_CANONICAL_ELECTRICAL_OFFSET, config->fault_word_bits);
+    uint32_t non_electrical[FAULT_WORD_COUNT];
+    for (unsigned i = 0u; i < FAULT_WORD_COUNT; ++i)
+        non_electrical[i] = wire_faults[i];
+    fault_words_clear_slot(non_electrical, electrical_slot);
     if (state->combined_stage == 1u || state->combined_stage == 4u) {
         state->combined_started |= output->calibrating;
-        if ((feedback->faults & ~(uint32_t)FAULT_ELECTRICAL_OFFSET) ||
-            output->fault_reason || (!config->fault_reason_codes &&
-            (feedback->error_code & 0xff00u) == ERROR_CALIBRATION_BASE)) {
+        if (fault_words_any(non_electrical) ||
+            (feedback->error_code && !fault_words_has_slot(wire_faults, electrical_slot))) {
             state->combined_stage = 0;
         } else if (state->combined_started && !output->calibrating) {
-            state->combined_stage = state->combined_stage == 1u &&
-                (feedback->calibration_progress & 0xffffu) == 1000u ? 2u : 0u;
+            state->combined_stage =
+                state->combined_stage == 1u && (feedback->calibration_progress & 0xffffu) == 1000u
+                    ? 2u
+                    : 0u;
             state->combined_started = false;
         }
     }
@@ -159,12 +184,23 @@ void shared_memory_transport_feedback(SharedMemoryTransport *state,
     put_half(state, 0x102a, feedback->inverter_temperature);
     put_half(state, 0x102c, feedback->motor_temperature);
     put_half(state, 0x102e, feedback->bus_voltage);
-    const uint32_t faults = feedback->faults &
-        ~(state->combined_stage ? (uint32_t)FAULT_ELECTRICAL_OFFSET : 0u);
-    put(state, 0x1030, faults);
-    put(state, 0x1034, state->mailbox.command_echo.controlword |
-                           ((uint32_t)(uint8_t)state->mailbox.command_echo.mode << 16) |
-                           (state->mailbox.command_echo.flags << 24));
+    ControlMode mode = CONTROL_MODE_CST;
+    (void)control_mode_decode(state->host.mode, &mode);
+    const bool bypass_offset = state->combined_stage != 0u || output->calibrating ||
+                               output->sensorless || control_mode_is_open_loop(mode) ||
+                               mode == CONTROL_MODE_HM;
+    uint32_t reported_faults[FAULT_WORD_COUNT];
+    for (unsigned i = 0u; i < FAULT_WORD_COUNT; ++i)
+        reported_faults[i] = bypass_offset ? non_electrical[i] : wire_faults[i];
+    const bool any_fault = fault_words_any(reported_faults);
+    put(state, 0x1030, reported_faults[0]);
+    for (unsigned i = 1u; i < FAULT_WORD_COUNT; ++i)
+        put(state, 0x1050u + 4u * (i - 1u), reported_faults[i]);
+    put(state,
+        0x1034,
+        state->mailbox.command_echo.controlword |
+            ((uint32_t)(uint8_t)state->mailbox.command_echo.mode << 16) |
+            (state->mailbox.command_echo.flags << 24));
     uint32_t progress = feedback->calibration_progress & 0xffffu;
     if (state->combined_stage == 1u)
         progress /= 2u;
@@ -177,9 +213,20 @@ void shared_memory_transport_feedback(SharedMemoryTransport *state,
     put(state, 0x103c, state->mailbox.command_echo.reserved_word);
     put(state, 0x1040, SHARED_MEMORY_PROTOCOL);
     put(state, 0x1048, feedback->sample_us);
-    put(state, od(0x6041), state->combined_stage && !faults ? 0x40u : feedback->statusword);
+    const uint32_t stage = (feedback->calibration_progress >> 16) & 0xffu;
+    const uint32_t has_error = feedback->error_code != 0u ? 1u : 0u;
+    const uint32_t payload16 =
+        has_error ? (uint32_t)feedback->error_code : (state->host.completed_calibrations & 0xffffu);
+    const uint32_t features = (uint32_t)(state->mailbox.command_echo.features & 0x3fu);
+    put(state,
+        0x104c,
+        0x80000000u | (features << 25) | (has_error << 24) | (payload16 << 8) | stage);
+    put(state, od(0x6041), state->combined_stage && !any_fault ? 0x40u : feedback->statusword);
     put(state, od(0x6061), (uint8_t)feedback->mode);
-    put(state, od(0x6064), (uint32_t)(int32_t)fmaxf(-2147483520.0f, fminf(2147483520.0f, feedback->position * 1000000.0f)));
+    put(state,
+        od(0x6064),
+        (uint32_t)(int32_t)fmaxf(-2147483520.0f,
+                                 fminf(2147483520.0f, feedback->position * 1000000.0f)));
     put(state, od(0x606c), (uint32_t)(int32_t)(feedback->velocity * 1000.0f));
     atomic_thread_fence(memory_order_seq_cst);
     put(state, 0x1044, feedback->sequence);

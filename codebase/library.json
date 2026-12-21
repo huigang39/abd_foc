@@ -1783,6 +1783,12 @@
       "feature": "board-common"
     },
     {
+      "path": "firmware/hardware/board/peripherals/boards/bt.c",
+      "moduleId": "hw-peripherals",
+      "layer": "hardware",
+      "feature": "psc3-igan"
+    },
+    {
       "path": "firmware/hardware/board/peripherals/boards/neo.c",
       "moduleId": "hw-peripherals",
       "layer": "hardware",
@@ -1790,20 +1796,7 @@
       "feature": "stm32h745-neo"
     },
     {
-      "path": "firmware/hardware/board/peripherals/boards/neo_config.c",
-      "moduleId": "hw-peripherals",
-      "layer": "hardware",
-      "core": "cm7",
-      "feature": "stm32h745-neo"
-    },
-    {
-      "path": "firmware/hardware/board/peripherals/boards/psc3_igan.c",
-      "moduleId": "hw-peripherals",
-      "layer": "hardware",
-      "feature": "psc3-igan"
-    },
-    {
-      "path": "firmware/hardware/board/peripherals/boards/ytd_hpm5e.c",
+      "path": "firmware/hardware/board/peripherals/boards/yita.c",
       "moduleId": "hw-peripherals",
       "layer": "hardware",
       "feature": "hpm5e3y-ytd"

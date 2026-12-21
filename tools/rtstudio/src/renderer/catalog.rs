@@ -116,6 +116,7 @@ pub(super) fn render_catalog_module_block(ctx: &StudioCtx, block: &Value) -> Any
                 }
             }
 
+            let mut selection_cards = Vec::new();
             let mut stack = Vec::new();
 
             if !only_grouped {
@@ -124,12 +125,12 @@ pub(super) fn render_catalog_module_block(ctx: &StudioCtx, block: &Value) -> Any
                         .as_str()
                         .filter(|s| !s.is_empty())
                         .unwrap_or(title);
-                    stack.push((1, section_card(
+                    selection_cards.push(section_card(
                         mp_title,
                         "",
                         None,
                         render_schema_descriptor_control(&c, mp, false),
-                    )));
+                    ));
                 }
             }
 
@@ -149,21 +150,27 @@ pub(super) fn render_catalog_module_block(ctx: &StudioCtx, block: &Value) -> Any
                             .text_color(pal::TEXT_MUTED)
                             .into_element()
                     });
-                    stack.push((matched.len(), section_card(
-                        g_title,
-                        "",
-                        g_right,
-                        build_schema_param_table(&c, matched, false),
-                    )));
+                    stack.push((
+                        matched.len(),
+                        section_card(
+                            g_title,
+                            "",
+                            g_right,
+                            build_schema_param_table(&c, matched, false),
+                        ),
+                    ));
                 }
 
                 if !only_grouped && !unclaimed.is_empty() {
-                    stack.push((unclaimed.len(), section_card(
-                        title,
-                        "",
-                        None,
-                        build_schema_param_table(&c, unclaimed, false),
-                    )));
+                    stack.push((
+                        unclaimed.len(),
+                        section_card(
+                            title,
+                            "",
+                            None,
+                            build_schema_param_table(&c, unclaimed, false),
+                        ),
+                    ));
                 }
             } else if !only_grouped
                 && (!params.is_empty() || (children.is_empty() && multiselect_params.is_empty()))
@@ -194,7 +201,22 @@ pub(super) fn render_catalog_module_block(ctx: &StudioCtx, block: &Value) -> Any
                 stack.push((c_fields.len(), section_card(c_title, "", None, body)));
             }
 
-            grouped_configuration_cards(stack)
+            if selection_cards.is_empty() {
+                grouped_configuration_cards(stack)
+            } else {
+                let style = crate::theme::live::current();
+                let gap = px(f32::from(style.layout.gap));
+                let mut col = view()
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .gap(gap)
+                    .children(selection_cards);
+                if !stack.is_empty() {
+                    col = col.child(grouped_configuration_cards(stack));
+                }
+                col.into_element()
+            }
         })
     })
     .into_element()

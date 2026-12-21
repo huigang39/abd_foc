@@ -32,9 +32,7 @@ bool fault_test_release(FaultTestInjector *injector, uint32_t faults) {
     return true;
 }
 
-void fault_test_service(FaultTestInjector *injector,
-                        DriveState *state,
-                        DriveOutput *output) {
+void fault_test_service(FaultTestInjector *injector, DriveState *state, DriveOutput *output) {
     if (!injector || !state || injector->persistent_mask == 0u)
         return;
     fault_trip(state, injector->persistent_mask, output);

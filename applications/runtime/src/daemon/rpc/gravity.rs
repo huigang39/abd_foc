@@ -8,7 +8,7 @@ pub(super) fn handle(
     match method {
         "gravity.capture_ref" => {
             if !state.connected {
-                return Err("尚未连接关节设备，无法采集基准位置".into());
+                return Err("尚未连接关节设备, 无法采集基准位置".into());
             }
             let pos = state.gravity_reference_position()?;
             state.gravity.reference_rad = Some(pos);
@@ -47,9 +47,7 @@ pub(super) fn handle(
                         .filter(|v| v.is_finite())
                         .ok_or("基准位置无效")?,
                 ),
-                None if state.gravity.mode
-                    == actuator_motion::gravity::GravityIdMode::FullTurn =>
-                {
+                None if state.gravity.mode == actuator_motion::gravity::GravityIdMode::FullTurn => {
                     None
                 }
                 None => state.gravity.reference_rad,
@@ -69,7 +67,7 @@ pub(super) fn handle(
         }
         "gravity.start_id" => {
             if !state.connected {
-                return Err("尚未连接关节设备，无法启动重力辨识".into());
+                return Err("尚未连接关节设备, 无法启动\"重力辨识\"".into());
             }
             let reference = match state.gravity.mode {
                 actuator_motion::gravity::GravityIdMode::FullTurn => None,
@@ -123,17 +121,17 @@ pub(super) fn handle(
         }
         "gravity.toggle_comp" => {
             if !state.connected {
-                return Err("尚未连接关节设备，无法开启重力补偿".into());
+                return Err("尚未连接关节设备, 无法开启重力补偿".into());
             }
             if state.gravity.compensating() {
                 state.stop_gravity();
                 state.push_log("info", "gravity", "已停止重力补偿并失能输出");
             } else {
                 let Some(model) = state.gravity.active_model() else {
-                    return Err("请先完成重力辨识或设置非零的 sin / cos 重力系数".into());
+                    return Err("请先完成\"重力辨识\"或设置非零的 sin / cos 重力系数".into());
                 };
                 state.check_gravity_start()?;
-                let effort_unit = state.motion_catalog.effort_unit.clone();
+                let effort_unit = state.active_motion_catalog().effort_unit.clone();
                 let torque_mode = effort_unit == "N·m";
                 let init_key = if torque_mode { "em_torque_nm" } else { "iq_a" };
                 let init_eff = state.txpdo_values.get(init_key).copied().unwrap_or(0.0);

@@ -70,7 +70,12 @@ impl<'a> DataContext<'a> {
         if let Some(rest) = p.strip_prefix("$code") {
             json_ptr_get(self.code, rest)
         } else if let Some(id) = p.strip_prefix("$sdo/") {
-            if self.link_full["connected"] != true || self.link_full["sdoSource"] != "firmware" {
+            if self.link_full["connected"] != true
+                || !matches!(
+                    self.link_full["sdoSource"].as_str(),
+                    Some("firmware" | "coe")
+                )
+            {
                 return &Value::Null;
             }
             self.link_full["sdoEntries"]

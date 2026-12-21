@@ -137,7 +137,12 @@ fn chart_header(title: &str, details: AnyElement) -> AnyElement {
         .into_element()
 }
 
-fn history(ctx: &StudioCtx, workflow: &'static str, session: Value, target: Option<u64>) -> Signal<Option<Rc<Value>>> {
+fn history(
+    ctx: &StudioCtx,
+    workflow: &'static str,
+    session: Value,
+    target: Option<u64>,
+) -> Signal<Option<Rc<Value>>> {
     let result = signal(None);
     let orch = ctx.orch.clone();
     spawn(async move {
@@ -190,7 +195,12 @@ fn trace_plot(rows: &Value) -> Option<ScopePlot> {
     })
 }
 
-fn transient_view(ctx: &StudioCtx, session: Value, trial: Signal<String>, target: Option<u64>) -> AnyElement {
+fn transient_view(
+    ctx: &StudioCtx,
+    session: Value,
+    trial: Signal<String>,
+    target: Option<u64>,
+) -> AnyElement {
     let data = history(ctx, "friction_id", session, target);
 
     dynamic(move || {
@@ -201,7 +211,7 @@ fn transient_view(ctx: &StudioCtx, session: Value, trial: Signal<String>, target
             .and_then(|s| trace_plot(&s["traces"][index]))
         else {
             let message = match &source {
-                None => "正在读取起动录波…",
+                None => "正在读取起动录波...",
                 Some(value) => value["error"].as_str().unwrap_or("没有匹配的六次起动录波"),
             };
             return view()
@@ -250,9 +260,15 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
         if !connected {
             return view().size_full().bg(pal::app_bg()).into_element();
         }
-        let models = report["temperatures"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let models = report["temperatures"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
         let selection = temperature.get().parse::<u64>().ok();
-        let data = models.iter().find(|p| p["targetC"].as_u64() == selection).unwrap_or(&report);
+        let data = models
+            .iter()
+            .find(|p| p["targetC"].as_u64() == selection)
+            .unwrap_or(&report);
         let target = data["targetC"].as_u64();
         let chart = if mode.get() == "dynamic" {
             transient_view(&ctx, session, trial, target)
@@ -281,14 +297,32 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                         move |v| mode.set(v),
                     ))
                     .when_some(target, |row, active| {
-                        let options = [("20", "20 °C"), ("40", "40 °C"), ("60", "60 °C"), ("80", "80 °C")]
-                            .into_iter().filter(|(id, _)| models.iter()
-                                .any(|m| m["targetC"].as_u64() == id.parse::<u64>().ok()))
-                            .collect::<Vec<_>>();
+                        let options = [
+                            ("20", "20 °C"),
+                            ("40", "40 °C"),
+                            ("60", "60 °C"),
+                            ("80", "80 °C"),
+                        ]
+                        .into_iter()
+                        .filter(|(id, _)| {
+                            models
+                                .iter()
+                                .any(|m| m["targetC"].as_u64() == id.parse::<u64>().ok())
+                        })
+                        .collect::<Vec<_>>();
                         row.child(choice_bar_reactive(
-                            move || active.to_string(), &options, true, false, move |v| temperature.set(v),
-                        )).when_some(data["meanC"].as_f64(), |row, mean| {
-                            row.child(text(format!("均温 {mean:.2} °C")).text_xs().text_color(pal::TEXT_SECONDARY))
+                            move || active.to_string(),
+                            &options,
+                            true,
+                            false,
+                            move |v| temperature.set(v),
+                        ))
+                        .when_some(data["meanC"].as_f64(), |row, mean| {
+                            row.child(
+                                text(format!("均温 {mean:.2} °C"))
+                                    .text_xs()
+                                    .text_color(pal::TEXT_SECONDARY),
+                            )
                         })
                     })
                     .child(view().flex_1().min_w(px(0.)).child(curve_caption(
@@ -518,7 +552,7 @@ fn torque_characteristic(state: &Value, zero: bool) -> Option<(String, ScopePlot
             })
             .collect();
         Some((
-            "电机轴相位 (rad) · 1、2、4、8、20 阶合成力矩 (N·m)".into(),
+            "电机轴相位 (rad) · 1, 2, 4, 8, 20 阶合成力矩 (N·m)".into(),
             ScopePlot {
                 axes: json!({"compact":true,"xMin":0.,"xMax":std::f64::consts::TAU,"xUnit":"rad"}),
                 curves: vec![series("倍频合成", blue, points)],
@@ -698,7 +732,7 @@ pub(super) fn render_torque(ctx: &StudioCtx, zero: bool) -> AnyElement {
                     ),
                     None => {
                         let note = if data.is_none() {
-                            "正在读取录波…"
+                            "正在读取录波..."
                         } else {
                             "缺少该阶系数或完整的正反向录波"
                         };
@@ -745,7 +779,7 @@ pub(super) fn render_torque(ctx: &StudioCtx, zero: bool) -> AnyElement {
                     .into_element();
             };
             let info = data.as_ref().map_or_else(
-                || "正在读取录波…".into(),
+                || "正在读取录波...".into(),
                 |v| add_measurements(&mut plot, v, zero),
             );
             let green = AdaptiveColor::rgb(0x098165, 0x27C9A6);

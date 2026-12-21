@@ -107,9 +107,9 @@ impl Browser<'_> {
                 if more {
                     options.push(("更早的录波".into(), "继续选择更早的有效记录".into()));
                 }
-                options.push(("只看列表".into(), "列出录波时间和时长，不打开波形".into()));
+                options.push(("只看列表".into(), "列出录波时间和时长, 不打开波形".into()));
                 let choice =
-                    self.choose(&format!("{title} · 历史录波"), "想看哪次录波？", &options)?;
+                    self.choose(&format!("{title} · 历史录波"), "想看哪次录波?", &options)?;
                 match choice.as_str() {
                     "更早的录波" if more => continue,
                     "只看列表" => {
@@ -125,7 +125,7 @@ impl Browser<'_> {
                     }
                 }
             }
-            offset = next.ok_or("没有可绘制的历史录波，每段至少需要两个不同时间的采样点")?;
+            offset = next.ok_or("没有可绘制的历史录波, 每段至少需要两个不同时间的采样点")?;
         }
     }
 }
@@ -174,7 +174,7 @@ fn channel_groups(names: &[Value]) -> Vec<(&'static str, Vec<&'static str>, Stri
             && ids.iter().any(|id| *id != "iq_a")
             && !groups.iter().any(|(_, v, _)| v == &ids)
         {
-            groups.push((name, ids, labels.join("、")));
+            groups.push((name, ids, labels.join(", ")));
         }
     }
     groups
@@ -214,7 +214,7 @@ pub(super) fn browse(
                     })
                     .collect();
                 let choice =
-                    b.choose("历史录波", "想查看哪台设备？也可以填写其他 SN。", &options)?;
+                    b.choose("历史录波", "想查看哪台设备? 也可以填写其他 SN.", &options)?;
                 let Some(i) = options.iter().position(|(label, _)| *label == choice) else {
                     return Ok(json!({"userPreference":choice}));
                 };
@@ -256,11 +256,11 @@ pub(super) fn browse(
             );
         }
         let title = if tail {
-            "历史波形 · 末尾 10 秒（不足时显示全段）"
+            "历史波形 · 末尾 10 秒 (不足时显示全段)"
         } else {
             "历史波形"
         };
-        let choice = b.choose(title, "想看哪组波形？也可自填通道和时间段。", &options)?;
+        let choice = b.choose(title, "想看哪组波形? 也可自填通道和时间段.", &options)?;
         let Some(i) = options.iter().position(|(label, _)| *label == choice) else {
             return Ok(json!({"sn":sn,"session":session,"userPreference":choice}));
         };
@@ -287,9 +287,9 @@ mod tests {
         assert_eq!(shortcut("查看历史录波"), Some(""));
         for text in [
             "只列历史数据",
-            "历史数据有多少？",
+            "历史数据有多少?",
             "不要打开历史录波",
-            "看下无sn的历史数据，别画图",
+            "看下无sn的历史数据, 别画图",
             "看今天的历史波形",
             "最近 10 秒输出轴速度",
             "历史日志",

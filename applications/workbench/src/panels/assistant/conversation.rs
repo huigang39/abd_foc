@@ -10,7 +10,7 @@ use rtstudio_ui::{
     widgets::compact_btn,
 };
 
-pub(super) const WIDTH: f32 = 1040.;
+pub(super) const WIDTH: f32 = 1440.;
 
 fn markdown_options(streaming: bool) -> MarkdownOptions {
     MarkdownOptions {
@@ -193,24 +193,24 @@ fn welcome(chat: Chat) -> AnyElement {
         [
             (
                 "适配驱动",
-                "根据附件手册适配传感器驱动，同步更新选型和配置界面。",
+                "根据附件手册适配传感器驱动, 同步更新选型和配置界面.",
             ),
             (
                 "新增平台",
-                "分析移植到新 MCU 所需的启动文件、外设和构建配置。",
+                "分析移植到新 MCU 所需的启动文件, 外设和构建配置.",
             ),
             (
                 "新增算法",
-                "帮我新增一个控制算法，并将它的可调项放入配置页面。",
+                "帮我新增一个控制算法, 并将它的可调项放入配置页面.",
             ),
         ]
     } else {
         [
-            ("打开示波器", "帮我打开示波器，显示最近 5 秒并开启频谱。"),
+            ("打开示波器", "帮我打开示波器, 显示最近 5 秒并开启频谱."),
             ("历史录波", "查看历史录波"),
             (
                 "排查故障",
-                "请查看最近的设备日志，找出第一条异常并给出排查步骤。",
+                "请查看最近的设备日志, 找出第一条异常并给出排查步骤.",
             ),
         ]
     };
@@ -237,9 +237,9 @@ fn welcome(chat: Chat) -> AnyElement {
             text(if let Some(item) = intent {
                 item.name()
             } else if dev {
-                "想为工程添加什么功能？"
+                "想为工程添加什么功能?"
             } else {
-                "有什么想一起分析的？"
+                "有什么想一起分析的?"
             })
             .text_size(px(20.))
             .font_weight(FontWeight::SEMIBOLD)
@@ -381,7 +381,7 @@ pub(super) fn conversation(chat: Chat) -> AnyElement {
                             .flex_col()
                             .items_center()
                             .w_full()
-                            .px_5()
+                            .px_3p5()
                             .child(messages),
                     ),
             )
@@ -413,7 +413,7 @@ mod tests {
 
     const SAMPLE: &str = r#"### 连接设置
 
-使用 **J-Link**，检查 $I_q$ 与 \(\omega_m\)。
+使用 **J-Link**, 检查 $I_q$ 与 \(\omega_m\).
 
 - 目标芯片
 - 时钟
@@ -487,7 +487,7 @@ float iq = 0;
             .flex()
             .flex_col()
             .w_full()
-            .child(recorded(Message::new("我", "怎么连接关节？"), vec![]))
+            .child(recorded(Message::new("我", "怎么连接关节?"), vec![]))
             .child(recorded(Message::new("Codex", SAMPLE), vec![]))
     }
 

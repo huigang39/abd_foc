@@ -116,10 +116,7 @@ impl CoreDeployment {
             return Err("跨核电流采样需要 HSEM 中断通知".into());
         }
         let shared_address = integer(&ipc["sharedAddress"], "共享 RAM 地址")?;
-        let bytes = ipc["sharedSizeKiB"]
-            .as_f64()
-            .ok_or("请填写共享 RAM 容量")?
-            * 1024.0;
+        let bytes = ipc["sharedSizeKiB"].as_f64().ok_or("请填写共享 RAM 容量")? * 1024.0;
         if !bytes.is_finite()
             || bytes.fract() != 0.0
             || !(f64::from(SHARED_CAPACITY)..=65536.0).contains(&bytes)
@@ -141,7 +138,10 @@ impl CoreDeployment {
             .iter()
             .any(|(start, limit)| shared_address >= *start && end <= *limit)
         {
-            return Err("共享区必须按 32 字节对齐, 位于一块共享 SRAM 内, 并避开 SRAM4 前 4 KiB 的设备邮箱".into());
+            return Err(
+                "共享区必须按 32 字节对齐, 位于一块共享 SRAM 内, 并避开 SRAM4 前 4 KiB 的设备邮箱"
+                    .into(),
+            );
         }
         let cm4_ram = if shared_address < 0x30020000 && end > 0x30000000 {
             0x30020000
@@ -325,8 +325,16 @@ impl CoreDeployment {
             source += "ParameterStorage storage = parameter_flash_storage(0); storage.acquire = flash_acquire; storage.release = flash_release;\n";
             source += &format!(
                 "if (!application_runtime_init(&core_shared.current, &core_shared.hardware, storage, session, {sample_timeout}u, {reference_timeout}u, platform_time_us, {}, {})) return false;\n",
-                if hardware { "hardware_runtime_temperature_poll" } else { "0" },
-                if hardware { "hardware_runtime_communication_poll" } else { "0" }
+                if hardware {
+                    "hardware_runtime_temperature_poll"
+                } else {
+                    "0"
+                },
+                if hardware {
+                    "hardware_runtime_communication_poll"
+                } else {
+                    "0"
+                }
             );
         }
         if communication {
@@ -448,7 +456,8 @@ impl CoreDeployment {
             source = source.replace("  /DISCARD/",&format!("  .core_shared (NOLOAD) : {{ KEEP(*(.core_shared)) }} > CORE_SHARED\n  ASSERT(SIZEOF(.core_shared) == 11404, \"shared control ABI changed\")\n  ASSERT(SIZEOF(.host_mailbox) == {}, \"host owner mismatch\")\n  ASSERT(SIZEOF(.parameter_mailbox) == {}, \"parameter owner mismatch\")\n  /DISCARD/",if self.application==index {256}else{0},if self.application==index {512}else{0}));
             if index == 1 {
                 for region in ["IDENTITY", "MAILBOX", "PARAMETERS", "CORE_SHARED"] {
-                    source = source.replace(&format!("> {region}\n"), &format!("> {region} :NONE\n"));
+                    source =
+                        source.replace(&format!("> {region}\n"), &format!("> {region} :NONE\n"));
                 }
             }
         } else if extension == "sct" {
@@ -507,9 +516,9 @@ impl CoreDeployment {
             )
             .map_err(|e| e.to_string())?;
             for extension in ["ld", "sct"] {
-                let input = std::fs::read_to_string(
-                    library.join(format!("firmware/hardware/board/platform/stm32h7/{name}.{extension}")),
-                )
+                let input = std::fs::read_to_string(library.join(format!(
+                    "firmware/hardware/board/platform/stm32h7/{name}.{extension}"
+                )))
                 .map_err(|e| e.to_string())?;
                 std::fs::write(
                     output.join(format!("{name}.{extension}")),
@@ -525,5 +534,3 @@ impl CoreDeployment {
         .map_err(|e| e.to_string())
     }
 }
-
-

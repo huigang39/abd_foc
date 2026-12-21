@@ -1,4 +1,5 @@
 #include "platform_startup.h"
+#include "platform.h"
 #include "stm32h7xx_hal.h"
 
 extern bool memory_init(void);
@@ -90,7 +91,7 @@ bool platform_startup(bool initialize_clocks) {
     return prepared;
 }
 
-uint32_t platform_time_us(void) {
+PLATFORM_RAMFUNC uint32_t platform_time_us(void) {
     return PLATFORM_TIMEBASE->CNT;
 }
 

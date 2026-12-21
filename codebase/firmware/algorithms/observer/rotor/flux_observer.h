@@ -38,9 +38,14 @@ typedef struct {
 
 bool flux_observer_validate(const FluxObserverConfig *config);
 void flux_observer_reset(FluxObserverState *state);
-bool flux_observer_seed(const FluxObserverConfig *config, FluxObserverState *state,
-                        float alpha_a, float beta_a, float angle_rad);
-bool flux_observer_step(const FluxObserverConfig *config, FluxObserverState *state,
-                        const FluxObserverInput *input, FluxObserverOutput *output);
+bool flux_observer_seed(const FluxObserverConfig *config,
+                        FluxObserverState *state,
+                        float alpha_a,
+                        float beta_a,
+                        float angle_rad);
+bool flux_observer_step(const FluxObserverConfig *config,
+                        FluxObserverState *state,
+                        const FluxObserverInput *input,
+                        FluxObserverOutput *output);
 
 #endif

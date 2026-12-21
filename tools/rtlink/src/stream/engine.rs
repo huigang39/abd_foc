@@ -1,10 +1,7 @@
+mod controls;
 mod sink;
 mod statistics;
-mod controls;
 
-use sink::TimelineSink;
-use statistics::ChannelStats;
-use controls::{apply_gui_write, read_gui_controls_live};
 use super::{
     spec::{MemTargetSpec, RttSelector, RxSpec, TxSpec},
     waveform::SignalSource,
@@ -21,7 +18,10 @@ use crate::{
     },
     profile::{DeviceProfile, ObjectEntry, ResolvedBinding},
 };
+use controls::{apply_gui_write, read_gui_controls_live};
 use serde_json::{Value, json};
+use sink::TimelineSink;
+use statistics::ChannelStats;
 use std::{
     collections::HashMap,
     fs::OpenOptions,
@@ -78,10 +78,7 @@ fn resolve_mem_target(
             let found = vars
                 .iter()
                 .find(|v| v.name == *sym)
-                .or_else(|| {
-                    vars.iter()
-                        .find(|v| v.name.ends_with(&format!(".{sym}")))
-                })
+                .or_else(|| vars.iter().find(|v| v.name.ends_with(&format!(".{sym}"))))
                 .ok_or_else(|| format!("在 ELF 符号表中未找到变量\"{sym}\""))?;
             Ok((found.address, found.scalar, found.little_endian))
         }
@@ -251,7 +248,10 @@ fn write_pdo_field_f64(
 fn lookup_live_override(live_overrides: &HashMap<String, f64>, name: &str) -> Option<f64> {
     live_overrides
         .get(name)
-        .or_else(|| name.strip_prefix("tx_").and_then(|short| live_overrides.get(short)))
+        .or_else(|| {
+            name.strip_prefix("tx_")
+                .and_then(|short| live_overrides.get(short))
+        })
         .copied()
 }
 
@@ -304,9 +304,11 @@ pub fn execute_stream(
     let mut rtt_plus_specs: Vec<(String, u32, ScalarType, bool, Option<f64>)> = Vec::new();
     let mut sdo_rxs: Vec<SdoRxRuntime> = Vec::new();
     let mut bus_pdo_rxs: Vec<BusPdoRxCandidate> = Vec::new();
-    let eff_transport = cfg
-        .transport
-        .or_else(|| cfg.profile.as_ref().and_then(DeviceProfile::default_transport));
+    let eff_transport = cfg.transport.or_else(|| {
+        cfg.profile
+            .as_ref()
+            .and_then(DeviceProfile::default_transport)
+    });
 
     for spec in &cfg.rx {
         match spec {
@@ -316,20 +318,24 @@ pub fn execute_stream(
                 hz,
             } => {
                 let entry_owned;
-                let entry = if let Some(found) = cfg
-                    .profile
-                    .as_ref()
-                    .and_then(|p| p.find_any(raw_target))
+                let entry = if let Some(found) =
+                    cfg.profile.as_ref().and_then(|p| p.find_any(raw_target))
                 {
                     found
                 } else {
-                    entry_owned = ObjectEntry::parse_adhoc(raw_target, eff_transport, symbol_slice)?;
+                    entry_owned =
+                        ObjectEntry::parse_adhoc(raw_target, eff_transport, symbol_slice)?;
                     &entry_owned
                 };
                 let col = headers.len();
                 let ch_name = if let Some((alias, _)) = raw_target.split_once('=') {
                     alias.trim().to_owned()
-                } else if cfg.profile.as_ref().and_then(|p| p.find_any(raw_target)).is_some() {
+                } else if cfg
+                    .profile
+                    .as_ref()
+                    .and_then(|p| p.find_any(raw_target))
+                    .is_some()
+                {
                     entry.key().to_owned()
                 } else {
                     name.clone()
@@ -527,18 +533,20 @@ pub fn execute_stream(
                 signal,
             } => {
                 let entry_owned;
-                let entry = if let Some(found) = cfg
-                    .profile
-                    .as_ref()
-                    .and_then(|p| p.find_any(raw_target))
+                let entry = if let Some(found) =
+                    cfg.profile.as_ref().and_then(|p| p.find_any(raw_target))
                 {
                     found
                 } else {
-                    entry_owned = ObjectEntry::parse_adhoc(raw_target, eff_transport, symbol_slice)?;
+                    entry_owned =
+                        ObjectEntry::parse_adhoc(raw_target, eff_transport, symbol_slice)?;
                     &entry_owned
                 };
                 if !entry.writable {
-                    return Err(format!("对象\"{}\"为只读属性, 不能作为 RxPDO 下行通道", entry.key()));
+                    return Err(format!(
+                        "对象\"{}\"为只读属性, 不能作为 RxPDO 下行通道",
+                        entry.key()
+                    ));
                 }
                 let col = headers.len();
                 headers.push(name.clone());
@@ -669,11 +677,12 @@ pub fn execute_stream(
     let needs_rtt =
         !rtt_specs_raw.is_empty() || !rtt_plus_specs.is_empty() || !rtt_tx_specs.is_empty();
     let needs_exclusive_jlink = !hss_channels.is_empty() || needs_rtt;
-    let needs_any_jlink =
-        needs_exclusive_jlink || !dmr_channels.is_empty() || !mem_txs.is_empty();
+    let needs_any_jlink = needs_exclusive_jlink || !dmr_channels.is_empty() || !mem_txs.is_empty();
     let use_shared_jlink = !needs_exclusive_jlink && cfg.shared_jlink.is_some();
-    let needs_ethercat =
-        !sdo_rxs.is_empty() || !sdo_txs.is_empty() || !bus_pdo_rxs.is_empty() || !bus_pdo_txs.is_empty();
+    let needs_ethercat = !sdo_rxs.is_empty()
+        || !sdo_txs.is_empty()
+        || !bus_pdo_rxs.is_empty()
+        || !bus_pdo_txs.is_empty();
 
     let mut share_host = None;
     let mut jlink_opt = if needs_any_jlink && !use_shared_jlink {
@@ -681,7 +690,11 @@ pub fn execute_stream(
         let device = cfg
             .device
             .clone()
-            .or_else(|| cfg.profile.as_ref().and_then(|p| p.connection.device.clone()))
+            .or_else(|| {
+                cfg.profile
+                    .as_ref()
+                    .and_then(|p| p.connection.device.clone())
+            })
             .ok_or("J-Link 通道需要指定 --device <芯片型号> (或在 --profile 中声明 device)")?;
         let identity =
             crate::session_share::SessionIdentity::jlink(Some(probe), cfg.speed_khz, &device);
@@ -794,8 +807,12 @@ pub fn execute_stream(
                 init_commands: Vec::new(),
                 startup_error: None,
             });
-        let rx_layout = master.layout(cfg.ethercat_slave, true, &desc).unwrap_or_default();
-        let tx_layout = master.layout(cfg.ethercat_slave, false, &desc).unwrap_or_default();
+        let rx_layout = master
+            .layout(cfg.ethercat_slave, true, &desc)
+            .unwrap_or_default();
+        let tx_layout = master
+            .layout(cfg.ethercat_slave, false, &desc)
+            .unwrap_or_default();
         let mut max_hz = 100.0f64;
 
         let mut unmapped_rxs = Vec::new();
@@ -1120,10 +1137,9 @@ pub fn execute_stream(
             first = last;
         }
         let jlink = jlink_opt.as_mut().unwrap();
-        match crate::jlink::tuning::descend(
-            &crate::jlink::tuning::rate_ladder(max_hz),
-            |hz| jlink.hss_start(&blocks, hz),
-        ) {
+        match crate::jlink::tuning::descend(&crate::jlink::tuning::rate_ladder(max_hz), |hz| {
+            jlink.hss_start(&blocks, hz)
+        }) {
             Ok((active_hz, period_us)) => {
                 if active_hz != max_hz
                     && let Some(cb) = progress
@@ -1341,14 +1357,12 @@ pub fn execute_stream(
                 while cursor < due_indices.len() {
                     let first_idx = due_indices[cursor];
                     let start_addr = dmr_channels[first_idx].address;
-                    let mut end_addr = start_addr
-                        .saturating_add(dmr_channels[first_idx].scalar.size() as u32);
+                    let mut end_addr =
+                        start_addr.saturating_add(dmr_channels[first_idx].scalar.size() as u32);
                     let mut group_end = cursor + 1;
                     while group_end < due_indices.len() {
                         let next_ch = &dmr_channels[due_indices[group_end]];
-                        let next_end = next_ch
-                            .address
-                            .saturating_add(next_ch.scalar.size() as u32);
+                        let next_end = next_ch.address.saturating_add(next_ch.scalar.size() as u32);
                         if next_end >= start_addr && (next_end - start_addr) <= 256 {
                             end_addr = end_addr.max(next_end);
                             group_end += 1;
@@ -1553,7 +1567,9 @@ pub fn execute_stream(
                         let ov = lookup_live_override(&live_overrides, &tx.name);
                         let val = tx.signal.eval(t_now, ov);
                         let raw_val = (val - tx.offset_val) / tx.scale;
-                        if write_pdo_field_f64(&tx.entry, tx.scalar, &mut ecat_outputs, raw_val).is_ok() {
+                        if write_pdo_field_f64(&tx.entry, tx.scalar, &mut ecat_outputs, raw_val)
+                            .is_ok()
+                        {
                             out_dirty = true;
                             updates_buf.push((tx.col, val));
                             stats[tx.col].push(t_now, val);
@@ -1655,9 +1671,7 @@ pub fn execute_stream(
     }
 
     let elapsed_s = started.elapsed().as_secs_f64();
-    if ecat_cyclic_active
-        && let Some(master) = master_opt.as_mut()
-    {
+    if ecat_cyclic_active && let Some(master) = master_opt.as_mut() {
         let _ = master.stop();
     }
     if let Some(jlink) = jlink_opt.as_mut() {

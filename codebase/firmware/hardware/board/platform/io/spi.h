@@ -11,8 +11,8 @@ typedef struct {
 } SpiConfig;
 
 bool spi_open(const SpiConfig *config);
-bool spi_submit(const uint16_t *tx, uint16_t *rx, size_t words,
-                uint32_t now_us, uint32_t timeout_us);
+bool spi_submit(
+    const uint16_t *tx, uint16_t *rx, size_t words, uint32_t now_us, uint32_t timeout_us);
 const IoTransfer *spi_transfer(void);
 void spi_service(uint32_t now_us);
 void spi_cancel(void);

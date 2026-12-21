@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GuiChannelSpec {
     pub name: String,
     #[serde(default)]
@@ -11,6 +12,7 @@ pub struct GuiChannelSpec {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GuiWriteCommand {
     pub seq: u64,
     pub key: String,
@@ -38,6 +40,7 @@ pub struct GuiStreamClient {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Batch<'a> {
     columns: &'a [String],
     rows: &'a [Vec<f64>],

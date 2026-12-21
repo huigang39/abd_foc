@@ -19,7 +19,8 @@ bool torque_harmonic_correction(const TorqueHarmonicConfig *config,
     const float delay_s = config->delay_us * 1e-6f;
     const float phase = remainderf(phase_rad - motor_speed_rad_s * delay_s, TAU);
     const bool output_valid = isfinite(output_phase_rad) && isfinite(output_speed_rad_s) &&
-        (config->cosine_nm[TORQUE_OUTPUT_SECOND] != 0 || config->sine_nm[TORQUE_OUTPUT_SECOND] != 0);
+                              (config->cosine_nm[TORQUE_OUTPUT_SECOND] != 0 ||
+                               config->sine_nm[TORQUE_OUTPUT_SECOND] != 0);
     const float output = output_valid ? output_phase_rad - output_speed_rad_s * delay_s : NAN;
     float basis[TORQUE_HARMONIC_TERMS];
     torque_harmonic_basis(phase, output, basis);
@@ -27,7 +28,8 @@ bool torque_harmonic_correction(const TorqueHarmonicConfig *config,
     for (unsigned i = 0; i < TORQUE_HARMONIC_ORDERS; ++i) {
         const float c = config->cosine_nm[i], s = config->sine_nm[i];
         amplitude += hypotf(c, s);
-        if (i == TORQUE_OUTPUT_SECOND && !output_valid) continue;
+        if (i == TORQUE_OUTPUT_SECOND && !output_valid)
+            continue;
         const float speed = i == TORQUE_OUTPUT_SECOND ? output_speed_rad_s : motor_speed_rad_s;
         const float frequency = fabsf(speed) / TAU * orders[i] * sample_dt;
         const float fade = fmaxf(0, fminf(1, (0.45f - frequency) / 0.1f));

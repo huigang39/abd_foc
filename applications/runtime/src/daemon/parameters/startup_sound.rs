@@ -18,8 +18,14 @@ const RESERVED_OFFSET: u32 = 336;
 const CAP_MAGIC: u32 = 0x3143_4150;
 
 pub(super) enum Mode {
-    Info { silent_unsupported: bool },
-    Upload { blob: Vec<u8>, offset: usize, note_count: u16 },
+    Info {
+        silent_unsupported: bool,
+    },
+    Upload {
+        blob: Vec<u8>,
+        offset: usize,
+        note_count: u16,
+    },
     SetEnabled,
     Clear,
     Preview,
@@ -31,14 +37,21 @@ pub(super) struct Op {
 }
 
 impl Op {
-    pub(super) fn info(tx: Option<Sender<Result<Value, String>>>, silent_unsupported: bool) -> Self {
+    pub(super) fn info(
+        tx: Option<Sender<Result<Value, String>>>,
+        silent_unsupported: bool,
+    ) -> Self {
         Self {
             mode: Mode::Info { silent_unsupported },
             tx,
         }
     }
 
-    pub(super) fn upload(blob: Vec<u8>, note_count: u16, tx: Sender<Result<Value, String>>) -> Self {
+    pub(super) fn upload(
+        blob: Vec<u8>,
+        note_count: u16,
+        tx: Sender<Result<Value, String>>,
+    ) -> Self {
         Self {
             mode: Mode::Upload {
                 blob,
@@ -123,13 +136,15 @@ impl Op {
                         "enabled": false
                     })));
                 }
-                return Err("当前设备固件不支持在线写入上电音效，请先升级固件".into());
+                return Err("当前设备固件不支持在线写入上电音效, 请先升级固件".into());
             }
-            3 => return Err("设备拒绝了上电音效数据，请检查曲目或参数".into()),
+            3 => return Err("设备拒绝了上电音效数据, 请检查曲目或参数".into()),
             4 => return Err("设备正忙或需要先失能再操作上电音效".into()),
             6 => {
                 let (blob_len, note_count) = match &self.mode {
-                    Mode::Upload { blob, note_count, .. } => (blob.len(), *note_count),
+                    Mode::Upload {
+                        blob, note_count, ..
+                    } => (blob.len(), *note_count),
                     _ => (0, 0),
                 };
                 if word(reply, 20) == CAP_MAGIC {
@@ -139,25 +154,25 @@ impl Op {
                     let max_notes = free.saturating_sub(40) / 6;
                     return Err(match cause {
                         1 => format!(
-                            "设备参数区剩余空间不足（剩余 {free} 字节 / 最多约 {max_notes} 音符，当前片段需 {needed} 字节 / {note_count} 音符），请缩短选取片段"
+                            "设备参数区剩余空间不足 (剩余 {free} 字节 / 最多约 {max_notes} 音符, 当前片段需 {needed} 字节 / {note_count} 音符), 请缩短选取片段"
                         ),
-                        2 => "设备 Flash 参数区拒绝写入（可能正忙或上次写入异常，请重启关节后重试）"
+                        2 => "设备 Flash 参数区拒绝写入 (可能正忙或上次写入异常, 请重启关节后重试)"
                             .into(),
-                        3 => "设备 Flash 擦写或校验失败，请检查供电后重试".into(),
+                        3 => "设备 Flash 擦写或校验失败, 请检查供电后重试".into(),
                         _ => format!(
-                            "写入上电音效到设备 Flash 失败（剩余 {free} 字节，需 {needed} 字节）"
+                            "写入上电音效到设备 Flash 失败 (剩余 {free} 字节, 需 {needed} 字节)"
                         ),
                     });
                 }
                 if blob_len > 0 {
                     return Err(format!(
-                        "写入设备 Flash 失败：当前片段占 {blob_len} 字节（{note_count} 音符），可能超出设备参数区 4096 字节剩余空间，请缩短选取片段后重试"
+                        "写入设备 Flash 失败: 当前片段占 {blob_len} 字节 ({note_count} 音符), 可能超出设备参数区 4096 字节剩余空间, 请缩短选取片段后重试"
                     ));
                 }
                 return Err("写入上电音效到设备 Flash 失败".into());
             }
             7 => return Err("设备参数存储区为只读状态".into()),
-            _ => return Err("设备会话无效，请重新连接".into()),
+            _ => return Err("设备会话无效, 请重新连接".into()),
         }
 
         if let Mode::Upload { blob, offset, .. } = &mut self.mode {
@@ -187,8 +202,8 @@ impl Op {
 
 pub(super) fn decode_status(reply: &[u8; 256]) -> Result<Value, String> {
     let cap_bytes = (word(reply, 20) == CAP_MAGIC).then(|| word(reply, 19));
-    let pcm_addr = (word(reply, 23) == SOUND_PCM_MAGIC && word(reply, 24) != 0)
-        .then(|| word(reply, 24));
+    let pcm_addr =
+        (word(reply, 23) == SOUND_PCM_MAGIC && word(reply, 24) != 0).then(|| word(reply, 24));
     let magic = word(reply, 7);
     if magic == STARTUP_SOUND_EMPTY_MAGIC {
         let mut out = json!({
@@ -262,7 +277,7 @@ pub(super) fn begin(
         return Err("请先连接关节设备".into());
     }
     if !state.has_seqlock_mailbox() || address(&state.profile).is_none() {
-        return Err("当前连接方式暂不支持在线写入上电音效，请通过 J-Link 参数邮箱连接".into());
+        return Err("当前连接方式暂不支持在线写入上电音效, 请通过 J-Link 参数邮箱连接".into());
     }
     let device = state.device_session.as_ref().ok_or("请先连接设备")?.id;
     if state.fault_reset.is_some()
@@ -273,7 +288,7 @@ pub(super) fn begin(
     }
     let boot = state.parameters.boot;
     if boot == 0 {
-        return Err("正在等待设备参数初始化，请稍后重试".into());
+        return Err("正在等待设备参数初始化, 请稍后重试".into());
     }
     let needs_disabled = match method {
         "midi.startup_info" => false,
@@ -316,7 +331,11 @@ pub(super) fn begin(
                 return Err("上电音效数据超出 Flash 限制".into());
             }
             cmd[3] = SUBOP_STAGE;
-            let trunc = if summary.truncated { "（已截取前段）" } else { "" };
+            let trunc = if summary.truncated {
+                " (已截取前段)"
+            } else {
+                ""
+            };
             let msg = format!(
                 "已写入关节上电音效: {} ({:.2}s · {} 音符 · {:.2} A){trunc}",
                 summary.name,
@@ -327,15 +346,13 @@ pub(super) fn begin(
             (Op::upload(blob, summary.note_count, tx), Some(msg))
         }
         "midi.startup_toggle" => {
-            let enabled = params["enabled"]
-                .as_bool()
-                .ok_or("缺少 enabled 参数")?;
+            let enabled = params["enabled"].as_bool().ok_or("缺少 enabled 参数")?;
             cmd[3] = SUBOP_SET_ENABLED;
             cmd[4] = u32::from(enabled);
             let msg = if enabled {
                 "已开启关节上电音效".to_owned()
             } else {
-                "已关闭关节上电音效（曲目仍保留在 Flash 中）".to_owned()
+                "已关闭关节上电音效 (曲目仍保留在 Flash 中)".to_owned()
             };
             (Op::set_enabled(tx), Some(msg))
         }

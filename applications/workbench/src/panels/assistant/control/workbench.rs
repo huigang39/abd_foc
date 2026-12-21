@@ -1,7 +1,7 @@
 use super::plan::Plan;
 use super::*;
 
-const MUTATIONS: &str = "set_peripheral_pin set_pointer set_observer_selections set_sensorless_param set_sensorless_child_param set_encoder_bitrate set_torque_bitrate set_mcu apply_board_preset apply_actuator_preset toggle_module toggle_child set_compiled_children set_communication_selection set_canfd_config set_angle_delay set_board_ntc set_current_offset_cal set_optional_schedule_tasks set_schedule_task_freq set_schedule_task_priority set_selected_faults move_fault set_fault_rule set_fault_detection set_calibration_features set_actuator_sensors apply_driver_device bind_sensor_interface set_flash_mode set_flash_single set_flash_start set_flash_end rescan_toolchains set_codebase set_sdk import_component check_components update_component reload_schemas recheck set_boot_jump_address set_boot_mode export_bundle";
+const MUTATIONS: &str = "set_peripheral_pin set_pointer set_observer_selections set_sensorless_param set_sensorless_child_param set_encoder_bitrate set_torque_bitrate set_mcu apply_board_preset apply_actuator_preset toggle_module toggle_child set_compiled_children set_communication_selection set_canfd_config set_angle_delay set_board_ntc set_current_offset_cal set_optional_schedule_tasks set_schedule_task_freq set_schedule_task_priority set_selected_faults move_fault_bit set_fault_bit reset_fault_word set_fault_rule set_fault_detection set_calibration_features set_actuator_sensors apply_driver_device bind_sensor_interface set_flash_mode set_flash_single set_flash_start set_flash_end rescan_toolchains set_codebase set_sdk import_component check_components update_component reload_schemas recheck set_boot_jump_address set_boot_mode export_bundle";
 const LINK: &[(&str, &str)] = &[
     ("conn.set", "修改连接设置"),
     ("conn.refresh_probes", "刷新 J-Link 调试器"),
@@ -11,26 +11,26 @@ const LINK: &[(&str, &str)] = &[
     ("conn.scan_canfd_nodes", "扫描 CAN-FD 节点"),
     ("conn.clear_fault", "清除故障"),
     ("conn.reboot", "重启设备"),
-    ("workflow.start", "启动校准，关节可能运动或升温"),
+    ("workflow.start", "启动校准, 关节可能运动或升温"),
     ("workflow.confirm", "写入校准结果"),
     ("workflow.discard", "放弃校准结果"),
     ("control.mode", "切换控制模式并设置中性指令"),
-    ("control.manual", "下发持续运动指令，目标保持至新指令或失能"),
+    ("control.manual", "下发持续运动指令, 目标保持至新指令或失能"),
     ("waveform.set", "设置运动波形"),
     ("waveform.toggle", "切换波形运动状态"),
     ("gravity.capture_ref", "采集重力参考"),
     ("gravity.check_id", "检查重力辨识"),
     ("gravity.set_params", "设置重力参数"),
-    ("gravity.start_id", "启动重力辨识，关节将运动"),
+    ("gravity.start_id", "启动重力辨识, 关节将运动"),
     ("gravity.stop", "停止重力控制"),
-    ("gravity.toggle_comp", "切换重力补偿（开启后关节将输出力矩）"),
+    ("gravity.toggle_comp", "切换重力补偿 (开启后关节将输出力矩)"),
     ("gravity.confirm", "保存重力辨识"),
     ("gravity.discard", "放弃重力辨识"),
     ("midi.demo", "载入演示乐曲"),
     ("midi.load", "载入 MIDI"),
     ("midi.set", "设置 MIDI 激励"),
     ("midi.seek", "跳转播放位置"),
-    ("midi.toggle_play", "切换 MIDI 播放，开始时会使能并激励电机"),
+    ("midi.toggle_play", "切换 MIDI 播放, 开始时会使能并激励电机"),
     ("midi.stop", "停止 MIDI"),
     ("logs.clear", "清空当前日志"),
     ("sdo.restore_defaults", "暂存设备默认 SDO"),
@@ -45,11 +45,11 @@ pub(super) fn tool() -> Value {
 fn catalog() -> Value {
     json!({
         "read":"read {source:project|device|live|scope|ui|workbench, pointer:JSON pointer}. Empty pointer lists top-level keys. Drill down e.g. project /configuration, live /workflows, device /modeOptions. Optional offset and limit (up to 64 array rows). list {group:projects|pages|panels|channels|views|presets|workspaces}. Offline SQLite: studio_history.",
-        "display":"float_panel {panel} opens or focuses a native window without leaving the chat. close_float {panel}. toggle_panel {panel,workspace}. modal {status,tools,sdoSearch,sdoLayer,sdoGroup,pdoGroup,notificationId}. open_components, guide {step}, set_appearance {mode}, apply_preset {workspace,preset}. Use studio_ui for navigation, live data, logs, SDO, scopes.",
+        "display":"float_panel {panel} opens or focuses a native window without leaving the chat. close_float {panel}. toggle_panel {panel,workspace}. modal {status,tools,sdoSearch,sdoLayer,sdoGroup,pdoGroup,notificationId}. open_updates, open_components, guide {step}, set_appearance {mode}, apply_preset {workspace,preset}. Use studio_ui for navigation, live data, logs, SDO, scopes.",
         "scope":"scope.scale {value:dual|single|normalized}, scope.turn {axis,value:bool}, scope.channels {value:[ids]}, scope.toggle_channel {channel}, scope.trigger {value,channel,edge,level}, scope.clear. Optional panel. scope.action {action,value} supports cursors, tabs, channels, trigger, scale, zoom. scope.export exports current data.",
         "project":"project.new, project.open {stem:listed workspace id}, project.save, project.generate, project.set {path:/configuration-relative-pointer,value}, project.mutate {op,...} as defined in workbench page bindings. Use studio_device for build and flash.",
         "projectReview":"project.set and project.mutate accept up to 64 KiB of JSON per operation. One complete table can be reviewed in a single confirmation. Never split a safety configuration by temporarily removing protections.",
-        "faults":"Display order is shared by project /availableOptions/faults, /faultRows and /faultThresholdCards. Read these for UI order. Use move_fault with faultId and targetId within a single group and subgroup. Codes stay with positions. Do not type or directly set a code. Use set_fault_rule for severity, action and recovery only. Do not rewrite /design/faults or toggle selections to change the display order. set_selected_faults changes membership and can discard rule settings.",
+        "faults":"Fault codes follow standard CiA 402 categories (0x2xxx-0x8xxx, 0xFFxx) and are read-only. Reorder the 5x32-bit fault words (0:actuator, 1:board, 2:software, 3:calibration, 4:identification) via project /faultWordRows using move_fault_bit {faultId, targetId}, set_fault_bit {faultId, word?:0..4, bit?:0..31}, or reset_fault_word. Use set_fault_rule for severity, action and recovery only. set_selected_faults changes membership and can discard rule settings.",
         "mutations":MUTATIONS,
         "device":LINK,
         "commands":"Use exact operation names. workflow.start {id,variant}, workflow.confirm/discard {id}. Stop calibration via studio_device disable. control.mode {mode} while disabled. control.manual {target,velocityFf,torqueFf} only when expressly asked for a sustained command, not for a timed jog. Use studio_device for connect, enable, jog, disable, neutral and SDO writes. Read live state before toggles. backup {region:0|1|2, sequence?:string,offset?:integer}. export.session or export.calibration {sn,id}."
@@ -64,7 +64,7 @@ fn args(name: &str, raw: &str) -> Result<Value, String> {
     if project_edit(name) {
         if raw.len() > 64 * 1024 {
             return Err(
-                "单次工程修改超过 64 KiB，未执行。请保留完整配置，不要临时移除保护项".into(),
+                "单次工程修改超过 64 KiB, 未执行. 请保留完整配置, 不要临时移除保护项".into(),
             );
         }
     } else if raw.len() > 4096 {
@@ -104,14 +104,14 @@ fn read(ctx: &StudioCtx, a: &Value) -> Result<Value, String> {
         "scope" => select(&ctx.scope_frame.get_untracked(), a),
         "ui" => select(&ctx.ui_state.get_untracked(), a),
         "workbench" => select(&ctx.workbench.get_untracked(), a),
-        _ => Err("请先查询 catalog，选择正确的数据源".into()),
+        _ => Err("请先查询 catalog, 选择正确的数据源".into()),
     }
 }
 pub(super) fn display(name: &str, p: &Value) -> Option<Value> {
     let cmd = match name {
         "list" => json!({"cmd":"list","group":p["group"]}),
-        "float_panel" | "close_float" | "toggle_panel" | "guide" | "open_components"
-        | "apply_preset" | "set_appearance" => {
+        "float_panel" | "close_float" | "toggle_panel" | "guide" | "open_updates"
+        | "open_components" | "apply_preset" | "set_appearance" => {
             json!({"cmd":"action","spec":{"action":name,"panel":p["panel"],"workspace":p["workspace"],"step":p["step"],"preset":p["preset"],"mode":p["mode"]}})
         }
         "modal" => {
@@ -276,7 +276,7 @@ fn project_command(name: &str, p: &Value, code: &Value) -> Result<(&'static str,
                 json!({"cmd":"export","sn":sn,"id":id,"calibration":name=="export.calibration"}),
             )
         }
-        _ => return Err("未知操作，请先查询 catalog".into()),
+        _ => return Err("未知操作, 请先查询 catalog".into()),
     })
 }
 
@@ -328,14 +328,14 @@ pub(super) fn export(ctx: &StudioCtx, cmd: &Value, reply: mpsc::Sender<Value>) {
             )?;
             let path = doc["exportedPath"]
                 .as_str()
-                .ok_or("未返回导出路径，请核对记录目录")?;
+                .ok_or("未返回导出路径, 请核对记录目录")?;
             Ok(json!({"ok":true,"exportedPath":path}))
         })
         .await;
         let _ = reply.send(match result {
             Ok(Ok(v)) => v,
             Ok(Err(e)) => json!({"ok":false,"error":e}),
-            Err(_) => json!({"ok":false,"error":"导出结果未知，请核对记录目录"}),
+            Err(_) => json!({"ok":false,"error":"导出结果未知, 请核对记录目录"}),
         });
     });
 }
@@ -350,7 +350,7 @@ fn manual(p: &Value, fast: &Value) -> Result<Value, String> {
             Some("compensating" | "identifying")
         )
     {
-        return Err("请先在手动模式使能，确认无其他运动".into());
+        return Err("请先在手动模式使能, 确认无其他运动".into());
     }
     let check = |key: &str, max: &str, available: bool| -> Result<f64, String> {
         if key != "target" && p.get(key).is_none() {
@@ -380,7 +380,7 @@ pub(super) fn plan(
 ) -> Result<Plan, String> {
     let p = args(name, raw)?;
     if name.len() > 64 || (!project_edit(name) && p.to_string().chars().count() > 640) {
-        return Err("确认内容过长，请拆分为单项操作".into());
+        return Err("确认内容过长, 请拆分为单项操作".into());
     }
     let project = code["projectName"].as_str().unwrap_or("未命名工程");
     let connected = fast["connected"].as_bool().ok_or("连接状态未知")?;
@@ -396,7 +396,7 @@ pub(super) fn plan(
     };
     let Some((_, title)) = LINK.iter().find(|(key, _)| *key == name) else {
         if name.starts_with("project.") && (enabled || fast["disableAvailable"] == true) {
-            return Err("请先停止运动，再修改工程".into());
+            return Err("请先停止运动, 再修改工程".into());
         }
         if matches!(name, "project.new" | "project.open") && (connected || code["dirty"] == true) {
             return Err("请先断开连接并保存工程".into());
@@ -441,7 +441,7 @@ pub(super) fn plan(
         return Err("请先连接设备".into());
     }
     if fast["jogActive"] == true {
-        return Err("限时试转中，请先失能".into());
+        return Err("限时试转中, 请先失能".into());
     }
     if (enabled || fast["disableAvailable"] == true)
         && matches!(
@@ -485,9 +485,9 @@ pub(super) fn plan(
                 .ok_or("请明确指定 running 为 true 或 false")?;
             params = json!({"running":running, "expectedRunning":fast["waveforms"]["running"]});
             info.push_str(if running {
-                "\n启动波形运动，请核对波形和行程。"
+                "\n启动波形运动, 请核对波形和行程."
             } else {
-                "\n停止波形运动。"
+                "\n停止波形运动."
             });
             if running {
                 info.push_str(&format!("\n{}", fast["waveforms"]));
@@ -535,7 +535,7 @@ pub(super) fn plan(
                 .find(|v| v["id"] == variant)
                 .and_then(|v| v["label"].as_str());
             if starting && (!variants.is_empty() || !variant.is_empty()) && label.is_none() {
-                return Err("请先查看 live /workflows，明确选择校准项或温度点".into());
+                return Err("请先查看 live /workflows, 明确选择校准项或温度点".into());
             }
             info.push_str(&format!(
                 "\n{} {}",
@@ -564,7 +564,7 @@ pub(super) fn plan(
         "control.manual" => {
             method = "control.write";
             params = manual(&p, fast)?;
-            info.push_str("\n不会自动停机。请确认目标、行程和现场停机条件。");
+            info.push_str("\n不会自动停机. 请确认目标, 行程和现场停机条件.");
         }
         "sdo.restore_defaults" => {
             if !full["sdoVersion"].is_array() {

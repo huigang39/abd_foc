@@ -23,8 +23,9 @@ impl StudioCtx {
     pub(crate) fn pick_component_files(&self, target: String) {
         let ctx = self.clone();
         self.spawn_task(async move {
-            let dialog = OpenDialog::files().multiple(true)
-                .title("选择组件安装包（可多选）")
+            let dialog = OpenDialog::files()
+                .multiple(true)
+                .title("选择组件安装包 (可多选)")
                 .filter(FileFilter::new("ZIP", ["zip"]));
             match pick_paths(dialog).await {
                 Ok(Some(paths)) => ctx.install_component_files(&target, paths),
@@ -40,9 +41,18 @@ impl StudioCtx {
             return;
         }
         let single = paths.len() == 1;
-        self.install_components(paths.into_iter().map(|path| {
-            if single { json!({"component":target,"path":path}) } else { json!({"path":path}) }
-        }).collect());
+        self.install_components(
+            paths
+                .into_iter()
+                .map(|path| {
+                    if single {
+                        json!({"component":target,"path":path})
+                    } else {
+                        json!({"path":path})
+                    }
+                })
+                .collect(),
+        );
     }
 
     pub(crate) fn install_components(&self, mut items: Vec<Value>) {
@@ -52,10 +62,14 @@ impl StudioCtx {
             self.push_toast("warning", "请等待当前任务完成后再安装组件", "");
             return;
         }
-        items.retain(|it| !jobs.running.iter().chain(&jobs.queued).any(|prev| {
-            prev == it || (it["component"].is_string() && prev["component"] == it["component"])
-        }));
-        if items.is_empty() { return; }
+        items.retain(|it| {
+            !jobs.running.iter().chain(&jobs.queued).any(|prev| {
+                prev == it || (it["component"].is_string() && prev["component"] == it["component"])
+            })
+        });
+        if items.is_empty() {
+            return;
+        }
         if jobs.queued.len() + items.len() > 32 {
             self.push_toast("warning", "一次最多选择 32 个组件包", "");
             return;
@@ -68,7 +82,7 @@ impl StudioCtx {
         jobs.running = items;
         jobs.results.clear();
         self.component_jobs.set(jobs);
-        self.active_job.set(Some("正在安装组件…".to_owned()));
+        self.active_job.set(Some("正在安装组件...".to_owned()));
         let ctx = self.clone();
         self.spawn_task(async move {
             let mut installed = 0;
@@ -76,21 +90,28 @@ impl StudioCtx {
             loop {
                 let batch = ctx.component_jobs.get_untracked().running;
                 let orch = Arc::clone(&ctx.orch);
-                let result = blocking(move || orch.call("rtcode", "components.install", json!({"items":batch})))
-                    .await.unwrap_or_else(|_| Err("组件安装任务中断".into()));
+                let result = blocking(move || {
+                    orch.call("rtcode", "components.install", json!({"items":batch}))
+                })
+                .await
+                .unwrap_or_else(|_| Err("组件安装任务中断".into()));
                 let mut jobs = ctx.component_jobs.get_untracked();
                 match result {
                     Ok(payload) => {
                         for item in payload["results"].as_array().into_iter().flatten() {
                             let ok = item["ok"] == true;
-                            if let Some(id) = item["component"].as_str().filter(|id| !id.is_empty()) {
+                            if let Some(id) = item["component"].as_str().filter(|id| !id.is_empty())
+                            {
                                 jobs.results.insert(id.to_owned(), ok);
                             }
                             if ok {
                                 installed += 1;
                             } else {
-                                failures.push(format!("{} · {}", item["label"].as_str().unwrap_or("组件"),
-                                    item["error"].as_str().unwrap_or("安装失败")));
+                                failures.push(format!(
+                                    "{} · {}",
+                                    item["label"].as_str().unwrap_or("组件"),
+                                    item["error"].as_str().unwrap_or("安装失败")
+                                ));
                             }
                         }
                         ctx.apply_rtcode_payload(payload);
@@ -100,14 +121,19 @@ impl StudioCtx {
                 jobs.running = std::mem::take(&mut jobs.queued);
                 let finished = jobs.running.is_empty();
                 ctx.component_jobs.set(jobs);
-                if finished { break; }
+                if finished {
+                    break;
+                }
             }
             ctx.active_job.set(None);
             if failures.is_empty() {
                 ctx.push_toast("success", format!("已安装 {installed} 个组件"), "");
             } else {
-                ctx.push_toast("danger", format!("已安装 {installed} 个组件，{} 个失败", failures.len()),
-                    failures.join("\n"));
+                ctx.push_toast(
+                    "danger",
+                    format!("已安装 {installed} 个组件, {} 个失败", failures.len()),
+                    failures.join("\n"),
+                );
             }
         });
     }

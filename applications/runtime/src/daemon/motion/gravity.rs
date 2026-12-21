@@ -49,19 +49,19 @@ impl RtlinkDaemonState {
 
     pub(in crate::daemon) fn check_gravity_timeout(&mut self, now: Instant) {
         if self.gravity_running() && !self.fresh_feedback(now) {
-            self.abort_gravity("重力控制反馈超时，已撤销使能请求并清零目标");
+            self.abort_gravity("重力控制反馈超时, 已撤销使能请求并清零目标");
         }
     }
 
     fn gravity_pose(&self) -> Result<(f64, f64), String> {
         let tx = &self.txpdo_values;
         let sw = tx.get("statusword").ok_or("缺少驱动器状态反馈")?;
-        if *sw as u16 & 8 != 0 || tx.get("fault_bits").is_some_and(|f| *f != 0.0) {
-            return Err("驱动器故障，已中止重力控制".into());
+        if *sw as u16 & 8 != 0 || rt_shared::drive_error::words_any(&self.txpdo_fault_words()) {
+            return Err("驱动器故障, 已中止重力控制".into());
         }
         if let Some(flags) = tx.get("valid_flags") {
             if *flags as u8 & 16 != 0 {
-                return Err("驱动器正在校准，不能运行重力控制".into());
+                return Err("驱动器正在校准, 不能运行重力控制".into());
             }
             if *flags as u8 & 2 == 0 {
                 return Err("输出轴位置反馈无效".into());
@@ -95,7 +95,7 @@ impl RtlinkDaemonState {
             ("em_torque_nm", 128)
         };
         if mask != 0 && tx.get("valid_flags").is_some_and(|f| *f as u8 & mask == 0) {
-            return Err(format!("反馈标志无效，无法使用 {key} 进行重力辨识"));
+            return Err(format!("反馈标志无效, 无法使用 {key} 进行重力辨识"));
         }
         tx.get(key)
             .copied()
@@ -125,7 +125,7 @@ impl RtlinkDaemonState {
     pub(in crate::daemon) fn gravity_reference_position(&self) -> Result<f64, String> {
         let (pos, speed) = self.check_gravity_start()?;
         if speed.abs() > STOP_SPEED_RAD_S {
-            return Err("输出轴尚未静止，请等待摆臂稳定".into());
+            return Err("输出轴尚未静止, 请等待摆臂稳定".into());
         }
         Ok(pos)
     }
@@ -136,7 +136,7 @@ impl RtlinkDaemonState {
     ) -> Result<(GravityIdRunner, f64), String> {
         let pos = self.gravity_reference_position()?;
         let runner = self.gravity.prepare(reference, pos)?;
-        self.gravity_effort(&self.motion_catalog.effort_unit)?;
+        self.gravity_effort(&self.active_motion_catalog().effort_unit)?;
         Ok((runner, pos))
     }
 
@@ -180,7 +180,8 @@ impl RtlinkDaemonState {
 
     fn advance_gravity(&mut self, dt_s: f64) -> Result<(), String> {
         let (pos, speed) = self.gravity_pose()?;
-        let unit = self.motion_catalog.effort_unit.as_str();
+        let unit = self.active_motion_catalog().effort_unit.clone();
+        let unit = unit.as_str();
         let identifying = self.gravity.identifying();
         let effort = if identifying {
             Some(self.gravity_effort(unit)?)
@@ -197,7 +198,7 @@ impl RtlinkDaemonState {
         if self.rxpdo_values.get("controlword").and_then(as_f64) != Some(15.0)
             || self.rxpdo_values.get("mode").and_then(as_f64) != Some(mode as f64)
         {
-            return Err("控制请求发生变化，已中止重力控制".into());
+            return Err("控制请求发生变化, 已中止重力控制".into());
         }
         let ready = self.is_drive_enabled()
             && self
@@ -212,19 +213,19 @@ impl RtlinkDaemonState {
                     .and_then(as_f64)
                     .ok_or("缺少位置指令")?;
                 if (pos - target).abs() > POSITION_WINDOW_RAD || speed.abs() > STOP_SPEED_RAD_S {
-                    return Err("使能过程中输出轴偏移或未静止，已中止重力辨识".into());
+                    return Err("使能过程中输出轴偏移或未静止, 已中止\"重力辨识\"".into());
                 }
             }
             *wait_s += dt_s;
             if *wait_s > 1.0 {
-                return Err("等待使能或模式切换超时，已中止重力控制".into());
+                return Err("等待使能或模式切换超时, 已中止重力控制".into());
             }
             if !ready {
                 return Ok(());
             }
             self.gravity_link.enable_wait_s = None;
         } else if !ready {
-            return Err("驱动器失能或模式改变，已中止重力控制".into());
+            return Err("驱动器失能或模式改变, 已中止重力控制".into());
         }
 
         match self.gravity.step(dt_s, pos, speed, effort)? {
@@ -239,7 +240,7 @@ impl RtlinkDaemonState {
             }
             GravityStep::Completed(model) => {
                 let message = format!(
-                    "重力辨识采集完成 (幅值 {:.3} {unit} · 下垂零位 {:.1} deg · RMS {:.3})，请点击「写入」或「放弃」",
+                    "\"重力辨识\"采集完成 (幅值 {:.3} {unit} · 下垂零位 {:.1} deg · RMS {:.3}), 请点击\"写入\"或\"放弃\"",
                     model.amplitude(),
                     model.zero_angle_rad().to_degrees(),
                     model.fit_rms

@@ -1,10 +1,7 @@
 use super::*;
 
 pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
-    let tab_key = block["tabStateKey"]
-        .as_str()
-        .unwrap_or("pdo_tab")
-        .to_owned();
+    let tab_key = block["tabStateKey"].as_str().unwrap_or("pdoTab").to_owned();
     let tabs = block["tabs"].as_array().cloned().unwrap_or_default();
 
     let c_bar = ctx.clone();
@@ -212,15 +209,15 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                                             } else {
                                                 "chevron-down"
                                             },
-                                            11.5,
+                                            13.0,
                                         )
                                         .text_color(pal::TEXT_MUTED),
                                     )
                                     .child(
                                         text(grp_name)
-                                            .text_xs()
+                                            .text_sm()
                                             .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(pal::TEXT_SECONDARY),
+                                            .text_color(pal::TEXT_PRIMARY),
                                     ),
                             )
                             .child(
@@ -258,11 +255,7 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                     let unit_paint = unit.clone();
                     let active_chs_sig = c_tbl.active_scope_channels;
                     let scope_active = computed(move || {
-                        scope_tog
-                            && active_chs_sig
-                                .get()
-                                .iter()
-                                .any(|x| x == &key_active)
+                        scope_tog && active_chs_sig.get().iter().any(|x| x == &key_active)
                     });
                     let scope_gen_sig = c_tbl.pdo_gen;
                     let scope_buf_val = Rc::clone(&c_tbl.scope_buf);
@@ -405,7 +398,9 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                             }
                         })
                         .when(scope_tog, |v| {
-                            c_tbl.pdo_drag.source(v, &c_tbl, drag_key, drag_label)
+                            c_tbl
+                                .pdo_drag
+                                .source(v, &c_tbl, drag_key, drag_label)
                                 .cursor(Cursor::Pointer)
                                 .hover(|h| h.bg(pal::HOVER_WHISPER))
                                 .on_press(move || {

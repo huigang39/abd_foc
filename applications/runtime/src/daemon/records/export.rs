@@ -162,7 +162,7 @@ fn export_curve(dir: &Path, id: i64) -> Result<PathBuf> {
             ))
         },
     )?;
-    let spec = serde_json::from_str(&spec.ok_or("缺少曲线配置，请导出对应连接的示波器数据")?)?;
+    let spec = serde_json::from_str(&spec.ok_or("缺少曲线配置, 请导出对应连接的示波器数据")?)?;
     let mut curve =
         archive::Capture::new(&dir.join("calibration"), spec).ok_or("曲线配置缺少通道")?;
     let report: Option<Value> = report.map(|s| serde_json::from_str(&s)).transpose()?;
@@ -187,7 +187,7 @@ pub fn recordings(
         (None, Some(id)) => export_curve(dir, id).map(|p| json!({"exportedPath":p})),
         _ => return Err("每次请选择一项记录导出".into()),
     };
-    result.map_err(|e| format!("读取设备记录失败，{e}"))
+    result.map_err(|e| format!("读取设备记录失败, {e}"))
 }
 
 #[test]

@@ -71,9 +71,15 @@ fn external_loader_rejects_old_and_missing_vectors_before_flashing() {
     m["flashLayout"]["cm7"]["bootVectorAddress"] = Value::Null;
     assert!(Firmware::from_manifest(&p, path, &m).is_err());
     let bytes = [0x2001_6c88u32.to_le_bytes(), fw.entry.to_le_bytes()].concat();
-    let mut segments = vec![Segment { address: fw.address, bytes: bytes.clone() }];
+    let mut segments = vec![Segment {
+        address: fw.address,
+        bytes: bytes.clone(),
+    }];
     assert!(fw.check_vectors(vector, &segments).is_err());
-    segments.push(Segment { address: vector, bytes });
+    segments.push(Segment {
+        address: vector,
+        bytes,
+    });
     fw.check_vectors(vector, &segments).unwrap();
     for offset in [0, 4] {
         segments[1].bytes[offset] ^= 8;
@@ -121,10 +127,8 @@ fn erase_backup_validates_region_connection_and_storage_range() {
     state.transport = "canfd".into();
     assert!(erase_backup(&mut state, &json!({"region": 0}), &|_| {}).is_err());
     state.transport = "jlink".into();
-    // Missing live diagnostics storage address is rejected safely.
     assert!(erase_backup(&mut state, &json!({"region": 1}), &|_| {}).is_err());
 
-    // Erasing a backup partition removes only that exact target range from protected_regions.
     let ranges = vec![
         0x0800_0000..0x0802_0000,
         0x080A_0000..0x080C_0000,
@@ -142,17 +146,27 @@ fn erase_backup_validates_region_connection_and_storage_range() {
             0x0810_0000..0x0820_0000,
         ]
     );
-    // Partial/mismatched ranges do NOT strip bootloader protection.
     let kept = protected_for_backup_erase(ranges, 0x0800_0000, 0x1_0000).unwrap();
     assert!(kept.contains(&(0x0800_0000..0x0802_0000)));
 }
 
 #[test]
-fn flash_preserve_parameters_defaults_off_and_toggles_via_conn_set() {
+fn flash_partition_options_default_and_toggle_via_conn_set() {
     let mut state = RtlinkDaemonState::new(None, None);
-    assert!(!state.flash_preserve_parameters);
+    assert!(state.flash_overwrite_parameters);
+    assert!(!state.flash_clear_calibration);
+    assert!(!state.flash_clear_logs);
     let initial = state.build_full_state();
-    assert_eq!(initial["connection"]["flashPreserveParameters"], json!(false));
+    assert_eq!(
+        initial["connection"]["flashOptions"],
+        json!(["overwrite_parameters"])
+    );
+    assert_eq!(
+        initial["connection"]["flashOverwriteParameters"],
+        json!(true)
+    );
+    assert_eq!(initial["connection"]["flashClearCalibration"], json!(false));
+    assert_eq!(initial["connection"]["flashClearLogs"], json!(false));
     let fp_before = initial["fullRevision"].clone();
 
     let resp = handle_rpc_request(
@@ -161,30 +175,64 @@ fn flash_preserve_parameters_defaults_off_and_toggles_via_conn_set() {
             "jsonrpc": "2.0",
             "id": 1,
             "method": "conn.set",
-            "params": { "flashPreserveParameters": true }
+            "params": { "flashOptions": ["clear_calibration", "clear_logs"] }
         }),
     );
     assert!(resp.get("error").is_none(), "{resp}");
-    assert!(state.flash_preserve_parameters);
+    assert!(!state.flash_overwrite_parameters);
+    assert!(state.flash_clear_calibration);
+    assert!(state.flash_clear_logs);
     assert_eq!(
-        resp["result"]["connection"]["flashPreserveParameters"],
+        resp["result"]["connection"]["flashOptions"],
+        json!(["clear_calibration", "clear_logs"])
+    );
+    assert_eq!(
+        resp["result"]["connection"]["flashOverwriteParameters"],
+        json!(false)
+    );
+    assert_eq!(
+        resp["result"]["connection"]["flashClearCalibration"],
         json!(true)
     );
+    assert_eq!(resp["result"]["connection"]["flashClearLogs"], json!(true));
     assert_ne!(resp["result"]["fullRevision"], fp_before);
 
-    let resp_off = handle_rpc_request(
+    let resp_individual = handle_rpc_request(
         &mut state,
         &json!({
             "jsonrpc": "2.0",
             "id": 2,
             "method": "conn.set",
-            "params": { "flashPreserveParameters": false }
+            "params": {
+                "flashOverwriteParameters": true,
+                "flashClearCalibration": false
+            }
         }),
     );
-    assert!(resp_off.get("error").is_none(), "{resp_off}");
-    assert!(!state.flash_preserve_parameters);
+    assert!(resp_individual.get("error").is_none(), "{resp_individual}");
+    assert!(state.flash_overwrite_parameters);
+    assert!(!state.flash_clear_calibration);
+    assert!(state.flash_clear_logs);
     assert_eq!(
-        resp_off["result"]["connection"]["flashPreserveParameters"],
-        json!(false)
+        resp_individual["result"]["connection"]["flashOptions"],
+        json!(["overwrite_parameters", "clear_logs"])
+    );
+
+    let ld = profile(include_bytes!(
+        "../../../../../projects/NEO_75H_LD/NEO_75H_LD.rtcode.json"
+    ));
+    let fw = Firmware::from_manifest(&ld, Path::new("cm7.bin"), &manifest(&ld)).unwrap();
+    assert!(fw.erase_regions(false, false).is_empty());
+    assert_eq!(
+        fw.erase_regions(true, false),
+        vec![0x080C_0000..0x080E_0000]
+    );
+    assert_eq!(
+        fw.erase_regions(false, true),
+        vec![0x080E_0000..0x0810_0000]
+    );
+    assert_eq!(
+        fw.erase_regions(true, true),
+        vec![0x080C_0000..0x080E_0000, 0x080E_0000..0x0810_0000]
     );
 }

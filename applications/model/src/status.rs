@@ -60,17 +60,29 @@ pub struct SoundDiagnostics {
     pub current_limit_a: f32,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CpuLoadDiagnostics {
+    pub background_busy_bp: u32,
+    pub background_peak_us: u32,
+    pub background_skipped: u32,
+    pub communication_skipped: u32,
+    pub communication_hz: u32,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiagnosticFrame {
     pub boot: u32,
-    pub faults: u32,
-    pub warnings: u32,
+    pub faults: [u32; 5],
+    pub warnings: [u32; 5],
     pub channels: Vec<ChannelStatistics>,
     pub timing: Option<InterruptTiming>,
     pub alert: Option<SubsystemAlert>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sound: Option<SoundDiagnostics>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu: Option<CpuLoadDiagnostics>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub storage: BTreeMap<String, StorageUsage>,
 }
@@ -82,7 +94,25 @@ pub const TORQUE_SENSOR_MODELS: [(u8, &str, &str); 4] = [
     (4, "XH", "星汇"),
 ];
 
+pub const NTC_MODELS: [(u8, &str, &str); 4] = [
+    (1, "PT5_25E2", "PT5-25E2"),
+    (2, "NCP15XV103J03RC", "NCP15XV103J03RC"),
+    (3, "CA_NTC24C018", "CA-NTC24C018"),
+    (4, "B3900_100K", "100kΩ B3900"),
+];
+
 pub fn torque_sensor_id(model: &str) -> Option<u8> {
     let key = model.trim_start_matches("MC_TOR_SENSOR_");
-    TORQUE_SENSOR_MODELS.iter().find(|v| key.eq_ignore_ascii_case(v.1)).map(|v| v.0)
+    TORQUE_SENSOR_MODELS
+        .iter()
+        .find(|v| key.eq_ignore_ascii_case(v.1))
+        .map(|v| v.0)
+}
+
+pub fn torque_sensor_label(id: u8) -> Option<&'static str> {
+    TORQUE_SENSOR_MODELS.iter().find(|v| v.0 == id).map(|v| v.2)
+}
+
+pub fn ntc_model_label(id: u8) -> Option<&'static str> {
+    NTC_MODELS.iter().find(|v| v.0 == id).map(|v| v.2)
 }

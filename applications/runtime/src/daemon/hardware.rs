@@ -30,13 +30,13 @@ impl RtlinkDaemonState {
         self.push_log(
             "warn",
             "control",
-            "驱动故障, 已撤销使能请求并清零目标和前馈",
+            "设备故障, 已撤销使能请求并清零目标和前馈",
         );
         self.revision += 1;
     }
 
     pub(super) fn reset_link_commands(&mut self) {
-        self.finish_fault_reset(Err("连接已中断，未确认故障解除".into()));
+        self.finish_fault_reset(Err("连接已中断, 未确认故障解除".into()));
         self.reset_motion_commands();
         self.sensorless_enabled = false;
         self.torque_loop_override = None;
@@ -52,6 +52,7 @@ impl RtlinkDaemonState {
         self.last_pulse_step_at = None;
         self.last_cmd_write_at = None;
         self.last_diag_poll_at = None;
+        self.ethercat_fsaneo_cal_flags = None;
         self.reboot_requested = false;
     }
 
@@ -66,10 +67,29 @@ impl RtlinkDaemonState {
         self.sample_window_count = 0;
         self.last_mbox_feedback = None;
         self.mbox_storage_busy = false;
+        self.mbox_header_valid = false;
+        self.mbox_request_valid = false;
+        self.mbox_request_refreshed_at = None;
+        self.last_mbox_statusword = 0;
+        self.last_mbox_accepted_commit = 0;
+        self.last_scope_t_s = 0.0;
+        self.hss_session = None;
+        self.dmr_fast_session = None;
+        self.hss_retry_after = None;
+        self.hss_failures = 0;
         self.ethercat_pdo_active = false;
         self.ethercat_has_rx_tuning = false;
+        self.ethercat_has_tx_echo = false;
+        self.ethercat_session_claimed = false;
+        self.ethercat_claim_started = None;
+        self.ethercat_claim_cycles = 0;
+        self.ethercat_claim_warned = false;
+        self.ethercat_fsaneo_cal_flags = None;
         self.ethercat_pdo_unsupported = false;
         self.ethercat_last_cmd = [0u8; ethercat_pdo::ABD_ETHERCAT_RX_BYTES];
+        if let Some(mut tchl) = self.tchl_active.take() {
+            tchl.sdo.fail_all("连接已断开");
+        }
         self.workflow_states.clear();
         self.workflow_active_variant.clear();
         self.workflow_scatter.clear();
@@ -80,11 +100,7 @@ impl RtlinkDaemonState {
     fn lost_jlink(&mut self, error: String) {
         self.end_link();
         self.shared_jlink = None;
-        self.push_log(
-            "error",
-            "jlink",
-            format!("实时邮箱同步中断，已断开并撤销使能请求。{error}"),
-        );
+        self.push_log("error", "jlink", format!("连接已断开: {error}"));
         self.finish_records();
         self.revision += 1;
     }
@@ -187,7 +203,11 @@ impl RtlinkDaemonState {
             self.started = Instant::now();
             self.pending_scope_rows.clear();
             self.send_to_rtscope("scope.clear", json!({}));
-            self.push_log("info", "virtual", "已重启虚拟执行器（已从模拟 Flash 恢复持久参数）");
+            self.push_log(
+                "info",
+                "virtual",
+                "已重启虚拟执行器 (已从模拟 Flash 恢复持久参数)",
+            );
             self.revision += 1;
             return;
         }
@@ -269,6 +289,7 @@ impl RtlinkDaemonState {
             self.mbox_release_requested = false;
             return;
         }
+        self.stop_hss_session(live_jlink.as_mut());
         let shared = self.shared_jlink.take();
         let link = shared
             .as_ref()
@@ -296,7 +317,17 @@ impl RtlinkDaemonState {
             }
             *live_jlink = None;
             self.last_mbox_feedback = None;
-        self.mbox_storage_busy = false;
+            self.mbox_storage_busy = false;
+            self.mbox_header_valid = false;
+            self.mbox_request_valid = false;
+            self.mbox_request_refreshed_at = None;
+            self.last_mbox_statusword = 0;
+            self.last_mbox_accepted_commit = 0;
+            self.last_scope_t_s = 0.0;
+            self.hss_session = None;
+            self.dmr_fast_session = None;
+            self.hss_retry_after = None;
+            self.hss_failures = 0;
             self.mbox_release_requested = false;
         }
     }
@@ -308,9 +339,20 @@ impl RtlinkDaemonState {
 
         if self.reboot_requested {
             self.reboot_requested = false;
+            self.stop_hss_session(live_jlink.as_mut());
             self.parameters.reset();
             self.last_mbox_feedback = None;
-        self.mbox_storage_busy = false;
+            self.mbox_storage_busy = false;
+            self.mbox_header_valid = false;
+            self.mbox_request_valid = false;
+            self.mbox_request_refreshed_at = None;
+            self.last_mbox_statusword = 0;
+            self.last_mbox_accepted_commit = 0;
+            self.last_scope_t_s = 0.0;
+            self.hss_session = None;
+            self.dmr_fast_session = None;
+            self.hss_retry_after = None;
+            self.hss_failures = 0;
             self.pending_flag_pulses.clear();
             self.pending_ctrl_pulses.clear();
             let mut reset_ok = false;
@@ -400,22 +442,50 @@ impl RtlinkDaemonState {
                     }
                 }
                 let shared = self.shared_jlink.take();
-                let link = shared
-                    .as_ref()
-                    .map(mailbox::Link::Shared)
-                    .or_else(|| live_jlink.as_ref().map(mailbox::Link::Direct));
-                if let Some(jl) = link {
+                if let Some(shared_info) = shared.as_ref() {
+                    let jl = mailbox::Link::Shared(shared_info);
                     if self.last_mbox_feedback.is_none()
                         && let Err(e) = self.begin_jlink_session(
                             |addr, out| jl.read(addr, out),
                             |addr, data| jl.write(addr, data),
                         )
                     {
-                        *live_jlink = None;
                         self.lost_jlink(e);
                         return;
                     }
                     if let Err(e) = self.tick_seqlock_mailbox(&jl, now_s) {
+                        self.lost_jlink(e);
+                        return;
+                    }
+                } else if let Some(jl) = live_jlink.as_mut() {
+                    if self.last_mbox_feedback.is_none() {
+                        if let Err(e) = self.begin_jlink_session(
+                            |addr, out| jl.read(addr, out),
+                            |addr, data| jl.write(addr, data),
+                        ) {
+                            *live_jlink = None;
+                            self.lost_jlink(e);
+                            return;
+                        }
+                        if !self.jlink_speed_user_set
+                            && let (Some(mbox_base), Some(spec)) = (
+                                self.profile.mailbox_base_address(),
+                                self.profile.connection.mailbox.clone(),
+                            )
+                        {
+                            let best = mailbox_hss::negotiate_best_swd_speed(
+                                jl,
+                                mbox_base,
+                                &spec,
+                                self.jlink_speed_khz,
+                                mailbox_hss::auto_swd_ceiling_khz(self.configured_sample_hz),
+                            );
+                            self.jlink_speed_khz = best;
+                            self.sync_mailbox_after_swd_change(jl);
+                        }
+                    }
+                    if let Err(e) = self.tick_jlink_hss_or_dmr(jl, now_s) {
+                        self.stop_hss_session(Some(jl));
                         *live_jlink = None;
                         self.lost_jlink(e);
                         return;

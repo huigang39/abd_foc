@@ -19,7 +19,7 @@ impl Store {
             }
             s.paused = true;
             s.notice = format!(
-                "{version} {why}，已退回 {}，自动更新已暂停",
+                "{version} {why}, 已退回 {}, 自动更新已暂停",
                 s.active.as_ref().unwrap()
             );
             Ok(())
@@ -34,7 +34,7 @@ impl Store {
             if let Some(failed) = s.trial.take() {
                 s.paused = true;
                 s.notice = format!(
-                    "{failed} 启动未通过，已退回 {}，自动更新已暂停",
+                    "{failed} 启动未通过, 已退回 {}, 自动更新已暂停",
                     s.active.as_ref().unwrap()
                 );
             } else if let Some(next) = s.pending.take() {

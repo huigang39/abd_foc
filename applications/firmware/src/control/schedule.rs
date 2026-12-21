@@ -4,7 +4,13 @@ pub const TEMPERATURE_TASK: &str = "temperature";
 pub const TEMPERATURE_MIN_HZ: f64 = 1.0;
 pub const TEMPERATURE_MAX_HZ: f64 = 1000.0;
 pub const SOUND_TASK: &str = "sound";
-pub const BACKGROUND_TASKS: &[&str] = &["communication", "diagnostics", "calibration", "control", SOUND_TASK];
+pub const BACKGROUND_TASKS: &[&str] = &[
+    "communication",
+    "diagnostics",
+    "calibration",
+    "control",
+    SOUND_TASK,
+];
 pub const BACKGROUND_MAX_HZ: f64 = 1_000_000.0;
 
 pub fn background_frequency_hz(project: &Value, id: &str) -> Result<f64, String> {
@@ -18,25 +24,46 @@ pub fn background_frequency_hz(project: &Value, id: &str) -> Result<f64, String>
     };
     let tasks = project["design"]["schedule"]["tasks"]
         .as_array()
-        .ok_or(crate::terminal::tr("Configure scheduler tasks", "请配置调度器任务"))?;
+        .ok_or(crate::terminal::tr(
+            "Configure scheduler tasks",
+            "请配置调度器任务",
+        ))?;
     let mut selected = tasks.iter().filter(|task| task["id"] == id);
-    if id == SOUND_TASK && !tasks.iter().any(|task| task["id"] == SOUND_TASK) { return Ok(1000.0); }
-    let task = selected
-        .next()
-        .ok_or_else(|| crate::terminal::tr_format!("Configure the {title} task", "请配置{title}任务"))?;
+    if id == SOUND_TASK && !tasks.iter().any(|task| task["id"] == SOUND_TASK) {
+        return Ok(1000.0);
+    }
+    let task = selected.next().ok_or_else(|| {
+        crate::terminal::tr_format!("Configure the {title} task", "请配置{title}任务")
+    })?;
     if selected.next().is_some() {
-        return Err(crate::terminal::tr_format!("Duplicate {title} task", "{title}任务不能重复"));
+        return Err(crate::terminal::tr_format!(
+            "Duplicate {title} task",
+            "{title}任务不能重复"
+        ));
     }
 
     let value = &task["frequencyHz"];
     if id == SOUND_TASK {
-        return value.as_f64().filter(|hz| hz.is_finite() && (100.0..=2000.0).contains(hz))
-            .ok_or_else(|| crate::terminal::tr("MIDI task rate must be between 100 and 2000 Hz", "MIDI 任务频率应为 100~2000 Hz").into());
+        return value
+            .as_f64()
+            .filter(|hz| hz.is_finite() && (100.0..=2000.0).contains(hz))
+            .ok_or_else(|| {
+                crate::terminal::tr(
+                    "MIDI task rate must be between 100 and 2000 Hz",
+                    "MIDI 任务频率应为 100~2000 Hz",
+                )
+                .into()
+            });
     }
     value
         .as_f64()
         .filter(|hz| hz.is_finite() && (1.0..=BACKGROUND_MAX_HZ).contains(hz))
-        .ok_or_else(|| crate::terminal::tr_format!("{title} rate must be between 1 and {BACKGROUND_MAX_HZ} Hz", "{title}频率应为 1~{BACKGROUND_MAX_HZ} Hz"))
+        .ok_or_else(|| {
+            crate::terminal::tr_format!(
+                "{title} rate must be between 1 and {BACKGROUND_MAX_HZ} Hz",
+                "{title}频率应为 1~{BACKGROUND_MAX_HZ} Hz"
+            )
+        })
 }
 
 pub fn background_periods_us(project: &Value) -> Result<Vec<u32>, String> {
@@ -168,7 +195,9 @@ pub mod module_layout {
             let directory = self.directory();
             layer == expected_layer
                 && directory.split('/').next() == Some(root)
-                && path.strip_prefix(directory).is_some_and(|rest| rest.starts_with('/'))
+                && path
+                    .strip_prefix(directory)
+                    .is_some_and(|rest| rest.starts_with('/'))
         }
 
         pub fn directory(&self) -> &'static str {
@@ -227,13 +256,6 @@ pub mod module_layout {
             purpose: "电气状态观测; 编码器测速配置与实现归速度环",
         },
         Page {
-            id: "algo-filter",
-            group: Group::Algorithm,
-            title_key: "algorithm.filter",
-            modules: &["algo-filter"],
-            purpose: "力矩传感器低通滤波及随转速变化的陷波处理",
-        },
-        Page {
             id: "algo-compensator",
             group: Group::Algorithm,
             title_key: "algorithm.compensation",
@@ -241,11 +263,18 @@ pub mod module_layout {
             purpose: "摩擦与负载力矩倍频补偿, 使用校准辨识结果和配置增益. 角度延迟补偿归电流环",
         },
         Page {
+            id: "algo-filter",
+            group: Group::Algorithm,
+            title_key: "algorithm.filter",
+            modules: &["algo-filter"],
+            purpose: "力矩传感器低通滤波及随转速变化的陷波处理",
+        },
+        Page {
             id: "app-calibration",
             group: Group::Algorithm,
             title_key: "operation.calibration",
             modules: &["app-calibration"],
-            purpose: "编码器标定、电角度零位校准和辨识流程",
+            purpose: "编码器标定, 电角度零位校准和辨识流程",
         },
         Page {
             id: "app-scheduler",
@@ -266,7 +295,7 @@ pub mod module_layout {
             group: Group::Application,
             title_key: "application.protocol",
             modules: &["app-communication"],
-            purpose: "J-Link、EtherCAT 和 CAN-FD 指令处理与反馈发布",
+            purpose: "J-Link, EtherCAT 和 CAN-FD 指令处理与反馈发布",
         },
         Page {
             id: "app-fault",
@@ -303,6 +332,4 @@ pub mod module_layout {
             _ => module,
         })
     }
-
-
 }

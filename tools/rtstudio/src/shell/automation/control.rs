@@ -6,14 +6,14 @@ type Response = Result<Option<Value>, String>;
 fn project(ctx: &StudioCtx, cmd: &Value, tx: &Reply) -> Response {
     let op = cmd["op"].as_str().ok_or("请指定工程操作")?;
     if let Some(job) = ctx.active_job.get_untracked() {
-        return Err(format!("当前任务尚未完成，{job}"));
+        return Err(format!("当前任务尚未完成, {job}"));
     }
     if matches!(op, "open" | "new")
         && ctx.code_state.get_untracked()["dirty"] == true
         && cmd["discard"] != true
     {
         return Err(
-            "当前工程有未保存的修改，请先运行 rtstudio project save，或指定 --discard 放弃修改"
+            "当前工程有未保存的修改, 请先运行 rtstudio project save, 或指定 --discard 放弃修改"
                 .into(),
         );
     }
@@ -40,7 +40,7 @@ fn project(ctx: &StudioCtx, cmd: &Value, tx: &Reply) -> Response {
             if !current.is_null()
                 && std::mem::discriminant(current) != std::mem::discriminant(value)
             {
-                return Err(format!("字段 {ptr} 的数据类型不匹配，当前值为 {current}"));
+                return Err(format!("字段 {ptr} 的数据类型不匹配, 当前值为 {current}"));
             }
             (
                 "project.mutate",
@@ -65,8 +65,14 @@ fn project(ctx: &StudioCtx, cmd: &Value, tx: &Reply) -> Response {
 
 fn scope(ctx: &StudioCtx, cmd: &Value, tx: &Reply) -> Response {
     if cmd["op"] == "turn" {
-        let axis = cmd["axis"].as_str()
-            .filter(|id| crate::extension::current().axes.iter().any(|axis| axis.id == *id))
+        let axis = cmd["axis"]
+            .as_str()
+            .filter(|id| {
+                crate::extension::current()
+                    .axes
+                    .iter()
+                    .any(|axis| axis.id == *id)
+            })
             .ok_or("请指定有效的轴")?;
         let enabled = cmd["value"].as_bool().ok_or("请指定 single 或 multi")?;
         ctx.set_single_turn(axis, enabled);
@@ -89,12 +95,15 @@ fn scope(ctx: &StudioCtx, cmd: &Value, tx: &Reply) -> Response {
     }
     let (workspace, base) = ctx.scope_target().ok_or("工作台未配置示波器")?;
     let id = cmd["panel"].as_str().unwrap_or(&base);
-    let root = id.split_once("::sub").map_or(id, |(root,_)| root);
+    let root = id.split_once("::sub").map_or(id, |(root, _)| root);
     let panel = if ctx.floating_panels.get_untracked().contains_key(root) {
         id.to_owned()
     } else {
         let dest = catalog::navigate(ctx, &json!({"panel":id,"workspace":workspace}))?;
-        dest["target"]["id"].as_str().ok_or("示波器未设置 ID")?.to_owned()
+        dest["target"]["id"]
+            .as_str()
+            .ok_or("示波器未设置 ID")?
+            .to_owned()
     };
     let view = ctx.clone();
     let tx = tx.clone();
@@ -136,7 +145,10 @@ fn rpc(ctx: &StudioCtx, cmd: &Value, tx: &Reply) -> Response {
         ("rtcode", "project.mutate") if params["op"] == "open_workspace_project" => {
             return project(ctx, &json!({"op":"open","path":params["stem"]}), tx);
         }
-        ("rtcode", "project.mutate" | "components.import" | "components.check" | "components.update") => {
+        (
+            "rtcode",
+            "project.mutate" | "components.import" | "components.check" | "components.update",
+        ) => {
             if ctx.active_job.get_untracked().is_some() {
                 return Err("当前工程任务尚未完成".into());
             }
@@ -218,11 +230,29 @@ fn validate_action(spec: &Value) -> Result<(), String> {
                 validate_action(step)?;
             }
         }
-        "set_ui" | "toggle_ui" | "switch_workspace" | "navigate" | "open_panel"
-        | "new_scope_panel" | "toggle_panel" | "apply_preset" | "set_appearance"
-        | "guide" | "open_components" | "open_tools_modal" | "pick_path" | "project_new"
-        | "project_open" | "project_save" | "project_generate" | "project_build" => {}
-        _ => return Err("未知工作台动作，请检查 action 字段".into()),
+        "set_ui"
+        | "toggle_ui"
+        | "switch_workspace"
+        | "navigate"
+        | "open_panel"
+        | "new_scope_panel"
+        | "toggle_panel"
+        | "apply_preset"
+        | "set_appearance"
+        | "toggle_developer_mode"
+        | "guide"
+        | "open_updates"
+        | "open_components"
+        | "open_tools_modal"
+        | "pick_path"
+        | "project_new"
+        | "project_open"
+        | "project_save"
+        | "project_generate"
+        | "project_build"
+        | "capture_screenshot"
+        | "toggle_screen_recording" => {}
+        _ => return Err("未知工作台动作, 请检查 action 字段".into()),
     }
     Ok(())
 }
@@ -232,10 +262,10 @@ pub(super) fn handle(ctx: &StudioCtx, cmd: &Value, tx: &Reply) -> Response {
     if let Some(pid) = cmd["pid"].as_u64()
         && pid != std::process::id() as u64
     {
-        return Err("工作台实例已变化，请重新执行命令".into());
+        return Err("工作台实例已变化, 请重新执行命令".into());
     }
     if ctx.is_booting() && !matches!(kind, "inspect" | "modal") {
-        return Err("工作台正在加载工程，请稍后重试".into());
+        return Err("工作台正在加载工程, 请稍后重试".into());
     }
     let response = match kind {
         "inspect" => inspect(ctx),
@@ -245,7 +275,7 @@ pub(super) fn handle(ctx: &StudioCtx, cmd: &Value, tx: &Reply) -> Response {
                 return Err("请等待当前任务完成后退出".into());
             }
             if ctx.code_state.get_untracked()["dirty"] == true {
-                return Err("请先保存工程，再退出工作台".into());
+                return Err("请先保存工程, 再退出工作台".into());
             }
             let owner = ctx.clone();
             let _ = set_timeout(Duration::from_millis(75), move || {
@@ -307,8 +337,13 @@ pub(super) fn handle(ctx: &StudioCtx, cmd: &Value, tx: &Reply) -> Response {
         }
         "action" => {
             let spec = &cmd["spec"];
-            if matches!(spec["action"].as_str(),Some("float_panel"|"close_float")) {
+            if matches!(spec["action"].as_str(), Some("float_panel" | "close_float")) {
                 return floating::handle(ctx, spec).map(Some);
+            }
+            if validate_action(spec).is_err()
+                && let Some(handler) = crate::extension::current().custom_action
+            {
+                return handler(ctx, spec).map(Some);
             }
             validate_action(spec)?;
             let val = cmd.get("value").cloned().unwrap_or(Value::Null);

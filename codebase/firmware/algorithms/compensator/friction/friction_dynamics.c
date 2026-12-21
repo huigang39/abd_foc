@@ -1,15 +1,21 @@
 #include "friction_identification.h"
 #include <math.h>
 
-static void accumulate(FrictionDynamicFit *fit, const FrictionIdentificationResult *curve,
-                       const FrictionTransient *trace, unsigned direction, float sigma0) {
-    if (trace->count < 12) return;
-    unsigned index = (trace->next + FRICTION_TRANSIENT_SAMPLES - trace->count) %
-                     FRICTION_TRANSIENT_SAMPLES;
+static void accumulate(FrictionDynamicFit *fit,
+                       const FrictionIdentificationResult *curve,
+                       const FrictionTransient *trace,
+                       unsigned direction,
+                       float sigma0) {
+    if (trace->count < 12)
+        return;
+    unsigned index =
+        (trace->next + FRICTION_TRANSIENT_SAMPLES - trace->count) % FRICTION_TRANSIENT_SAMPLES;
     const FrictionInterval *prev = &trace->samples[index];
-    if (fabsf(prev->velocity) > .01f) return;
+    if (fabsf(prev->velocity) > .01f)
+        return;
     float force = prev->current - curve->bias_a - curve->viscous_a_s * prev->velocity;
-    if ((direction ? -force : force) <= 0) return;
+    if ((direction ? -force : force) <= 0)
+        return;
     fit->directions |= 1u << direction;
     for (unsigned i = 1; i + 1 < trace->count; ++i) {
         index = (index + 1) % FRICTION_TRANSIENT_SAMPLES;
@@ -18,8 +24,8 @@ static void accumulate(FrictionDynamicFit *fit, const FrictionIdentificationResu
         const float v = sample->velocity;
         const float peak = v < 0 ? curve->static_negative_a : curve->static_positive_a;
         const float r = v / curve->stribeck_rad_s;
-        const float envelope = curve->coulomb_a +
-            (peak - curve->coulomb_a) * (fabsf(r) < 8 ? expf(-r * r) : 0);
+        const float envelope =
+            curve->coulomb_a + (peak - curve->coulomb_a) * (fabsf(r) < 8 ? expf(-r * r) : 0);
         const float h = sigma0 * sample->dt;
         const float decay = h * fabsf(v) / fmaxf(envelope, 1e-8f);
         const float target = copysignf(envelope, v);
@@ -27,8 +33,8 @@ static void accumulate(FrictionDynamicFit *fit, const FrictionIdentificationResu
         const float mean = decay > 1e-3f ? target - delta / decay : force + .5f * delta;
         force += delta;
         const double dz = delta / h;
-        const double acceleration = (next->velocity - prev->velocity) /
-            (sample->dt + .5f * (prev->dt + next->dt));
+        const double acceleration =
+            (next->velocity - prev->velocity) / (sample->dt + .5f * (prev->dt + next->dt));
         const double y = sample->current - curve->bias_a - curve->viscous_a_s * v - mean;
         fit->zz += dz * dz;
         fit->za += dz * acceleration;
@@ -48,10 +54,13 @@ bool friction_dynamic_fit_step(FrictionIdentificationState *state, float residua
     const unsigned candidate = step / FRICTION_STATIC_TRIALS;
     const unsigned trial = step % FRICTION_STATIC_TRIALS;
     const float peak = fmaxf(curve->static_positive_a, curve->static_negative_a);
-    const float sigma0 = 200.f * peak * powf(1000.f, (float)candidate / (FRICTION_DYNAMIC_STEPS - 1));
-    if (!(sigma0 > 0) || !isfinite(sigma0)) return true;
+    const float sigma0 =
+        200.f * peak * powf(1000.f, (float)candidate / (FRICTION_DYNAMIC_STEPS - 1));
+    if (!(sigma0 > 0) || !isfinite(sigma0))
+        return true;
     accumulate(fit, curve, &state->transient[trial], trial & 1u, sigma0);
-    if (trial + 1 < FRICTION_STATIC_TRIALS) return false;
+    if (trial + 1 < FRICTION_STATIC_TRIALS)
+        return false;
 
     const double det = fit->zz * fit->aa - fit->za * fit->za;
     float error = INFINITY;
@@ -67,14 +76,16 @@ bool friction_dynamic_fit_step(FrictionIdentificationState *state, float residua
             damping = fmax(0, fit->zy / fit->zz);
         }
         const double square = fit->yy - damping * fit->zy - inertia * fit->ay;
-        if (isfinite(square)) error = (float)sqrt(fmax(0, square) / fit->count);
+        if (isfinite(square))
+            error = (float)sqrt(fmax(0, square) / fit->count);
         if (error < fit->best) {
             fit->best = error;
             fit->sigma0 = sigma0;
             fit->sigma1 = (float)damping;
         }
     }
-    if (!candidate) fit->first = error;
+    if (!candidate)
+        fit->first = error;
     if (candidate + 1 == FRICTION_DYNAMIC_STEPS) {
         if (fit->best <= residual_limit_a && fit->best < .95f * fminf(fit->first, error) &&
             fit->sigma0 <= 1e6f && fit->sigma1 <= .05f * fit->sigma0) {
@@ -84,7 +95,7 @@ bool friction_dynamic_fit_step(FrictionIdentificationState *state, float residua
         }
         return true;
     }
-    *fit = (FrictionDynamicFit){.first = fit->first, .best = fit->best,
-                                .sigma0 = fit->sigma0, .sigma1 = fit->sigma1};
+    *fit = (FrictionDynamicFit){
+        .first = fit->first, .best = fit->best, .sigma0 = fit->sigma0, .sigma1 = fit->sigma1};
     return false;
 }

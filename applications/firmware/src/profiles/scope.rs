@@ -61,7 +61,11 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
         json!({ "id": "feedback_mode", "label": "控制模式", "unit": "", "hidden": true }),
         json!({ "id": "statusword", "label": "状态字", "unit": "", "hidden": true }),
         json!({ "id": "error_code", "label": "故障码", "unit": "", "hidden": true }),
-        json!({ "id": "fault_bits", "label": "故障字", "unit": "", "hidden": true }),
+        json!({ "id": "fault_bits", "label": "故障字 · 执行器", "unit": "", "hidden": true }),
+        json!({ "id": "fault_bits_1", "label": "故障字 · 驱动板", "unit": "", "hidden": true }),
+        json!({ "id": "fault_bits_2", "label": "故障字 · 软件", "unit": "", "hidden": true }),
+        json!({ "id": "fault_bits_3", "label": "故障字 · 校准", "unit": "", "hidden": true }),
+        json!({ "id": "fault_bits_4", "label": "故障字 · 辨识", "unit": "", "hidden": true }),
         json!({ "id": "calibration_progress", "label": "校准进度", "unit": "%", "axisGroup": "percent", "hidden": true }),
         json!({ "id": "pending_calibration_confirm", "label": "待确认校准结果", "unit": "", "hidden": true }),
         json!({ "id": "completed_calibrations", "label": "已校准掩码", "unit": "", "hidden": true }),
@@ -121,13 +125,23 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
         live(
             "friction_id",
             "摩擦辨识",
-            &["iq_a", "output_speed_rad_s", "id_a", "motor_temp_c", "inverter_temp_c"],
+            &[
+                "iq_a",
+                "output_speed_rad_s",
+                "id_a",
+                "motor_temp_c",
+                "inverter_temp_c",
+            ],
             5.0,
         ),
         live(
             "torque_ripple",
             "负载力矩倍频辨识",
-            &["motor_position_rad", "output_position_rad", "load_torque_nm"],
+            &[
+                "motor_position_rad",
+                "output_position_rad",
+                "load_torque_nm",
+            ],
             4.0,
         ),
         live(
@@ -220,7 +234,7 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
             "series": [
                 {
                     "id": "ripple.fitted",
-                    "label": "电机轴 1、2、4、8、20 阶",
+                    "label": "电机轴 1, 2, 4, 8, 20 阶",
                     "color": "#2D8AF5",
                     "style": "line",
                     "expr": "c1*cos(x)+s1*sin(x)+c2*cos(2*x)+s2*sin(2*x)+c4*cos(4*x)+s4*sin(4*x)+c8*cos(8*x)+s8*sin(8*x)+c20*cos(20*x)+s20*sin(20*x)"

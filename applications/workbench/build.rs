@@ -5,7 +5,9 @@ fn main() {
         .or_else(|| {
             std::env::var_os("USERPROFILE")
                 .or_else(|| std::env::var_os("HOME"))
-                .map(|home| std::path::PathBuf::from(home).join(".abd-foc-release/developer.verifier"))
+                .map(|home| {
+                    std::path::PathBuf::from(home).join(".abd-foc-release/developer.verifier")
+                })
         });
     if let Some(file) = file {
         println!("cargo:rerun-if-changed={}", file.display());
@@ -30,17 +32,34 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let version = std::env::var("RTSTUDIO_RELEASE_VERSION")
             .unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_owned());
-        let numeric = version.split('-').next().unwrap().split('.')
+        let numeric = version
+            .split('-')
+            .next()
+            .unwrap()
+            .split('.')
             .map(|part| part.parse::<u16>().expect("invalid Windows version"))
             .collect::<Vec<_>>();
-        assert!(numeric.len() == 3 && version.bytes().all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b)));
+        assert!(
+            numeric.len() == 3
+                && version
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b))
+        );
         let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
-        std::fs::write(out.join("abd_version.h"), format!(
-            "#define ABD_NUMERIC_VERSION {},{},{},0\n#define ABD_VERSION_TEXT \"{version}\"\n",
-            numeric[0], numeric[1], numeric[2]
-        )).expect("failed to write Windows application version");
-        embed_resource::compile_for("../../assets/app.rc", ["rtstudio"], embed_resource::ParamsIncludeDirs([out]))
-            .manifest_required()
-            .expect("failed to embed rtstudio application icon and manifest");
+        std::fs::write(
+            out.join("abd_version.h"),
+            format!(
+                "#define ABD_NUMERIC_VERSION {},{},{},0\n#define ABD_VERSION_TEXT \"{version}\"\n",
+                numeric[0], numeric[1], numeric[2]
+            ),
+        )
+        .expect("failed to write Windows application version");
+        embed_resource::compile_for(
+            "../../assets/app.rc",
+            ["rtstudio"],
+            embed_resource::ParamsIncludeDirs([out]),
+        )
+        .manifest_required()
+        .expect("failed to embed rtstudio application icon and manifest");
     }
 }

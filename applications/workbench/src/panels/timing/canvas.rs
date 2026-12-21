@@ -1,9 +1,12 @@
 use super::{config::Timing, labels::PwmTimingLabels};
-use rtstudio_ui::canvas_plot::{clip_seg, rect_bounds, rgb_c, rgba_c};
 use nsh_core::{
     canvas::{CanvasTextAlign, CanvasTextBaseline, LineCap, LineJoin},
     element::Painter,
     geometry::px,
+};
+use rtstudio_ui::{
+    canvas_plot::{clip_seg, rect_bounds, rgb_c, rgba_c},
+    theme::pal,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -26,6 +29,34 @@ impl Default for PwmTimingViewport {
             playing: true,
             hover_x: None,
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ComplementaryEdges {
+    rise: f32,
+    fall: f32,
+    high_on: f32,
+    high_off: f32,
+    low_off: f32,
+    low_on: f32,
+    deadtime: f32,
+}
+
+fn complementary_edges(cyc: i32, duty: f32, dt_u: f32) -> ComplementaryEdges {
+    let d = duty.clamp(0.01, 0.99);
+    let rise = cyc as f32 + 0.5 * (1.0 - d);
+    let fall = cyc as f32 + 0.5 * (1.0 + d);
+    let max_dt = 0.45 * d.min(1.0 - d);
+    let deadtime = dt_u.clamp(0.0, max_dt);
+    ComplementaryEdges {
+        rise,
+        fall,
+        high_on: rise + deadtime,
+        high_off: fall,
+        low_off: rise,
+        low_on: fall + deadtime,
+        deadtime,
     }
 }
 
@@ -69,11 +100,19 @@ pub(super) fn paint_pwm_timing_canvas(
     is_dark: bool,
 ) -> Painter {
     let w = width.max(420.0);
-    let h = height.max(320.0);
-    let Timing { pwm_hz: eff_pwm_hz, divider: div, deadtime_ns: dt_ns } = timing;
+    let h = height.max(380.0);
+    let Timing {
+        pwm_hz: eff_pwm_hz,
+        divider: div,
+        deadtime_ns: dt_ns,
+        adc_trigger_offset_ns,
+        adc_conversion_us,
+        ..
+    } = timing;
     let t_pwm_us = 1_000_000.0 / eff_pwm_hz;
     let foc_hz = eff_pwm_hz / f64::from(div);
-    let t_foc_us = t_pwm_us * f64::from(div);
+    let trig_offset_u = ((adc_trigger_offset_ns / 1000.0) / t_pwm_us).clamp(0.0, 0.25) as f32;
+    let adc_dur_u = (adc_conversion_us / t_pwm_us).clamp(0.002, 0.25) as f32;
 
     let bg = if is_dark {
         [26, 29, 35]
@@ -157,7 +196,7 @@ pub(super) fn paint_pwm_timing_canvas(
     let (pad_l, plot_w) = pwm_timing_plot_x_bounds(w);
     let pad_t = 46.0_f32;
     let pad_b = 24.0_f32;
-    let plot_h = (h - pad_t - pad_b).max(220.0);
+    let plot_h = (h - pad_t - pad_b).max(300.0);
     let plot_x0 = pad_l;
     let plot_x1 = pad_l + plot_w;
 
@@ -171,7 +210,7 @@ pub(super) fn paint_pwm_timing_canvas(
     let cyc_start = u_min.floor() as i32 - 1;
     let cyc_end = u_max.ceil() as i32 + 1;
     let ccr_for_cycle = super::waveform::duty_lookup(cyc_start, cyc_end, div, vp.mod_phase);
-    let tri_val = |u: f32| (1.0 - 2.0 * u.rem_euclid(1.0)).abs();
+    let tri_val = |u: f32| timing.carrier_at(u);
 
     let scan_u = u_min + (vp.anim_frac.rem_euclid(1.0) as f32) * u_span;
     let probe_u = vp
@@ -181,16 +220,16 @@ pub(super) fn paint_pwm_timing_canvas(
         .unwrap_or(scan_u);
 
     let summary = format!(
-        "PWM {}  ·  载波周期 {:.1} μs  ·  {} {}  ·  {div} 分频  ·  电流环周期 {:.1} μs  ·  死区 {:.0} ns",
+        "PWM {} ({:.1} μs) · {} {} ({div}分频) · 死区 {:.0} ns · {}",
         format_foc_freq_upper(eff_pwm_hz),
         t_pwm_us,
         labels.isr_name,
         format_foc_freq_upper(foc_hz),
-        t_foc_us,
-        dt_ns
+        dt_ns,
+        timing.trigger_summary()
     );
     p = p
-        .font("600 10.6px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
+        .font(&pal::canvas_font_ui(600, 10.4))
         .text_align(CanvasTextAlign::Left)
         .text_baseline(CanvasTextBaseline::Middle)
         .fill_style(rgb_c(text_mut[0], text_mut[1], text_mut[2]))
@@ -200,16 +239,21 @@ pub(super) fn paint_pwm_timing_canvas(
         let p_cyc = probe_u.floor() as i32;
         let [du, dv, dw] = ccr_for_cycle(p_cyc);
         let foc_base = (p_cyc.div_euclid(div as i32) * (div as i32)) as f32;
-        let rel_foc = (probe_u - foc_base) / (div as f32);
-        let stage_name = if rel_foc < 0.17 {
+        let rel_u = probe_u - foc_base;
+        let adc_end_u = trig_offset_u + adc_dur_u;
+        let isr_avail_u = (div as f32 - adc_end_u).max(0.1);
+        let rel_isr = (rel_u - adc_end_u) / isr_avail_u;
+        let stage_name = if rel_u < trig_offset_u {
+            "V₀ 稳定等待"
+        } else if rel_u < adc_end_u {
             "ADC 采样"
-        } else if rel_foc < 0.36 {
+        } else if rel_isr < 0.20 {
             labels.stages[0].0.as_str()
-        } else if rel_foc < 0.61 {
+        } else if rel_isr < 0.46 {
             labels.stages[1].0.as_str()
-        } else if rel_foc < 0.81 {
+        } else if rel_isr < 0.68 {
             labels.stages[2].0.as_str()
-        } else if rel_foc < 0.96 {
+        } else if rel_isr < 0.85 {
             labels.stages[3].0.as_str()
         } else {
             "空闲余量"
@@ -222,7 +266,7 @@ pub(super) fn paint_pwm_timing_canvas(
             dw * 100.0,
         );
         p = p
-            .font("600 10.4px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
+            .font(&pal::canvas_font_ui(600, 10.4))
             .text_align(CanvasTextAlign::Right)
             .fill_style(rgb_c(brand_rgb[0], brand_rgb[1], brand_rgb[2]))
             .fill_text(&readout, plot_x1, 14.0);
@@ -232,13 +276,14 @@ pub(super) fn paint_pwm_timing_canvas(
         let legend_items: [(&str, [u8; 3], bool); 5] = [
             ("三角载波 CNT", carrier_rgb, false),
             (labels.u_fund_label.as_str(), u_rgb, false),
-            ("V 相基波", v_rgb, false),
-            ("W 相基波", w_rgb, false),
+            ("V 相 CCR", v_rgb, false),
+            ("W 相 CCR", w_rgb, false),
             ("CCR 采样阶梯", text_mut, true),
         ];
+        let dt_legend_x = plot_x1 - 148.0;
         let mut lx = plot_x0;
         for (lbl, col, dashed) in legend_items {
-            if lx + 95.0 > plot_x1 - 74.0 {
+            if lx + 95.0 > dt_legend_x - 10.0 {
                 break;
             }
             p = p
@@ -254,49 +299,56 @@ pub(super) fn paint_pwm_timing_canvas(
                 .line_to(lx + 14.0, 33.0)
                 .stroke()
                 .line_dash(&[])
-                .font("500 10.0px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
+                .font(&pal::canvas_font_ui(500, 10.0))
                 .text_align(CanvasTextAlign::Left)
                 .text_baseline(CanvasTextBaseline::Middle)
                 .fill_style(rgb_c(text_pri[0], text_pri[1], text_pri[2]))
                 .fill_text(lbl, lx + 18.0, 33.0);
             let char_w: f32 = lbl
                 .chars()
-                .map(|ch| if ch.is_ascii() { 6.3 } else { 11.2 })
+                .map(|ch| if ch.is_ascii() { 6.2 } else { 11.0 })
                 .sum();
-            lx += 20.0 + char_w + 15.0;
+            lx += 20.0 + char_w + 13.0;
         }
         p = p
             .fill_style(rgba_c(coral[0], coral[1], coral[2], 0.36))
-            .fill_rect(plot_x1 - 62.0, 28.5, 10.0, 9.0)
-            .font("500 10.0px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
+            .fill_rect(dt_legend_x, 28.5, 10.0, 9.0)
+            .font(&pal::canvas_font_ui(500, 10.0))
             .text_align(CanvasTextAlign::Left)
             .fill_style(rgb_c(text_mut[0], text_mut[1], text_mut[2]))
-            .fill_text("死区 t_d", plot_x1 - 48.0, 33.0);
+            .fill_text("死区 t_d (上下管全关)", dt_legend_x + 14.0, 33.0);
     }
 
     let tr1_top = pad_t + 4.0;
-    let tr1_h = plot_h * 0.34;
+    let tr1_h = plot_h * 0.27;
     let tr1_bot = tr1_top + tr1_h;
 
-    let tr2_top = tr1_bot + 7.0;
-    let tr2_h = plot_h * 0.104;
-    let tr2_bot = tr2_top + tr2_h;
+    let pair_gap = 5.0_f32;
+    let intra_gap = 2.0_f32;
+    let pwm_h = ((plot_h * 0.49 - pair_gap * 2.0 - intra_gap * 3.0) / 6.0).max(16.0);
 
-    let tr3_top = tr2_bot + 6.0;
-    let tr3_h = plot_h * 0.104;
-    let tr3_bot = tr3_top + tr3_h;
+    let uh_top = tr1_bot + 7.0;
+    let uh_bot = uh_top + pwm_h;
+    let ul_top = uh_bot + intra_gap;
+    let ul_bot = ul_top + pwm_h;
 
-    let tr4_top = tr3_bot + 6.0;
-    let tr4_h = plot_h * 0.104;
-    let tr4_bot = tr4_top + tr4_h;
+    let vh_top = ul_bot + pair_gap;
+    let vh_bot = vh_top + pwm_h;
+    let vl_top = vh_bot + intra_gap;
+    let vl_bot = vl_top + pwm_h;
 
-    let tr5_top = tr4_bot + 7.0;
-    let tr5_h = plot_h * 0.095;
-    let tr5_bot = tr5_top + tr5_h;
+    let wh_top = vl_bot + pair_gap;
+    let wh_bot = wh_top + pwm_h;
+    let wl_top = wh_bot + intra_gap;
+    let wl_bot = wl_top + pwm_h;
 
-    let tr6_top = tr5_bot + 7.0;
-    let tr6_h = (pad_t + plot_h - tr6_top - 3.0).max(24.0);
-    let tr6_bot = tr6_top + tr6_h;
+    let tr_adc_top = wl_bot + 7.0;
+    let tr_adc_h = (plot_h * 0.082).max(24.0);
+    let tr_adc_bot = tr_adc_top + tr_adc_h;
+
+    let tr_isr_top = tr_adc_bot + 6.0;
+    let tr_isr_h = (pad_t + plot_h - tr_isr_top - 4.0).max(26.0);
+    let tr_isr_bot = tr_isr_top + tr_isr_h;
 
     p = p
         .fill_style(rgb_c(card_bg[0], card_bg[1], card_bg[2]))
@@ -306,10 +358,10 @@ pub(super) fn paint_pwm_timing_canvas(
 
     for y_sep in [
         tr1_bot + 3.5,
-        tr2_bot + 3.0,
-        tr3_bot + 3.0,
-        tr4_bot + 3.5,
-        tr5_bot + 3.5,
+        ul_bot + pair_gap * 0.5,
+        vl_bot + pair_gap * 0.5,
+        wl_bot + 3.5,
+        tr_adc_bot + 3.0,
     ] {
         p = p
             .stroke_style(rgb_c(grid_c[0], grid_c[1], grid_c[2]))
@@ -320,7 +372,19 @@ pub(super) fn paint_pwm_timing_canvas(
             .stroke();
     }
 
-    let carrier_y = |norm: f32| -> f32 { tr1_bot - 4.0 - norm.clamp(0.0, 1.0) * (tr1_h - 10.0) };
+    for y_sub in [uh_bot + 1.0, vh_bot + 1.0, wh_bot + 1.0] {
+        p = p
+            .stroke_style(rgba_c(grid_c[0], grid_c[1], grid_c[2], 0.55))
+            .line_width(0.75)
+            .line_dash(&[px(2.0), px(3.0)])
+            .begin_path()
+            .move_to(plot_x0 + 1.0, y_sub)
+            .line_to(plot_x1 - 1.0, y_sub)
+            .stroke()
+            .line_dash(&[]);
+    }
+
+    let carrier_y = |norm: f32| -> f32 { tr1_bot - 8.0 - norm.clamp(0.0, 1.0) * (tr1_h - 16.0) };
     let mid_y = carrier_y(0.5);
     p = p
         .stroke_style(rgba_c(grid_c[0], grid_c[1], grid_c[2], 0.9))
@@ -341,25 +405,19 @@ pub(super) fn paint_pwm_timing_canvas(
             if x < plot_x0 + 1.0 || x > plot_x1 - 1.0 {
                 continue;
             }
-            let is_v0_peak = hs.rem_euclid(2) == 0;
-            let cyc_idx = hs.div_euclid(2);
-            let is_trig = is_v0_peak && (cyc_idx.rem_euclid(div as i32) == 0);
-            if !is_trig && hs_max - hs_min > 20 {
+            let is_v0 = hs.rem_euclid(2) == 0;
+            if !is_v0 && hs_max - hs_min > 20 {
                 continue;
             }
-            let dash = if is_trig {
-                [px(3.0), px(2.5)]
-            } else {
-                [px(2.0), px(3.0)]
-            };
             p = p
-                .stroke_style(if is_trig {
-                    rgba_c(brand_rgb[0], brand_rgb[1], brand_rgb[2], 0.34)
-                } else {
-                    rgba_c(grid_c[0], grid_c[1], grid_c[2], 0.80)
-                })
-                .line_width(if is_trig { 1.05 } else { 0.75 })
-                .line_dash(&dash)
+                .stroke_style(rgba_c(
+                    grid_c[0],
+                    grid_c[1],
+                    grid_c[2],
+                    if is_v0 { 0.95 } else { 0.65 },
+                ))
+                .line_width(if is_v0 { 0.85 } else { 0.7 })
+                .line_dash(&[px(2.0), px(3.0)])
                 .begin_path()
                 .move_to(x, pad_t + 2.0)
                 .line_to(x, pad_t + plot_h - 2.0)
@@ -398,7 +456,7 @@ pub(super) fn paint_pwm_timing_canvas(
             }
             let lbl = format_time_us_smart(t_us, step_us);
             p = p
-                .font("500 10.0px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
+                .font(&pal::canvas_font_ui(500, 10.0))
                 .text_align(CanvasTextAlign::Center)
                 .text_baseline(CanvasTextBaseline::Middle)
                 .fill_style(rgb_c(text_mut[0], text_mut[1], text_mut[2]))
@@ -407,15 +465,17 @@ pub(super) fn paint_pwm_timing_canvas(
     }
 
     let phase_colors = [u_rgb, v_rgb, w_rgb];
-    let pwm_tracks = [
-        (0usize, tr2_top, tr2_bot, u_rgb),
-        (1usize, tr3_top, tr3_bot, v_rgb),
-        (2usize, tr4_top, tr4_bot, w_rgb),
+    let phase_pairs = [
+        (0usize, uh_top, uh_bot, ul_top, ul_bot, u_rgb),
+        (1usize, vh_top, vh_bot, vl_top, vl_bot, v_rgb),
+        (2usize, wh_top, wh_bot, wl_top, wl_bot, w_rgb),
     ];
 
     {
         let v_hs_start = (u_min * 2.0).floor() as i32 - 1;
         let v_hs_end = (u_max * 2.0).ceil() as i32 + 1;
+        let v0_lvl = timing.carrier_v0_level();
+        let v7_lvl = 1.0 - v0_lvl;
         p = p
             .stroke_style(rgba_c(
                 carrier_rgb[0],
@@ -429,11 +489,15 @@ pub(super) fn paint_pwm_timing_canvas(
         for hs in v_hs_start..v_hs_end {
             let u0 = hs as f32 * 0.5;
             let u1 = (hs + 1) as f32 * 0.5;
-            let y0 = carrier_y(if hs.rem_euclid(2) == 0 { 1.0 } else { 0.0 });
-            let y1 = carrier_y(if (hs + 1).rem_euclid(2) == 0 {
-                1.0
+            let y0 = carrier_y(if hs.rem_euclid(2) == 0 {
+                v0_lvl
             } else {
-                0.0
+                v7_lvl
+            });
+            let y1 = carrier_y(if (hs + 1).rem_euclid(2) == 0 {
+                v0_lvl
+            } else {
+                v7_lvl
             });
             if let Some(((cx0, cy0), (cx1, cy1))) = clip_seg(
                 (u_to_x(u0), y0),
@@ -458,7 +522,7 @@ pub(super) fn paint_pwm_timing_canvas(
                 let u0 = (cyc as f32).max(u_min);
                 let u1 = ((cyc + 1) as f32).min(u_max);
                 if u1 > u0 {
-                    let cy = carrier_y(ccr_for_cycle(cyc)[ph]);
+                    let cy = carrier_y(timing.compare_level(ccr_for_cycle(cyc)[ph]));
                     p = p
                         .begin_path()
                         .move_to(u_to_x(u0), cy)
@@ -470,8 +534,8 @@ pub(super) fn paint_pwm_timing_canvas(
                     && boundary_u >= u_min
                     && boundary_u <= u_max
                 {
-                    let cy0 = carrier_y(ccr_for_cycle(cyc)[ph]);
-                    let cy1 = carrier_y(ccr_for_cycle(cyc + 1)[ph]);
+                    let cy0 = carrier_y(timing.compare_level(ccr_for_cycle(cyc)[ph]));
+                    let cy1 = carrier_y(timing.compare_level(ccr_for_cycle(cyc + 1)[ph]));
                     let bx = u_to_x(boundary_u);
                     p = p.begin_path().move_to(bx, cy0).line_to(bx, cy1).stroke();
                 }
@@ -489,12 +553,12 @@ pub(super) fn paint_pwm_timing_canvas(
     for (ph, rgb) in phase_colors.iter().enumerate() {
         p = p
             .stroke_style(rgb_c(rgb[0], rgb[1], rgb[2]))
-            .line_width(2.05)
+            .line_width(2.0)
             .line_join(LineJoin::Round)
             .line_cap(LineCap::Round)
             .begin_path();
         for (i, &(x, phases)) in fundamental.iter().enumerate() {
-            let y = carrier_y(phases[ph]);
+            let y = carrier_y(timing.compare_level(phases[ph]));
             if i == 0 {
                 p = p.move_to(x, y);
             } else {
@@ -505,31 +569,31 @@ pub(super) fn paint_pwm_timing_canvas(
     }
 
     if u_span <= 6.4 {
-        for &(ph, pwm_top, _, rgb) in &pwm_tracks {
+        for &(ph, h_top, _, _, _, rgb) in &phase_pairs {
             for cyc in cyc_start..=cyc_end {
                 let duty = ccr_for_cycle(cyc)[ph];
                 let u_rise = cyc as f32 + 0.5 * (1.0 - duty);
                 let u_fall = cyc as f32 + 0.5 * (1.0 + duty);
-                let y_cross = carrier_y(duty);
+                let y_cross = carrier_y(timing.compare_level(duty));
                 for u_edge in [u_rise, u_fall] {
                     let xe = u_to_x(u_edge);
                     if xe >= plot_x0 + 2.5 && xe <= plot_x1 - 2.5 {
                         p = p
-                            .stroke_style(rgba_c(rgb[0], rgb[1], rgb[2], 0.25))
-                            .line_width(0.9)
+                            .stroke_style(rgba_c(rgb[0], rgb[1], rgb[2], 0.22))
+                            .line_width(0.85)
                             .line_dash(&[px(2.0), px(2.5)])
                             .begin_path()
                             .move_to(xe, y_cross + 3.0)
-                            .line_to(xe, pwm_top + 3.0)
+                            .line_to(xe, h_top + 2.0)
                             .stroke()
                             .line_dash(&[])
                             .fill_style(rgb_c(card_bg[0], card_bg[1], card_bg[2]))
                             .begin_path()
-                            .round_rect(rect_bounds(xe - 3.3, y_cross - 3.3, 6.6, 6.6), px(3.3))
+                            .round_rect(rect_bounds(xe - 3.0, y_cross - 3.0, 6.0, 6.0), px(3.0))
                             .fill()
                             .fill_style(rgb_c(rgb[0], rgb[1], rgb[2]))
                             .begin_path()
-                            .round_rect(rect_bounds(xe - 2.3, y_cross - 2.3, 4.6, 4.6), px(2.3))
+                            .round_rect(rect_bounds(xe - 2.1, y_cross - 2.1, 4.2, 4.2), px(2.1))
                             .fill();
                     }
                 }
@@ -537,86 +601,118 @@ pub(super) fn paint_pwm_timing_canvas(
         }
     }
 
-    let dt_u = ((dt_ns / 1000.0) / t_pwm_us).clamp(0.008, 0.08) as f32;
-    for &(ph, tr_top, tr_bot, rgb) in &pwm_tracks {
-        let pwm_hi = tr_top + 3.5;
-        let pwm_lo = tr_bot - 3.5;
-        let mut gate_segs: Vec<((f32, f32), (f32, f32))> = Vec::new();
-        let mut pulse_spans: Vec<(f32, f32, f32)> = Vec::new();
-        let mut deadtime_rects: Vec<(f32, f32)> = Vec::new();
-        let mut prev_u = cyc_start as f32;
+    let dt_u = ((dt_ns / 1000.0) / t_pwm_us).clamp(0.0, 0.2) as f32;
+    for &(ph, h_top, h_bot, l_top, l_bot, rgb) in &phase_pairs {
+        let h_hi = h_top + 3.0;
+        let h_lo = h_bot - 3.0;
+        let l_hi = l_top + 3.0;
+        let l_lo = l_bot - 3.0;
+
+        let mut high_segs: Vec<((f32, f32), (f32, f32))> = Vec::new();
+        let mut low_segs: Vec<((f32, f32), (f32, f32))> = Vec::new();
+        let mut high_spans: Vec<(f32, f32, f32)> = Vec::new();
+        let mut low_spans: Vec<(f32, f32)> = Vec::new();
+        let mut deadtime_spans: Vec<(f32, f32)> = Vec::new();
+
+        let mut prev_high_u = cyc_start as f32;
+        let mut prev_low_u = cyc_start as f32;
 
         for cyc in cyc_start..=cyc_end {
             let duty = ccr_for_cycle(cyc)[ph];
-            let u_rise = cyc as f32 + 0.5 * (1.0 - duty);
-            let u_fall = cyc as f32 + 0.5 * (1.0 + duty);
-            let xr = u_to_x(u_rise);
-            let xf = u_to_x(u_fall);
-            pulse_spans.push((xr, xf, duty));
+            let edges = complementary_edges(cyc, duty, dt_u);
 
-            if u_span <= 10.5 {
-                let x_dt_w = (u_to_x(u_rise + dt_u) - xr).max(2.0);
-                deadtime_rects.push((xr, x_dt_w));
-                deadtime_rects.push((xf - x_dt_w, x_dt_w));
+            let x_h_prev = u_to_x(prev_high_u);
+            let x_h_on = u_to_x(edges.high_on);
+            let x_h_off = u_to_x(edges.high_off);
+            high_spans.push((x_h_on, x_h_off, duty));
+            high_segs.push(((x_h_prev, h_lo), (x_h_on, h_lo)));
+            high_segs.push(((x_h_on, h_lo), (x_h_on, h_hi)));
+            high_segs.push(((x_h_on, h_hi), (x_h_off, h_hi)));
+            high_segs.push(((x_h_off, h_hi), (x_h_off, h_lo)));
+            prev_high_u = edges.high_off;
+
+            let x_l_prev = u_to_x(prev_low_u);
+            let x_l_off = u_to_x(edges.low_off);
+            let x_l_on = u_to_x(edges.low_on);
+            low_spans.push((x_l_prev, x_l_off));
+            low_segs.push(((x_l_prev, l_hi), (x_l_off, l_hi)));
+            low_segs.push(((x_l_off, l_hi), (x_l_off, l_lo)));
+            low_segs.push(((x_l_off, l_lo), (x_l_on, l_lo)));
+            low_segs.push(((x_l_on, l_lo), (x_l_on, l_hi)));
+            prev_low_u = edges.low_on;
+
+            if edges.deadtime > 0.0 && u_span <= 10.5 {
+                let x_rise = u_to_x(edges.rise);
+                let x_fall = u_to_x(edges.fall);
+                let dt_w = (x_h_on - x_rise).max(1.8);
+                deadtime_spans.push((x_rise, dt_w));
+                deadtime_spans.push((x_fall, dt_w));
             }
-
-            let x_prev = u_to_x(prev_u);
-            gate_segs.push(((x_prev, pwm_lo), (xr, pwm_lo)));
-            gate_segs.push(((xr, pwm_lo), (xr, pwm_hi)));
-            gate_segs.push(((xr, pwm_hi), (xf, pwm_hi)));
-            gate_segs.push(((xf, pwm_hi), (xf, pwm_lo)));
-            prev_u = u_fall;
         }
-        gate_segs.push((
-            (u_to_x(prev_u), pwm_lo),
-            (u_to_x(cyc_end as f32 + 1.0), pwm_lo),
-        ));
+        let x_end = u_to_x(cyc_end as f32 + 1.0);
+        high_segs.push(((u_to_x(prev_high_u), h_lo), (x_end, h_lo)));
+        low_spans.push((u_to_x(prev_low_u), x_end));
+        low_segs.push(((u_to_x(prev_low_u), l_hi), (x_end, l_hi)));
 
-        for &(xr, xf, duty) in &pulse_spans {
-            let cx0 = xr.max(plot_x0);
-            let cx1 = xf.min(plot_x1);
+        for &(x0, x1, duty) in &high_spans {
+            let cx0 = x0.max(plot_x0);
+            let cx1 = x1.min(plot_x1);
             if cx1 > cx0 + 0.5 {
                 p = p
                     .fill_style(rgba_c(
                         rgb[0],
                         rgb[1],
                         rgb[2],
-                        if is_dark { 0.19 } else { 0.13 },
+                        if is_dark { 0.20 } else { 0.14 },
                     ))
-                    .fill_rect(cx0, pwm_hi, cx1 - cx0, pwm_lo - pwm_hi);
-
-                if u_span <= 6.5 && cx1 - cx0 >= 42.0 {
+                    .fill_rect(cx0, h_hi, cx1 - cx0, h_lo - h_hi);
+                if u_span <= 6.5 && cx1 - cx0 >= 36.0 {
                     p = p
-                        .font("600 9.0px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
+                        .font(&pal::canvas_font_ui(600, 8.6))
                         .text_align(CanvasTextAlign::Center)
                         .text_baseline(CanvasTextBaseline::Middle)
                         .fill_style(rgba_c(rgb[0], rgb[1], rgb[2], 0.92))
                         .fill_text(
                             &format!("{:.0}%", duty * 100.0),
                             (cx0 + cx1) * 0.5,
-                            (pwm_hi + pwm_lo) * 0.5,
+                            (h_hi + h_lo) * 0.5,
                         );
                 }
             }
         }
 
-        for (dx, dw) in deadtime_rects {
+        for &(x0, x1) in &low_spans {
+            let cx0 = x0.max(plot_x0);
+            let cx1 = x1.min(plot_x1);
+            if cx1 > cx0 + 0.5 {
+                p = p
+                    .fill_style(rgba_c(
+                        rgb[0],
+                        rgb[1],
+                        rgb[2],
+                        if is_dark { 0.12 } else { 0.08 },
+                    ))
+                    .fill_rect(cx0, l_hi, cx1 - cx0, l_lo - l_hi);
+            }
+        }
+
+        for &(dx, dw) in &deadtime_spans {
             let cx0 = dx.max(plot_x0);
             let cx1 = (dx + dw).min(plot_x1);
             if cx1 > cx0 + 0.5 {
                 p = p
-                    .fill_style(rgba_c(coral[0], coral[1], coral[2], 0.34))
-                    .fill_rect(cx0, pwm_hi, cx1 - cx0, pwm_lo - pwm_hi);
-                if ph == 0 && cx1 - cx0 >= 44.0 {
+                    .fill_style(rgba_c(coral[0], coral[1], coral[2], 0.32))
+                    .fill_rect(cx0, h_hi, cx1 - cx0, l_lo - h_hi);
+                if ph == 0 && cx1 - cx0 >= 38.0 {
                     p = p
-                        .font("600 8.8px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
+                        .font(&pal::canvas_font_ui(600, 8.4))
                         .text_align(CanvasTextAlign::Center)
                         .text_baseline(CanvasTextBaseline::Middle)
                         .fill_style(rgb_c(coral[0], coral[1], coral[2]))
                         .fill_text(
-                            &format!("死区 {:.0} ns", dt_ns),
+                            &format!("{:.0}ns", dt_ns),
                             (cx0 + cx1) * 0.5,
-                            (pwm_hi + pwm_lo) * 0.5,
+                            (h_lo + l_hi) * 0.5,
                         );
                 }
             }
@@ -624,41 +720,24 @@ pub(super) fn paint_pwm_timing_canvas(
 
         p = p
             .stroke_style(rgb_c(rgb[0], rgb[1], rgb[2]))
-            .line_width(if u_span > 14.0 { 1.25 } else { 1.6 });
-        for (a, b) in gate_segs {
-            if let Some(((x0, y0), (x1, y1))) = clip_seg(a, b, plot_x0, tr_top, plot_x1, tr_bot) {
+            .line_width(if u_span > 14.0 { 1.2 } else { 1.55 });
+        for (a, b) in high_segs {
+            if let Some(((x0, y0), (x1, y1))) = clip_seg(a, b, plot_x0, h_top, plot_x1, h_bot) {
                 p = p.begin_path().move_to(x0, y0).line_to(x1, y1).stroke();
             }
         }
-    }
 
-    for cyc in cyc_start..=cyc_end {
-        if cyc.rem_euclid(div as i32) == 0 {
-            let vu = cyc as f32;
-            let vx = u_to_x(vu);
-            if vx >= plot_x0 + 3.0 && vx <= plot_x1 - 3.0 {
-                let vy = carrier_y(1.0);
-                let dist_scan = (scan_u - vu).abs();
-                if vp.playing && dist_scan < 0.16 * (div as f32) {
-                    let pulse = 1.0 - (dist_scan / (0.16 * div as f32)).clamp(0.0, 1.0);
-                    let r = 4.5 + pulse * 5.5;
-                    p = p
-                        .stroke_style(rgba_c(
-                            brand_rgb[0],
-                            brand_rgb[1],
-                            brand_rgb[2],
-                            0.65 * pulse,
-                        ))
-                        .line_width(1.5)
-                        .begin_path()
-                        .round_rect(rect_bounds(vx - r, vy - r, r * 2.0, r * 2.0), px(r))
-                        .stroke();
-                }
-                p = p
-                    .fill_style(rgb_c(brand_rgb[0], brand_rgb[1], brand_rgb[2]))
-                    .begin_path()
-                    .round_rect(rect_bounds(vx - 3.2, vy - 3.2, 6.4, 6.4), px(3.2))
-                    .fill();
+        p = p
+            .stroke_style(rgba_c(
+                rgb[0],
+                rgb[1],
+                rgb[2],
+                if is_dark { 0.78 } else { 0.72 },
+            ))
+            .line_width(if u_span > 14.0 { 1.1 } else { 1.35 });
+        for (a, b) in low_segs {
+            if let Some(((x0, y0), (x1, y1))) = clip_seg(a, b, plot_x0, l_top, plot_x1, l_bot) {
+                p = p.begin_path().move_to(x0, y0).line_to(x1, y1).stroke();
             }
         }
     }
@@ -669,75 +748,112 @@ pub(super) fn paint_pwm_timing_canvas(
     for ep in ep_start..=ep_end {
         let trig_cyc = ep * (div as i32);
         let u_base = trig_cyc as f32;
-        let x_trig = u_to_x(u_base);
-        let next_trig_x = u_to_x(u_base + foc_span_u);
-        if next_trig_x <= plot_x0 || x_trig >= plot_x1 {
+        let u_trig = u_base + trig_offset_u;
+        let x_trig = u_to_x(u_trig);
+        let next_reload_x = u_to_x(u_base + foc_span_u);
+        if next_reload_x <= plot_x0 || x_trig >= plot_x1 {
             continue;
         }
 
-        if u_span <= 10.5 && x_trig >= plot_x0 + 1.0 && x_trig <= plot_x1 - 1.0 {
+        if x_trig >= plot_x0 + 1.0 && x_trig <= plot_x1 - 1.0 {
             p = p
-                .stroke_style(rgba_c(brand_rgb[0], brand_rgb[1], brand_rgb[2], 0.55))
-                .line_width(1.15)
+                .stroke_style(rgba_c(brand_rgb[0], brand_rgb[1], brand_rgb[2], 0.42))
+                .line_width(1.1)
+                .line_dash(&[px(3.0), px(2.5)])
                 .begin_path()
-                .move_to(x_trig, tr4_bot + 1.0)
-                .line_to(x_trig, tr5_top + 2.0)
-                .stroke();
+                .move_to(x_trig, pad_t + 2.0)
+                .line_to(x_trig, tr_adc_top + 2.0)
+                .stroke()
+                .line_dash(&[]);
+
+            let vy = carrier_y(tri_val(u_trig));
+            let dist_scan = (scan_u - u_trig).abs();
+            if vp.playing && dist_scan < 0.16 * foc_span_u {
+                let pulse = 1.0 - (dist_scan / (0.16 * foc_span_u)).clamp(0.0, 1.0);
+                let r = 4.5 + pulse * 5.0;
+                p = p
+                    .stroke_style(rgba_c(
+                        brand_rgb[0],
+                        brand_rgb[1],
+                        brand_rgb[2],
+                        0.65 * pulse,
+                    ))
+                    .line_width(1.5)
+                    .begin_path()
+                    .round_rect(rect_bounds(x_trig - r, vy - r, r * 2.0, r * 2.0), px(r))
+                    .stroke();
+            }
+            p = p
+                .fill_style(rgb_c(brand_rgb[0], brand_rgb[1], brand_rgb[2]))
+                .begin_path()
+                .round_rect(rect_bounds(x_trig - 3.2, vy - 3.2, 6.4, 6.4), px(3.2))
+                .fill();
         }
 
-        let adc_u1 = u_base + 0.16 * foc_span_u;
-        let epoch_px = (next_trig_x - x_trig).max(8.0);
+        let adc_u1 = u_trig + adc_dur_u;
         let adc_raw_x0 = x_trig;
-        let adc_raw_x1 = u_to_x(adc_u1).max(adc_raw_x0 + 22.0_f32.min(epoch_px * 0.24));
+        let adc_raw_x1 = u_to_x(adc_u1).max(adc_raw_x0 + 3.5);
         let adc_cx0 = adc_raw_x0.max(plot_x0 + 1.0);
         let adc_cx1 = adc_raw_x1.min(plot_x1 - 1.0);
-        let adc_active = vp.playing && scan_u >= u_base && scan_u < adc_u1;
-        if adc_cx1 > adc_cx0 + 1.5 {
+        let adc_active = vp.playing && scan_u >= u_trig && scan_u < adc_u1;
+        if adc_cx1 > adc_cx0 + 0.5 {
             p = p
                 .fill_style(rgba_c(
                     brand_rgb[0],
                     brand_rgb[1],
                     brand_rgb[2],
                     if adc_active {
-                        0.40
+                        0.52
                     } else if is_dark {
-                        0.24
+                        0.32
                     } else {
-                        0.17
+                        0.26
                     },
                 ))
                 .begin_path()
                 .round_rect(
-                    rect_bounds(adc_cx0, tr5_top + 2.0, adc_cx1 - adc_cx0, tr5_h - 4.0),
-                    px(4.0),
+                    rect_bounds(adc_cx0, tr_adc_top + 2.0, adc_cx1 - adc_cx0, tr_adc_h - 4.0),
+                    px(3.0),
                 )
                 .fill()
                 .stroke_style(rgb_c(brand_rgb[0], brand_rgb[1], brand_rgb[2]))
-                .line_width(if adc_active { 1.7 } else { 1.05 })
+                .line_width(if adc_active { 1.7 } else { 1.1 })
                 .begin_path()
                 .round_rect(
-                    rect_bounds(adc_cx0, tr5_top + 2.0, adc_cx1 - adc_cx0, tr5_h - 4.0),
-                    px(4.0),
+                    rect_bounds(adc_cx0, tr_adc_top + 2.0, adc_cx1 - adc_cx0, tr_adc_h - 4.0),
+                    px(3.0),
                 )
                 .stroke();
             let adc_w = adc_cx1 - adc_cx0;
             if adc_w >= 26.0 {
-                let adc_lbl = if adc_w >= 52.0 { "ADC 采样" } else { "ADC" };
+                let adc_lbl = if adc_w >= 54.0 { "ADC 采样" } else { "ADC" };
                 p = p
-                    .font("600 9.2px -apple-system, 'PingFang SC', sans-serif")
+                    .font(&pal::canvas_font_ui(600, 9.0))
                     .text_align(CanvasTextAlign::Center)
                     .text_baseline(CanvasTextBaseline::Middle)
                     .fill_style(rgb_c(brand_rgb[0], brand_rgb[1], brand_rgb[2]))
                     .fill_text(
                         adc_lbl,
                         (adc_cx0 + adc_cx1) * 0.5,
-                        (tr5_top + tr5_bot) * 0.5,
+                        (tr_adc_top + tr_adc_bot) * 0.5,
                     );
+            } else if u_span <= 10.5 && adc_cx1 + 30.0 < next_reload_x.min(plot_x1) {
+                let adc_lbl = if next_reload_x - adc_cx1 >= 84.0 {
+                    format!("ADC ({:.1}μs)", adc_conversion_us)
+                } else {
+                    "ADC".into()
+                };
+                p = p
+                    .font(&pal::canvas_font_ui(600, 8.8))
+                    .text_align(CanvasTextAlign::Left)
+                    .text_baseline(CanvasTextBaseline::Middle)
+                    .fill_style(rgb_c(brand_rgb[0], brand_rgb[1], brand_rgb[2]))
+                    .fill_text(&adc_lbl, adc_cx1 + 4.0, (tr_adc_top + tr_adc_bot) * 0.5);
             }
         }
 
         let isr_start_x = adc_raw_x1 + 2.5;
-        let avail_isr_w = (next_trig_x - isr_start_x - 4.0).max(4.0);
+        let avail_isr_w = (next_reload_x - isr_start_x - 3.5).max(4.0);
         if avail_isr_w < 10.0 {
             continue;
         }
@@ -774,7 +890,7 @@ pub(super) fn paint_pwm_timing_canvas(
                     ))
                     .begin_path()
                     .round_rect(
-                        rect_bounds(cx0, tr6_top + 2.0, cx1 - cx0, tr6_h - 4.0),
+                        rect_bounds(cx0, tr_isr_top + 2.0, cx1 - cx0, tr_isr_h - 4.0),
                         px(4.0),
                     )
                     .fill();
@@ -785,7 +901,7 @@ pub(super) fn paint_pwm_timing_canvas(
                             .fill_style(rgba_c(rgb[0], rgb[1], rgb[2], 0.28))
                             .begin_path()
                             .round_rect(
-                                rect_bounds(cx0, tr6_top + 2.0, prog_x1 - cx0, tr6_h - 4.0),
+                                rect_bounds(cx0, tr_isr_top + 2.0, prog_x1 - cx0, tr_isr_h - 4.0),
                                 px(4.0),
                             )
                             .fill();
@@ -801,7 +917,7 @@ pub(super) fn paint_pwm_timing_canvas(
                     .line_width(if is_stage_active { 1.7 } else { 1.0 })
                     .begin_path()
                     .round_rect(
-                        rect_bounds(cx0, tr6_top + 2.0, cx1 - cx0, tr6_h - 4.0),
+                        rect_bounds(cx0, tr_isr_top + 2.0, cx1 - cx0, tr_isr_h - 4.0),
                         px(4.0),
                     )
                     .stroke();
@@ -809,11 +925,11 @@ pub(super) fn paint_pwm_timing_canvas(
                 if vis_w >= 26.0 {
                     let chosen = if vis_w >= 58.0 { full_lbl } else { short_lbl };
                     p = p
-                        .font("600 9.1px -apple-system, 'PingFang SC', sans-serif")
+                        .font(&pal::canvas_font_ui(600, 9.1))
                         .text_align(CanvasTextAlign::Center)
                         .text_baseline(CanvasTextBaseline::Middle)
                         .fill_style(rgb_c(rgb[0], rgb[1], rgb[2]))
-                        .fill_text(chosen, (cx0 + cx1) * 0.5, (tr6_top + tr6_bot) * 0.5);
+                        .fill_text(chosen, (cx0 + cx1) * 0.5, (tr_isr_top + tr_isr_bot) * 0.5);
                 }
             }
             last_stage_end_x = sx1;
@@ -821,31 +937,35 @@ pub(super) fn paint_pwm_timing_canvas(
         }
 
         let idle_x0 = cur_x.max(plot_x0 + 1.0);
-        let idle_x1 = (next_trig_x - 2.5).min(plot_x1 - 1.0);
+        let idle_x1 = (next_reload_x - 2.5).min(plot_x1 - 1.0);
         if idle_x1 - idle_x0 >= 12.0 {
             p = p
                 .fill_style(rgba_c(grid_c[0], grid_c[1], grid_c[2], 0.45))
                 .begin_path()
                 .round_rect(
-                    rect_bounds(idle_x0, tr6_top + 3.0, idle_x1 - idle_x0, tr6_h - 6.0),
+                    rect_bounds(idle_x0, tr_isr_top + 3.0, idle_x1 - idle_x0, tr_isr_h - 6.0),
                     px(3.5),
                 )
                 .fill();
             if idle_x1 - idle_x0 >= 32.0 {
                 p = p
-                    .font("500 9.0px -apple-system, 'PingFang SC', sans-serif")
+                    .font(&pal::canvas_font_ui(500, 9.0))
                     .text_align(CanvasTextAlign::Center)
                     .text_baseline(CanvasTextBaseline::Middle)
                     .fill_style(rgb_c(text_mut[0], text_mut[1], text_mut[2]))
-                    .fill_text("余量", (idle_x0 + idle_x1) * 0.5, (tr6_top + tr6_bot) * 0.5);
+                    .fill_text(
+                        "余量",
+                        (idle_x0 + idle_x1) * 0.5,
+                        (tr_isr_top + tr_isr_bot) * 0.5,
+                    );
             }
         }
 
         if u_span <= 6.5 {
-            let target_y = carrier_y(ccr_for_cycle(trig_cyc + div as i32)[0]);
+            let target_y = carrier_y(timing.compare_level(ccr_for_cycle(trig_cyc + div as i32)[0]));
             if let Some(((ax0, ay0), (ax1, ay1))) = clip_seg(
-                (last_stage_end_x - 2.0, tr6_top + 2.0),
-                (next_trig_x, target_y),
+                (last_stage_end_x - 2.0, tr_isr_top + 2.0),
+                (next_reload_x, target_y),
                 plot_x0 + 1.0,
                 pad_t + 1.0,
                 plot_x1 - 1.0,
@@ -901,7 +1021,7 @@ pub(super) fn paint_pwm_timing_canvas(
             .stroke()
             .line_dash(&[]);
         for (ph, rgb) in phase_colors.iter().enumerate() {
-            let fy = carrier_y(funds[ph]);
+            let fy = carrier_y(timing.compare_level(funds[ph]));
             p = p
                 .fill_style(rgb_c(rgb[0], rgb[1], rgb[2]))
                 .begin_path()
@@ -917,26 +1037,75 @@ pub(super) fn paint_pwm_timing_canvas(
         .round_rect(rect_bounds(plot_x0, pad_t, plot_w, plot_h), px(5.0))
         .stroke();
 
-    for (cy, title, accent_opt) in [
-        ((tr1_top + tr1_bot) * 0.5, "载波与三相基波", None),
-        ((tr2_top + tr2_bot) * 0.5, "PWM_U", Some(u_rgb)),
-        ((tr3_top + tr3_bot) * 0.5, "PWM_V", Some(v_rgb)),
-        ((tr4_top + tr4_bot) * 0.5, "PWM_W", Some(w_rgb)),
-        ((tr5_top + tr5_bot) * 0.5, "ADC 采样", None),
+    for (cy, title, accent_opt, lower) in [
+        ((tr1_top + tr1_bot) * 0.5, "载波与三相 CCR", None, false),
+        ((uh_top + uh_bot) * 0.5, "PWM_UH", Some(u_rgb), false),
+        ((ul_top + ul_bot) * 0.5, "PWM_UL", Some(u_rgb), true),
+        ((vh_top + vh_bot) * 0.5, "PWM_VH", Some(v_rgb), false),
+        ((vl_top + vl_bot) * 0.5, "PWM_VL", Some(v_rgb), true),
+        ((wh_top + wh_bot) * 0.5, "PWM_WH", Some(w_rgb), false),
+        ((wl_top + wl_bot) * 0.5, "PWM_WL", Some(w_rgb), true),
+        ((tr_adc_top + tr_adc_bot) * 0.5, "ADC 采样", None, false),
         (
-            (tr6_top + tr6_bot) * 0.5,
+            (tr_isr_top + tr_isr_bot) * 0.5,
             labels.isr_track_title.as_str(),
             None,
+            false,
         ),
     ] {
         let title_c = accent_opt.unwrap_or(text_pri);
+        let fill = if lower {
+            rgba_c(
+                title_c[0],
+                title_c[1],
+                title_c[2],
+                if is_dark { 0.78 } else { 0.72 },
+            )
+        } else {
+            rgb_c(title_c[0], title_c[1], title_c[2])
+        };
         p = p
-            .font("600 10.5px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
+            .font(&if lower {
+                pal::canvas_font_ui(500, 9.6)
+            } else {
+                pal::canvas_font_ui(600, 10.2)
+            })
             .text_align(CanvasTextAlign::Right)
             .text_baseline(CanvasTextBaseline::Middle)
-            .fill_style(rgb_c(title_c[0], title_c[1], title_c[2]))
+            .fill_style(fill)
             .fill_text(title, plot_x0 - 9.0, cy);
     }
 
+    for (y_tick, lbl) in [(carrier_y(1.0), "ARR · V₇"), (carrier_y(0.0), "0 · V₀")] {
+        p = p
+            .font(&pal::canvas_font_ui(500, 8.6))
+            .text_align(CanvasTextAlign::Right)
+            .text_baseline(CanvasTextBaseline::Middle)
+            .fill_style(rgb_c(text_mut[0], text_mut[1], text_mut[2]))
+            .fill_text(lbl, plot_x0 - 9.0, y_tick);
+    }
+
     p
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn complementary_deadtime_never_overlaps_high_and_low_gates() {
+        let edges = complementary_edges(0, 0.90, 0.01);
+        assert!((edges.rise - 0.05).abs() < 1e-6);
+        assert!((edges.fall - 0.95).abs() < 1e-6);
+        assert!((edges.high_on - 0.06).abs() < 1e-6);
+        assert!((edges.high_off - 0.95).abs() < 1e-6);
+        assert!((edges.low_off - 0.05).abs() < 1e-6);
+        assert!((edges.low_on - 0.96).abs() < 1e-6);
+        assert!(edges.low_off < edges.high_on);
+        assert!(edges.high_off < edges.low_on);
+
+        let neo_trig_u = 0.7 / 50.0;
+        let neo_adc_end_u = (0.7 + 0.72) / 50.0;
+        assert!(neo_trig_u > 0.0 && neo_adc_end_u < edges.low_off);
+    }
 }

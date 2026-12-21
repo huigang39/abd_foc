@@ -16,13 +16,66 @@ impl Target<'_> {
     }
 }
 
+pub fn workspace_panels(workspace: &Value) -> &[Value] {
+    workspace["panels"]
+        .as_array()
+        .or_else(|| workspace["dockPanels"].as_array())
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+}
+
+pub fn shared_dock_panels(doc: &Value) -> &[Value] {
+    doc["workspaces"]
+        .as_array()
+        .and_then(|arr| arr.iter().find(|w| w["kind"] == "dock_area"))
+        .and_then(|w| w["panels"].as_array())
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+}
+
+pub fn dock_panels(doc: &Value, workspace: &Value) -> Vec<Value> {
+    if let Some(panels) = workspace["panels"].as_array() {
+        return panels.clone();
+    }
+    let shared = shared_dock_panels(doc);
+    let mut out: Vec<Value> = Vec::new();
+    if let Some(local) = workspace["dockPanels"].as_array() {
+        for item in local {
+            if let Some(id) = item["id"].as_str()
+                && let Some(base) = shared.iter().find(|p| p["id"].as_str() == Some(id))
+            {
+                let mut merged = base.clone();
+                crate::workbench::deep_merge_json(&mut merged, item);
+                out.push(merged);
+            } else {
+                out.push(item.clone());
+            }
+        }
+    }
+    for item in shared {
+        let Some(id) = item["id"].as_str() else {
+            continue;
+        };
+        if !out
+            .iter()
+            .any(|existing| existing["id"].as_str() == Some(id))
+        {
+            out.push(item.clone());
+        }
+    }
+    out
+}
+
 pub fn find<'a>(doc: &'a Value, kind: &str, preferred: &str) -> Option<Target<'a>> {
     let mut fallback = None;
+    let shared = shared_dock_panels(doc);
     for workspace in doc["workspaces"].as_array()? {
         let Some(ws) = workspace["id"].as_str() else {
             continue;
         };
-        for panel in workspace["panels"].as_array().into_iter().flatten() {
+        let local = workspace_panels(workspace);
+        let extra = (ws == preferred && workspace["kind"] != "dock_area").then_some(shared);
+        for panel in local.iter().chain(extra.into_iter().flatten()) {
             let Some(id) = panel["id"].as_str() else {
                 continue;
             };
@@ -105,7 +158,7 @@ pub fn resolve<'a>(panels: &'a [Value], pid: &str) -> Option<Cow<'a, Value>> {
     (extension::current().dynamic_panel)(pid).map(Cow::Owned)
 }
 
-pub(crate) fn dynamic_title(
+pub fn dynamic_title(
     specs: &[Value],
     id: &str,
     scope: &ScopeSampleBuffer,
@@ -136,7 +189,9 @@ pub struct Activity {
 impl Activity {
     pub fn from_link(state: &Value) -> Self {
         let connected = state["connected"] == true;
-        let live = extension::current().panels.iter()
+        let live = extension::current()
+            .panels
+            .iter()
             .filter(|panel| connected && panel.active.is_some_and(|check| check(state)))
             .map(|panel| panel.kind)
             .collect();
@@ -144,7 +199,8 @@ impl Activity {
     }
 
     pub fn is_live(&self, panel: &Value) -> bool {
-        self.connected && block_kinds(panel).any(|kind| kind == "oscilloscope" || self.live.contains(&kind))
+        self.connected
+            && block_kinds(panel).any(|kind| kind == "oscilloscope" || self.live.contains(&kind))
     }
 }
 
@@ -190,5 +246,51 @@ mod tests {
         assert_eq!(derived["closable"], true);
         assert!(resolve(panels, "bench::meter:").is_none());
         assert!(resolve(panels, "bench::console:2").is_none());
+    }
+
+    #[test]
+    fn find_prefers_embedded_dock_panels_in_active_workspace() {
+        let doc = json!({"workspaces":[
+            {"id":"operate","kind":"dock_area","panels":[{"id":"op::scope","blocks":[{"kind":"oscilloscope"}]}]},
+            {"id":"test","kind":"single_page","dockPanels":[{"id":"op::scope","blocks":[{"kind":"oscilloscope"}]}]}
+        ]});
+        let on_test = find(&doc, "oscilloscope", "test").unwrap();
+        assert_eq!((on_test.workspace, on_test.id), ("test", "op::scope"));
+        let on_cfg = find(&doc, "oscilloscope", "configure").unwrap();
+        assert_eq!((on_cfg.workspace, on_cfg.id), ("operate", "op::scope"));
+        assert_eq!(
+            workspace_of(&doc, "op::scope:electrical_zero"),
+            Some("operate")
+        );
+    }
+
+    #[test]
+    fn shared_dock_panels_are_available_in_every_workspace() {
+        let doc = json!({"workspaces":[
+            {"id":"configure","kind":"sidebar_pages"},
+            {"id":"operate","kind":"dock_area","panels":[
+                {"id":"op::scope","title":"示波器","blocks":[{"kind":"oscilloscope"}]},
+                {"id":"op::logs","title":"日志","placement":"bottom","blocks":[]}
+            ]},
+            {"id":"test","kind":"single_page","dockPanels":[
+                {"id":"cfg::build","title":"构建与烧录"}
+            ]},
+            {"id":"assistant","kind":"single_page"}
+        ]});
+        let cfg = dock_panels(&doc, &doc["workspaces"][0]);
+        let op = dock_panels(&doc, &doc["workspaces"][1]);
+        let test = dock_panels(&doc, &doc["workspaces"][2]);
+        let ai = dock_panels(&doc, &doc["workspaces"][3]);
+        assert_eq!(cfg.len(), 2);
+        assert_eq!(op.len(), 2);
+        assert_eq!(ai.len(), 2);
+        assert_eq!(test.len(), 3);
+        assert_eq!(test[0]["id"], "cfg::build");
+        assert_eq!(test[1]["id"], "op::scope");
+        assert_eq!(test[2]["id"], "op::logs");
+        let on_cfg = find(&doc, "oscilloscope", "configure").unwrap();
+        assert_eq!((on_cfg.workspace, on_cfg.id), ("configure", "op::scope"));
+        let on_ai = find(&doc, "oscilloscope", "assistant").unwrap();
+        assert_eq!((on_ai.workspace, on_ai.id), ("assistant", "op::scope"));
     }
 }

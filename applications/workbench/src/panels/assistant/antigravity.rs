@@ -79,7 +79,7 @@ fn to_acp_prompt(input: Vec<Value>) -> Vec<Value> {
                     first_text = false;
                     let trimmed = raw.trim_start();
                     if trimmed.starts_with('/') || trimmed.starts_with('$') {
-                        format!("用户消息：\n{raw}")
+                        format!("用户消息:\n{raw}")
                     } else {
                         raw.to_owned()
                     }
@@ -175,11 +175,7 @@ fn fetch_usage_json(bin: &Path) -> Option<Value> {
 }
 
 pub(super) fn format_usage(usage: Option<&Value>, tier: &str, model: &str) -> String {
-    let head = if tier.is_empty() {
-        "Antigravity"
-    } else {
-        tier
-    };
+    let head = if tier.is_empty() { "Antigravity" } else { tier };
     let Some(groups) = usage.and_then(|v| v["command"]["data"]["groups"].as_array()) else {
         return head.to_owned();
     };
@@ -258,8 +254,7 @@ fn permission_reply(params: &Value) -> Value {
         .as_str()
         .or_else(|| tc["_meta"]["mcp"]["server_name"].as_str());
     let title = tc["title"].as_str().unwrap_or("");
-    let allowed = server == Some("abdfoc")
-        || title.split_whitespace().any(is_allowed_studio_tool);
+    let allowed = server == Some("abdfoc") || title.split_whitespace().any(is_allowed_studio_tool);
     if !allowed {
         return json!({"outcome": {"outcome": "cancelled"}});
     }
@@ -283,13 +278,17 @@ fn permission_reply(params: &Value) -> Value {
 impl Client {
     pub(super) fn open(dev: bool, allow_browser: bool, job: &Job) -> Result<Self, String> {
         let bin = binary().ok_or(if cfg!(target_os = "macos") {
-            "未找到 Antigravity CLI (agy)，请先运行 brew install --cask antigravity-cli"
+            "未找到 Antigravity CLI (agy), 请先运行 brew install --cask antigravity-cli"
         } else {
-            "未找到 Antigravity CLI (agy)，请安装并加入 PATH 后重试"
+            "未找到 Antigravity CLI (agy), 请安装并加入 PATH 后重试"
         })?;
         Self::spawn_with(
             &bin,
-            &["acp", "--include-default-customizations=false", "--disable-telemetry"],
+            &[
+                "acp",
+                "--include-default-customizations=false",
+                "--disable-telemetry",
+            ],
             dev,
             allow_browser,
             true,
@@ -307,7 +306,7 @@ impl Client {
     ) -> Result<Self, String> {
         let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
         let system_prompt = format!(
-            "{}\n严格限制：禁止使用除 abdfoc MCP 服务提供的 studio_* 工具以外的任何本地命令、文件读写或网络工具。",
+            "{}\n严格限制: 禁止使用除 abdfoc MCP 服务提供的 studio_* 工具以外的任何本地命令, 文件读写或网络工具.",
             instructions(dev)
         );
 
@@ -342,7 +341,7 @@ impl Client {
 
         let mut child = cmd
             .spawn()
-            .map_err(|e| format!("无法启动 Antigravity CLI (agy)，{e}"))?;
+            .map_err(|e| format!("无法启动 Antigravity CLI (agy), {e}"))?;
         let stdout = child.stdout.take().unwrap();
         let stderr_pipe = child.stderr.take().unwrap();
         let out_tx = tx;
@@ -403,10 +402,7 @@ impl Client {
     }
 
     fn stderr_tail(&self) -> String {
-        self.stderr
-            .lock()
-            .map(|v| v.join("\n"))
-            .unwrap_or_default()
+        self.stderr.lock().map(|v| v.join("\n")).unwrap_or_default()
     }
 
     fn write(&mut self, v: Value) -> Result<(), String> {
@@ -435,10 +431,10 @@ impl Client {
     fn next_acp(&mut self, job: &Job, deadline: Instant) -> Result<Value, String> {
         loop {
             if job.cancel.load(Ordering::Relaxed) {
-                return Err("已停止，本轮修改未应用".into());
+                return Err("已停止, 本轮修改未应用".into());
             }
             if Instant::now() > deadline {
-                return Err("Antigravity CLI 响应超时，请重试".into());
+                return Err("Antigravity CLI 响应超时, 请重试".into());
             }
             match self.incoming.recv_timeout(Duration::from_millis(80)) {
                 Ok(Incoming::Mcp(call)) => {
@@ -463,7 +459,7 @@ impl Client {
                         .lines()
                         .rev()
                         .find(|l| !l.trim().is_empty())
-                        .map(|l| format!("，{}", l.chars().take(160).collect::<String>()))
+                        .map(|l| format!(", {}", l.chars().take(160).collect::<String>()))
                         .unwrap_or_default();
                     return Err(format!("Antigravity CLI 进程已退出{detail}"));
                 }
@@ -516,14 +512,10 @@ impl Client {
         timeout: Duration,
     ) -> Result<Value, String> {
         self.call_raw(job, method, params, timeout)
-            .map_err(|(_, msg)| format!("Antigravity {method} 失败，{msg}"))
+            .map_err(|(_, msg)| format!("Antigravity {method} 失败, {msg}"))
     }
 
-    pub(super) fn check(
-        &mut self,
-        job: &Job,
-        login: bool,
-    ) -> Result<(Vec<Model>, String), String> {
+    pub(super) fn check(&mut self, job: &Job, login: bool) -> Result<(Vec<Model>, String), String> {
         if login {
             job.status("请在浏览器完成 Google 账号登录");
             self.call_raw(
@@ -532,7 +524,7 @@ impl Client {
                 json!({"methodId": "oauth-personal"}),
                 Duration::from_secs(180),
             )
-            .map_err(|(_, msg)| format!("Google 账号登录未完成，{msg}"))?;
+            .map_err(|(_, msg)| format!("Google 账号登录未完成, {msg}"))?;
         }
         if !self.session_id.is_empty() {
             return Ok((Vec::new(), String::new()));
@@ -573,9 +565,9 @@ impl Client {
             )
             .map_err(|(code, msg)| {
                 if is_auth_error(code, &msg) {
-                    "请先点击「登录」连接 Google 账号".to_owned()
+                    "请先点击\"登录\"连接 Google 账号".to_owned()
                 } else {
-                    format!("Antigravity 会话初始化失败，{msg}")
+                    format!("Antigravity 会话初始化失败, {msg}")
                 }
             })?;
         self.session_id = r["sessionId"]
@@ -622,7 +614,7 @@ impl Client {
             ) {
                 Ok(_) => self.active_model = model_id,
                 Err((Some(-32601), _)) => {}
-                Err((_, msg)) => return Err(format!("切换 Antigravity 模型失败，{msg}")),
+                Err((_, msg)) => return Err(format!("切换 Antigravity 模型失败, {msg}")),
             }
         }
         let mut input = data::input(text, files, &mut state.manuals);
@@ -652,10 +644,10 @@ impl Client {
                     "method": "session/cancel",
                     "params": {"sessionId": self.session_id}
                 }));
-                return Err("已停止，本轮修改未应用".into());
+                return Err("已停止, 本轮修改未应用".into());
             }
             if Instant::now() > deadline {
-                return Err("Antigravity 响应超时，请重试".into());
+                return Err("Antigravity 响应超时, 请重试".into());
             }
             match self.incoming.recv_timeout(Duration::from_millis(80)) {
                 Ok(Incoming::Mcp(call)) => {
@@ -714,21 +706,21 @@ impl Client {
                                 .as_str()
                                 .unwrap_or("Antigravity 请求失败");
                             if code == Some(429) {
-                                return Err("Google 账号额度或频率受限，请稍后重试".into());
+                                return Err("Google 账号额度或频率受限, 请稍后重试".into());
                             }
                             if is_auth_error(code, msg) {
-                                return Err("Google 登录状态已失效，请重新登录".into());
+                                return Err("Google 登录状态已失效, 请重新登录".into());
                             }
                             return Err(msg.chars().take(320).collect());
                         }
                         if v["result"]["stopReason"] == "cancelled" {
-                            return Err("已停止，本轮修改未应用".into());
+                            return Err("已停止, 本轮修改未应用".into());
                         }
                         break;
                     }
                 }
                 Ok(Incoming::Eof) | Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    return Err("Antigravity CLI 进程已退出，请检查登录状态".into());
+                    return Err("Antigravity CLI 进程已退出, 请检查登录状态".into());
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
             }
@@ -799,7 +791,7 @@ mod tests {
             blocks[0]["text"]
                 .as_str()
                 .unwrap()
-                .starts_with("用户消息：\n/help")
+                .starts_with("用户消息:\n/help")
         );
         assert_eq!(
             blocks[1],
@@ -835,7 +827,11 @@ mod tests {
         let root = tmp.path().canonicalize().unwrap();
         std::fs::create_dir_all(root.join("catalog/templates")).unwrap();
         std::fs::create_dir_all(root.join("codebase/firmware")).unwrap();
-        std::fs::write(root.join("catalog/project_options.json"), r#"{"devices":[]}"#).unwrap();
+        std::fs::write(
+            root.join("catalog/project_options.json"),
+            r#"{"devices":[]}"#,
+        )
+        .unwrap();
         std::fs::write(root.join("codebase/library.json"), r#"{"files":[]}"#).unwrap();
         std::fs::write(root.join("codebase/firmware/sample.c"), "int original;\n").unwrap();
 
@@ -978,12 +974,7 @@ for raw in sys.stdin:
                 None,
             )
             .unwrap();
-        assert!(
-            state
-                .diff
-                .iter()
-                .any(|f| f.patch.contains("+int updated;"))
-        );
+        assert!(state.diff.iter().any(|f| f.patch.contains("+int updated;")));
         assert_eq!(
             std::fs::read_to_string(root.join("codebase/firmware/sample.c")).unwrap(),
             "int original;\n"

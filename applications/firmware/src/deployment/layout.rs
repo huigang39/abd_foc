@@ -31,7 +31,7 @@ impl BootMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::None => "禁用（直接启动）",
+            Self::None => "禁用 (直接启动)",
             Self::Managed => "ABD 生成",
             Self::External => "外部保留",
         }
@@ -697,7 +697,8 @@ fn reallocate_flash_for_spec(
                 .and_then(|c| c.split_once(':').map(|(_, s)| s.to_owned()))
                 .and_then(|sec| b1_secs.iter().position(|id| id == &sec))
                 .filter(|p| *p > 0);
-            let default_pos = if spec.has_external_core() && banks.len() >= 2 && b1_secs.len() >= 8 {
+            let default_pos = if spec.has_external_core() && banks.len() >= 2 && b1_secs.len() >= 8
+            {
                 1
             } else if banks.len() >= 2 && b1_secs.len() >= 8 {
                 4
@@ -713,8 +714,12 @@ fn reallocate_flash_for_spec(
                 }
                 project["memory"]["placementMode"] = json!("layers");
                 for (name, first, last) in [
-                    ("hw", 1, 1), ("algo", 2, 2), ("app", 3, 4),
-                    ("parameters", 5, 5), ("motion-calibration", 6, 6), ("fault-records", 7, 7),
+                    ("hw", 1, 1),
+                    ("algo", 2, 2),
+                    ("app", 3, 4),
+                    ("parameters", 5, 5),
+                    ("motion-calibration", 6, 6),
+                    ("fault-records", 7, 7),
                 ] {
                     project["memory"]["placements"][name] =
                         mk_placement(&b1_id, &b1_secs[first..=last], true);
@@ -1555,7 +1560,11 @@ mod tests {
             .flat_map(|layer| items(&project["memory"]["placements"][layer]["sectorIds"]).to_vec())
             .collect();
         let end = primary_entry_address(&project).unwrap() as u32;
-        assert!(protected_flash_ranges(&project).contains(&(0x8000_0000, end, "外部 Bootloader".into())));
+        assert!(protected_flash_ranges(&project).contains(&(
+            0x8000_0000,
+            end,
+            "外部 Bootloader".into()
+        )));
         assert!(!has_flash_overlap(&project));
         for (region, expected) in [
             ("parameters", "s253"),

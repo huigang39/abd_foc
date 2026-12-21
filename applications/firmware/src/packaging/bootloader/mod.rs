@@ -65,8 +65,7 @@ pub fn configuration_source(configuration: &BootConfiguration) -> String {
 }
 
 pub fn generate(project: &Value, library: &Path, output: &Path) -> Result<Value, String> {
-    let configuration =
-        crate::bootloader::resolve(project)?.ok_or("请先开启并配置 Bootloader")?;
+    let configuration = crate::bootloader::resolve(project)?.ok_or("请先开启并配置 Bootloader")?;
     let bootloader = library.join("bootloader");
     for (folder, units) in [
         ("core", &["bootloader", "boot_hash", "boot_trial"][..]),
@@ -76,8 +75,8 @@ pub fn generate(project: &Value, library: &Path, output: &Path) -> Result<Value,
             for ext in ["h", "c"] {
                 let name = format!("{unit}.{ext}");
                 let source = bootloader.join(folder).join(&name);
-                let bytes = std::fs::read(&source)
-                    .map_err(|e| format!("{}: {e}", source.display()))?;
+                let bytes =
+                    std::fs::read(&source).map_err(|e| format!("{}: {e}", source.display()))?;
                 crate::generator::write(&output.join(name), bytes)?;
             }
         }
@@ -110,10 +109,7 @@ pub fn generate(project: &Value, library: &Path, output: &Path) -> Result<Value,
             crate::generator::write(&output.join("platform").join(name), bytes)?;
         }
         let source = library.join("firmware/hardware/board/platform/stm32h7");
-        for name in [
-            "arm_runtime.c",
-            "stm32h7xx_hal_conf.h",
-        ] {
+        for name in ["arm_runtime.c", "stm32h7xx_hal_conf.h"] {
             let bytes = std::fs::read(source.join(name)).map_err(|e| format!("{name}: {e}"))?;
             crate::generator::write(&output.join("platform").join(name), bytes)?;
         }
@@ -185,5 +181,3 @@ pub fn package(
     }
     Ok(package)
 }
-
-

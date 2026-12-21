@@ -5,21 +5,21 @@ mod keyboard;
 mod local;
 mod settings;
 mod synth;
+use canvas::{
+    MIDI_PIANO_KEY_W, paint_audio_overview_bar, paint_audio_spectrum_canvas,
+    paint_audio_waveform_canvas, paint_midi_overview_bar, paint_midi_piano_roll_canvas,
+};
 use local::LocalMidi;
+use nsh_core::element::{ClaimRequest, ResponderEvent, TouchClaim, canvas};
 use rtstudio_ui::{
     state::live_parameter,
     theme::{dark, icon_svg, pal},
     widgets::{
         BtnTone, action_btn, action_btn_flex, choice_bar_reactive, compact_btn,
-        compact_btn_with_icon, dropdown_select, instrument_panel, make_synced_slider,
-        section_card, status_badge,
+        compact_btn_with_icon, dropdown_select, instrument_panel, make_synced_slider, section_card,
+        status_badge,
     },
 };
-use canvas::{
-    MIDI_PIANO_KEY_W, paint_audio_overview_bar, paint_audio_spectrum_canvas,
-    paint_audio_waveform_canvas, paint_midi_overview_bar, paint_midi_piano_roll_canvas,
-};
-use nsh_core::element::{ClaimRequest, ResponderEvent, TouchClaim, canvas};
 
 pub(super) fn playback_snapshot(midi: &Value) -> Value {
     json!({"songName":midi["songName"],"playing":midi["playing"],
@@ -70,15 +70,39 @@ struct MidiViewMeta {
 
 #[derive(Clone, Copy, PartialEq)]
 enum ClipDrag {
-    New { start: f64, span: f64, anchor: f64 },
-    ResizeStart { start: f64, span: f64, fixed_end: f64 },
-    ResizeEnd { start: f64, span: f64, fixed_start: f64 },
-    Move { start: f64, span: f64, grab_offset: f64, len: f64 },
+    New {
+        start: f64,
+        span: f64,
+        anchor: f64,
+    },
+    ResizeStart {
+        start: f64,
+        span: f64,
+        fixed_end: f64,
+    },
+    ResizeEnd {
+        start: f64,
+        span: f64,
+        fixed_start: f64,
+    },
+    Move {
+        start: f64,
+        span: f64,
+        grab_offset: f64,
+        len: f64,
+    },
 }
+
+const AUDIO_SPLIT_HANDLE_PX: f32 = 5.0;
+const AUDIO_SPECTRUM_DEFAULT_H: f32 = 112.0;
+const AUDIO_SPECTRUM_MIN_H: f32 = 72.0;
+const AUDIO_WAVE_MIN_H: f32 = 120.0;
 
 pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
     let roll_size = signal((640.0_f32, 260.0_f32));
-    let spectrum_size = signal((640.0_f32, 112.0_f32));
+    let spectrum_size = signal((640.0_f32, AUDIO_SPECTRUM_DEFAULT_H));
+    let audio_split_h = signal(0.0_f32);
+    let audio_spectrum_h = signal(AUDIO_SPECTRUM_DEFAULT_H);
     let view_window = signal((0.0_f64, 12.0_f64));
     let audio_view_window = signal((0.0_f64, 30.0_f64));
     let scrubbing = signal(None::<(f64, f64, f64)>);
@@ -188,7 +212,11 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
         let last_audio = Rc::new(std::cell::RefCell::new(None::<(String, u64)>));
         effect(move || {
             let meta = midi_full_memo.get();
-            let key = (meta.song_name, meta.track_idx, (meta.dur_s * 1000.0).round() as u64);
+            let key = (
+                meta.song_name,
+                meta.track_idx,
+                (meta.dur_s * 1000.0).round() as u64,
+            );
             let mut prev = last_song.borrow_mut();
             if prev.as_ref() != Some(&key) {
                 if prev.is_some() {
@@ -252,7 +280,11 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
         let local_seek = local.clone();
         let local_term = local.clone();
         let fast_tbar = fast_sig;
-        let has_notes = if audio_loaded { true } else { !notes_rc.is_empty() };
+        let has_notes = if audio_loaded {
+            true
+        } else {
+            !notes_rc.is_empty()
+        };
 
         let file_controls = view()
             .flex()
@@ -274,7 +306,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 },
             )))
             .child(view().flex_shrink_0().child(action_btn(
-                "打开 MIDI…",
+                "打开 MIDI...",
                 Some("folder"),
                 BtnTone::Outline,
                 false,
@@ -298,7 +330,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 },
             )))
             .child(view().flex_shrink_0().child(action_btn(
-                "打开 MP3…",
+                "打开 MP3...",
                 Some("music"),
                 if audio_loaded {
                     BtnTone::Primary
@@ -326,20 +358,15 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 },
             )))
             .when(!audio_loaded && track_opts.len() > 1, |r| {
-                r.child(
-                    view()
-                        .flex_1()
-                        .min_w(px(120.0))
-                        .child(dropdown_select(
-                            &json!(track_idx),
-                            &track_opts,
-                            "选择轨道",
-                            0.0,
-                            move |v| {
-                                c_trk.call_rtlink("midi.set", json!({"trackIndex": v}), None);
-                            },
-                        )),
-                )
+                r.child(view().flex_1().min_w(px(120.0)).child(dropdown_select(
+                    &json!(track_idx),
+                    &track_opts,
+                    "选择轨道",
+                    0.0,
+                    move |v| {
+                        c_trk.call_rtlink("midi.set", json!({"trackIndex": v}), None);
+                    },
+                )))
             })
             .into_element();
         let kb_open = keyboard_open.get();
@@ -404,93 +431,86 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     .gap_2()
                     .when(!live_mode, |row| {
                         row.child(dynamic(move || {
-                        if audio_loaded {
-                            let (pos_raw, dur, buf_pct, streaming) = if is_conn {
-                                let af = &fast_tbar.get()["midi"]["audio"];
+                            if audio_loaded {
+                                let (pos_raw, dur, buf_pct, streaming) = if is_conn {
+                                    let af = &fast_tbar.get()["midi"]["audio"];
+                                    (
+                                        af["positionS"].as_f64().unwrap_or(0.0),
+                                        af["durationS"].as_f64().unwrap_or(audio_dur_s),
+                                        af["bufferPct"].as_f64().unwrap_or(0.0),
+                                        af["playing"] == true && af["paused"] != true,
+                                    )
+                                } else {
+                                    let st = local_bar.state.get();
+                                    (st.position_s, audio_dur_s, 0.0, false)
+                                };
+                                let pos = scrubbing.get().map(|(_, _, p)| p).unwrap_or(pos_raw);
+                                let fmt_t = |s: f64| {
+                                    let total = s.max(0.0) as u64;
+                                    format!("{}:{:02}", total / 60, total % 60)
+                                };
+                                let txt = if streaming {
+                                    format!("{} / {} · 缓冲 {buf_pct:.0}%", fmt_t(pos), fmt_t(dur))
+                                } else {
+                                    format!("{} / {}", fmt_t(pos), fmt_t(dur))
+                                };
+                                return text(txt)
+                                    .app_class("tabular-nums")
+                                    .text_xs()
+                                    .font_family(pal::FONT_MONO)
+                                    .text_color(pal::TEXT_MUTED)
+                                    .into_element();
+                            }
+                            let (pos_raw, dur, hz, link_badge) = if is_conn {
+                                let mf = &fast_tbar.get()["midi"];
+                                let playing = mf["playing"] == true && mf["paused"] != true;
+                                let badge = if playing {
+                                    match mf["speedLink"].as_str().unwrap_or("off") {
+                                        "music_to_speed" => {
+                                            let spd = mf["linkedSpeedRadS"].as_f64().unwrap_or(0.0);
+                                            format!(" · {spd:+.2} rad/s")
+                                        }
+                                        "speed_to_music" => {
+                                            let r = mf["effectiveRate"].as_f64().unwrap_or(0.0);
+                                            if r > 0.01 {
+                                                format!(" · {r:.2}x")
+                                            } else {
+                                                " · 等待转动".to_owned()
+                                            }
+                                        }
+                                        _ => String::new(),
+                                    }
+                                } else {
+                                    String::new()
+                                };
                                 (
-                                    af["positionS"].as_f64().unwrap_or(0.0),
-                                    af["durationS"].as_f64().unwrap_or(audio_dur_s),
-                                    af["bufferPct"].as_f64().unwrap_or(0.0),
-                                    af["playing"] == true && af["paused"] != true,
+                                    mf["positionS"].as_f64().unwrap_or(0.0),
+                                    mf["durationS"].as_f64().unwrap_or(dur_s),
+                                    mf["activeHz"].as_f64().unwrap_or(0.0),
+                                    badge,
                                 )
                             } else {
                                 let st = local_bar.state.get();
-                                (st.position_s, audio_dur_s, 0.0, false)
+                                (st.position_s, dur_s, st.active_hz, String::new())
                             };
-                            let pos = scrubbing
-                                .get()
-                                .map(|(_, _, p)| p)
-                                .unwrap_or(pos_raw);
-                            let fmt_t = |s: f64| {
-                                let total = s.max(0.0) as u64;
-                                format!("{}:{:02}", total / 60, total % 60)
-                            };
-                            let txt = if streaming {
-                                format!("{} / {} · 缓冲 {buf_pct:.0}%", fmt_t(pos), fmt_t(dur))
+                            let pos = scrubbing.get().map(|(_, _, pos)| pos).unwrap_or(pos_raw);
+                            let txt = if hz >= 20.0 {
+                                format!("{pos:05.2}s / {dur:05.2}s · {hz:.0} Hz{link_badge}")
                             } else {
-                                format!("{} / {}", fmt_t(pos), fmt_t(dur))
+                                format!("{pos:05.2}s / {dur:05.2}s{link_badge}")
                             };
-                            return text(txt)
+                            text(txt)
                                 .app_class("tabular-nums")
                                 .text_xs()
                                 .font_family(pal::FONT_MONO)
                                 .text_color(pal::TEXT_MUTED)
-                                .into_element();
-                        }
-                        let (pos_raw, dur, hz, link_badge) = if is_conn {
-                            let mf = &fast_tbar.get()["midi"];
-                            let playing = mf["playing"] == true && mf["paused"] != true;
-                            let badge = if playing {
-                                match mf["speedLink"].as_str().unwrap_or("off") {
-                                    "music_to_speed" => {
-                                        let spd = mf["linkedSpeedRadS"].as_f64().unwrap_or(0.0);
-                                        format!(" · {spd:+.2} rad/s")
-                                    }
-                                    "speed_to_music" => {
-                                        let r = mf["effectiveRate"].as_f64().unwrap_or(0.0);
-                                        if r > 0.01 {
-                                            format!(" · {r:.2}x")
-                                        } else {
-                                            " · 等待转动".to_owned()
-                                        }
-                                    }
-                                    _ => String::new(),
-                                }
-                            } else {
-                                String::new()
-                            };
-                            (
-                                mf["positionS"].as_f64().unwrap_or(0.0),
-                                mf["durationS"].as_f64().unwrap_or(dur_s),
-                                mf["activeHz"].as_f64().unwrap_or(0.0),
-                                badge,
-                            )
-                        } else {
-                            let st = local_bar.state.get();
-                            (st.position_s, dur_s, st.active_hz, String::new())
-                        };
-                        let pos = scrubbing
-                            .get()
-                            .map(|(_, _, pos)| pos)
-                            .unwrap_or(pos_raw);
-                        let txt = if hz >= 20.0 {
-                            format!("{pos:05.2}s / {dur:05.2}s · {hz:.0} Hz{link_badge}")
-                        } else {
-                            format!("{pos:05.2}s / {dur:05.2}s{link_badge}")
-                        };
-                        text(txt)
-                            .app_class("tabular-nums")
-                            .text_xs()
-                            .font_family(pal::FONT_MONO)
-                            .text_color(pal::TEXT_MUTED)
-                            .into_element()
+                                .into_element()
                         }))
                     })
                     .child({
                         let c_spk_btn = c.clone();
-                        let spk_active_memo = computed(move || {
-                            full_sig.get()["midi"]["audio"]["micActive"] == true
-                        });
+                        let spk_active_memo =
+                            computed(move || full_sig.get()["midi"]["audio"]["micActive"] == true);
                         dynamic(move || {
                             let active = spk_active_memo.get();
                             let cs = c_spk_btn.clone();
@@ -499,27 +519,22 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                             } else {
                                 "loopback"
                             };
-                            compact_btn_with_icon(
-                                "扬声器",
-                                Some("speaker"),
-                                active,
-                                move || {
-                                    if !is_conn {
-                                        cs.push_toast(
-                                            "warning",
-                                            "未连接设备",
-                                            "请先通过 J-Link 连接关节后再开启电机扬声器模式",
-                                        );
-                                        return;
-                                    }
-                                    let params = if active {
-                                        json!({})
-                                    } else {
-                                        json!({"source": default_src})
-                                    };
-                                    cs.call_rtlink("audio.mic_toggle", params, None);
-                                },
-                            )
+                            compact_btn_with_icon("扬声器", Some("speaker"), active, move || {
+                                if !is_conn {
+                                    cs.push_toast(
+                                        "warning",
+                                        "未连接设备",
+                                        "请先通过 J-Link 连接关节后再开启电机扬声器模式",
+                                    );
+                                    return;
+                                }
+                                let params = if active {
+                                    json!({})
+                                } else {
+                                    json!({"source": default_src})
+                                };
+                                cs.call_rtlink("audio.mic_toggle", params, None);
+                            })
                         })
                     })
                     .child({
@@ -653,7 +668,6 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
 
         let notes_paint = Rc::clone(&notes_rc);
         let notes_overview = Rc::clone(&notes_rc);
-        // (was_playing, active_start, last_manual_start, last_manual_span)
         let follow_state = Rc::new(std::cell::Cell::new((false, 0.0_f64, 0.0_f64, 12.0_f64)));
         let follow_sync = follow_state.clone();
         let displayed = computed(move || {
@@ -754,7 +768,8 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 let w = roll_size.get_untracked().0;
                 let pos = position_at(e.location.x.0, w, start, span, dur_s);
                 let grid_w = (w - MIDI_PIANO_KEY_W).max(1.0);
-                let x_of = |t: f64| MIDI_PIANO_KEY_W + (((t - start) / span.max(0.1)) as f32) * grid_w;
+                let x_of =
+                    |t: f64| MIDI_PIANO_KEY_W + (((t - start) / span.max(0.1)) as f32) * grid_w;
                 if let Some((c0, c1)) = clip_range.get_untracked() {
                     let x0 = x_of(c0);
                     let x1 = x_of(c1);
@@ -822,7 +837,11 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 };
                 if let Some(drag) = clip_drag.get_untracked() {
                     match drag {
-                        ClipDrag::New { start, span, anchor } => {
+                        ClipDrag::New {
+                            start,
+                            span,
+                            anchor,
+                        } => {
                             let next_start = pan_at_edge(e.location.x.0, start, span);
                             if (next_start - start).abs() > 1e-6 {
                                 view_window.set((next_start, span));
@@ -833,12 +852,20 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                 }));
                             }
                             let pos = position_at(e.location.x.0, w, next_start, span, dur_s);
-                            let (a, b) = if pos >= anchor { (anchor, pos) } else { (pos, anchor) };
+                            let (a, b) = if pos >= anchor {
+                                (anchor, pos)
+                            } else {
+                                (pos, anchor)
+                            };
                             if b - a >= 0.08 {
                                 clip_range.set(Some((a, b)));
                             }
                         }
-                        ClipDrag::ResizeStart { start, span, fixed_end } => {
+                        ClipDrag::ResizeStart {
+                            start,
+                            span,
+                            fixed_end,
+                        } => {
                             let next_start = pan_at_edge(e.location.x.0, start, span);
                             if (next_start - start).abs() > 1e-6 {
                                 view_window.set((next_start, span));
@@ -852,7 +879,11 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                 .min((fixed_end - 0.15).max(0.0));
                             clip_range.set(Some((pos, fixed_end)));
                         }
-                        ClipDrag::ResizeEnd { start, span, fixed_start } => {
+                        ClipDrag::ResizeEnd {
+                            start,
+                            span,
+                            fixed_start,
+                        } => {
                             let next_start = pan_at_edge(e.location.x.0, start, span);
                             if (next_start - start).abs() > 1e-6 {
                                 view_window.set((next_start, span));
@@ -866,7 +897,12 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                 .max((fixed_start + 0.15).min(dur_s));
                             clip_range.set(Some((fixed_start, pos)));
                         }
-                        ClipDrag::Move { start, span, grab_offset, len } => {
+                        ClipDrag::Move {
+                            start,
+                            span,
+                            grab_offset,
+                            len,
+                        } => {
                             let next_start = pan_at_edge(e.location.x.0, start, span);
                             if (next_start - start).abs() > 1e-6 {
                                 view_window.set((next_start, span));
@@ -1132,19 +1168,17 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                 ))
                         })
                         .child(
-                            view()
-                                .w(px(120.0))
-                                .h(px(10.0))
-                                .child(
-                                    canvas(move || {
-                                        let lvl = fast_mic.get()["midi"]["audio"]["micLevelPct"]
-                                            .as_f64()
-                                            .unwrap_or(0.0)
-                                            .clamp(0.0, 100.0) as f32;
-                                        paint_mic_vu_meter(120.0, 10.0, lvl, dark())
-                                    })
-                                    .size_full(),
-                                ),
+                            view().w(px(120.0)).h(px(10.0)).child(
+                                canvas(move || {
+                                    let lvl = fast_mic.get()["midi"]["audio"]["micLevelPct"]
+                                        .as_f64()
+                                        .unwrap_or(0.0)
+                                        .clamp(0.0, 100.0)
+                                        as f32;
+                                    paint_mic_vu_meter(120.0, 10.0, lvl, dark())
+                                })
+                                .size_full(),
+                            ),
                         )
                         .child(dynamic(move || {
                             let af = &fast_mic.get()["midi"]["audio"];
@@ -1269,25 +1303,19 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             let fast_spec = fast_sig;
             let local_spec = local.state;
             let smooth = Rc::new(std::cell::RefCell::new(([0.0_f32; 32], [0.0_f32; 32])));
-            let mut box_v = view()
-                .w_full()
-                .on_layout(
-                    move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
-                        let s = (b.size.width.0.max(180.0), b.size.height.0.max(72.0));
-                        let (ow, oh) = spectrum_size.get_untracked();
-                        if (ow - s.0).abs() > 1.0 || (oh - s.1).abs() > 1.0 {
-                            spectrum_size.set(s);
-                        }
-                    },
-                );
+            let mut box_v = view().w_full().on_layout(
+                move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
+                    let s = (b.size.width.0.max(180.0), b.size.height.0.max(72.0));
+                    let (ow, oh) = spectrum_size.get_untracked();
+                    if (ow - s.0).abs() >= 0.5 || (oh - s.1).abs() >= 0.5 {
+                        spectrum_size.set(s);
+                    }
+                },
+            );
             box_v = if fill_height {
                 box_v.flex_1().min_h(px(140.0))
             } else {
-                box_v
-                    .h(px(112.0))
-                    .flex_shrink_0()
-                    .border_t_1()
-                    .border_color(pal::BORDER)
+                box_v.size_full()
             };
             box_v
                 .child(
@@ -1296,7 +1324,8 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                         let _ = kb_spec_tick.get();
                         let mut raw = if is_conn {
                             let mut arr = [0.0_f32; 32];
-                            if let Some(items) = fast_spec.get()["midi"]["audio"]["spectrum"].as_array()
+                            if let Some(items) =
+                                fast_spec.get()["midi"]["audio"]["spectrum"].as_array()
                             {
                                 for (dst, v) in arr.iter_mut().zip(items.iter()) {
                                     *dst = (v.as_u64().unwrap_or(0).min(255) as f32) / 255.0;
@@ -1384,7 +1413,8 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 }
             });
 
-            let audio_follow = Rc::new(std::cell::Cell::new((false, 0.0_f64, 0.0_f64, audio_dur_s)));
+            let audio_follow =
+                Rc::new(std::cell::Cell::new((false, 0.0_f64, 0.0_f64, audio_dur_s)));
             let audio_follow_sync = audio_follow.clone();
             let audio_displayed = computed(move || {
                 let (pos, playing) = audio_playback.get();
@@ -1434,15 +1464,13 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             };
 
             let wave_canvas = view()
-                .flex_1()
-                .w_full()
-                .min_h(px(140.0))
+                .size_full()
                 .cursor(Cursor::Pointer)
                 .on_layout(
                     move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
                         let s = (b.size.width.0.max(200.0), b.size.height.0.max(120.0));
                         let (ow, oh) = roll_size.get_untracked();
-                        if (ow - s.0).abs() > 1.0 || (oh - s.1).abs() > 1.0 {
+                        if (ow - s.0).abs() >= 0.5 || (oh - s.1).abs() >= 0.5 {
                             roll_size.set(s);
                         }
                     },
@@ -1468,8 +1496,8 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                         let anchor_t = vs + anchor_frac * vsp;
                         let factor = if dy < 0.0 { 0.82 } else { 1.22 };
                         vsp = (vsp * factor).clamp(min_sp, max_sp);
-                        vs = (anchor_t - anchor_frac * vsp)
-                            .clamp(0.0, (audio_dur_s - vsp).max(0.0));
+                        vs =
+                            (anchor_t - anchor_frac * vsp).clamp(0.0, (audio_dur_s - vsp).max(0.0));
                     }
                     audio_view_window.set((vs, vsp));
                 })
@@ -1561,6 +1589,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             let audio_overview_bar = view()
                 .w_full()
                 .h(px(20.0))
+                .flex_shrink_0()
                 .cursor(Cursor::Pointer)
                 .claim_touches(TouchClaim::on_start().ask(|req: &ClaimRequest| {
                     req.claim();
@@ -1618,8 +1647,12 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 .min_h(px(0.))
                 .child(top_bar)
                 .child(mic_strip)
-                .child(wave_canvas)
-                .child(build_spectrum_canvas(false))
+                .child(audio_split_pane(
+                    wave_canvas.into_element(),
+                    build_spectrum_canvas(false),
+                    audio_split_h,
+                    audio_spectrum_h,
+                ))
                 .child(audio_overview_bar)
                 .child(keyboard_dock)
                 .into_element();
@@ -1670,9 +1703,18 @@ fn keyboard_pitches_spectrum(pitches: &std::collections::BTreeSet<u8>) -> [f32; 
     out
 }
 
-fn paint_mic_vu_meter(width: f32, height: f32, level_pct: f32, is_dark: bool) -> nsh_core::element::Painter {
+fn paint_mic_vu_meter(
+    width: f32,
+    height: f32,
+    level_pct: f32,
+    is_dark: bool,
+) -> nsh_core::element::Painter {
     use rtstudio_ui::canvas_plot::{rect_bounds, rgb_c};
-    let track = if is_dark { [38, 43, 52] } else { [222, 226, 234] };
+    let track = if is_dark {
+        [38, 43, 52]
+    } else {
+        [222, 226, 234]
+    };
     let fill_col = if level_pct > 82.0 {
         [235, 76, 86]
     } else if level_pct > 55.0 {
@@ -1713,8 +1755,7 @@ fn audio_scrubber(ctx: StudioCtx) -> impl Fn(f64, bool) + Clone {
             while let Some((position, scrubbing)) = queue.take() {
                 let orch = sender.orch.clone();
                 let reply = nsh_core::element::blocking(move || {
-                    let reply =
-                        orch.call("rtlink", "audio.seek", json!({"positionS": position}));
+                    let reply = orch.call("rtlink", "audio.seek", json!({"positionS": position}));
                     if scrubbing {
                         std::thread::sleep(std::time::Duration::from_millis(35));
                     }
@@ -1787,6 +1828,131 @@ fn midi_scrubber(ctx: StudioCtx) -> impl Fn(f64, bool) + Clone {
     }
 }
 
+fn clamp_audio_spectrum_height(desired: f32, container_h: f32) -> f32 {
+    if !container_h.is_finite() || container_h <= 1.0 {
+        return desired.max(AUDIO_SPECTRUM_MIN_H);
+    }
+    let usable = (container_h - AUDIO_SPLIT_HANDLE_PX).max(0.0);
+    let min_h = AUDIO_SPECTRUM_MIN_H.min(usable * 0.45);
+    let max_h = (usable - AUDIO_WAVE_MIN_H).max(min_h);
+    desired.clamp(min_h, max_h)
+}
+
+fn drag_audio_spectrum_height(start_h: f32, delta_y: f32, container_h: f32) -> f32 {
+    clamp_audio_spectrum_height(start_h - delta_y, container_h)
+}
+
+fn audio_split_handle(container_h: Signal<f32>, spectrum_h: Signal<f32>) -> AnyElement {
+    let dragging = signal(false);
+    let anchor = Rc::new(std::cell::Cell::new((0.0_f32, AUDIO_SPECTRUM_DEFAULT_H)));
+    let a_grant = Rc::clone(&anchor);
+    let a_move = Rc::clone(&anchor);
+    view()
+        .test_id("midi-audio-split-handle")
+        .flex()
+        .items_center()
+        .justify_center()
+        .w_full()
+        .h(px(AUDIO_SPLIT_HANDLE_PX))
+        .flex_shrink_0()
+        .cursor(Cursor::RowResize)
+        .bg(move || {
+            if dragging.get() {
+                pal::primary()
+            } else {
+                pal::BORDER
+            }
+        })
+        .hover(|h| h.bg(pal::primary_border()))
+        .on_press(move |e: &PressEvent| {
+            if e.clicks >= 2 {
+                spectrum_h.set(AUDIO_SPECTRUM_DEFAULT_H);
+            }
+        })
+        .claim_touches(TouchClaim::on_start().ask(|req: &ClaimRequest| {
+            req.claim();
+        }))
+        .keep_touches(true)
+        .on_responder_grant(move |e: &ResponderEvent| {
+            let start_h = clamp_audio_spectrum_height(
+                spectrum_h.get_untracked(),
+                container_h.get_untracked(),
+            );
+            a_grant.set((e.gesture.delta.y.0, start_h));
+            dragging.set(true);
+        })
+        .on_responder_move(move |e: &ResponderEvent| {
+            let (y0, h0) = a_move.get();
+            let dy = e.gesture.delta.y.0 - y0;
+            let next = drag_audio_spectrum_height(h0, dy, container_h.get_untracked());
+            if (next - spectrum_h.get_untracked()).abs() > 1e-3 {
+                spectrum_h.set(next);
+            }
+        })
+        .on_responder_release(move |_: &ResponderEvent| dragging.set(false))
+        .on_responder_terminate(move |_: &ResponderEvent| dragging.set(false))
+        .child(view().w(px(28.0)).h(px(2.5)).rounded_full().bg(move || {
+            if dragging.get() {
+                pal::brand_ink()
+            } else {
+                pal::BORDER_STRONG
+            }
+        }))
+        .into_element()
+}
+
+fn audio_split_pane(
+    top: AnyElement,
+    bottom: AnyElement,
+    container_h: Signal<f32>,
+    spectrum_h: Signal<f32>,
+) -> AnyElement {
+    view()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .w_full()
+        .min_h(px(0.0))
+        .overflow_hidden()
+        .on_layout(
+            move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
+                let h = b.size.height.0;
+                if (h - container_h.get_untracked()).abs() >= 0.5 {
+                    container_h.set(h);
+                }
+            },
+        )
+        .child(
+            view()
+                .test_id("midi-audio-wave-pane")
+                .flex()
+                .flex_col()
+                .flex_1()
+                .w_full()
+                .min_h(px(0.0))
+                .overflow_hidden()
+                .child(top),
+        )
+        .child(audio_split_handle(container_h, spectrum_h))
+        .child(
+            view()
+                .test_id("midi-audio-spectrum-pane")
+                .flex()
+                .flex_col()
+                .w_full()
+                .h(move || {
+                    px(clamp_audio_spectrum_height(
+                        spectrum_h.get(),
+                        container_h.get(),
+                    ))
+                })
+                .flex_shrink_0()
+                .overflow_hidden()
+                .child(bottom),
+        )
+        .into_element()
+}
+
 fn position_at(x: f32, width: f32, start: f64, span: f64, duration: f64) -> f64 {
     let fraction = ((x - MIDI_PIANO_KEY_W) / (width - MIDI_PIANO_KEY_W).max(1.)).clamp(0., 1.);
     (start + span * f64::from(fraction)).clamp(0., duration)
@@ -1805,5 +1971,192 @@ mod tests {
             36.
         );
         assert_eq!(position_at(width + 900., width, 32., 8., 39.), 39.);
+    }
+
+    #[test]
+    fn audio_split_height_clamps_and_tracks_vertical_drag() {
+        assert_eq!(
+            clamp_audio_spectrum_height(AUDIO_SPECTRUM_DEFAULT_H, 0.0),
+            AUDIO_SPECTRUM_DEFAULT_H
+        );
+        assert_eq!(clamp_audio_spectrum_height(20.0, 0.0), AUDIO_SPECTRUM_MIN_H);
+        assert_eq!(drag_audio_spectrum_height(112.0, -88.0, 605.0), 200.0);
+        assert_eq!(drag_audio_spectrum_height(200.0, 60.0, 605.0), 140.0);
+        assert_eq!(
+            drag_audio_spectrum_height(112.0, -900.0, 605.0),
+            605.0 - AUDIO_SPLIT_HANDLE_PX - AUDIO_WAVE_MIN_H
+        );
+        assert_eq!(
+            drag_audio_spectrum_height(112.0, 900.0, 605.0),
+            AUDIO_SPECTRUM_MIN_H
+        );
+        let tight = clamp_audio_spectrum_height(200.0, 145.0);
+        assert!((tight - 63.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn dragging_audio_split_handle_resizes_top_and_bottom_panes_and_double_click_resets() {
+        use nsh_core::{
+            ApproxTextEngine, Core, EventKind, EventPayload, MountItem, NodeId, PointerType,
+            PressEvent, ROOT_ID, TouchEvent, TouchPhase, TouchPoint, element::Root,
+        };
+
+        thread_local! {
+            static CANVAS_HEIGHTS: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((0.0, 0.0)) };
+        }
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+        struct AudioSplitDemoProps {}
+
+        #[component]
+        fn AudioSplitDemo(_props: AudioSplitDemoProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+            let split_h = signal(0.0_f32);
+            let spec_h = signal(AUDIO_SPECTRUM_DEFAULT_H);
+            let top = view()
+                .size_full()
+                .on_layout(
+                    move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
+                        CANVAS_HEIGHTS.with(|c| {
+                            let (_, bh) = c.get();
+                            c.set((b.size.height.0, bh));
+                        });
+                    },
+                )
+                .into_element();
+            let bottom = view()
+                .size_full()
+                .on_layout(
+                    move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
+                        CANVAS_HEIGHTS.with(|c| {
+                            let (th, _) = c.get();
+                            c.set((th, b.size.height.0));
+                        });
+                    },
+                )
+                .into_element();
+            audio_split_pane(top, bottom, split_h, spec_h)
+        }
+
+        let flush = |core: &mut Core<ApproxTextEngine>| {
+            let mut events = Vec::new();
+            for _ in 0..8 {
+                core.take_events(&mut events);
+                if events.is_empty() {
+                    break;
+                }
+                for ev in events.drain(..) {
+                    if let nsh_core::element::JsEvent::Event(id, kind, payload) = ev {
+                        core.component_event(id, kind, &payload);
+                    }
+                }
+                let _ = core.commit();
+            }
+            core.take_events(&mut events);
+            assert!(events.is_empty());
+        };
+
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(800.0), px(605.0)));
+        core.mount_root(&Root::new::<AudioSplitDemo>(AudioSplitDemoProps::default));
+        let batch = core.commit().expect("initial mount");
+        flush(&mut core);
+
+        let find_id = |test_id: &str| -> NodeId {
+            batch
+                .items
+                .iter()
+                .find_map(|item| match item {
+                    MountItem::ViewProps { id, props }
+                        if props.test_id.as_deref() == Some(test_id) =>
+                    {
+                        Some(*id)
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("missing test_id {test_id}"))
+        };
+
+        let wave_id = find_id("midi-audio-wave-pane");
+        let handle_id = find_id("midi-audio-split-handle");
+        let spec_id = find_id("midi-audio-spectrum-pane");
+
+        let heights = |core: &Core<ApproxTextEngine>| -> (f32, f32, f32) {
+            (
+                core.measure(wave_id).unwrap().frame.size.height.0,
+                core.measure(handle_id).unwrap().frame.size.height.0,
+                core.measure(spec_id).unwrap().frame.size.height.0,
+            )
+        };
+
+        assert_eq!(heights(&core), (488.0, 5.0, 112.0));
+        assert_eq!(CANVAS_HEIGHTS.with(|c| c.get()), (488.0, 112.0));
+
+        let send_touch = |core: &mut Core<ApproxTextEngine>, phase: TouchPhase, y: f32, ts: f64| {
+            let pt = TouchPoint {
+                id: 1,
+                target: handle_id,
+                path: vec![handle_id],
+                page: Point::new(px(200.0), px(y)),
+                location: Point::new(px(200.0), px(2.5)),
+                changed: true,
+                pointer_type: PointerType::Mouse,
+                pressure: if phase == TouchPhase::End { 0.0 } else { 0.5 },
+                tilt_x: 0.0,
+                tilt_y: 0.0,
+                coalesced: Vec::new(),
+                eraser: false,
+                barrel: false,
+            };
+            let ev = TouchEvent {
+                phase,
+                timestamp: ts,
+                points: vec![pt],
+                activated: None,
+                modifiers: Default::default(),
+            };
+            core.component_event(
+                ROOT_ID,
+                EventKind::Touch,
+                &EventPayload::Touch(Box::new(ev)),
+            );
+            let _ = core.commit();
+            flush(core);
+        };
+
+        send_touch(&mut core, TouchPhase::Start, 490.0, 10.0);
+        send_touch(&mut core, TouchPhase::Move, 350.0, 26.0);
+        send_touch(&mut core, TouchPhase::End, 350.0, 42.0);
+        assert_eq!(heights(&core), (348.0, 5.0, 252.0));
+        assert_eq!(CANVAS_HEIGHTS.with(|c| c.get()), (348.0, 252.0));
+
+        send_touch(&mut core, TouchPhase::Start, 350.0, 100.0);
+        send_touch(&mut core, TouchPhase::Move, 10.0, 116.0);
+        send_touch(&mut core, TouchPhase::End, 10.0, 132.0);
+        assert_eq!(heights(&core), (120.0, 5.0, 480.0));
+        assert_eq!(CANVAS_HEIGHTS.with(|c| c.get()), (120.0, 480.0));
+
+        core.set_viewport(Size::new(px(800.0), px(305.0)));
+        let _ = core.commit();
+        flush(&mut core);
+        assert_eq!(heights(&core), (120.0, 5.0, 180.0));
+        assert_eq!(CANVAS_HEIGHTS.with(|c| c.get()), (120.0, 180.0));
+
+        core.set_viewport(Size::new(px(800.0), px(605.0)));
+        let _ = core.commit();
+        flush(&mut core);
+        assert_eq!(heights(&core), (120.0, 5.0, 480.0));
+        assert_eq!(CANVAS_HEIGHTS.with(|c| c.get()), (120.0, 480.0));
+
+        assert!(core.component_event(
+            handle_id,
+            EventKind::Press,
+            &EventPayload::Press(PressEvent {
+                clicks: 2,
+                ..Default::default()
+            }),
+        ));
+        let _ = core.commit();
+        flush(&mut core);
+        assert_eq!(heights(&core), (488.0, 5.0, 112.0));
+        assert_eq!(CANVAS_HEIGHTS.with(|c| c.get()), (488.0, 112.0));
     }
 }

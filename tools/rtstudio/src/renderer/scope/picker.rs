@@ -249,7 +249,7 @@ fn channel_picker_inner(
                 .child(crate::widgets::searchable_commands(
                     add_ch_query,
                     add_ch_pop_open,
-                    "搜索并添加/移除通道…".into(),
+                    "搜索并添加/移除通道...".into(),
                     None,
                     move || cmd_items.clone(),
                     results,

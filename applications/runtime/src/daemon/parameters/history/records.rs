@@ -31,7 +31,6 @@ fn field(id: u32) -> (&'static str, &'static str) {
         0xa003 => ("故障字", ""),
         0xa028 => ("故障码", ""),
         0xa004 => ("警告码", ""),
-        0xa015 => ("本次运行时长", "s"),
         0xa016 => ("累计通电时长", "s"),
         0xa017 => ("累计使能时长", "s"),
         0xa018 => ("异常重启次数", ""),
@@ -98,10 +97,14 @@ fn value(id: u32, ty: u32, bytes: &[u8]) -> Result<String, String> {
             }
             if id == 0xa028 {
                 let code = u16::try_from(raw).map_err(|_| "日志故障码超出范围")?;
-                return Ok(match rt_shared::drive_error::calibration_detail(code) {
-                    Some((name, reason)) => format!("0x{raw:04X} · {name} · {reason}"),
-                    None => format!("0x{raw:04X}"),
-                });
+                return Ok(
+                    match rt_shared::drive_error::calibration_detail(code)
+                        .or_else(|| rt_shared::drive_error::core_fault_detail(code))
+                    {
+                        Some((name, reason)) => format!("0x{raw:04X} · {name} · {reason}"),
+                        None => format!("0x{raw:04X}"),
+                    },
+                );
             }
             if matches!(id, 0xa003 | 0xa004 | 0xa021..=0xa024 | 0xa027) {
                 return Ok(format!("0x{raw:04X}"));
@@ -154,7 +157,9 @@ pub(super) fn decode(mut data: &[u8], entries: &[Value]) -> Result<Vec<Value>, S
         let len = word(header, 3) as usize;
         let body = data[24..].get(..len).ok_or("备份记录长度越界")?;
         if id == 0xa029 {
-            if ty != 3 || len != 4 { return Err("日志故障标识长度无效".into()); }
+            if ty != 3 || len != 4 {
+                return Err("日志故障标识长度无效".into());
+            }
             identity = Some(u16::try_from(word(body, 0)).map_err(|_| "日志故障标识越界")?);
             data = &data[24 + len..];
             continue;
@@ -165,16 +170,31 @@ pub(super) fn decode(mut data: &[u8], entries: &[Value]) -> Result<Vec<Value>, S
         let index = indices().get(&id).copied();
         let descriptor = index.and_then(|idx| entries.iter().find(|e| e["parameterId"] == idx));
         let point_label;
+        let word_label;
         let (name, unit) = if (0x6210..=0x622f).contains(&id) {
             let offset = id - 0x6210;
             let (field, unit) = [
-                ("采样均温", "°C"), ("库仑摩擦", "A"), ("黏滞系数", "A·s/rad"),
-                ("正向静摩擦", "A"), ("反向静摩擦", "A"), ("特征速度", "rad/s"),
-                ("LuGre 刚度 σ0", "A/rad"), ("LuGre 阻尼 σ1", "A·s/rad"),
+                ("采样均温", "°C"),
+                ("库仑摩擦", "A"),
+                ("黏滞系数", "A·s/rad"),
+                ("正向静摩擦", "A"),
+                ("反向静摩擦", "A"),
+                ("特征速度", "rad/s"),
+                ("LuGre 刚度", "A/rad"),
+                ("LuGre 阻尼", "A·s/rad"),
             ][offset as usize % 8];
             point_label = format!("{} °C · {field}", 20 + 20 * (offset / 8));
             (point_label.as_str(), unit)
-        } else { field(id) };
+        } else if matches!(id, 0xa003 | 0xa004 | 0xa021..=0xa024)
+            && (instance as usize) < rt_shared::drive_error::FAULT_WORD_COUNT
+        {
+            let (base, unit) = field(id);
+            let title = rt_shared::drive_error::FAULT_WORD_TITLES[instance as usize];
+            word_label = format!("{base} · {title}");
+            (word_label.as_str(), unit)
+        } else {
+            field(id)
+        };
         rows.push(json!({
             "key":format!("0x{id:04X}"),
             "index":index.map(|i|format!("0x{i:04X}")),
@@ -187,7 +207,9 @@ pub(super) fn decode(mut data: &[u8], entries: &[Value]) -> Result<Vec<Value>, S
         data = &data[24 + len..];
     }
     if let (Some(identity), Some((row, wire))) = (identity, wire_code) {
-        rows[row]["value"] = json!(match rt_shared::drive_error::calibration_detail(identity) {
+        rows[row]["value"] = json!(match rt_shared::drive_error::calibration_detail(identity)
+            .or_else(|| rt_shared::drive_error::core_fault_detail(identity))
+        {
             Some((name, reason)) => format!("0x{wire:04X} · {name} · {reason}"),
             None => format!("0x{wire:04X}"),
         });

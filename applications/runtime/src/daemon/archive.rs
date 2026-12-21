@@ -176,7 +176,9 @@ impl Capture {
             let mut file = BufWriter::new(fs::File::create(path.join("friction.csv"))?);
             writeln!(file, "series,output_speed_rad_s,iq_a,target_c,mean_c")?;
             for model in models {
-                let Some(curve) = friction_curve::fit(model) else { continue; };
+                let Some(curve) = friction_curve::fit(model) else {
+                    continue;
+                };
                 let target = &model["targetC"];
                 let mean = &model["meanC"];
                 for (name, points) in [("measured", &curve.samples), ("fitted", &curve.model)] {
@@ -184,7 +186,11 @@ impl Capture {
                         writeln!(file, "{name},{x},{y},{target},{mean}")?;
                     }
                 }
-                chart::write_svg(&path.join(format!("curve-{target}C.svg")), &self, Some(&curve))?;
+                chart::write_svg(
+                    &path.join(format!("curve-{target}C.svg")),
+                    &self,
+                    Some(&curve),
+                )?;
             }
             file.flush()?;
         } else if let Some(curve) = &fit {

@@ -2,7 +2,11 @@ use super::*;
 mod progress;
 
 fn calibration_tone(done: bool) -> BtnTone {
-    if done { BtnTone::Outline } else { BtnTone::Primary }
+    if done {
+        BtnTone::Outline
+    } else {
+        BtnTone::Primary
+    }
 }
 
 pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
@@ -15,7 +19,8 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
     let skeleton = computed(move || {
         with_tracked_data(&c_memo, true, false, |dc| {
             let connected = dc.resolve_ref("$link/connected").as_bool() == Some(true);
-            let diag_fresh = connected && dc.resolve_ref("$link/diagnostics/stale") == &json!(false);
+            let diag_fresh =
+                connected && dc.resolve_ref("$link/diagnostics/stale") == &json!(false);
             let cal_readonly = diag_fresh
                 && dc.resolve_ref("$link/diagnostics/sample/storage/motion-calibration/readonly")
                     == &json!(true);
@@ -70,7 +75,7 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
                     .border_1()
                     .border_color(pal::WARNING)
                     .child(
-                        text("校准区存在不兼容数据，已只读保护，校准结果无法写入 Flash；请先在「备份」面板擦除校准区后再校准")
+                        text("校准区存在不兼容数据, 已只读保护, 校准结果无法写入 Flash; 请先在\"备份\"面板擦除校准区后再校准")
                             .text_xs()
                             .text_color(pal::WARNING),
                     ),

@@ -6,7 +6,9 @@ const SETTLE: Duration = Duration::from_millis(40);
 
 pub(super) struct Pending {
     started: Instant,
+    pub(super) started_generation: u64,
     released_at: Option<Instant>,
+    pub(super) released_generation: Option<u64>,
     pub(super) awaiting_echo: Option<(u32, u16)>,
     can_echo: Option<u16>,
     healthy_since: Option<Instant>,
@@ -22,13 +24,13 @@ impl RtlinkDaemonState {
             return Err("尚未连接关节设备".into());
         }
         if self.fault_reset.is_some() || self.reboot_requested {
-            return Err("正在复位，请等待设备反馈".into());
+            return Err("正在复位, 请等待设备反馈".into());
         }
         if self.transport == "ethercat" && !self.ethercat_pdo_active {
-            return Err("当前 EtherCAT 会话仅支持 SDO，复位需要周期 PDO 主站确认".into());
+            return Err("当前 EtherCAT 会话仅支持 SDO, 复位需要周期 PDO 主站确认".into());
         }
         if self.parameters.mutating() {
-            return Err("正在写入设备参数，暂不能复位".into());
+            return Err("正在写入设备参数, 暂不能复位".into());
         }
         self.reset_link_commands();
         self.workflow_states.clear();
@@ -41,7 +43,9 @@ impl RtlinkDaemonState {
         self.pending_ctrl_pulses.extend([6, 128, 6]);
         self.fault_reset = Some(Pending {
             started: Instant::now(),
+            started_generation: self.diagnostics.mask_generation(),
             released_at: None,
+            released_generation: None,
             awaiting_echo: None,
             can_echo: None,
             healthy_since: None,
@@ -64,13 +68,11 @@ impl RtlinkDaemonState {
             self.pending_flag_pulses.pop_front();
         }
         self.last_pulse_step_at = Some(now);
-        let has_echo = self.ethercat_pdo_active
-            || self
-                .profile
-                .connection
-                .canfd
-                .as_ref()
-                .is_some_and(|spec| spec.tx_pdo.entries.iter().any(|e| e.id == "rx_controlword"));
+        let has_echo = (self.ethercat_pdo_active && self.ethercat_has_tx_echo)
+            || (self.has_canfd_pdo()
+                && self.profile.connection.canfd.as_ref().is_some_and(|spec| {
+                    spec.tx_pdo.entries.iter().any(|e| e.id == "rx_controlword")
+                }));
         if has_echo && let Some(reset) = self.fault_reset.as_mut() {
             reset.can_echo = control;
         } else {
@@ -89,11 +91,13 @@ impl RtlinkDaemonState {
     }
 
     pub(super) fn fault_reset_sent(&mut self) {
+        let diag_gen = self.diagnostics.mask_generation();
         if self.pending_ctrl_pulses.is_empty()
             && let Some(reset) = self.fault_reset.as_mut()
             && reset.released_at.is_none()
         {
             reset.released_at = Some(Instant::now());
+            reset.released_generation = Some(diag_gen);
             self.diagnostics.request_refresh();
             self.last_diag_poll_at = None;
         }
@@ -131,31 +135,34 @@ impl RtlinkDaemonState {
     }
 
     pub(super) fn observe_fault_reset(&mut self, now: Instant) {
-        let Some(reset) = self.fault_reset.as_mut() else {
-            return;
-        };
-        let Some(released_at) = reset.released_at else {
+        let Some(released_gen) = self
+            .fault_reset
+            .as_ref()
+            .and_then(|r| r.released_generation)
+        else {
             return;
         };
         let status = self.txpdo_values.get("statusword").copied();
-        let faults = self.txpdo_values.get("fault_bits").copied();
+        let has_fault_signal = self
+            .profile
+            .pdo
+            .txpdo
+            .iter()
+            .any(|entry| entry.key() == "fault_bits");
+        let faults_present = !has_fault_signal || self.txpdo_values.contains_key("fault_bits");
+        let pdo_faults = self.txpdo_fault_words();
+        let diag_faults = self.diagnostics.active_faults_after(released_gen);
         let healthy = status.is_some_and(|sw| sw.is_finite() && (sw as u16 & 0x006f) == 0x21)
-            && faults.map_or_else(
-                || {
-                    !self
-                        .profile
-                        .pdo
-                        .txpdo
-                        .iter()
-                        .any(|entry| entry.key() == "fault_bits")
-                },
-                |bits| bits == 0.,
-            )
+            && faults_present
+            && !rt_shared::drive_error::words_any(&pdo_faults)
             && self
                 .txpdo_values
                 .get("rx_controlword")
                 .is_none_or(|word| *word == 6.)
-            && self.diagnostics.active_faults_since(released_at) == 0;
+            && !rt_shared::drive_error::words_any(&diag_faults);
+        let Some(reset) = self.fault_reset.as_mut() else {
+            return;
+        };
         if !healthy {
             reset.healthy_since = None;
         } else if now.duration_since(*reset.healthy_since.get_or_insert(now)) >= SETTLE {
@@ -164,46 +171,48 @@ impl RtlinkDaemonState {
     }
 
     pub(super) fn expire_fault_reset(&mut self, now: Instant) {
-        let Some(released_at) = self
+        let Some(released_gen) = self
             .fault_reset
             .as_ref()
             .filter(|pending| now.duration_since(pending.started) >= DEADLINE)
-            .map(|pending| pending.released_at)
+            .map(|pending| pending.released_generation)
         else {
             return;
         };
-        let reason = if let Some(since) = released_at {
-            let pdo_faults = self
-                .txpdo_values
-                .get("fault_bits")
-                .copied()
-                .filter(|v| v.is_finite())
-                .map_or(0, |v| v as u32);
-            let active_faults = pdo_faults | self.diagnostics.active_faults_since(since);
+        let reason = if let Some(since_gen) = released_gen {
+            let pdo_faults = self.txpdo_fault_words();
+            let active_faults = rt_shared::drive_error::words_or(
+                pdo_faults,
+                self.diagnostics.active_faults_after(since_gen),
+            );
             let status = self
                 .txpdo_values
                 .get("statusword")
                 .copied()
                 .filter(|v| v.is_finite())
                 .map(|v| v as u16);
-            if active_faults == ELECTRICAL_OFFSET {
-                "电角度零位未校准无法通过复位清除，请先完成电角度零位校准，关节保持失能请求"
+            if self.tchl_active.is_none()
+                && rt_shared::drive_error::words_only_slot(
+                    &active_faults,
+                    self.electrical_offset_slot(),
+                )
+            {
+                "\"电角度零位未校准\"无法通过复位清除, 请先完成\"电角度零位校准\", 关节保持失能请求"
                     .into()
-            } else if active_faults != 0 {
+            } else if rt_shared::drive_error::words_any(&active_faults) {
                 format!(
-                    "仍有活动故障 (0x{active_faults:04X})，请检查当前故障，关节保持失能请求"
+                    "仍有活动故障 ({}), 请检查当前故障, 关节保持失能请求",
+                    rt_shared::drive_error::format_words(&active_faults)
                 )
             } else if let Some(sw) = status
                 && (sw & 0x006f) != 0x21
             {
-                format!(
-                    "设备状态字为 0x{sw:04X}（未回到就绪失能状态），关节保持失能请求"
-                )
+                format!("设备状态字为 0x{sw:04X} (未回到就绪失能状态), 关节保持失能请求")
             } else {
-                "未确认故障解除，请检查当前故障和设备反馈，关节保持失能请求".into()
+                "未确认故障解除, 请检查当前故障和设备反馈, 关节保持失能请求".into()
             }
         } else {
-            "复位指令未收到设备回显，关节保持失能请求".into()
+            "复位指令未收到设备回显, 关节保持失能请求".into()
         };
         self.finish_fault_reset(Err(reason));
     }
@@ -212,6 +221,13 @@ impl RtlinkDaemonState {
         let Some(reset) = self.fault_reset.take() else {
             return;
         };
+        if result.is_ok() {
+            self.diagnostics.invalidate_masks_through(
+                reset
+                    .released_generation
+                    .unwrap_or(reset.started_generation),
+            );
+        }
         self.pending_ctrl_pulses.clear();
         self.last_pulse_step_at = None;
         self.last_cmd_write_at = None;
@@ -350,7 +366,10 @@ mod tests {
                 .insert("rx_controlword".into(), f64::from(control));
             state.can_echo_received();
             assert!(!state.can_waiting_for_echo());
-            assert_eq!(state.fault_reset.as_ref().unwrap().released_at.is_some(), idx == 3);
+            assert_eq!(
+                state.fault_reset.as_ref().unwrap().released_at.is_some(),
+                idx == 3
+            );
         }
     }
 
@@ -381,11 +400,12 @@ mod tests {
     fn stale_pre_reset_diagnostics_do_not_block_healthy_pdo_confirmation() {
         let mut s = RtlinkDaemonState::initialize(None, None);
         s.connected = true;
-        s.diagnostics.accept(actuator_model::status::DiagnosticFrame {
-            faults: 0x0004,
-            ..Default::default()
-        });
-        assert_eq!(s.diagnostics.active_masks().0, 0x0004);
+        s.diagnostics
+            .accept(actuator_model::status::DiagnosticFrame {
+                faults: [0x0004, 0, 0, 0, 0],
+                ..Default::default()
+            });
+        assert_eq!(s.diagnostics.active_masks().0, [0x0004, 0, 0, 0, 0]);
         let (tx, rx) = mpsc::channel();
         s.begin_fault_reset(Some(tx)).unwrap();
         std::thread::sleep(Duration::from_millis(2));
@@ -406,13 +426,16 @@ mod tests {
         s.connected = true;
         s.txpdo_values.insert("statusword".into(), 8.);
         s.txpdo_values
-            .insert("fault_bits".into(), ELECTRICAL_OFFSET as f64);
+            .insert("fault_bits".into(), (1u32 << ELECTRICAL_OFFSET_SLOT) as f64);
         let (tx, rx) = mpsc::channel();
         s.begin_fault_reset(Some(tx)).unwrap();
         s.pending_ctrl_pulses.clear();
         s.fault_reset_sent();
         s.expire_fault_reset(Instant::now() + DEADLINE);
         let err = rx.try_recv().unwrap().unwrap_err();
-        assert!(err.contains("电角度零位未校准"), "unexpected err: {err}");
+        assert!(
+            err.contains("\"电角度零位未校准\"") && err.contains("\"电角度零位校准\""),
+            "unexpected err: {err}"
+        );
     }
 }

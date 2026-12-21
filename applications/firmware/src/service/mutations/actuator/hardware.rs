@@ -121,18 +121,20 @@ pub(in crate::service::mutations) fn configure(
         }
     }
     if board["id"] == "neo"
-        && asset["id"]
-            .as_str()
-            .is_some_and(|id| id.starts_with("neo_"))
+        && let Some(raw_id) = asset["id"].as_str().filter(|id| id.starts_with("neo_"))
     {
+        let board_id = crate::service::fields::canonical_neo_board_id(raw_id);
+        let board_name = crate::service::fields::canonical_neo_board_name(
+            asset["name"].as_str().unwrap_or(raw_id),
+        );
         let catalog = &mut config["catalog"];
         let old_id = catalog["drivers"][driver_idx]["id"].clone();
-        catalog["drivers"][driver_idx]["id"] = asset["id"].clone();
-        catalog["drivers"][driver_idx]["name"] = asset["name"].clone();
-        catalog["activeDriverId"] = asset["id"].clone();
+        catalog["drivers"][driver_idx]["id"] = json!(board_id);
+        catalog["drivers"][driver_idx]["name"] = json!(board_name);
+        catalog["activeDriverId"] = json!(board_id);
         if let Some(assemblies) = catalog["assemblies"].as_array_mut() {
             for a in assemblies.iter_mut().filter(|a| a["driverId"] == old_id) {
-                a["driverId"] = asset["id"].clone();
+                a["driverId"] = json!(board_id);
             }
         }
     }

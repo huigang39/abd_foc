@@ -179,6 +179,10 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
         };
 
         let sb = &wb["statusBar"];
+        let is_sidebar_ws = wb["workspaces"]
+            .as_array()
+            .and_then(|arr| arr.iter().find(|w| w["id"].as_str() == Some(&cur_ws)))
+            .is_some_and(|w| w["kind"].as_str() == Some("sidebar_pages"));
         let is_dock_ws = wb["workspaces"]
             .as_array()
             .and_then(|arr| arr.iter().find(|w| w["id"].as_str() == Some(&cur_ws)))
@@ -195,7 +199,9 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
         let has_job = job.is_some();
         let busy = has_job || running_wf.is_some();
         let show_rebuild = !busy && c.rebuild_pending.get();
-        let sdo_reboot = (!busy).then(|| sdo_reboot_notice(fast["connected"] == true, &lf)).flatten();
+        let sdo_reboot = (!busy)
+            .then(|| sdo_reboot_notice(fast["connected"] == true, &lf))
+            .flatten();
         let (mut tone, mut head, mut summary) = if let Some(job_title) = job {
             if let Some(p) = &progress {
                 right_badge = format!("{}%", p.percent);
@@ -273,10 +279,12 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                     .as_str()
                     .unwrap_or("overview")
                     .to_owned();
-                jump_page = Some(err_pg);
+                if is_sidebar_ws {
+                    jump_page = Some(err_pg);
+                }
                 if !first_err.is_empty() {
                     if errs > 1 {
-                        parts.push(format!("{first_err}（共 {errs} 项）"));
+                        parts.push(format!("{first_err} (共 {errs} 项)"));
                     } else {
                         parts.push(first_err);
                     }
@@ -296,7 +304,9 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                     .as_str()
                     .unwrap_or("overview")
                     .to_owned();
-                jump_page = Some(warn_pg);
+                if is_sidebar_ws {
+                    jump_page = Some(warn_pg);
+                }
                 if !first_w.is_empty() {
                     parts.push(first_w);
                 }
@@ -584,8 +594,14 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                     }),
             )
             .when(!quota.is_empty(), |r| {
-                r.child(text(quota).text_xs().app_class("tabular-nums")
-                    .text_color(sub_c).max_w(relative(0.28)).truncate())
+                r.child(
+                    text(quota)
+                        .text_xs()
+                        .app_class("tabular-nums")
+                        .text_color(sub_c)
+                        .max_w(relative(0.28))
+                        .truncate(),
+                )
             })
             .when_some(sdo_reboot, |r, notice| {
                 let warn_c = if matches!(tone, "neutral" | "info") {
@@ -601,7 +617,11 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                         .flex_shrink_0()
                         .max_w(relative(0.65))
                         .gap_1p5()
-                        .child(icon_svg("triangle-alert", 14.).text_color(warn_c).flex_shrink_0())
+                        .child(
+                            icon_svg("triangle-alert", 14.)
+                                .text_color(warn_c)
+                                .flex_shrink_0(),
+                        )
                         .child(
                             text(notice)
                                 .text_xs()
@@ -621,7 +641,11 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                         .flex_shrink_0()
                         .max_w(relative(0.65))
                         .gap_1p5()
-                        .child(icon_svg("triangle-alert", 14.).text_color(sub_c).flex_shrink_0())
+                        .child(
+                            icon_svg("triangle-alert", 14.)
+                                .text_color(sub_c)
+                                .flex_shrink_0(),
+                        )
                         .child(
                             text(crate::state::REBUILD_NOTICE)
                                 .text_xs()
@@ -739,7 +763,9 @@ fn intensity(seconds: f32, period_ms: u32) -> f32 {
 
 fn thinking_color(mut base: AdaptiveColor, amount: f32) -> AdaptiveColor {
     let mix = ((amount - 0.04) / 0.92).clamp(0., 1.);
-    if mix >= 1. { return base; }
+    if mix >= 1. {
+        return base;
+    }
     for color in [&mut base.light, &mut base.dark] {
         color.l = 1. - (1. - color.l) * mix;
         color.a = 1.;
@@ -775,6 +801,7 @@ fn is_tuning_sdo(entry: &Value) -> bool {
             0x4220
                 | 0x4230
                 | 0x4240
+                | 0x4250
                 | 0x42C0
                 | 0x4320
                 | 0x4330
@@ -795,7 +822,10 @@ fn is_tuning_sdo(entry: &Value) -> bool {
 }
 
 fn sdo_reboot_notice(connected: bool, full: &Value) -> Option<&'static str> {
-    if !connected || full["connected"] != true || full["sdoSource"] != "firmware" {
+    if !connected
+        || full["connected"] != true
+        || !matches!(full["sdoSource"].as_str(), Some("firmware" | "coe"))
+    {
         return None;
     }
     let entries = full["sdoEntries"].as_array()?;
@@ -810,11 +840,15 @@ fn sdo_reboot_notice(connected: bool, full: &Value) -> Option<&'static str> {
             continue;
         }
         let active = &entry["activeValue"];
+        let reboot_param = entry["requiresReboot"]
+            .as_bool()
+            .unwrap_or_else(|| !is_tuning_sdo(entry));
+        if !reboot_param {
+            continue;
+        }
         if entry["modified"] == true && !sdo_values_equal(&entry["value"], active) {
             has_staged = true;
-        } else if !is_tuning_sdo(entry)
-            && !entry["savedValue"].is_null()
-            && !sdo_values_equal(&entry["savedValue"], active)
+        } else if !entry["savedValue"].is_null() && !sdo_values_equal(&entry["savedValue"], active)
         {
             has_saved_pending = true;
         }
@@ -822,7 +856,7 @@ fn sdo_reboot_notice(connected: bool, full: &Value) -> Option<&'static str> {
     if has_staged {
         Some("SDO 需写入并重启生效")
     } else if has_saved_pending {
-        Some("SDO 已写入，重启后生效")
+        Some("SDO 已写入, 重启后生效")
     } else {
         None
     }
@@ -938,19 +972,22 @@ mod tests {
             "progressView":{"levelsRadS":[0.02,0.05,0.10,0.20,0.50,1,2,3.5,5],"preloadTrials":2},
             "stage":83,"progressPct":18.9
         }]});
-        let detail = |fast:&Value| workflow_progress(fast,&full).unwrap().1;
+        let detail = |fast: &Value| workflow_progress(fast, &full).unwrap().1;
         assert_eq!(detail(&fast), "反向静摩擦启动 · 第 3/3 次 · 等待静止");
         fast["workflows"][0]["stage"] = json!(82);
         fast["workflows"][0]["progressPct"] = json!(94.5);
-        assert_eq!(detail(&fast), "第 2/2 轮 · 第 7/7 档 · 反向 2.00 rad/s · 采集电流");
+        assert_eq!(
+            detail(&fast),
+            "第 2/2 轮 · 第 7/7 档 · 反向 2.00 rad/s · 采集电流"
+        );
         fast["workflows"][0] = json!({"phase":"running","id":"torque_ripple","stage":2});
-        assert_eq!(detail(&fast), "减速至静止，准备反转");
+        assert_eq!(detail(&fast), "减速至静止, 准备反转");
         fast["workflows"][0] = json!({"phase":"running","id":"load_torque_zero",
             "stage":5,"progressPct":91.6,"progressView":{"warmupCycles":3,"pairs":3}});
-        assert_eq!(detail(&fast),"第 3/3 组 · 反向回位 · 采集静态力矩");
+        assert_eq!(detail(&fast), "第 3/3 组 · 反向回位 · 采集静态力矩");
         fast["workflows"][0] = json!({"phase":"running","id":"electrical_zero","stage":2,
             "progressView":{"firstStage":1,"labels":["通电对齐","正向扫角","反向扫角"]}});
-        assert_eq!(detail(&fast),"正向扫角");
+        assert_eq!(detail(&fast), "正向扫角");
     }
 
     #[test]
@@ -963,12 +1000,7 @@ mod tests {
         fast["workflows"][0] = json!({"title":"电角度零位校准","phase":"running","progressPct":74,"elapsedSeconds":43,"scatterCount":256});
         assert_eq!(
             workflow_progress(&fast, &Value::Null),
-            Some((
-                "电角度零位校准".into(),
-                "进行中".into(),
-                74.,
-                43
-            ))
+            Some(("电角度零位校准".into(), "进行中".into(), 74., 43))
         );
         fast["workflows"][0] = json!({
             "id":"test","title":"检测","phase":"running","stage":5,"progressPct":27.5,
@@ -1035,11 +1067,13 @@ mod tests {
         assert_eq!(sdo_reboot_notice(true, &full), Some("SDO 需写入并重启生效"));
         full["sdoEntries"][0]["savedValue"] = json!(1.0);
         full["sdoEntries"][0]["modified"] = json!(false);
-        assert_eq!(sdo_reboot_notice(true, &full), Some("SDO 已写入，重启后生效"));
+        assert_eq!(
+            sdo_reboot_notice(true, &full),
+            Some("SDO 已写入, 重启后生效")
+        );
         full["sdoEntries"][0]["activeValue"] = json!(1.0);
         assert_eq!(sdo_reboot_notice(true, &full), None);
 
-        // Live temporary tuning (e.g. Kt = 0) should not trigger a reboot-required warning.
         let tuning_only = json!({
             "connected": true,
             "sdoSource": "firmware",
@@ -1052,6 +1086,17 @@ mod tests {
                     "value": 1.0,
                     "savedValue": 1.0,
                     "activeValue": 0.0,
+                    "modified": false
+                },
+                {
+                    "id": "param.8210",
+                    "parameterId": 0x8210,
+                    "writable": true,
+                    "preview": false,
+                    "requiresReboot": false,
+                    "value": 0.85,
+                    "savedValue": 0.85,
+                    "activeValue": 0.5,
                     "modified": false
                 }
             ]

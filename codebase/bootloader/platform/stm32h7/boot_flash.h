@@ -16,11 +16,8 @@ typedef struct {
     unsigned register_bank, physical_bank, sector;
 } BootFlashAddress;
 
-bool boot_flash_resolve(uint16_t flash_kib,
-                        bool swapped,
-                        uint32_t address,
-                        size_t bytes,
-                        BootFlashAddress *location);
+bool boot_flash_resolve(
+    uint16_t flash_kib, bool swapped, uint32_t address, size_t bytes, BootFlashAddress *location);
 BootStorage boot_flash_open(BootFlash *flash,
                             const BootConfiguration *configuration,
                             void *context,

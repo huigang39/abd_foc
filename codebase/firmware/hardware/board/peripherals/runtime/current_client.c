@@ -1,11 +1,12 @@
 #include "current_client.h"
 #include "fault_flags.h"
+#include "platform.h"
 #include <string.h>
 
 _Static_assert(sizeof(CurrentReference) <= CORE_EXCHANGE_WORDS * 4u, "current reference capacity");
 _Static_assert(sizeof(CurrentFeedback) <= CORE_EXCHANGE_WORDS * 4u, "current feedback capacity");
 
-static void disabled(DriveOutput *output) {
+PLATFORM_RAMFUNC static void disabled(DriveOutput *output) {
     output->gate_enabled = output->short_circuit = false;
     output->duty[0] = output->duty[1] = output->duty[2] = .5f;
 }
@@ -31,12 +32,12 @@ bool current_client_init(CurrentClient *client,
     return true;
 }
 
-static void prepare_response(CurrentClient *client,
-                             uint32_t now_us,
-                             CurrentDeliveryStatus status,
-                             DriveOutput *output) {
-    const bool output_requested = client->reference.setpoint.enabled ||
-                                  client->feedback.response.sample.output.gate_enabled;
+PLATFORM_RAMFUNC static void prepare_response(CurrentClient *client,
+                                              uint32_t now_us,
+                                              CurrentDeliveryStatus status,
+                                              DriveOutput *output) {
+    const bool output_requested =
+        client->reference.setpoint.enabled || client->feedback.response.sample.output.gate_enabled;
     client->feedback.cycle = client->cycle;
     client->feedback.session = client->session;
     client->feedback.updated_us = now_us;
@@ -60,7 +61,8 @@ static void prepare_response(CurrentClient *client,
     client->pending = true;
 }
 
-bool current_client_commit(CurrentClient *client, uint32_t now_us, const DriveOutput *output) {
+PLATFORM_RAMFUNC bool
+current_client_commit(CurrentClient *client, uint32_t now_us, const DriveOutput *output) {
     if (!client || !client->initialized || !client->pending || !output)
         return false;
     client->feedback.response.sample.output = *output;
@@ -72,19 +74,20 @@ bool current_client_commit(CurrentClient *client, uint32_t now_us, const DriveOu
     return true;
 }
 
-void current_client_stop(CurrentClient *client, uint32_t now_us, DriveOutput *output) {
+PLATFORM_RAMFUNC void
+current_client_stop(CurrentClient *client, uint32_t now_us, DriveOutput *output) {
     if (output)
         disabled(output);
     if (client && client->initialized && output)
         prepare_response(client, now_us, CURRENT_DELIVERY_RESULT_EXPIRED, output);
 }
 
-bool current_client_step(CurrentClient *client,
-                         const DriveFrame *frame,
-                         uint32_t (*clock_us)(void),
-                         void (*notify)(void *),
-                         void *context,
-                         DriveOutput *output) {
+PLATFORM_RAMFUNC bool current_client_step(CurrentClient *client,
+                                          const DriveFrame *frame,
+                                          uint32_t (*clock_us)(void),
+                                          void (*notify)(void *),
+                                          void *context,
+                                          DriveOutput *output) {
     if (!output)
         return false;
     *output = (DriveOutput){0};
@@ -144,8 +147,11 @@ bool current_client_step(CurrentClient *client,
         notify(context);
     }
     for (unsigned poll = 0; poll < 4096; ++poll) {
-        const bool received = client->execute ? direct_received : core_exchange_receive(
-            &client->transport->responses, &response, sizeof(response), &client->response_sequence);
+        const bool received = client->execute ? direct_received
+                                              : core_exchange_receive(&client->transport->responses,
+                                                                      &response,
+                                                                      sizeof(response),
+                                                                      &client->response_sequence);
         const uint32_t now = clock_us();
         if ((uint32_t)(now - frame->now_us) > client->deadline_us) {
             prepare_response(client, now, CURRENT_DELIVERY_TIMEOUT, output);

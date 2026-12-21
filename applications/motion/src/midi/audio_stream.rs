@@ -1,3 +1,4 @@
+use super::tone::{ToneProcessor, ToneSettings};
 use std::fs::File;
 use std::path::Path;
 use symphonia::core::audio::SampleBuffer;
@@ -15,6 +16,7 @@ pub const SOUND_PCM_RING_MASK: usize = SOUND_PCM_RING_SIZE - 1;
 pub const SOUND_PCM_HEADER_BYTES: usize = 64;
 pub const SOUND_PCM_FLAG_ACTIVE: u32 = 1 << 0;
 pub const SOUND_PCM_FLAG_TORQUE_AXIS: u32 = 1 << 1;
+pub const SOUND_PCM_FLAG_SPLIT_AXIS: u32 = 1 << 2;
 pub const SOUND_PCM_SAMPLE_RATE_HZ: u32 = 16_000;
 const WAVEFORM_BUCKETS: usize = 1600;
 const MAX_DURATION_SECONDS: usize = 15 * 60;
@@ -31,7 +33,6 @@ pub struct AudioTrack {
     pub waveform_rms: Vec<u8>,
 }
 
-/// ITU-T G.711 mu-law encode from normalized `[-1.0, 1.0]` sample.
 pub fn ulaw_encode(sample: f32) -> u8 {
     let x = sample.clamp(-1.0, 1.0);
     let sign = if x < 0.0 { 0x80u8 } else { 0x00u8 };
@@ -49,7 +50,6 @@ pub fn ulaw_encode(sample: f32) -> u8 {
     !(sign | (exp << 4) | mant)
 }
 
-/// ITU-T G.711 mu-law decode to normalized `[-1.0, 1.0]` sample (matches firmware `ulaw_decode`).
 pub fn ulaw_decode(u: u8) -> f32 {
     let u = !u;
     let sign = if (u & 0x80) != 0 { -1.0f32 } else { 1.0f32 };
@@ -129,7 +129,6 @@ impl Biquad {
     }
 }
 
-/// Condition raw mono PCM for clear, loud, low-heat brushless motor acoustic playback.
 pub fn condition_for_motor(mono: &[f32], src_rate_hz: u32, dst_rate_hz: u32) -> Vec<f32> {
     if mono.is_empty() || src_rate_hz == 0 || dst_rate_hz == 0 {
         return Vec::new();
@@ -151,9 +150,8 @@ pub fn condition_for_motor(mono: &[f32], src_rate_hz: u32, dst_rate_hz: u32) -> 
         filtered.push(y as f32);
     }
 
-    // Resample to target rate using Catmull-Rom cubic interpolation.
-    let dst_len = ((filtered.len() as u64) * (dst_rate_hz as u64) / (src_rate_hz as u64))
-        .max(1) as usize;
+    let dst_len =
+        ((filtered.len() as u64) * (dst_rate_hz as u64) / (src_rate_hz as u64)).max(1) as usize;
     let ratio = filtered.len() as f64 / dst_len as f64;
     let mut resampled = Vec::with_capacity(dst_len);
     let n = filtered.len();
@@ -176,7 +174,6 @@ pub fn condition_for_motor(mono: &[f32], src_rate_hz: u32, dst_rate_hz: u32) -> 
         resampled.push(((a0 * t + a1) * t + a2) * t + a3);
     }
 
-    // Measure active RMS to normalize quiet and loud tracks consistently.
     let mut sum_sq = 0.0_f64;
     let mut active_count = 0usize;
     for &x in &resampled {
@@ -197,7 +194,6 @@ pub fn condition_for_motor(mono: &[f32], src_rate_hz: u32, dst_rate_hz: u32) -> 
         1.0
     };
 
-    // Smooth feedforward dynamic compressor + soft tanh ceiling to maximize motor clarity/loudness.
     let attack = (-1.0 / (0.006 * dst_rate_hz as f32)).exp();
     let release = (-1.0 / (0.090 * dst_rate_hz as f32)).exp();
     let threshold = 0.30f32;
@@ -414,8 +410,6 @@ pub fn decode_audio_file(path: &Path) -> Result<AudioTrack, String> {
     )
 }
 
-/// Real-time 16 kHz mono DSP for live microphone, system loopback, and virtual speaker playback:
-/// streaming resampler + motor-conditioned HPF/presence EQ + optional noise gate + AGC/limiter -> mu-law.
 pub struct LiveVoiceProcessor {
     hpf: Biquad,
     presence: Biquad,
@@ -430,18 +424,20 @@ pub struct LiveVoiceProcessor {
     gate: f32,
     agc_gain: f32,
     sample_rate_hz: f32,
+    tone: ToneProcessor,
 }
 
 impl LiveVoiceProcessor {
     pub fn new(sample_rate_hz: u32) -> Self {
-        let fs = sample_rate_hz.max(8000) as f64;
+        let rate = sample_rate_hz.max(8000);
+        let fs = rate as f64;
         Self {
             hpf: Biquad::highpass(fs, 180.0, 0.7071),
             presence: Biquad::peaking(fs, 2200.0, 0.85, 4.5),
             music_hpf: Biquad::highpass(fs, 150.0, 0.7071),
             music_presence: Biquad::peaking(fs, 2000.0, 0.85, 3.5),
             aa_lpf: Biquad::lowpass(fs, (fs * 0.42).min(6800.0), 0.7071),
-            aa_src_rate_hz: sample_rate_hz.max(8000),
+            aa_src_rate_hz: rate,
             resample_phase: 0.0,
             resample_prev: 0.0,
             resample_has_prev: false,
@@ -449,11 +445,14 @@ impl LiveVoiceProcessor {
             gate: 0.0,
             agc_gain: 2.0,
             sample_rate_hz: fs as f32,
+            tone: ToneProcessor::new(rate),
         }
     }
 
-    /// Processes a block of 16-bit mono PCM samples at the processor's native rate into mu-law bytes
-    /// and returns input level `0..100`.
+    pub fn set_tone(&mut self, settings: ToneSettings) {
+        self.tone.update(settings);
+    }
+
     pub fn process_i16(
         &mut self,
         pcm: &[i16],
@@ -464,12 +463,13 @@ impl LiveVoiceProcessor {
         if pcm.is_empty() {
             return 0.0;
         }
-        let mono: Vec<f32> = pcm.iter().map(|&s| f32::from(s) * (1.0 / 32768.0)).collect();
+        let mono: Vec<f32> = pcm
+            .iter()
+            .map(|&s| f32::from(s) * (1.0 / 32768.0))
+            .collect();
         self.process_f32_native(&mono, user_gain, noise_gate, false, out_ulaw)
     }
 
-    /// Processes a block of normalized mono `f32` samples at `src_rate_hz` (resampling smoothly to
-    /// `self.sample_rate_hz` when needed) into mu-law bytes and returns input level `0..100`.
     pub fn process_f32(
         &mut self,
         mono: &[f32],
@@ -498,7 +498,11 @@ impl LiveVoiceProcessor {
         let step = f64::from(src_rate_hz) / f64::from(dst_rate);
         let mut filtered = Vec::with_capacity(mono.len());
         for &s in mono {
-            let clamped = if s.is_finite() { s.clamp(-2.0, 2.0) } else { 0.0 };
+            let clamped = if s.is_finite() {
+                s.clamp(-2.0, 2.0)
+            } else {
+                0.0
+            };
             let v = if use_lpf {
                 self.aa_lpf.process(f64::from(clamped)) as f32
             } else {
@@ -592,7 +596,6 @@ impl LiveVoiceProcessor {
             let out = if self.gate < 0.002 {
                 0.0
             } else if music_mode {
-                // Gentle musical leveling + soft saturation so system audio stays punchy without pumping.
                 let desired = (0.55 / self.env.max(0.10)).clamp(0.75, 2.2);
                 let ac = if desired < self.agc_gain {
                     agc_atk
@@ -613,7 +616,8 @@ impl LiveVoiceProcessor {
                 }
                 ((y * self.agc_gain * gain * self.gate) * 1.15).tanh() * 0.95
             };
-            out_ulaw.push(ulaw_encode(out));
+            let shaped = self.tone.process_sample(out);
+            out_ulaw.push(ulaw_encode(shaped));
         }
 
         let rms = (sum_sq / mono.len() as f64).sqrt() as f32;
@@ -625,9 +629,6 @@ impl LiveVoiceProcessor {
 pub const SPECTRUM_BANDS: usize = 32;
 pub const SPECTRUM_FFT_SIZE: usize = 512;
 
-/// Compute a 32-band logarithmic audio magnitude spectrum (`0..=255`) from normalized PCM samples.
-///
-/// Covers ~60 Hz to ~7.5 kHz (or Nyquist) using a Hann-windowed 512-point radix-2 FFT.
 pub fn compute_pcm_spectrum(samples: &[f32], sample_rate_hz: u32) -> [u8; SPECTRUM_BANDS] {
     if samples.is_empty() || sample_rate_hz == 0 {
         return [0u8; SPECTRUM_BANDS];
@@ -644,7 +645,6 @@ pub fn compute_pcm_spectrum(samples: &[f32], sample_rate_hz: u32) -> [u8; SPECTR
         re[idx] = samples[start + i] * hann;
     }
 
-    // Bit-reversal permutation
     let mut j = 0usize;
     for i in 1..SPECTRUM_FFT_SIZE {
         let mut bit = SPECTRUM_FFT_SIZE >> 1;
@@ -659,7 +659,6 @@ pub fn compute_pcm_spectrum(samples: &[f32], sample_rate_hz: u32) -> [u8; SPECTR
         }
     }
 
-    // Iterative Cooley-Tukey radix-2 FFT
     let mut len = 2usize;
     while len <= SPECTRUM_FFT_SIZE {
         let half = len >> 1;
@@ -694,7 +693,7 @@ pub fn compute_pcm_spectrum(samples: &[f32], sample_rate_hz: u32) -> [u8; SPECTR
     let f_min = 60.0f32;
     let f_max = (sr * 0.47).clamp(f_min + 100.0, 7600.0);
     let log_ratio = (f_max / f_min).ln();
-    let norm = 2.0 / (SPECTRUM_FFT_SIZE as f32 * 0.5); // compensate for Hann window gain
+    let norm = 2.0 / (SPECTRUM_FFT_SIZE as f32 * 0.5);
 
     let mut out = [0u8; SPECTRUM_BANDS];
     let mut prev_bin = 1usize;
@@ -716,7 +715,6 @@ pub fn compute_pcm_spectrum(samples: &[f32], sample_rate_hz: u32) -> [u8; SPECTR
                 peak_mag = mag;
             }
         }
-        // dB mapping: -54 dB -> 0, -4 dB -> 255
         let db = 20.0 * (peak_mag + 1e-6).log10();
         let scaled = ((db + 54.0) / 50.0).clamp(0.0, 1.0);
         *slot = (scaled * 255.0).round() as u8;
@@ -724,7 +722,6 @@ pub fn compute_pcm_spectrum(samples: &[f32], sample_rate_hz: u32) -> [u8; SPECTR
     out
 }
 
-/// Compute a 32-band logarithmic spectrum (`0..=255`) directly from 16 kHz u-law PCM samples.
 pub fn compute_ulaw_spectrum(samples: &[u8], sample_rate_hz: u32) -> [u8; SPECTRUM_BANDS] {
     if samples.is_empty() {
         return [0u8; SPECTRUM_BANDS];
@@ -732,7 +729,10 @@ pub fn compute_ulaw_spectrum(samples: &[u8], sample_rate_hz: u32) -> [u8; SPECTR
     let take = samples.len().min(SPECTRUM_FFT_SIZE);
     let start = samples.len() - take;
     let mut pcm = [0.0f32; SPECTRUM_FFT_SIZE];
-    for (dst, &u) in pcm[SPECTRUM_FFT_SIZE - take..].iter_mut().zip(&samples[start..]) {
+    for (dst, &u) in pcm[SPECTRUM_FFT_SIZE - take..]
+        .iter_mut()
+        .zip(&samples[start..])
+    {
         *dst = ulaw_decode(u);
     }
     compute_pcm_spectrum(&pcm, sample_rate_hz)
@@ -824,17 +824,17 @@ mod tests {
     #[test]
     fn spectrum_peaks_at_test_tone_band_and_is_zero_on_silence() {
         let silent = vec![0.0f32; SPECTRUM_FFT_SIZE];
-        assert!(compute_pcm_spectrum(&silent, SOUND_PCM_SAMPLE_RATE_HZ).iter().all(|&v| v == 0));
+        assert!(
+            compute_pcm_spectrum(&silent, SOUND_PCM_SAMPLE_RATE_HZ)
+                .iter()
+                .all(|&v| v == 0)
+        );
 
         let tone: Vec<f32> = (0..SPECTRUM_FFT_SIZE)
             .map(|i| 0.6 * (std::f32::consts::TAU * 1000.0 * i as f32 / 16_000.0).sin())
             .collect();
         let bands = compute_pcm_spectrum(&tone, SOUND_PCM_SAMPLE_RATE_HZ);
-        let (peak_idx, &peak_val) = bands
-            .iter()
-            .enumerate()
-            .max_by_key(|&(_, v)| v)
-            .unwrap();
+        let (peak_idx, &peak_val) = bands.iter().enumerate().max_by_key(|&(_, v)| v).unwrap();
         assert!(peak_val > 180, "expected strong 1 kHz peak, got {peak_val}");
         assert!(
             (15..=21).contains(&peak_idx),

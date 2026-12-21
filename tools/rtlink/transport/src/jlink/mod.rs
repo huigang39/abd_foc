@@ -3,8 +3,8 @@ pub mod ffi;
 pub mod flash;
 pub mod gate;
 pub mod hss;
-mod probe;
 mod installation;
+mod probe;
 pub(crate) use probe::library;
 pub mod symbols;
 pub mod tuning;
@@ -15,7 +15,7 @@ pub use installation::{jlink_executable, jlink_library, jlink_version};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum DebugInterface {
     #[default]
     Swd,

@@ -162,7 +162,7 @@ mod tests {
             ]
         });
         let pending = json!({
-            "totalKib":1024,"freeKib":0,"notice":"分区已变更，需重新编译",
+            "totalKib":1024,"freeKib":0,"notice":"分区已变更, 需重新编译",
             "segments":[
                 {"title":"引导区","offsetKib":0,"kib":32},
                 {"title":"硬件层","offsetKib":32,"kib":420,"isFirmware":true,"status":"分区已变更"},

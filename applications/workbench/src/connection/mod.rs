@@ -125,7 +125,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     .flex_col()
                     .gap_1p5()
                     .child(
-                        text("设备 SN（选填）")
+                        text("设备 SN (选填)")
                             .text_xs()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(pal::TEXT_PRIMARY),
@@ -146,7 +146,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                             .border_color(pal::control_border())
                             .text_sm()
                             .text_color(pal::TEXT_PRIMARY)
-                            .placeholder("设备编号（选填）")
+                            .placeholder("设备编号 (选填)")
                             .auto_focus(true)
                             .submit_behavior(nsh_core::element::SubmitBehavior::Submit)
                             .on_submit(move |s: &str| connect(&enter, s)),
@@ -222,11 +222,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                             input.focus();
                                         }
                                     })
-                                    .child(
-                                        text(sn.clone())
-                                            .text_xs()
-                                            .text_color(pal::TEXT_PRIMARY),
-                                    )
+                                    .child(text(sn.clone()).text_xs().text_color(pal::TEXT_PRIMARY))
                                     .child(
                                         text(if selected { "已选择" } else { "选择" })
                                             .text_xs()

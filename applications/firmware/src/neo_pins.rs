@@ -272,6 +272,17 @@ pub(crate) fn valid(p: &Value, r: &Value) -> bool {
         })
 }
 
+pub(crate) fn adc_pin(p: &Value, r: &Value) -> Option<(u8, u8, u8)> {
+    let pins = r["pins"].as_object()?;
+    if pins.len() != 1 || r["kind"] != "adc" || !valid(p, r) {
+        return None;
+    }
+    let (signal, pad) = pins.iter().next()?;
+    let ch = signal.strip_prefix("INP")?.parse::<u8>().ok()?;
+    let (port, pin) = number(pad.as_str()?)?;
+    Some((ch, port, pin))
+}
+
 #[derive(Default)]
 pub(crate) struct AdcPins {
     pub channels: [u8; 6],
@@ -280,20 +291,7 @@ pub(crate) struct AdcPins {
 }
 impl AdcPins {
     pub fn assign(&mut self, p: &Value, r: &Value, index: usize) -> bool {
-        let Some(pins) = r["pins"].as_object() else {
-            return false;
-        };
-        if pins.len() != 1 || r["kind"] != "adc" || !valid(p, r) {
-            return false;
-        }
-        let (signal, pad) = pins.iter().next().unwrap();
-        let Some(ch) = signal
-            .strip_prefix("INP")
-            .and_then(|ch| ch.parse::<u8>().ok())
-        else {
-            return false;
-        };
-        let Some((port, pin)) = number(pad.as_str().unwrap_or("")) else {
+        let Some((ch, port, pin)) = adc_pin(p, r) else {
             return false;
         };
         self.channels[index] = ch;

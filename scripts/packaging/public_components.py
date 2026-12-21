@@ -102,7 +102,7 @@ def package(version, out, publisher, secret):
                                  url=f"https://github.com/huigang39/ABD-FOC-Releases/releases/download/v{version}/{path.name}")
         print(path.name, len(z.filelist), path.stat().st_size)
     manifest = CACHE / "components-unsigned.json"
-    manifest.write_text(json.dumps(dict(schema_version=1, components=assets), sort_keys=True), encoding="utf-8")
+    manifest.write_text(json.dumps(dict(schemaVersion=1, components=assets), sort_keys=True), encoding="utf-8")
     subprocess.run([publisher, "sign-components", manifest, out / "components.json", secret], check=True)
 
 

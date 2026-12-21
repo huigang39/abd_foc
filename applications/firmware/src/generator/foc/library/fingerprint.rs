@@ -1,6 +1,5 @@
 use super::*;
 
-
 impl Library {
     pub(super) fn fingerprint(
         &self,

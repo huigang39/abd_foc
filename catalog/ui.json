@@ -20,12 +20,12 @@
     "BRAND_BORDER": ["#B5D86E", "#4D6624"]
   },
   "layout": {
-    "sidebarWidth": 188,
-    "tocWidth": 156,
-    "columnMinWidth": 710,
-    "columnMaxWidth": 1080,
+    "sidebarWidth": 296,
+    "tocWidth": 212,
+    "columnMinWidth": 580,
+    "columnMaxWidth": 1680,
     "gap": 10,
-    "pagePadding": 14,
+    "pagePadding": 10,
     "rowPadding": 4,
     "pages": {
       "actuator": {

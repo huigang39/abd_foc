@@ -24,7 +24,7 @@ impl TerminalGuard {
         if !io::stdout().is_terminal() {
             return Err(crate::terminal::tr(
                 "This TUI requires an interactive terminal. Run it in a terminal or use --help.",
-                "TUI 需要交互式终端，请在终端中运行或用 --help 查看帮助",
+                "TUI 需要交互式终端, 请在终端中运行或用 --help 查看帮助",
             )
             .into());
         }

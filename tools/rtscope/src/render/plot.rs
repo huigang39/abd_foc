@@ -370,16 +370,17 @@ pub fn auto_bounds(
         x = (x.0 - 0.5, x.1 + 0.5);
     }
     if !y.0.is_finite() || !y.1.is_finite() {
-        y = if nonnegative_y { (0.0, 1.0) } else { (-1.0, 1.0) };
+        y = if nonnegative_y {
+            (0.0, 1.0)
+        } else {
+            (-1.0, 1.0)
+        };
     } else if (y.1 - y.0).abs() < 1e-9 {
         let pad = (y.0.abs() * 0.1).max(0.5);
         y = (if nonnegative_y { 0.0 } else { y.0 - pad }, y.1 + pad);
     } else {
         let margin = (y.1 - y.0) * 0.08;
-        y = (
-            if nonnegative_y { 0.0 } else { y.0 - margin },
-            y.1 + margin,
-        );
+        y = (if nonnegative_y { 0.0 } else { y.0 - margin }, y.1 + margin);
     }
     (x, y)
 }
@@ -460,7 +461,11 @@ pub fn paint_panel(surface: &mut dyn PlotSurface, spec: &PlotPanelSpec<'_>) {
     let theme = surface.theme();
     let bounds = plot_rect_with_top(width, height, spec.top_padding);
     let font = PlotFont::mono(11.0);
-    surface.fill_rect(PlotRect::from_xywh(0.0, 0.0, width, height), 6.0, theme.surface);
+    surface.fill_rect(
+        PlotRect::from_xywh(0.0, 0.0, width, height),
+        6.0,
+        theme.surface,
+    );
     surface.mark_opaque();
 
     let x_span = (spec.x_range.1 - spec.x_range.0).max(1e-12);
@@ -522,10 +527,7 @@ pub fn paint_panel(surface: &mut dyn PlotSurface, spec: &PlotPanelSpec<'_>) {
             };
             surface.text(
                 font,
-                (
-                    label_x,
-                    bounds.max_y + 6.0 + row as f32 * 12.0,
-                ),
+                (label_x, bounds.max_y + 6.0 + row as f32 * 12.0),
                 label_text,
                 theme.muted_foreground,
             );
@@ -537,7 +539,10 @@ pub fn paint_panel(surface: &mut dyn PlotSurface, spec: &PlotPanelSpec<'_>) {
         let unit_w = surface.measure_text(unit_font, spec.unit);
         surface.text(
             unit_font,
-            ((bounds.max_x - unit_w).max(bounds.min_x), bounds.min_y - 12.0),
+            (
+                (bounds.max_x - unit_w).max(bounds.min_x),
+                bounds.min_y - 12.0,
+            ),
             spec.unit,
             theme.muted_foreground,
         );
@@ -598,8 +603,18 @@ pub fn paint_panel(surface: &mut dyn PlotSurface, spec: &PlotPanelSpec<'_>) {
             let fraction = index as f32 / 5.0;
             let x = bounds.min_x + bounds.width() * fraction;
             let y = bounds.max_y - bounds.height() * fraction;
-            stroke_grid_dash(surface, (x, bounds.min_y), (x, bounds.max_y), theme.border.alpha(0.45));
-            stroke_grid_dash(surface, (bounds.min_x, y), (bounds.max_x, y), theme.border.alpha(0.45));
+            stroke_grid_dash(
+                surface,
+                (x, bounds.min_y),
+                (x, bounds.max_y),
+                theme.border.alpha(0.45),
+            );
+            stroke_grid_dash(
+                surface,
+                (bounds.min_x, y),
+                (bounds.max_x, y),
+                theme.border.alpha(0.45),
+            );
         }
     }
 

@@ -571,7 +571,7 @@ fn style_menu(
                                     )
                                 })
                                 .child(
-                                    text("自定义…")
+                                    text("自定义...")
                                         .text_size(px(11.))
                                         .text_color(pal::TEXT_PRIMARY),
                                 ),

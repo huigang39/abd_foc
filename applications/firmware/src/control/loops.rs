@@ -32,10 +32,7 @@ pub mod control_loops {
         }
         for (index, id) in loops.iter().enumerate() {
             if !ORDER.contains(&string(id)) || loops[..index].contains(id) {
-                errors.push((
-                    "controlLoops",
-                    format!("控制环无效或重复: {}", string(id)),
-                ));
+                errors.push(("controlLoops", format!("控制环无效或重复: {}", string(id))));
             }
         }
         if loops.contains(&json!("position")) && !loops.contains(&json!("speed")) {
@@ -65,19 +62,13 @@ pub mod control_loops {
                 if !mode_available(project, string(mode)) {
                     errors.push((
                         "cia402Modes",
-                        format!(
-                            "{} 模式缺少已启用的对应控制环",
-                            string(mode).to_uppercase()
-                        ),
+                        format!("{} 模式缺少已启用的对应控制环", string(mode).to_uppercase()),
                     ));
                 }
             }
             let default = &state["parameters"]["cia402DefaultMode"];
             if !matches!(string(default), "" | "none" | "unselected") && !modes.contains(default) {
-                errors.push((
-                    "cia402DefaultMode",
-                    "默认模式不在已配置的控制模式中".into(),
-                ));
+                errors.push(("cia402DefaultMode", "默认模式不在已配置的控制模式中".into()));
             }
         }
         errors
@@ -156,8 +147,8 @@ pub mod control_loops {
     pub fn rates(project: &Value) -> Result<Rates, String> {
         let p = &project["instances"]["app-control"]["parameters"];
         let board = &project["instances"]["hw-peripherals"]["parameters"];
-        let current =
-            board["pwmHz"].as_f64().unwrap_or(0.) / board["currentLoopDivider"].as_f64().unwrap_or(0.);
+        let current = board["pwmHz"].as_f64().unwrap_or(0.)
+            / board["currentLoopDivider"].as_f64().unwrap_or(0.);
         let scheduler = crate::schedule::background_frequency_hz(project, "control")?;
         let divide = |rate: f64, id: &str| -> Result<f64, String> {
             if !selected(project, id) {
@@ -216,12 +207,12 @@ pub mod control_loops {
             });
         }
     }
-
-
 }
 
 pub mod control_modes {
-    pub use crate::control::modes::{ControlMode, ControlModes, SetpointTrigger, known_capabilities};
+    pub use crate::control::modes::{
+        ControlMode, ControlModes, SetpointTrigger, known_capabilities,
+    };
 }
 
 pub mod control_timing {
@@ -230,7 +221,7 @@ pub mod control_timing {
     pub const MODULE: &str = "app-fault";
     pub const BUDGET_PERCENT: &str = "controlIrqBudgetPercent";
     pub const INTERVAL_PERCENT: &str = "controlIrqIntervalLimitPercent";
-    pub const FOC_FAULT: &str = "foc_interrupt_timeout";
+    pub const TIMING_FAULT: &str = "timing";
     pub const MARGIN_PERCENT: &str = "marginPercent";
 
     #[derive(Debug)]
@@ -250,15 +241,47 @@ pub mod control_timing {
             .pointer("/instances/hw-peripherals/parameters/pwmHz")
             .and_then(Value::as_f64)
             .filter(|hz| hz.is_finite() && *hz > 0.0)
-            .map(|hz| 1_000_000.0 * f64::from(crate::generator::timing::adc_trigger_divider(project)) / hz)
+            .map(|hz| {
+                1_000_000.0 * f64::from(crate::generator::timing::adc_trigger_divider(project)) / hz
+            })
+    }
+
+    pub fn foc_margin_percent(project: &Value) -> Option<f64> {
+        let fault = project
+            .pointer("/design/faults")
+            .and_then(Value::as_array)
+            .and_then(|faults| {
+                faults
+                    .iter()
+                    .find(|fault| fault["detection"]["kind"] == TIMING_FAULT)
+            })?;
+        Some(
+            fault["detection"]
+                .get(MARGIN_PERCENT)
+                .and_then(Value::as_f64)
+                .unwrap_or(20.0),
+        )
     }
 
     pub fn foc_budget_us(project: &Value, period: f64) -> Result<Option<u32>, TimingError> {
-        let Some(fault) = project.pointer("/design/faults").and_then(Value::as_array)
-            .and_then(|faults| faults.iter().find(|fault| fault["detection"]["kind"] == FOC_FAULT))
-        else { return Ok(None); };
-        let error = |message: &str| TimingError { key: MARGIN_PERCENT, message: message.into() };
-        let margin = fault["detection"][MARGIN_PERCENT].as_f64()
+        let Some(fault) = project
+            .pointer("/design/faults")
+            .and_then(Value::as_array)
+            .and_then(|faults| {
+                faults
+                    .iter()
+                    .find(|fault| fault["detection"]["kind"] == TIMING_FAULT)
+            })
+        else {
+            return Ok(None);
+        };
+        let error = |message: &str| TimingError {
+            key: MARGIN_PERCENT,
+            message: message.into(),
+        };
+        let margin = fault["detection"]
+            .get(MARGIN_PERCENT)
+            .map_or(Some(20.0), Value::as_f64)
             .filter(|value| value.is_finite() && (0.0..100.0).contains(value))
             .ok_or_else(|| error("FOC 中断裕量应为 0%~100%, 且小于 100%"))?;
         if !period.is_finite() || !(1.0..=1_000_000.0).contains(&period) {
@@ -336,6 +359,4 @@ pub mod control_timing {
             interval_us: limit(INTERVAL_PERCENT, 150.0, false)?,
         })
     }
-
-
 }

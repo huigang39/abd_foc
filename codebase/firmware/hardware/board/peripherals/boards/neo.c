@@ -10,7 +10,9 @@
 #include <stddef.h>
 
 #define BOARD_TIMER_HZ 200000000U
+#define BOARD_ADC_HZ 25000000U
 #define BOARD_UART_HZ 100000000U
+#include "platform_ram.h"
 #include "platform_startup.h"
 #define PWM_OUTPUTS                                                                                \
     (HRTIM_OUTPUT_TA1 | HRTIM_OUTPUT_TA2 | HRTIM_OUTPUT_TB1 | HRTIM_OUTPUT_TB2 |                   \
@@ -23,7 +25,7 @@ static BoardConfig configuration;
 static HRTIM_HandleTypeDef pwm;
 static ADC_HandleTypeDef adc[3];
 static uint32_t period_ticks, adc_resolution, adc_full_scale;
-static float adc_fraction_scale, adc_bus_scale;
+static float adc_fraction_scale, adc_bus_scale, adc_terminal_scale;
 static volatile uint32_t last_frame_us, sequence;
 static volatile bool ready, running, gate_on;
 static volatile uint32_t board_fault;
@@ -52,7 +54,77 @@ static bool sample_time(float cycles, uint32_t *value) {
     return false;
 }
 
-void board_gate_off(void) {
+static bool valid_sample_time(float cycles) {
+    uint32_t value = 0;
+    return sample_time(cycles, &value);
+}
+
+bool board_validate_config(const BoardConfig *config) {
+    if (!config || config->pwm_hz < 10000U || config->pwm_hz > 100000U ||
+        !config->adc_trigger_divider || config->adc_trigger_divider > 10U ||
+        config->pwm_hz > 40000U * config->adc_trigger_divider ||
+        config->pwm_hz < 10000U * config->adc_trigger_divider ||
+        (1000000U * config->adc_trigger_divider) % config->pwm_hz ||
+        BOARD_TIMER_HZ % config->pwm_hz || config->adc_clock_hz != BOARD_ADC_HZ ||
+        config->deadtime_ns == 0U || config->deadtime_ns > 2555U || config->deadtime_ns % 5U ||
+        !isfinite(config->adc_reference_v) || config->adc_reference_v < 1.62f ||
+        config->adc_reference_v > 3.6f || !isfinite(config->bus_voltage_scale) ||
+        config->bus_voltage_scale <= 0.0f ||
+        !isfinite(config->bus_voltage_scale * config->adc_reference_v) ||
+        !isfinite(config->duty_min) || !isfinite(config->duty_max) || config->duty_min <= 0.0f ||
+        config->duty_max > 1.0f || config->duty_min >= config->duty_max ||
+        !valid_sample_time(config->bus_sample_cycles))
+        return false;
+    for (unsigned i = 0; i < 3; ++i) {
+        if (!valid_sample_time(config->phase_sample_cycles[i]) ||
+            config->phase_sample_cycles[i] != config->phase_sample_cycles[0])
+            return false;
+    }
+    for (unsigned i = 0; i < 2; ++i)
+        if (config->temperature_models[i] > NTC_B3900_100K ||
+            (config->temperature_models[i] &&
+             (!valid_sample_time(config->temperature_sample_cycles[i]) ||
+              !isfinite(config->temperature_divider_ohm[i]) ||
+              config->temperature_divider_ohm[i] < 1.0f ||
+              config->temperature_divider_ohm[i] > 1000000.0f)))
+            return false;
+    for (unsigned i = 0; i < 6; ++i) {
+        if (i >= 4 && !config->temperature_models[i - 4])
+            continue;
+        if (config->adc_ports[i] < 1u || config->adc_ports[i] > 8u || config->adc_pins[i] > 15u ||
+            config->adc_channels[i] >= 20u)
+            return false;
+    }
+    if (config->adc_bits != 8U && config->adc_bits != 10U && config->adc_bits != 12U &&
+        config->adc_bits != 14U && config->adc_bits != 16U)
+        return false;
+    const bool has_terminal = config->terminal_voltage_scale > 0.0f;
+    if (!isfinite(config->terminal_voltage_scale) || config->terminal_voltage_scale < 0.0f ||
+        (has_terminal && (!isfinite(config->terminal_voltage_scale * config->adc_reference_v) ||
+                          !valid_sample_time(config->terminal_sample_cycles))))
+        return false;
+    if (has_terminal) {
+        for (unsigned i = 0; i < 3; ++i) {
+            if (config->terminal_adc_ports[i] < 1u || config->terminal_adc_ports[i] > 8u ||
+                config->terminal_adc_pins[i] > 15u || config->terminal_adc_channels[i] >= 20u)
+                return false;
+        }
+    }
+    const float period_ns = 1.0e9f / (float)config->pwm_hz;
+    if (period_ns * config->duty_min <= 2.0f * (float)config->deadtime_ns)
+        return false;
+    const float terminal_cycles =
+        has_terminal ? (config->terminal_sample_cycles + (float)config->adc_bits * 0.5f + 2.5f)
+                     : 0.0f;
+    const float sequence_ns = (config->phase_sample_cycles[0] + config->bus_sample_cycles +
+                               terminal_cycles + (float)config->adc_bits + 5.0f) *
+                              (1.0e9f / (float)BOARD_ADC_HZ);
+    if (sequence_ns >= period_ns * 0.5f)
+        return false;
+    return true;
+}
+
+PLATFORM_RAMFUNC void board_gate_off(void) {
     gate_driver_set_enabled(false);
     if (__HAL_RCC_HRTIM1_IS_CLK_ENABLED()) {
         HRTIM1->sCommonRegs.ODISR = PWM_OUTPUTS;
@@ -86,12 +158,22 @@ static void pins_init(void) {
     pin.Pull = GPIO_NOPULL;
     GPIO_TypeDef *const ports[] = {GPIOA, GPIOB, GPIOC, GPIOD, GPIOE, GPIOF, GPIOG, GPIOH};
     for (unsigned i = 0; i < 6; ++i) {
-        if (i >= 4 && !configuration.temperature_models[i - 4]) continue;
+        if (i >= 4 && !configuration.temperature_models[i - 4])
+            continue;
         const uint32_t port = configuration.adc_ports[i] - 1u;
         RCC->AHB4ENR |= RCC_AHB4ENR_GPIOAEN << port;
         (void)RCC->AHB4ENR;
         pin.Pin = 1u << configuration.adc_pins[i];
         HAL_GPIO_Init(ports[port], &pin);
+    }
+    if (configuration.terminal_voltage_scale > 0.0f) {
+        for (unsigned i = 0; i < 3; ++i) {
+            const uint32_t port = configuration.terminal_adc_ports[i] - 1u;
+            RCC->AHB4ENR |= RCC_AHB4ENR_GPIOAEN << port;
+            (void)RCC->AHB4ENR;
+            pin.Pin = 1u << configuration.terminal_adc_pins[i];
+            HAL_GPIO_Init(ports[port], &pin);
+        }
     }
     HAL_SYSCFG_AnalogSwitchConfig(SYSCFG_SWITCH_PC2, SYSCFG_SWITCH_PC2_OPEN);
     HAL_SYSCFG_AnalogSwitchConfig(SYSCFG_SWITCH_PA0, SYSCFG_SWITCH_PA0_OPEN);
@@ -173,8 +255,8 @@ static bool adc_init(void) {
     __HAL_RCC_ADC3_CLK_ENABLE();
     ADC_TypeDef *instances[] = {ADC1, ADC2, ADC3};
     static const uint32_t channels[] = {
-        ADC_CHANNEL_0, ADC_CHANNEL_1, ADC_CHANNEL_2, ADC_CHANNEL_3, ADC_CHANNEL_4,
-        ADC_CHANNEL_5, ADC_CHANNEL_6, ADC_CHANNEL_7, ADC_CHANNEL_8, ADC_CHANNEL_9,
+        ADC_CHANNEL_0,  ADC_CHANNEL_1,  ADC_CHANNEL_2,  ADC_CHANNEL_3,  ADC_CHANNEL_4,
+        ADC_CHANNEL_5,  ADC_CHANNEL_6,  ADC_CHANNEL_7,  ADC_CHANNEL_8,  ADC_CHANNEL_9,
         ADC_CHANNEL_10, ADC_CHANNEL_11, ADC_CHANNEL_12, ADC_CHANNEL_13, ADC_CHANNEL_14,
         ADC_CHANNEL_15, ADC_CHANNEL_16, ADC_CHANNEL_17, ADC_CHANNEL_18, ADC_CHANNEL_19};
     for (unsigned i = 0; i < 3; ++i) {
@@ -205,6 +287,7 @@ static bool adc_init(void) {
                 HAL_ADC_ConfigChannel(&adc[i], &channel) != HAL_OK)
                 return false;
         }
+        const bool has_terminal = configuration.terminal_voltage_scale > 0.0f;
         ADC_InjectionConfTypeDef injected = {0};
         injected.InjectedChannel = channels[configuration.adc_channels[i]];
         injected.InjectedRank = ADC_INJECTED_RANK_1;
@@ -212,7 +295,7 @@ static bool adc_init(void) {
             return false;
         injected.InjectedSingleDiff = ADC_SINGLE_ENDED;
         injected.InjectedOffsetNumber = ADC_OFFSET_NONE;
-        injected.InjectedNbrOfConversion = i == 2U ? 2U : 1U;
+        injected.InjectedNbrOfConversion = has_terminal ? (i == 2U ? 3U : 2U) : (i == 2U ? 2U : 1U);
         injected.ExternalTrigInjecConv = ADC_EXTERNALTRIGINJEC_HR1_ADCTRG2;
         injected.ExternalTrigInjecConvEdge = ADC_EXTERNALTRIGINJECCONV_EDGE_RISING;
         if (HAL_ADCEx_InjectedConfigChannel(&adc[i], &injected) != HAL_OK)
@@ -224,6 +307,16 @@ static bool adc_init(void) {
                 HAL_ADCEx_InjectedConfigChannel(&adc[i], &injected) != HAL_OK)
                 return false;
         }
+        if (has_terminal) {
+            const unsigned terminal_phase = (i + 1U) % 3U;
+            injected.InjectedChannel =
+                channels[configuration.terminal_adc_channels[terminal_phase]];
+            injected.InjectedRank = i == 2U ? ADC_INJECTED_RANK_3 : ADC_INJECTED_RANK_2;
+            if (!sample_time(configuration.terminal_sample_cycles,
+                             &injected.InjectedSamplingTime) ||
+                HAL_ADCEx_InjectedConfigChannel(&adc[i], &injected) != HAL_OK)
+                return false;
+        }
     }
     HAL_NVIC_SetPriority(ADC3_IRQn, 1U, 0U);
     HAL_NVIC_EnableIRQ(ADC3_IRQn);
@@ -231,6 +324,7 @@ static bool adc_init(void) {
 }
 
 bool board_init(const BoardConfig *config) {
+    platform_ram_init();
     ready = false;
     running = false;
     board_fault = false;
@@ -270,8 +364,12 @@ bool board_init(const BoardConfig *config) {
     period_ticks = BOARD_TIMER_HZ / config->pwm_hz;
     adc_full_scale = (1U << config->adc_bits) - 1U;
     adc_fraction_scale = 1.0f / (float)adc_full_scale;
-    adc_bus_scale = adc_fraction_scale * configuration.adc_reference_v *
-                    configuration.bus_voltage_scale;
+    adc_bus_scale =
+        adc_fraction_scale * configuration.adc_reference_v * configuration.bus_voltage_scale;
+    adc_terminal_scale = configuration.terminal_voltage_scale > 0.0f
+                             ? adc_fraction_scale * configuration.adc_reference_v *
+                                   configuration.terminal_voltage_scale
+                             : 0.0f;
     if (!platform_startup(true))
         return false;
     pins_init();
@@ -287,7 +385,8 @@ bool board_init(const BoardConfig *config) {
             board_gate_off();
             return false;
         }
-        if (!gate_driver_ready()) platform_wait_for_interrupt();
+        if (!gate_driver_ready())
+            platform_wait_for_interrupt();
     }
     ready = true;
     return true;
@@ -318,7 +417,7 @@ bool board_start(void) {
     return true;
 }
 
-uint32_t board_now_us(void) {
+PLATFORM_RAMFUNC uint32_t board_now_us(void) {
     return platform_time_us();
 }
 
@@ -328,7 +427,7 @@ uint32_t board_uart_clock_hz(void) {
 
 static bool short_active;
 
-void board_apply(const float duty[3], bool gate_enable, bool short_circuit) {
+PLATFORM_RAMFUNC void board_apply(const float duty[3], bool gate_enable, bool short_circuit) {
     if (!gate_enable) {
         board_gate_off();
         return;
@@ -369,8 +468,10 @@ void board_apply(const float duty[3], bool gate_enable, bool short_circuit) {
             return;
         }
         uint32_t width = (uint32_t)(duty[i] * (float)period_ticks + 0.5f);
-        if (width < 6U) width = 6U;
-        if (width > period_ticks - 6U) width = period_ticks - 6U;
+        if (width < 6U)
+            width = 6U;
+        if (width > period_ticks - 6U)
+            width = period_ticks - 6U;
         rise[i] = (period_ticks - width) / 2U;
         fall[i] = rise[i] + width;
     }
@@ -407,10 +508,8 @@ static void temperature_poll(uint32_t now) {
             float value = 0.0f;
             const uint32_t override = hardware_runtime_ntc_model(i);
             const uint32_t model = override ? override : configuration.temperature_models[i];
-            const bool valid = ntc_temperature(model,
-                                               fraction,
-                                               configuration.temperature_divider_ohm[i],
-                                               &value);
+            const bool valid =
+                ntc_temperature(model, fraction, configuration.temperature_divider_ohm[i], &value);
             const uint32_t interrupt_state = __get_PRIMASK();
             __disable_irq();
             temperatures[i] = value;
@@ -448,7 +547,7 @@ void board_temperature_poll(void) {
     temperature_poll(board_now_us());
 }
 
-void ADC3_IRQHandler(void) {
+PLATFORM_RAMFUNC void ADC3_IRQHandler(void) {
     const uint32_t interrupt_started_ticks = platform_counter_read();
     const uint32_t status[3] = {ADC1->ISR, ADC2->ISR, ADC3->ISR};
     if (!(status[2] & (ADC_ISR_JEOS | ADC_ISR_JQOVF | ADC_ISR_OVR)))
@@ -466,6 +565,12 @@ void ADC3_IRQHandler(void) {
         adc[i].Instance->ISR = ADC_ISR_JEOS | ADC_ISR_JEOC | ADC_ISR_JQOVF | ADC_ISR_OVR;
     }
     frame.bus_v = (float)ADC3->JDR2 * adc_bus_scale;
+    if (adc_terminal_scale > 0.0f) {
+        frame.terminal_v[0] = (float)ADC3->JDR3 * adc_terminal_scale;
+        frame.terminal_v[1] = (float)ADC1->JDR2 * adc_terminal_scale;
+        frame.terminal_v[2] = (float)ADC2->JDR2 * adc_terminal_scale;
+        frame.terminal_v_valid = true;
+    }
     frame.inverter_temperature_c = temperatures[0];
     frame.motor_temperature_c = temperatures[1];
     frame.inverter_temperature_valid =

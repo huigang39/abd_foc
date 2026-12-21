@@ -70,7 +70,7 @@ impl Issue<'_> {
         if msg == "源码片段路径无效" {
             return lang.text(
                 "rtcode could not read the source file list in codebase/library.json.\nUse the rtcode build that matches this workspace, then restart RTStudio and retry.",
-                "rtcode 无法读取 codebase/library.json 中的源码文件列表。\n请使用与当前源码库配套的 rtcode，重启 RTStudio 后重新编译。"
+                "rtcode 无法读取 codebase/library.json 中的源码文件列表.\n请使用与当前源码库配套的 rtcode, 重启 RTStudio 后重新编译."
             ).to_owned();
         }
         if self.path == "library" {
@@ -92,7 +92,7 @@ pub fn explain(doc: &Value, lang: Lang) -> String {
     if problems.is_empty() {
         let fallback = lang.text(
             "No diagnostic was returned. Run rtcode inspect on this project to check its configuration.",
-            "未收到具体原因，请在配置页查看工程检查结果。",
+            "未收到具体原因, 请在配置页查看工程检查结果.",
         );
         return [
             source["message"].as_str(),

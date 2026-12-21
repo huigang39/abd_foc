@@ -39,10 +39,10 @@ fn calibration_view(data: &mut Rc<Value>, parameters: &Value) -> &'static str {
         return "历史版本未关联力矩传感器标零结果";
     }
     if parameters.is_null() {
-        return "正在读取参数区…";
+        return "正在读取参数区...";
     }
     if parameters["error"].is_string() {
-        return "参数区读取失败，请重新读取";
+        return "参数区读取失败, 请重新读取";
     }
     if parameters["region"] == 0
         && latest(parameters)
@@ -90,7 +90,7 @@ fn log_group(row: &Value) -> usize {
     match storage_key(row) {
         Some(0xa001 | 0xa018 | 0xa019 | 0xa025 | 0xa026) => 0,
         Some(0xa003 | 0xa004 | 0xa021..=0xa024 | 0xa027 | 0xa028) => 1,
-        Some(0xa015..=0xa017 | 0xa020) => 2,
+        Some(0xa016 | 0xa017 | 0xa020) => 2,
         _ => LOGS.len(),
     }
 }
@@ -148,8 +148,11 @@ fn catalog_rows(
                 .unwrap_or(("其他记录", "database"));
             section(row, "", group);
             match storage_key(row) {
-                Some(0x620a) => row["label"] = json!("LuGre 刚度 σ0"),
-                Some(0xa003) => row["label"] = json!("故障字"),
+                Some(0x620a) => row["label"] = json!("LuGre 刚度"),
+                Some(0x620b) => row["label"] = json!("LuGre 阻尼"),
+                Some(0xa003) if !row["label"].as_str().is_some_and(|s| s.contains(" · ")) => {
+                    row["label"] = json!("故障字");
+                }
                 Some(0xa028) => row["label"] = json!("故障码"),
                 _ => {}
             }
@@ -266,14 +269,45 @@ fn completion(mask: Option<u16>, flag: u16) -> Option<bool> {
 
 pub(super) fn summary(items: &[&Value]) -> AnyElement {
     let mask = completed_mask(items);
-    let header = view().flex().flex_row().items_center().px_3p5().py_1p5().bg(pal::card_subtle())
-        .child(text("校准项目").w(px(168.)).text_xs().font_weight(FontWeight::SEMIBOLD).text_color(pal::TEXT_MUTED))
-        .child(text("状态").text_xs().font_weight(FontWeight::SEMIBOLD).text_color(pal::TEXT_MUTED));
-    let mut table = view().w_full().flex().flex_col().rounded_md().overflow_hidden()
-        .border_1().border_color(pal::BORDER).child(header);
-    for (label, flag, done, pending) in STATUS_ROWS {
+    let header = view()
+        .flex()
+        .flex_row()
+        .items_center()
+        .px_3p5()
+        .py_1p5()
+        .bg(pal::card_subtle())
+        .child(
+            text("校准项目")
+                .w(px(168.))
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(pal::TEXT_MUTED),
+        )
+        .child(
+            text("状态")
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(pal::TEXT_MUTED),
+        );
+    let mut table = view()
+        .w_full()
+        .flex()
+        .flex_col()
+        .rounded_md()
+        .overflow_hidden()
+        .border_1()
+        .border_color(pal::BORDER)
+        .child(header);
+    for (row_idx, (label, flag, done, pending)) in STATUS_ROWS.into_iter().enumerate() {
         let state = completion(mask, flag);
-        let mut status = view().flex_1().min_w(px(0.)).flex().flex_row().flex_wrap().gap_2().items_center();
+        let mut status = view()
+            .flex_1()
+            .min_w(px(0.))
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .gap_2()
+            .items_center();
         let points = mask.map(|bits| (bits >> 8) & 15).unwrap_or(0);
         let (name, tone) = match state {
             None => ("无记录".to_owned(), ""),
@@ -285,14 +319,18 @@ pub(super) fn summary(items: &[&Value]) -> AnyElement {
                     _ => ("未标定".to_owned(), ""),
                 }
             }
-            _ if flag == 16 && points != 0 => (format!("已辨识 {}/4", points.count_ones()),
-                if points == 15 { "success" } else { "info" }),
+            _ if flag == 16 && points != 0 => (
+                format!("已辨识 {}/4", points.count_ones()),
+                if points == 15 { "success" } else { "info" },
+            ),
             Some(true) if flag == 16 => ("普通模型已辨识".to_owned(), "info"),
             Some(true) => (done.to_owned(), "success"),
             Some(false) => (pending.to_owned(), ""),
         };
         status = status.child(status_badge(name, tone));
-        if flag == 6 && let Some(bits) = mask {
+        if flag == 6
+            && let Some(bits) = mask
+        {
             for (axis, bit) in [("电机轴", 2u16), ("输出轴", 4u16)] {
                 let calibrated = bits & bit != 0;
                 status = status.child(status_badge(
@@ -307,13 +345,32 @@ pub(super) fn summary(items: &[&Value]) -> AnyElement {
                     ("已辨识", "success")
                 } else if points == 0 && state == Some(true) {
                     ("无记录", "")
-                } else { ("未辨识", "") };
-                status = status.child(status_badge(format!("{} °C {label}", 20 + 20*i), tone));
+                } else {
+                    ("未辨识", "")
+                };
+                status = status.child(status_badge(format!("{} °C {label}", 20 + 20 * i), tone));
             }
         }
-        table = table.child(view().flex().flex_row().items_center().border_t_1().border_color(pal::BORDER)
-            .px_3p5().py_1().child(text(label).w(px(168.)).flex_shrink_0().text_xs()
-                .font_weight(FontWeight::MEDIUM).text_color(pal::TEXT_PRIMARY)).child(status));
+        table = table.child(
+            view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .when(row_idx % 2 == 1, |v| v.bg(pal::TABLE_ZEBRA))
+                .border_t_1()
+                .border_color(pal::BORDER)
+                .px_3p5()
+                .py_1()
+                .child(
+                    text(label)
+                        .w(px(168.))
+                        .flex_shrink_0()
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(pal::TEXT_PRIMARY),
+                )
+                .child(status),
+        );
     }
     table.into_element()
 }
@@ -341,6 +398,7 @@ pub(super) fn backup_row(row: &Value) -> ParameterRow {
             .into_element(),
         range: unit.to_owned(),
         disabled: false,
+        span_range: false,
     }
 }
 
@@ -351,14 +409,26 @@ mod tests {
     fn saved_completion_distinguishes_a_general_model_from_independent_points() {
         let row = json!({"key":"0x9109","value":"0x003F"});
         let mask = completed_mask(&[&row]);
-        assert_eq!(STATUS_ROWS.map(|r| completion(mask,r.1).unwrap()), [true,true,true,true,true,false]);
-        assert_eq!([2,4].map(|bit| completion(mask,bit).unwrap()), [true,true]);
-        assert_eq!(completion(mask,0xf00), Some(false));
+        assert_eq!(
+            STATUS_ROWS.map(|r| completion(mask, r.1).unwrap()),
+            [true, true, true, true, true, false]
+        );
+        assert_eq!(
+            [2, 4].map(|bit| completion(mask, bit).unwrap()),
+            [true, true]
+        );
+        assert_eq!(completion(mask, 0xf00), Some(false));
         let one = json!({"key":"0x9109","value":"0x0410"});
         let mask = completed_mask(&[&one]);
-        assert_eq!([256,512,1024,2048].map(|bit| completion(mask,bit).unwrap()),[false,false,true,false]);
-        assert_eq!(completion(completed_mask(&[]),1),None);
-        assert_eq!(completed_mask(&[&json!({"key":"0x9109","value":"已清除"})]),None);
+        assert_eq!(
+            [256, 512, 1024, 2048].map(|bit| completion(mask, bit).unwrap()),
+            [false, false, true, false]
+        );
+        assert_eq!(completion(completed_mask(&[]), 1), None);
+        assert_eq!(
+            completed_mask(&[&json!({"key":"0x9109","value":"已清除"})]),
+            None
+        );
     }
     #[test]
     fn backup_uses_configuration_groups_without_injecting_project_values() {
@@ -463,7 +533,7 @@ mod tests {
                 .all(|r| r["backupSource"] == "参数区 · 版本 13")
         );
         let sigma = rows.iter().find(|r| r["key"] == "0x620A").unwrap();
-        assert_eq!(sigma["label"], "LuGre 刚度 σ0");
+        assert_eq!(sigma["label"], "LuGre 刚度");
         assert_eq!(sigma["value"], "2.25");
         assert!(matches_filter(sigma, "全部", "摩擦辨识", "82a0"));
     }
@@ -501,7 +571,8 @@ mod tests {
         assert!(
             rows[..2]
                 .iter()
-                .all(|row| module(row) == ("", "输出轴零位", "target") && heading(row) == "输出轴零位")
+                .all(|row| module(row) == ("", "输出轴零位", "target")
+                    && heading(row) == "输出轴零位")
         );
         assert!(
             rows[2..]
@@ -515,15 +586,15 @@ mod tests {
         let logs = snapshot(
             2,
             &[
-                0xa025, 0xa001, 0xa003, 0xa004, 0xa015, 0xa016, 0xa017, 0xa018, 0xa019, 0xa020,
-                0xa026, 0xa028,
+                0xa025, 0xa001, 0xa003, 0xa004, 0xa016, 0xa017, 0xa018, 0xa019, 0xa020, 0xa026,
+                0xa028,
             ],
         );
         let rows = catalog_rows(&logs, &Value::Null, &Value::Null, "", |_| true);
         check_groups(
             &rows,
             false,
-            &[("事件记录", 5), ("故障", 3), ("运行时间", 4)],
+            &[("事件记录", 5), ("故障", 3), ("运行时间", 3)],
         );
         assert_eq!(rows[5]["label"], "故障字");
         assert_eq!(rows[7]["label"], "故障码");

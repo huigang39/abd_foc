@@ -24,7 +24,11 @@ impl StudioCtx {
         if pending {
             self.push_keyed_toast(REBUILD_NOTICE_KEY, "warning", REBUILD_NOTICE, "");
         } else {
-            let id = self.keyed_toast_ids.borrow().get(REBUILD_NOTICE_KEY).copied();
+            let id = self
+                .keyed_toast_ids
+                .borrow()
+                .get(REBUILD_NOTICE_KEY)
+                .copied();
             if let Some(id) = id {
                 self.dismiss_toast(id);
             }
@@ -39,7 +43,12 @@ impl StudioCtx {
     pub fn mark_firmware_changed(&self) {
         self.firmware_changed.set(true);
         self.rebuild_pending.set(true);
-        self.push_keyed_toast(REBUILD_NOTICE_KEY, "warning", "固件源码已变更", "请重新构建固件");
+        self.push_keyed_toast(
+            REBUILD_NOTICE_KEY,
+            "warning",
+            "源码库被修改",
+            "请重新构建固件",
+        );
     }
 
     fn apply_profiles(&self, link: Option<Value>, scope: Option<Value>, reset: bool) {
@@ -142,8 +151,10 @@ impl StudioCtx {
             params = json!({"path":path});
         }
         let importing = method.starts_with("components.")
-            || (method == "project.mutate" && matches!(params["op"].as_str(), Some("set_codebase" | "set_sdk")));
-        let edit = (method == "project.mutate" && !importing).then(|| Self::configuration_key(&params));
+            || (method == "project.mutate"
+                && matches!(params["op"].as_str(), Some("set_codebase" | "set_sdk")));
+        let edit =
+            (method == "project.mutate" && !importing).then(|| Self::configuration_key(&params));
         if edit.is_some() {
             if self.active_job.get_untracked().is_some() {
                 let msg = "请等待当前任务完成后再修改配置";
@@ -162,14 +173,14 @@ impl StudioCtx {
         let saving = method == "project.save";
         let job = match method.as_str() {
             _ if importing => Some(match method.as_str() {
-                "components.check" => ("job:import", "正在检查组件更新…", "检查更新失败"),
-                "components.update" => ("job:import", "正在下载并校验组件…", "更新失败"),
-                "components.switch" => ("job:import", "正在验证并切换组件…", "切换版本失败"),
-                _ => ("job:import", "正在导入并校验…", "导入失败"),
+                "components.check" => ("job:import", "正在检查组件更新...", "检查更新失败"),
+                "components.update" => ("job:import", "正在下载并校验组件...", "更新失败"),
+                "components.switch" => ("job:import", "正在验证并切换组件...", "切换版本失败"),
+                _ => ("job:import", "正在导入并校验...", "导入失败"),
             }),
-            "project.open" => Some(("job:open", "正在打开工程…", "打开工程失败")),
-            "project.save" => Some(("job:save", "正在保存工程…", "保存失败")),
-            "project.new" => Some(("job:new", "正在创建工程…", "创建工程失败")),
+            "project.open" => Some(("job:open", "正在打开工程...", "打开工程失败")),
+            "project.save" => Some(("job:save", "正在保存工程...", "保存失败")),
+            "project.new" => Some(("job:new", "正在创建工程...", "创建工程失败")),
             _ => None,
         };
         if let Some((key, title, _)) = job {
@@ -193,7 +204,8 @@ impl StudioCtx {
         let sync = (job.is_some() && !importing)
             || (method == "project.mutate"
                 && params["op"].as_str().is_some_and(|op| {
-                    op == "open_workspace_project" || crate::extension::current().sync_operations.contains(&op)
+                    op == "open_workspace_project"
+                        || crate::extension::current().sync_operations.contains(&op)
                 }));
         let wait_edits = saving || opening || method == "project.new";
         let started = Instant::now();
@@ -278,7 +290,7 @@ impl StudioCtx {
                     })
                 }
                 Err(e) => {
-                    if opening && e.contains("组件管理") {
+                    if opening && e.contains("组件管理") && ctx.developer_mode.get_untracked() {
                         ctx.show_components.set(true);
                     }
                     if let Some((key, _, failure)) = job {
@@ -336,7 +348,9 @@ impl StudioCtx {
 
     pub fn generate_or_build(&self, compile: bool, full: bool) {
         if compile && self.code_state.get_untracked()["platformMissing"] == true {
-            self.show_components.set(true);
+            if self.developer_mode.get_untracked() {
+                self.show_components.set(true);
+            }
             self.push_toast("warning", "请先安装工程所需的 SDK", "");
             return;
         }
@@ -348,11 +362,11 @@ impl StudioCtx {
             "project.generate"
         };
         let job_label = if compile && full {
-            "正在全量编译…"
+            "正在全量编译..."
         } else if compile {
-            "正在增量编译…"
+            "正在增量编译..."
         } else {
-            "正在生成源码…"
+            "正在生成源码..."
         };
         let key = if compile { "job:build" } else { "job:generate" };
         let started = Instant::now();
@@ -396,12 +410,7 @@ impl StudioCtx {
                         } else {
                             "代码生成完成"
                         });
-                    ctx.finish_job(
-                        key,
-                        "success",
-                        msg,
-                        out["outputDir"].as_str().unwrap_or(""),
-                    );
+                    ctx.finish_job(key, "success", msg, out["outputDir"].as_str().unwrap_or(""));
                 }
                 Err(e) => {
                     ctx.finish_job(

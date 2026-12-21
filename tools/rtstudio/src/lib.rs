@@ -1,7 +1,7 @@
-pub mod extension;
 pub mod canvas_plot;
 pub mod cli_client;
 pub mod data_bind;
+pub mod extension;
 pub mod format;
 pub mod renderer;
 pub mod shell;
@@ -176,7 +176,9 @@ mod tests {
         core.mount_root(&root);
         let batch0 = core.commit().expect("initial mount batch");
         let contains = |items: &[MountItem], label: &str| {
-            items.iter().any(|item| matches!(item, MountItem::Text {text, ..} if text.text.as_str() == label))
+            items.iter().any(
+                |item| matches!(item, MountItem::Text {text, ..} if text.text.as_str() == label),
+            )
         };
         assert!(contains(&batch0.items, "CSV") && contains(&batch0.items, "周期同步速度"));
         assert!(!contains(&batch0.items, "周期同步位置"));

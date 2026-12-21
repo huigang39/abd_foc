@@ -37,14 +37,14 @@ bool speed_controller_init(const SpeedControllerConfig *config, SpeedControllerS
 }
 
 static bool step(const SpeedControllerConfig *config,
-                           SpeedControllerState *state,
-                           float reference_rad_s,
-                           float measured_rad_s,
-                           double measured_position_rad,
-                           bool position_feedback,
-                           float dt_s,
-                           bool valid,
-                           float *effort) {
+                 SpeedControllerState *state,
+                 float reference_rad_s,
+                 float measured_rad_s,
+                 double measured_position_rad,
+                 bool position_feedback,
+                 float dt_s,
+                 bool valid,
+                 float *effort) {
     if (effort != NULL)
         *effort = 0.0f;
     if (state == NULL)
@@ -62,11 +62,11 @@ static bool step(const SpeedControllerConfig *config,
     if (state->measurement_ready && config->kd > 0.0f) {
         derivative = -config->kd * ((measured_rad_s - state->previous_measurement_rad_s) / dt_s);
     }
-    const double increment = config->ki *
-        (position_feedback && state->position_ready
-             ? (double)clamp(reference_rad_s, config->speed_limit_rad_s) * dt_s -
-                   (measured_position_rad - state->previous_position_rad)
-             : (double)error * dt_s);
+    const double increment =
+        config->ki * (position_feedback && state->position_ready
+                          ? (double)clamp(reference_rad_s, config->speed_limit_rad_s) * dt_s -
+                                (measured_position_rad - state->previous_position_rad)
+                          : (double)error * dt_s);
     if (state->have_gains) {
         const float slope = state->measurement_ready
                                 ? (measured_rad_s - state->previous_measurement_rad_s) / dt_s
@@ -77,9 +77,11 @@ static bool step(const SpeedControllerConfig *config,
     state->previous_kp = config->kp;
     state->previous_kd = config->kd;
     state->have_gains = true;
-    const double previous_integral = fmax(-config->output_limit, fmin(config->output_limit, state->integral));
+    const double previous_integral =
+        fmax(-config->output_limit, fmin(config->output_limit, state->integral));
     const double accumulated = previous_integral + increment;
-    const double candidate_integral = fmax(-config->output_limit, fmin(config->output_limit, accumulated));
+    const double candidate_integral =
+        fmax(-config->output_limit, fmin(config->output_limit, accumulated));
     const double candidate_output = proportional + derivative + candidate_integral;
     if (!isfinite(error) || !isfinite(proportional) || !isfinite(derivative) ||
         !isfinite(increment) || !isfinite(accumulated) || !isfinite(candidate_output)) {
@@ -123,6 +125,13 @@ bool speed_controller_step_position(const SpeedControllerConfig *config,
                                     float dt_s,
                                     bool valid,
                                     float *effort) {
-    return step(config, state, reference_rad_s, measured_rad_s, measured_position_rad,
-                true, dt_s, valid, effort);
+    return step(config,
+                state,
+                reference_rad_s,
+                measured_rad_s,
+                measured_position_rad,
+                true,
+                dt_s,
+                valid,
+                effort);
 }

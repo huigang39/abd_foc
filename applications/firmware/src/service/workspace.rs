@@ -20,15 +20,21 @@ impl ProjectList {
         let mut previous = std::mem::take(&mut *cache);
         let mut files = BTreeSet::new();
         for directory in directories {
-            let Ok(entries) = fs::read_dir(directory) else { continue };
+            let Ok(entries) = fs::read_dir(directory) else {
+                continue;
+            };
             for entry in entries.flatten() {
                 let p = entry.path();
-                let Some(name) = p.file_name().and_then(|s| s.to_str()) else { continue };
+                let Some(name) = p.file_name().and_then(|s| s.to_str()) else {
+                    continue;
+                };
                 let (stem, file) = if let Some(stem) = name.strip_suffix(".rtcode.json") {
                     (stem, p.clone())
                 } else if p.is_dir() {
                     (name, p.join(format!("{name}.rtcode.json")))
-                } else { continue };
+                } else {
+                    continue;
+                };
                 if file.is_file() {
                     files.insert((stem.to_owned(), file.canonicalize().unwrap_or(file)));
                 }

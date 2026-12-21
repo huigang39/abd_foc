@@ -49,13 +49,14 @@ bool host_stage_pdo_tuning(HostState *state,
         (mask & HOST_TUNING_TORQUE_LOOP_MASK) == HOST_TUNING_TORQUE_LOOP_MASK)
         return false;
     for (unsigned i = 0u; i < HOST_TUNING_SLOT_COUNT; ++i) {
-        if ((mask & (1u << i)) != 0u && !isfinite(values[i]))
+        if ((mask & host_tuning_slot_bit(i)) != 0u && !isfinite(values[i]))
             return false;
     }
     for (unsigned i = 0u; i < HOST_TUNING_SLOT_COUNT; ++i) {
-        if ((mask & (1u << i)) != 0u) {
+        const uint32_t bit = host_tuning_slot_bit(i);
+        if ((mask & bit) != 0u) {
             state->pdo_tuning_values[i] = values[i];
-            state->pdo_tuning_mask |= (1u << i);
+            state->pdo_tuning_mask |= bit;
         }
     }
     if (mask & HOST_TUNING_TORQUE_LOOP_MASK) {
@@ -89,8 +90,12 @@ static void accept(HostState *host_state,
     const bool ripple = flags == 129u;
     const bool pd_override = !review_action && (flags & 4u) != 0u;
     const bool tuning_write = !review_action && (word & HOST_CONTROLWORD_TUNING_WRITE) != 0u;
-    const uint8_t calibration_kind = ripple ? 5u : friction ? 4u : !nonlinear ? 0u : (flags & 16u) ? 3u
-                                                     : (flags & 128u) ? 2u : 1u;
+    const uint8_t calibration_kind = ripple           ? 5u
+                                     : friction       ? 4u
+                                     : !nonlinear     ? 0u
+                                     : (flags & 16u)  ? 3u
+                                     : (flags & 128u) ? 2u
+                                                      : 1u;
     const uint32_t faults = blocking_faults(mode, previous->faults, (word & 0x0800u) != 0);
     const uint32_t checksum = mailbox->reserved, sequence = mailbox->sequence;
     uint32_t raw_values[15];
@@ -130,30 +135,32 @@ static void accept(HostState *host_state,
         host_state->feedback_source = 0;
         return;
     }
-    bool valid = session != 0u && request == 1u && lease >= 20000u && lease <= 1000000u &&
-                 mode_supported(mode, drive_config) &&
-                 (nonlinear ? drive_config->encoder_calibration_enabled && !(flags & 103u) &&
-                              (flags & 144u) != 144u
-                            : ripple ? drive_config->torque_ripple_identification_enabled
-                            : friction ? drive_config->friction_identification_enabled
-                            : review_action ? (!(word & 8u) &&
-                                  ((review_discard && previous->calibrating) ||
-                                   (!previous->gate_enabled && !previous->calibrating)))
-                                       : (flags & ~119u) == 0u);
-    if ((friction || ripple) && ((word & 8u) || !previous->alignment_ready ||
-        (previous->gate_enabled && !previous->calibrating) ||
-        (host_state->calibration_requested && host_state->calibration_kind != calibration_kind)))
+    bool valid =
+        session != 0u && request == 1u && lease >= 20000u && lease <= 1000000u &&
+        mode_supported(mode, drive_config) &&
+        (nonlinear ? drive_config->encoder_calibration_enabled && !(flags & 103u) &&
+                         (flags & 144u) != 144u
+         : ripple        ? drive_config->torque_ripple_identification_enabled
+         : friction      ? drive_config->friction_identification_enabled
+         : review_action ? (!(word & 8u) && ((review_discard && previous->calibrating) ||
+                                             (!previous->gate_enabled && !previous->calibrating)))
+                         : (flags & ~119u) == 0u);
+    if ((friction || ripple) &&
+        ((word & 8u) || !previous->alignment_ready ||
+         (previous->gate_enabled && !previous->calibrating) ||
+         (host_state->calibration_requested && host_state->calibration_kind != calibration_kind)))
         valid = false;
-    if (nonlinear && ((word & 8u) || (previous->gate_enabled && !previous->calibrating) ||
-        (host_state->calibration_requested && host_state->calibration_kind != calibration_kind)))
+    if (nonlinear &&
+        ((word & 8u) || (previous->gate_enabled && !previous->calibrating) ||
+         (host_state->calibration_requested && host_state->calibration_kind != calibration_kind)))
         valid = false;
-    if ((flags & 32u) && (!drive_config->torque.zero_enabled || (flags & 69u) ||
-        (word & 8u) || (previous->gate_enabled && !previous->calibrating) ||
-        (previous->calibrating && !(host_state->previous_flags & 32u))))
+    if ((flags & 32u) && (!drive_config->torque.zero_enabled || (flags & 69u) || (word & 8u) ||
+                          (previous->gate_enabled && !previous->calibrating) ||
+                          (previous->calibrating && !(host_state->previous_flags & 32u))))
         valid = false;
     if (!nonlinear && (flags & 16u) &&
-        (!drive_config->output_zero_enabled || (flags & 101u) ||
-         (word & 8u) || previous->gate_enabled || previous->calibrating))
+        (!drive_config->output_zero_enabled || (flags & 101u) || (word & 8u) ||
+         previous->gate_enabled || previous->calibrating))
         valid = false;
     if (pd_override && (mode != -128 || (flags & 64u) || values[4] < 0.0f || values[5] < 0.0f))
         valid = false;
@@ -161,7 +168,9 @@ static void accept(HostState *host_state,
     if (tuning_write &&
         ((flags & 64u) || (tuning_mask & ~HOST_TUNING_MASK_ALL) != 0u ||
          (tuning_mask & HOST_TUNING_TORQUE_LOOP_MASK) == HOST_TUNING_TORQUE_LOOP_MASK ||
-         raw_values[13] != 0u || raw_values[14] != 0u))
+         (!(tuning_mask & HOST_TUNING_TORQUE_LIMIT) && raw_values[13] != 0u) ||
+         ((tuning_mask & HOST_TUNING_TORQUE_LIMIT) && !isfinite(values[13])) ||
+         raw_values[14] != 0u))
         valid = false;
     if (!review_action && (flags & 1u) && !ripple && !drive_config->calibration_enabled)
         valid = false;
@@ -169,41 +178,44 @@ static void accept(HostState *host_state,
     for (unsigned i = 0; i < float_count; ++i)
         valid = valid && isfinite(values[i]);
     const bool sensorless = (word & 0x0800u) != 0;
-    if (sensorless) valid = valid && drive_config->sensorless.source &&
-        (drive_config->fault_enabled_mask & FAULT_SENSORLESS_CONTROL) &&
-        (mode == 9 || mode == 3 || drive_config->sensorless.startup == 1) &&
-        mode != -126 && mode != -125 && mode != -124 && mode != 6;
+    if (sensorless)
+        valid = valid && drive_config->sensorless.source &&
+                (drive_config->fault_enabled_mask & FAULT_SENSORLESS_CONTROL) &&
+                (mode == 9 || mode == 3 || drive_config->sensorless.startup == 1) && mode != -126 &&
+                mode != -125 && mode != -124 && mode != 6;
     const bool sound_voice = values[11] >= 14000000.0f && values[11] <= 14016383.0f;
     const bool sound_settings = values[11] == 14070000.0f;
-    const bool sound_chord = values[11] >= 14080000.0f && values[11] <= 14080255.0f;
-    const bool sound_drum = values[11] >= 14081000.0f && values[11] <= 14081003.0f;
+    const bool sound_chord = values[11] >= 14080000.0f && values[11] <= 14080511.0f;
+    const bool sound_drum = values[11] >= 14081000.0f && values[11] <= 14081007.0f;
     const bool sound = !tuning_write && flags == 0 &&
-        (sound_voice || sound_settings || sound_chord || sound_drum ||
-         (values[11] >= 13977066.0f && values[11] <= 13977069.0f));
+                       (sound_voice || sound_settings || sound_chord || sound_drum ||
+                        (values[11] >= 13977066.0f && values[11] <= 13977073.0f));
     if (sound) {
         valid = valid && floorf(values[11]) == values[11] && values[10] >= 0 &&
-            values[10] <= 16777215 && floorf(values[10]) == values[10];
+                values[10] <= 16777215 && floorf(values[10]) == values[10];
         if (sound_settings)
             valid = valid && values[12] >= 0 && values[12] <= 16777215 &&
-                floorf(values[12]) == values[12] && values[13] >= 0 && values[13] <= 1 &&
-                values[14] >= 0 && values[14] <= drive_config->current.current_limit_a;
+                    floorf(values[12]) == values[12] && values[13] >= 0 && values[13] <= 1 &&
+                    values[14] >= 0 && values[14] <= drive_config->current.current_limit_a;
         else if (sound_drum)
             valid = valid && values[12] >= 0 && values[12] <= 16777215 &&
-                floorf(values[12]) == values[12] && values[13] >= 0 && values[13] <= 16777215 &&
-                floorf(values[13]) == values[13] && values[14] >= 0 &&
-                values[14] <= drive_config->current.current_limit_a;
+                    floorf(values[12]) == values[12] && values[13] >= 0 && values[13] <= 16777215 &&
+                    floorf(values[13]) == values[13] && values[14] >= 0 &&
+                    values[14] <= drive_config->current.current_limit_a;
         else if (sound_chord) {
-            const uint32_t chord_header = (uint32_t)(values[11] - 14080000.0f);
-            valid = valid && (chord_header >> 2) <= 50u &&
-                values[12] >= 0 && values[12] <= 16777215 && floorf(values[12]) == values[12] &&
-                values[13] >= 0 && values[13] <= 16777215 && floorf(values[13]) == values[13] &&
-                values[14] >= 0 && values[14] <= 16777215 && floorf(values[14]) == values[14];
+            const uint32_t chord_header = (uint32_t)(values[11] - 14080000.0f) & 0xffu;
+            valid = valid && (chord_header >> 2) <= 50u && values[12] >= 0 &&
+                    values[12] <= 16777215 && floorf(values[12]) == values[12] && values[13] >= 0 &&
+                    values[13] <= 16777215 && floorf(values[13]) == values[13] && values[14] >= 0 &&
+                    values[14] <= 16777215 && floorf(values[14]) == values[14];
         } else
-            valid = valid && values[12] >= 0 && values[12] <= 8000 &&
-                values[13] >= 0 && values[13] <= drive_config->current.current_limit_a &&
-                values[14] >= 0 && values[14] <= 100000 && floorf(values[14]) == values[14] &&
-                (values[13] == 0 || (values[12] >= 8 && values[14] > 0 &&
-                 values[12] <= 400000.0f / ((float)drive_config->sample_period_us * drive_config->current_divider)));
+            valid = valid && values[12] >= 0 && values[12] <= 8000 && values[13] >= 0 &&
+                    values[13] <= drive_config->current.current_limit_a && values[14] >= 0 &&
+                    values[14] <= 100000 && floorf(values[14]) == values[14] &&
+                    (values[13] == 0 ||
+                     (values[12] >= 8 && values[14] > 0 &&
+                      values[12] <= 400000.0f / ((float)drive_config->sample_period_us *
+                                                 drive_config->current_divider)));
     }
     float minimum = 0.0f, maximum = 0.0f, iq = 0.0f;
     valid = valid && values[3] == 0.0f &&
@@ -265,8 +277,13 @@ static void accept(HostState *host_state,
     host_state->command_commit = commit;
     host_state->command_session = session;
     host_state->command_controlword = word;
-    if (tuning_write && tuning_mask != 0u)
-        (void)host_stage_pdo_tuning(host_state, tuning_mask, values + 4u);
+    if (tuning_write && tuning_mask != 0u) {
+        float tuning_slots[HOST_TUNING_SLOT_COUNT];
+        for (unsigned i = 0u; i < 8u; ++i)
+            tuning_slots[i] = values[4u + i];
+        tuning_slots[8] = values[13];
+        (void)host_stage_pdo_tuning(host_state, tuning_mask, tuning_slots);
+    }
     if (!sound) {
         if (!tuning_write)
             host_state->sound = (SoundReference){0};
@@ -281,12 +298,16 @@ static void accept(HostState *host_state,
             reference->sustain = values[13];
             reference->peak_a = values[14];
         } else if (sound_drum) {
-            const uint32_t inj = (uint32_t)(values[11] - 14081000.0f) & 3u;
+            const uint32_t inj = (uint32_t)(values[11] - 14081000.0f) & 7u;
             const uint32_t w0 = (uint32_t)values[12];
             const uint32_t w1 = (uint32_t)values[13];
             if (!reference->polyphonic)
-                *reference = (SoundReference){.polyphonic=true, .attack_s=0.008f,
-                    .decay_s=0.05f, .sustain=0.8f, .release_s=0.06f, .peak_a=0.0f};
+                *reference = (SoundReference){.polyphonic = true,
+                                              .attack_s = 0.008f,
+                                              .decay_s = 0.05f,
+                                              .sustain = 0.8f,
+                                              .release_s = 0.06f,
+                                              .peak_a = 0.0f};
             reference->injection = inj;
             const uint32_t next_seq = reference->drum.sequence + 1u;
             reference->drum = (SoundDrumReference){
@@ -304,27 +325,27 @@ static void accept(HostState *host_state,
                 .duck_pct = (uint8_t)(((w1 >> 8) & 0xffu) > 60u ? 60u : ((w1 >> 8) & 0xffu)),
             };
         } else if (sound_chord) {
-            const uint32_t header = (uint32_t)(values[11] - 14080000.0f);
+            const uint32_t raw_header = (uint32_t)(values[11] - 14080000.0f);
+            const uint32_t header = raw_header & 0xffu;
+            const uint32_t split_bit = (raw_header >> 8) & 1u;
             const uint32_t duration_us = (header >> 2) * 2000u;
             const uint32_t w0 = (uint32_t)values[12];
             const uint32_t w1 = (uint32_t)values[13];
             const uint32_t w2 = (uint32_t)values[14];
-            const uint32_t packed_voices[SOUND_VOICE_COUNT] = {
-                w0 & 0x3ffffu,
-                (w0 >> 18) | ((w1 & 0xfffu) << 6),
-                (w1 >> 12) | ((w2 & 0x3fu) << 12),
-                w2 >> 6
-            };
-            if (!reference->polyphonic || !isfinite(reference->peak_a) || reference->peak_a <= 0.0f) {
-                /* Chord amplitudes are relative to peak_a from sound_settings; never fall back to current_limit_a. */
+            const uint32_t packed_voices[SOUND_VOICE_COUNT] = {w0 & 0x3ffffu,
+                                                               (w0 >> 18) | ((w1 & 0xfffu) << 6),
+                                                               (w1 >> 12) | ((w2 & 0x3fu) << 12),
+                                                               w2 >> 6};
+            if (!reference->polyphonic || !isfinite(reference->peak_a) ||
+                reference->peak_a <= 0.0f) {
                 for (unsigned i = 0; i < SOUND_VOICE_COUNT; ++i)
                     reference->voices[i] = (SoundVoiceReference){0};
             } else {
-                reference->injection = header & 3u;
+                reference->injection = (header & 3u) | (split_bit << 2);
                 const float max_hz = 400000.0f / ((float)drive_config->sample_period_us *
-                    (float)drive_config->current_divider);
-                const float peak_a = fmaxf(0.0f, fminf(drive_config->current.current_limit_a,
-                    reference->peak_a));
+                                                  (float)drive_config->current_divider);
+                const float peak_a =
+                    fmaxf(0.0f, fminf(drive_config->current.current_limit_a, reference->peak_a));
                 for (unsigned i = 0; i < SOUND_VOICE_COUNT; ++i) {
                     const uint32_t pv = packed_voices[i];
                     const uint32_t pitch = pv & 0x7fu;
@@ -346,25 +367,32 @@ static void accept(HostState *host_state,
                         .received_us = now,
                         .duration_us = duration_us,
                         .note_id = gen3 | (pitch << 3),
-                        .role = role
-                    };
+                        .role = role};
                 }
             }
         } else if (sound_voice) {
             const uint32_t packed = (uint32_t)(values[11] - 14000000.0f);
             if (!reference->polyphonic)
-                *reference = (SoundReference){.polyphonic=true, .attack_s=0.008f,
-                    .decay_s=0.05f, .sustain=0.8f, .release_s=0.06f,
-                    .peak_a=drive_config->current.current_limit_a};
+                *reference = (SoundReference){.polyphonic = true,
+                                              .attack_s = 0.008f,
+                                              .decay_s = 0.05f,
+                                              .sustain = 0.8f,
+                                              .release_s = 0.06f,
+                                              .peak_a = drive_config->current.current_limit_a};
             reference->injection = packed & 3u;
-            reference->voices[(packed >> 2) & 3u] = (SoundVoiceReference){
-                .frequency_hz=values[12], .amplitude_a=values[13], .received_us=now,
-                .duration_us=(uint32_t)values[14], .note_id=packed >> 4,
-                .role=SOUND_ROLE_HARMONY};
+            reference->voices[(packed >> 2) & 3u] =
+                (SoundVoiceReference){.frequency_hz = values[12],
+                                      .amplitude_a = values[13],
+                                      .received_us = now,
+                                      .duration_us = (uint32_t)values[14],
+                                      .note_id = packed >> 4,
+                                      .role = SOUND_ROLE_HARMONY};
         } else {
-            *reference = (SoundReference){.frequency_hz=values[12], .amplitude_a=values[13],
-                .received_us=now, .duration_us=(uint32_t)values[14],
-                .injection=(uint32_t)(values[11] - 13977066.0f)};
+            *reference = (SoundReference){.frequency_hz = values[12],
+                                          .amplitude_a = values[13],
+                                          .received_us = now,
+                                          .duration_us = (uint32_t)values[14],
+                                          .injection = (uint32_t)(values[11] - 13977066.0f)};
         }
         reference->sequence = (uint32_t)values[10];
     }
@@ -409,8 +437,10 @@ static void accept(HostState *host_state,
             (host_state->previous_flags & 9u) == 0u && previous->offset_ready) {
             host_state->calibration_requested = true;
             host_state->calibration_kind = calibration_kind;
-            host_state->friction_points = !thermal ? 0u : raw_flags == 0x90u ? FT_ALL :
-                (uint8_t)(1u << (raw_flags - 0x91u));
+            host_state->friction_points = !thermal ? 0u
+                                          : raw_flags == 0x90u
+                                              ? FT_ALL
+                                              : (uint8_t)(1u << (raw_flags - 0x91u));
             host_state->calibration_started = false;
         }
     } else {
@@ -418,17 +448,18 @@ static void accept(HostState *host_state,
             cia402_transition(host_state->statusword,
                               word,
                               previous->offset_ready &&
-                                  (previous->alignment_ready || sensorless || mode == -126 || mode == -125 ||
-                                   mode == -124 || mode == 6) &&
+                                  (previous->alignment_ready || sensorless || mode == -126 ||
+                                   mode == -125 || mode == -124 || mode == 6) &&
                                   !host_state->calibration_requested && !previous->calibrating);
         host_state->enable_requested = host_state->statusword == 0x27u;
-        if (((flags & 9u) != 0u || friction) &&
-            (host_state->previous_flags & 137u) == 0u &&
+        if (((flags & 9u) != 0u || friction) && (host_state->previous_flags & 137u) == 0u &&
             !host_state->enable_requested && previous->offset_ready) {
             host_state->calibration_requested = true;
             host_state->calibration_kind = calibration_kind;
-            host_state->friction_points = !thermal ? 0u : raw_flags == 0x90u ? FT_ALL :
-                (uint8_t)(1u << (raw_flags - 0x91u));
+            host_state->friction_points = !thermal ? 0u
+                                          : raw_flags == 0x90u
+                                              ? FT_ALL
+                                              : (uint8_t)(1u << (raw_flags - 0x91u));
             host_state->calibration_started = false;
         }
     }
@@ -483,7 +514,8 @@ DriveCommand host_command(HostState *host_state,
                 }
     }
     accept(host_state, mailbox, now, drive_config, previous);
-    const uint32_t faults = blocking_faults(host_state->mode, previous->faults, host_state->sensorless);
+    const uint32_t faults =
+        blocking_faults(host_state->mode, previous->faults, host_state->sensorless);
 
     if (faults) {
         host_state->statusword = 8u;
@@ -501,16 +533,32 @@ DriveCommand host_command(HostState *host_state,
 
     HostFastTorqueSlot fast;
     const bool fast_enabled = live && host_state->enable_requested && !faults &&
-        !host_state->calibration_requested && !previous->calibrating &&
-        host_state->mode == 10 && drive_config->torque.controller.enabled &&
-        drive_config->torque_calibration.count != 0;
-    const float fast_limit = drive_config->torque.controller.limit_nm > 0 ?
-        drive_config->torque.controller.limit_nm : 10.0f;
-    if (host_fast_torque_read(&host_state->fast_torque, host_state->owner,
-                             host_state->last_commit, fast_enabled, fast_limit, &fast)) {
+                              !host_state->calibration_requested && !previous->calibrating &&
+                              host_state->mode == 10 && drive_config->torque.controller.enabled &&
+                              drive_config->torque_calibration.count != 0;
+    float fast_limit = drive_config->torque.controller.limit_nm > 0.0f
+                           ? drive_config->torque.controller.limit_nm
+                           : 10.0f;
+    float fast_min = 0.0f, fast_max = 0.0f;
+    if (fast_enabled && actuator_effort_limits(&drive_config->torque_calibration,
+                                               drive_config->current.current_limit_a,
+                                               &fast_min,
+                                               &fast_max)) {
+        const float hw_limit = fminf(fast_max, -fast_min);
+        if (fast_limit > hw_limit)
+            fast_limit = hw_limit;
+    }
+    if (host_fast_torque_read(&host_state->fast_torque,
+                              host_state->owner,
+                              host_state->last_commit,
+                              fast_enabled,
+                              fast_limit,
+                              &fast)) {
         float iq = 0;
-        if (actuator_effort_to_current(&drive_config->torque_calibration, fast.torque_nm,
-                                      drive_config->current.current_limit_a, &iq)) {
+        if (actuator_effort_to_current(&drive_config->torque_calibration,
+                                       fast.torque_nm,
+                                       drive_config->current.current_limit_a,
+                                       &iq)) {
             host_state->effort = fast.torque_nm;
             host_state->iq_a = iq;
             host_state->command_commit = fast.commit;
@@ -526,32 +574,32 @@ DriveCommand host_command(HostState *host_state,
 
     ControlMode mode = CONTROL_MODE_CST;
     (void)control_mode_decode(host_state->mode, &mode);
-    DriveCommand command = {.valid = live,
-                            .sensorless = live && host_state->sensorless,
-                            .sound = live ? host_state->sound : (SoundReference){0},
-                            .zero_torque = live && host_state->torque_zero_pending,
-                            .zero_position = live && host_state->position_zero_pending,
-                            .calibration_hold = live && host_state->calibration_hold,
-                            .calibration_commit = live && host_state->calibration_commit_pending,
-                            .calibration_discard = live && host_state->calibration_discard_pending,
-                            .cancel_zero = !live || (host_state->previous_flags & 2u) != 0,
-                            .enable = host_state->enable_requested,
-                            .calibrate = host_state->calibration_requested,
-                            .friction_points = host_state->friction_points,
-                            .calibration_kind = host_state->calibration_requested
-                                                    ? host_state->calibration_kind : 0u,
-                            .reset_fault = live && host_state->reset_pending,
-                            .mode = mode,
-                            .controlword = host_state->command_controlword,
-                            .setpoint_sequence = host_state->setpoint_sequence,
-                            .iq_a = host_state->iq_a,
-                            .position_rad = host_state->position_rad,
-                            .effort = host_state->effort,
-                            .pd_kp = host_state->pd_kp,
-                            .pd_kd = host_state->pd_kd,
-                            .pd_override = host_state->pd_override,
-                            .speed_rad_s = host_state->speed_rad_s,
-                            .issued_us = host_state->last_command_us};
+    DriveCommand command = {
+        .valid = live,
+        .sensorless = live && host_state->sensorless,
+        .sound = live ? host_state->sound : (SoundReference){0},
+        .zero_torque = live && host_state->torque_zero_pending,
+        .zero_position = live && host_state->position_zero_pending,
+        .calibration_hold = live && host_state->calibration_hold,
+        .calibration_commit = live && host_state->calibration_commit_pending,
+        .calibration_discard = live && host_state->calibration_discard_pending,
+        .cancel_zero = !live || (host_state->previous_flags & 2u) != 0,
+        .enable = host_state->enable_requested,
+        .calibrate = host_state->calibration_requested,
+        .friction_points = host_state->friction_points,
+        .calibration_kind = host_state->calibration_requested ? host_state->calibration_kind : 0u,
+        .reset_fault = live && host_state->reset_pending,
+        .mode = mode,
+        .controlword = host_state->command_controlword,
+        .setpoint_sequence = host_state->setpoint_sequence,
+        .iq_a = host_state->iq_a,
+        .position_rad = host_state->position_rad,
+        .effort = host_state->effort,
+        .pd_kp = host_state->pd_kp,
+        .pd_kd = host_state->pd_kd,
+        .pd_override = host_state->pd_override,
+        .speed_rad_s = host_state->speed_rad_s,
+        .issued_us = host_state->last_command_us};
     host_state->reset_pending = false;
     host_state->torque_zero_pending = false;
     host_state->position_zero_pending = false;
@@ -576,15 +624,19 @@ static void reject_busy(HostState *host_state, volatile HostMailbox *mailbox) {
     host_state->feedback_source = 0;
 }
 
-DriveCommand host_group_command(const HostPort *ports, uint32_t count, uint32_t now,
-                                const DriveConfig *config, const DriveOutput *previous) {
+DriveCommand host_group_command(const HostPort *ports,
+                                uint32_t count,
+                                uint32_t now,
+                                const DriveConfig *config,
+                                const DriveOutput *previous) {
     uint32_t owner = count;
     for (uint32_t i = 0; i < count; ++i) {
         expire_owner(ports[i].state, now, config);
         if (owner == count && ports[i].state->owner)
             owner = i;
     }
-    if (owner != count || (previous->gate_enabled && !(previous->short_circuit && previous->faults)) ||
+    if (owner != count ||
+        (previous->gate_enabled && !(previous->short_circuit && previous->faults)) ||
         previous->calibrating) {
         for (uint32_t i = 0; i < count; ++i) {
             if (i != owner)

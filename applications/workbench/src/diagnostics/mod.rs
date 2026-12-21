@@ -26,14 +26,24 @@ pub(crate) fn build(data: &Value, diag_cfg: &Value) -> Value {
     };
     let has_live = sample.is_some();
     let stale = raw["stale"] == true;
-    let eff_faults = status_summary["faultBits"].as_u64().unwrap_or_default() as u32;
-    let eff_warnings = status_summary["warningBits"].as_u64().unwrap_or_default() as u32;
+    let eff_faults = status_summary
+        .get("faultWords")
+        .map(rt_shared::drive_error::words_from_value)
+        .unwrap_or_else(|| rt_shared::drive_error::words_from_value(&status_summary["faultBits"]));
+    let eff_warnings = status_summary
+        .get("warningWords")
+        .map(rt_shared::drive_error::words_from_value)
+        .unwrap_or_else(|| {
+            rt_shared::drive_error::words_from_value(&status_summary["warningBits"])
+        });
 
     let state_tone = status_summary["tone"].as_str().unwrap_or("neutral");
 
-    let button_tone = if connected && (eff_faults != 0 || state_tone == "danger") {
+    let button_tone = if connected
+        && (rt_shared::drive_error::words_any(&eff_faults) || state_tone == "danger")
+    {
         "danger"
-    } else if connected && eff_warnings != 0 {
+    } else if connected && rt_shared::drive_error::words_any(&eff_warnings) {
         "warning"
     } else {
         "outline"
@@ -57,26 +67,37 @@ pub(crate) fn build(data: &Value, diag_cfg: &Value) -> Value {
             diag_cfg["alertCodes"][alert.code.to_string()]
                 .as_str()
                 .map(str::to_owned)
-                .unwrap_or_else(|| format!("子系统运行异常（诊断码 {}）", alert.code))
+                .unwrap_or_else(|| format!("子系统运行异常 (诊断码 {})", alert.code))
         });
     let mut cards = Vec::new();
     timing::append(
         &mut cards,
         &diag_cfg["timing"],
         sample.as_ref().and_then(|d| d.timing.as_ref()),
+        sample.as_ref().and_then(|d| d.cpu.as_ref()),
         connected,
         status_summary,
     );
-    let error = if connected { status_summary["errorCode"].as_u64().unwrap_or_default() as u16 } else { 0 };
-    faults::append(&mut cards, &diag_cfg["faults"], eff_faults, eff_warnings, error,
-        rt_shared::drive_error::identity(diag_cfg, error));
+    let error = if connected {
+        status_summary["errorCode"].as_u64().unwrap_or_default() as u16
+    } else {
+        0
+    };
+    faults::append(
+        &mut cards,
+        &diag_cfg["faults"],
+        &eff_faults,
+        &eff_warnings,
+        error,
+        rt_shared::drive_error::identity(diag_cfg, error),
+    );
     channel::append(
         &mut cards,
         &diag_cfg["drivers"],
         sample.as_ref(),
         connected,
         stale,
-        eff_faults,
+        &eff_faults,
     );
     json!({
         "modalTitle": diag_cfg["modalTitle"].as_str().unwrap_or("状态"),

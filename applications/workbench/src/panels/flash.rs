@@ -45,7 +45,11 @@ pub(super) fn apply_usage(plan: &mut Value, storage: &Value) {
                 .to_owned()
         });
         segment["usedKib"] = json!(f64::from(usage.written_bytes) / 1024.);
-        segment["status"] = json!(if usage.readonly { "只读保护" } else { "设备实测" });
+        segment["status"] = json!(if usage.readonly {
+            "只读保护"
+        } else {
+            "设备实测"
+        });
         segment["meterRow"] = json!(1);
         if let Some(label) = label {
             readonly_names.push(label);
@@ -53,8 +57,8 @@ pub(super) fn apply_usage(plan: &mut Value, storage: &Value) {
     }
     if !readonly_names.is_empty() {
         let warning = format!(
-            "{}存在不兼容数据，已只读保护，请先在「备份」面板擦除后再使用",
-            readonly_names.join("、")
+            "{}存在不兼容数据, 已只读保护, 请先在\"备份\"面板擦除后再使用",
+            readonly_names.join(", ")
         );
         let existing = plan["notice"].as_str().unwrap_or_default().trim();
         plan["notice"] = json!(if existing.is_empty() {

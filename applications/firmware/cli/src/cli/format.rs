@@ -1,10 +1,23 @@
 use crate::terminal::{tr, tr_format};
-use serde_json::Value;
 pub use rt_shared::terminal::format::Palette;
-use rt_shared::terminal::format::{fmt_bytes, render_table_with_empty, render_kv, section_title, truncate_cell};
+use rt_shared::terminal::format::{
+    fmt_bytes, render_kv, render_table_with_empty, section_title, truncate_cell,
+};
+use serde_json::Value;
 
-fn render_table(p: Palette, headers: &[&str], rows: &[Vec<String>], right_align: &[bool]) -> String {
-    render_table_with_empty(p, headers, rows, right_align, tr("(no entries)", "(无记录)"))
+fn render_table(
+    p: Palette,
+    headers: &[&str],
+    rows: &[Vec<String>],
+    right_align: &[bool],
+) -> String {
+    render_table_with_empty(
+        p,
+        headers,
+        rows,
+        right_align,
+        tr("(no entries)", "(无记录)"),
+    )
 }
 
 fn render_rtcode_inspect(p: Palette, value: &Value) -> String {
@@ -77,7 +90,10 @@ fn render_rtcode_inspect(p: Palette, value: &Value) -> String {
             "pending" => p.yellow(tr("Pending", "待完善")),
             other => p.dim(other),
         };
-        out.push_str(&format!("\n  {level}  {}", item.describe(crate::terminal::lang())));
+        out.push_str(&format!(
+            "\n  {level}  {}",
+            item.describe(crate::terminal::lang())
+        ));
     }
     out
 }

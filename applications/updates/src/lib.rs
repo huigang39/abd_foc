@@ -2,9 +2,9 @@ mod package;
 mod progress;
 pub use progress::{Phase, Progress};
 mod switch;
-mod versions;
 #[cfg(test)]
 mod tests;
+mod versions;
 pub use package::{create_key, public_key, publish, sign_components, verify_components};
 use semver::Version;
 use serde::{Deserialize, Serialize};
@@ -26,6 +26,7 @@ const MAX_FEED: u64 = 4 * 1024 * 1024;
 const MAX_APP: u64 = 512 * 1024 * 1024;
 
 #[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
 pub struct Root {
     pub schema: u32,
     pub repository: String,
@@ -33,7 +34,7 @@ pub struct Root {
     pub public_key: String,
 }
 #[derive(Default, Serialize, Deserialize, Clone, Debug)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 struct State {
     active: Option<Version>,
     previous: Option<Version>,
@@ -53,6 +54,7 @@ pub struct Store {
 }
 
 #[derive(Serialize, PartialEq, Eq, Clone)]
+#[serde(rename_all = "camelCase")]
 pub struct Status {
     pub active: Version,
     pub previous: Option<Version>,
@@ -126,7 +128,12 @@ impl Store {
         h.update(root.public_key.as_bytes());
         h.update(root.version.to_string());
         let home = parent.join(&format!("{:x}", h.finalize())[..24]);
-        Ok(Self { base, home, root, tracker: Default::default() })
+        Ok(Self {
+            base,
+            home,
+            root,
+            tracker: Default::default(),
+        })
     }
     pub fn repository(&self) -> &str {
         &self.root.repository
@@ -141,14 +148,14 @@ impl Store {
             .open(self.home.join(name))
             .map_err(err)?;
         f.try_lock()
-            .map_err(|_| "另一项版本操作正在进行，请稍后重试".to_owned())?;
+            .map_err(|_| "另一项版本操作正在进行, 请稍后重试".to_owned())?;
         Ok(f)
     }
     fn state(&self) -> Result<State> {
         let path = self.home.join("state.json");
         let mut s: State = if path.try_exists().map_err(err)? {
             serde_json::from_slice(&limited(&path, 32768)?)
-                .map_err(|_| "版本记录损坏，使用安装版")?
+                .map_err(|_| "版本记录损坏, 使用安装版")?
         } else {
             State::default()
         };
@@ -197,9 +204,9 @@ impl Store {
         self.verified(&version)?;
         self.change(|s| {
             if s.trial.is_some() || s.previous.as_ref() != Some(&version) {
-                return Err("版本状态已变化，请重新查看".into());
+                return Err("版本状态已变化, 请重新查看".into());
             }
-            s.notice = format!("下次启动切换至 {version}，已暂停自动更新");
+            s.notice = format!("下次启动切换至 {version}, 已暂停自动更新");
             s.pending = Some(version);
             s.paused = true;
             Ok(())
@@ -219,7 +226,7 @@ impl Store {
                         || s.active.as_ref() >= Some(&v)
                         || s.highest.as_ref() > Some(&v)))
             {
-                return Err("版本状态已改变，保留当前版本".into());
+                return Err("版本状态已改变, 保留当前版本".into());
             }
             if s.active.as_ref() == Some(&v) {
                 return Err("已在使用该版本".into());
@@ -230,9 +237,9 @@ impl Store {
             s.highest = std::cmp::max(s.highest.take(), Some(v.clone()));
             s.pending = Some(v.clone());
             s.notice = if s.paused {
-                format!("下次启动切换至 {v}，自动更新已暂停")
+                format!("下次启动切换至 {v}, 自动更新已暂停")
             } else {
-                format!("{v} 已就绪，下次启动生效")
+                format!("{v} 已就绪, 下次启动生效")
             };
             Ok(v)
         })
@@ -264,7 +271,7 @@ impl Store {
         if let Err(e) = &result {
             let _ = self.change(|s| {
                 if s.pending.is_none() {
-                    s.notice = format!("更新未完成，{}", e.chars().take(120).collect::<String>());
+                    s.notice = format!("更新未完成, {}", e.chars().take(120).collect::<String>());
                 }
                 Ok(())
             });
@@ -294,7 +301,13 @@ impl Store {
         }
         self.stage_remote(&data, &doc, temp.path(), false)
     }
-    fn stage_remote(&self, data: &[u8], doc: &package::Release, dir: &Path, automatic: bool) -> Result<Version> {
+    fn stage_remote(
+        &self,
+        data: &[u8],
+        doc: &package::Release,
+        dir: &Path,
+        automatic: bool,
+    ) -> Result<Version> {
         self.tracker.target(&doc.version);
         if self.cached_release(doc, data)? {
             return self.schedule(doc.version.clone(), automatic);
@@ -302,7 +315,9 @@ impl Store {
         let archive = dir.join(doc.archive_name());
         let url = format!(
             "https://github.com/{}/releases/download/v{}/{}",
-            self.repository(), doc.version, doc.archive_name()
+            self.repository(),
+            doc.version,
+            doc.archive_name()
         );
         self.tracker.download(&archive, doc.size);
         download(&url, &archive, doc.size)?;
@@ -363,7 +378,11 @@ fn download(url: &str, file: &Path, max: u64) -> Result<()> {
             "--speed-time",
             "25",
             "--max-time",
-            if file.extension().is_some_and(|ext| ext == "json") { "35" } else { "240" },
+            if file.extension().is_some_and(|ext| ext == "json") {
+                "35"
+            } else {
+                "240"
+            },
             "--max-filesize",
         ])
         .arg(max.to_string())
@@ -374,11 +393,15 @@ fn download(url: &str, file: &Path, max: u64) -> Result<()> {
         .output()
         .map_err(err)?;
     if !s.status.success() {
-        let source = if file.extension().is_some_and(|ext| ext == "zip") { "更新包" } else { "版本信息" };
+        let source = if file.extension().is_some_and(|ext| ext == "zip") {
+            "更新包"
+        } else {
+            "版本信息"
+        };
         return Err(match s.status.code() {
-            Some(28) => format!("{source}下载超时，请检查网络后重试或使用离线更新"),
-            Some(6 | 7) => "无法连接 GitHub，请检查网络后重试或使用离线更新".into(),
-            Some(22) => format!("无法获取{source}，请刷新版本列表后重试"),
+            Some(28) => format!("{source}下载超时, 请检查网络后重试或使用离线更新"),
+            Some(6 | 7) => "无法连接 GitHub, 请检查网络后重试或使用离线更新".into(),
+            Some(22) => format!("无法获取{source}, 请刷新版本列表后重试"),
             _ => format!("{source}下载失败 ({})", s.status),
         });
     }

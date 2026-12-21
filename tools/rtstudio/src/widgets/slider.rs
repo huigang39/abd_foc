@@ -92,6 +92,35 @@ pub fn value_slider_box_opts(
     unit_sig: Memo<String>,
     on_change: impl Fn(f64) + Clone + 'static,
 ) -> AnyElement {
+    value_slider_box_with_commit_mode(
+        val_sig,
+        interacting_sig,
+        base_span_sig,
+        min_bound,
+        max_bound,
+        default_max,
+        height_px,
+        disabled,
+        unit_sig,
+        false,
+        on_change,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn value_slider_box_with_commit_mode(
+    val_sig: Signal<f64>,
+    interacting_sig: Signal<bool>,
+    base_span_sig: Memo<f64>,
+    min_bound: Option<f64>,
+    max_bound: Option<f64>,
+    default_max: Option<f64>,
+    height_px: f32,
+    disabled: bool,
+    unit_sig: Memo<String>,
+    commit_on_release: bool,
+    on_change: impl Fn(f64) + Clone + 'static,
+) -> AnyElement {
     slider_impl(
         val_sig,
         interacting_sig,
@@ -103,6 +132,7 @@ pub fn value_slider_box_opts(
         disabled,
         unit_sig,
         false,
+        commit_on_release,
         on_change,
     )
 }
@@ -127,6 +157,7 @@ pub fn tuning_slider(
         disabled,
         computed(String::new),
         true,
+        false,
         on_change,
     )
 }
@@ -157,6 +188,7 @@ fn slider_impl(
     disabled: bool,
     unit_sig: Memo<String>,
     raw_gain: bool,
+    commit_on_release: bool,
     on_change: impl Fn(f64) + Clone + 'static,
 ) -> AnyElement {
     let editing = signal(false);
@@ -271,7 +303,7 @@ fn slider_impl(
                             .text_xs()
                             .text_color(pal::TEXT_PRIMARY)
                             .bg(AdaptiveColor::TRANSPARENT)
-                            .placeholder("输入数值…")
+                            .placeholder("输入数值...")
                             .on_key_press(move |key: &str| {
                                 if key == "Escape" {
                                     editing.set(false);
@@ -314,6 +346,8 @@ fn slider_impl(
             let ds_rel = Rc::clone(&drag_state);
             let ds_term = Rc::clone(&drag_state);
             let changed = cb_drag.clone();
+            let cb_rel = cb_drag.clone();
+            let cb_term = cb_drag.clone();
             let in_ref_focus = input_ref.clone();
 
             view()
@@ -407,7 +441,9 @@ fn slider_impl(
                     }
                     if (val_sig.get_untracked() - next).abs() > 1e-12 {
                         val_sig.set(next);
-                        changed(next);
+                        if !commit_on_release {
+                            changed(next);
+                        }
                     }
                 })
                 .on_responder_release(move |_: &ResponderEvent| {
@@ -442,13 +478,20 @@ fn slider_impl(
                         });
                     } else {
                         interacting_sig.set(false);
+                        if commit_on_release && st.active && st.moved {
+                            cb_rel(val_sig.get_untracked());
+                        }
                     }
                 })
                 .on_responder_terminate(move |_: &ResponderEvent| {
+                    let st = *ds_term.borrow();
                     ds_term.borrow_mut().active = false;
                     dragging.set(false);
                     locked_span.set(None);
                     interacting_sig.set(false);
+                    if commit_on_release && st.active && st.moved {
+                        cb_term(val_sig.get_untracked());
+                    }
                 })
                 .child(
                     canvas(move || {

@@ -6,6 +6,7 @@ pub(super) struct ParameterRow {
     pub(super) field: AnyElement,
     pub(super) range: String,
     pub(super) disabled: bool,
+    pub(super) span_range: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -23,13 +24,19 @@ pub(super) fn parameter_table(
     if rows.is_empty() {
         return view().into_element();
     }
-    let (index_width, label_width, range_width) = match columns {
+    let compact_range = rows
+        .iter()
+        .all(|row| row.span_range || row.range.is_empty() || row.range == "-");
+    let (index_width, label_width, mut range_width) = match columns {
         ParameterColumns::Indexed { compact: true } => (78., 124., 128.),
-        ParameterColumns::Indexed { compact: false } => (94., 168., 148.),
+        ParameterColumns::Indexed { compact: false } => (80., 156., 136.),
         ParameterColumns::Stored { compact: true } => (78., 124., 92.),
-        ParameterColumns::Stored { compact: false } => (94., 168., 148.),
-        ParameterColumns::Plain => (0., 168., 148.),
+        ParameterColumns::Stored { compact: false } => (80., 156., 136.),
+        ParameterColumns::Plain => (0., 156., 136.),
     };
+    if compact_range {
+        range_width = 52.;
+    }
     let value_width = 144.;
     let hdr = view()
         .flex()
@@ -70,12 +77,16 @@ pub(super) fn parameter_table(
                 .text_color(pal::TEXT_MUTED),
         )
         .child(
-            text(if matches!(columns, ParameterColumns::Stored { .. }) { "单位" } else { "范围" })
-                .w(px(range_width))
-                .flex_shrink_0()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(pal::TEXT_MUTED),
+            text(if matches!(columns, ParameterColumns::Stored { .. }) {
+                "单位"
+            } else {
+                "范围"
+            })
+            .w(px(range_width))
+            .flex_shrink_0()
+            .text_xs()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(pal::TEXT_MUTED),
         );
 
     let total = rows.len();
@@ -89,80 +100,94 @@ pub(super) fn parameter_table(
             field: ctrl,
             range: range_txt,
             disabled: is_disabled,
+            span_range,
         },
     ) in rows.into_iter().enumerate()
     {
-        body = body.child(
-            view()
-                .flex()
-                .flex_row()
-                .items_center()
-                .px_3p5()
-                .py(px(row_padding))
-                .when(idx + 1 < total, |v| {
-                    v.border_b_1().border_color(pal::BORDER)
-                })
-                .when(is_disabled, |v| v.opacity(0.48))
-                .when(index_width > 0., |row| {
-                    let mut cell = view()
-                        .flex()
-                        .flex_col()
-                        .w(px(index_width))
-                        .flex_shrink_0()
-                        .pr_2();
-                    if let Some(index) = index {
-                        for value in index.lines() {
-                            cell = cell.child(
-                                text(value.to_owned())
-                                    .app_class("tabular-nums")
-                                    .text_xs()
-                                    .text_color(pal::TEXT_SECONDARY),
-                            );
-                        }
-                    }
-                    row.child(cell)
-                })
-                .child(
-                    view()
-                        .flex()
-                        .flex_col()
-                        .w(px(label_width))
-                        .flex_shrink_0()
-                        .pr_3()
-                        .child(
-                            text(lbl)
+        let row = view()
+            .flex()
+            .flex_row()
+            .items_center()
+            .px_3p5()
+            .py(px(row_padding))
+            .when(idx % 2 == 1, |v| v.bg(pal::TABLE_ZEBRA))
+            .when(idx + 1 < total, |v| {
+                v.border_b_1().border_color(pal::BORDER)
+            })
+            .when(is_disabled, |v| v.opacity(0.48))
+            .when(index_width > 0., |row| {
+                let mut cell = view()
+                    .flex()
+                    .flex_col()
+                    .w(px(index_width))
+                    .flex_shrink_0()
+                    .pr_2();
+                if let Some(index) = index {
+                    for value in index.lines() {
+                        cell = cell.child(
+                            text(value.to_owned())
+                                .app_class("tabular-nums")
                                 .text_xs()
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(if is_disabled {
-                                    pal::TEXT_FAINT
-                                } else {
-                                    pal::TEXT_PRIMARY
-                                }),
-                        ),
-                )
-                .child(
-                    view()
-                        .flex_1()
-                        .min_w(px(value_width))
-                        .pr_3()
-                        .child(view().w_full().max_w(px(360.0)).child(ctrl)),
-                )
-                .child(
-                    text(range_txt)
-                        .w(px(range_width))
-                        .flex_shrink_0()
-                        .app_class("tabular-nums")
-                        .text_xs()
-                        .text_color(pal::TEXT_SECONDARY),
-                ),
-        );
+                                .text_color(pal::TEXT_SECONDARY),
+                        );
+                    }
+                }
+                row.child(cell)
+            })
+            .child(
+                view()
+                    .flex()
+                    .flex_col()
+                    .w(px(label_width))
+                    .flex_shrink_0()
+                    .pr_3()
+                    .child(
+                        text(lbl)
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(if is_disabled {
+                                pal::TEXT_FAINT
+                            } else {
+                                pal::TEXT_PRIMARY
+                            }),
+                    ),
+            );
+        let row = if span_range {
+            row.child(
+                view()
+                    .flex_1()
+                    .min_w(px(value_width + range_width))
+                    .child(ctrl),
+            )
+        } else {
+            row.child(
+                view()
+                    .flex_1()
+                    .min_w(px(value_width))
+                    .pr_3()
+                    .child(view().w_full().max_w(px(360.0)).child(ctrl)),
+            )
+            .child(
+                text(range_txt)
+                    .w(px(range_width))
+                    .flex_shrink_0()
+                    .app_class("tabular-nums")
+                    .text_xs()
+                    .text_color(pal::TEXT_SECONDARY),
+            )
+        };
+        body = body.child(row);
     }
 
     let table = view()
         .flex()
         .flex_col()
         .w_full()
-        .min_w(px(index_width + label_width + value_width + range_width + 32.))
+        .min_w(px(index_width
+            + label_width
+            + value_width
+            + range_width
+            + 28.))
         .rounded_md()
         .border_1()
         .border_color(pal::BORDER)
@@ -231,7 +256,12 @@ pub(super) fn render_param_table_block(ctx: &StudioCtx, block: &Value) -> AnyEle
             let item = &items[idx];
             if item["kind"] == "dynamic_fields" {
                 let code = c.code_state.get();
-                append_schema_rows(&mut rows, &c, project_schema_fields(&code, item), is_disabled);
+                append_schema_rows(
+                    &mut rows,
+                    &c,
+                    project_schema_fields(&code, item),
+                    is_disabled,
+                );
                 continue;
             }
             rows.push(template_parameter_row(&c, item, lbl, index, is_disabled));
@@ -270,12 +300,15 @@ pub(super) fn template_parameter_row(
     let mut editor = ctx.clone();
     editor.indexed_field = index.is_some();
     let ctrl = render_field_block(&editor, &bare);
+    let span_range =
+        control_kind == "multiselect" && item["rangeText"].as_str().is_none_or(str::is_empty);
     ParameterRow {
         index,
         name: lbl,
         field: ctrl,
         range: range_txt,
         disabled: is_disabled,
+        span_range,
     }
 }
 
@@ -287,6 +320,12 @@ pub(super) fn build_schema_param_table<'a>(
     let fields = fields.into_iter();
     let mut rows = Vec::with_capacity(fields.size_hint().0);
     append_schema_rows(&mut rows, ctx, fields, readonly);
+    rows.sort_by_key(|row| {
+        matches!(
+            row.name.as_str(),
+            "限幅" | "力矩限幅" | "电流限幅" | "输出限幅"
+        )
+    });
     parameter_table(rows, ParameterColumns::Indexed { compact: false }, "数值")
 }
 
@@ -319,6 +358,7 @@ pub(super) fn append_schema_rows<'a>(
             field: ctrl,
             range: range_txt,
             disabled: eff_readonly,
+            span_range: matches!(ty, "multiselect" | "array"),
         });
     }
 }
@@ -364,12 +404,15 @@ fn schema_cards(ctx: &StudioCtx, cards: &[Value]) -> AnyElement {
         if fields.is_empty() {
             continue;
         }
-        stack.push((fields.len(), section_card(
-            title,
-            "",
-            None,
-            build_schema_param_table(ctx, fields, false),
-        )));
+        stack.push((
+            fields.len(),
+            section_card(
+                title,
+                "",
+                None,
+                build_schema_param_table(ctx, fields, false),
+            ),
+        ));
     }
     grouped_configuration_cards(stack)
 }
@@ -448,12 +491,8 @@ pub(super) fn render_schema_descriptor_control(
         }
         "select" => {
             let opts = f["options"].as_array().cloned().unwrap_or_default();
-            if readonly {
-                crate::widgets::readonly_dropdown(val, &opts, &value_to_plain_str(val), 360.)
-            } else {
-                let cb = commit.clone();
-                dropdown_select(val, &opts, "-", 360.0, move |v| cb(v))
-            }
+            let cb = commit.clone();
+            choice_or_dropdown_select(val, &opts, "-", 360.0, readonly, move |v| cb(v))
         }
         "multiselect" | "array" => {
             let opts = f["options"].as_array().cloned().unwrap_or_default();

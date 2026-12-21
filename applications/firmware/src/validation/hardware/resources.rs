@@ -332,11 +332,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             && settings["physical"] == "rs485"
             && text(&resource["pins"]["DE"]).is_empty()
         {
-            push(
-                "-de",
-                "pending",
-                "RS-485 当前适配需要外设 DE 方向控制引脚",
-            );
+            push("-de", "pending", "RS-485 当前适配需要外设 DE 方向控制引脚");
         }
     }
     issues.extend(peer_issues);

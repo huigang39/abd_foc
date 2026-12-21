@@ -104,8 +104,7 @@ void QUADSPI_IRQHandler(void) {
     if (transfer.transferred == transfer.size)
         QUADSPI->CR &= ~QUADSPI_CR_FTIE;
     if (QUADSPI->SR & QUADSPI_SR_TCF) {
-        if (!writing && transfer.transferred < transfer.size &&
-            (QUADSPI->SR & QUADSPI_SR_FLEVEL))
+        if (!writing && transfer.transferred < transfer.size && (QUADSPI->SR & QUADSPI_SR_FLEVEL))
             return;
         QUADSPI->CR &= ~(QUADSPI_CR_TEIE | QUADSPI_CR_TCIE | QUADSPI_CR_FTIE);
         QUADSPI->FCR = QUADSPI_FCR_CTCF;

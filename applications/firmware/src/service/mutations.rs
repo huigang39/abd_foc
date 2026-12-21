@@ -29,7 +29,10 @@ impl ProjectService {
 
     pub fn apply_mutation(&mut self, params: &Value) -> Result<Value, String> {
         let op = params["op"].as_str().unwrap_or("");
-        if matches!(op, "rescan_toolchains" | "set_codebase" | "reload_schemas" | "recheck") {
+        if matches!(
+            op,
+            "rescan_toolchains" | "set_codebase" | "reload_schemas" | "recheck"
+        ) {
             self.library_check.clear();
         }
         if matches!(op, "rescan_toolchains" | "recheck") {
@@ -39,7 +42,11 @@ impl ProjectService {
             .then(|| crate::project_v3::compact_to_v3(&self.configuration));
         match op {
             "set_peripheral_pin" => {
-                crate::neo_pins::set_pin(&mut self.configuration, params["key"].as_str().unwrap_or(""), &params["value"])?;
+                crate::neo_pins::set_pin(
+                    &mut self.configuration,
+                    params["key"].as_str().unwrap_or(""),
+                    &params["value"],
+                )?;
                 self.normalize_current();
             }
             "set_pointer" => {
@@ -49,7 +56,8 @@ impl ProjectService {
                 let val = params.get("value").cloned().unwrap_or(Value::Null);
                 if let Some(tail) = ptr.strip_prefix("/extensions/") {
                     let (id, key) = tail.split_once('/').ok_or("扩展字段路径无效")?;
-                    let field = crate::config::catalog::extensions().iter()
+                    let field = crate::config::catalog::extensions()
+                        .iter()
                         .find(|d| d["id"] == id)
                         .and_then(|d| d["fields"].as_array())
                         .and_then(|fields| fields.iter().find(|f| f["key"] == key))
@@ -59,11 +67,14 @@ impl ProjectService {
                     }
                 }
                 if ptr == "/instances/algo-modulation/parameters/dutyMin" {
-                    return Err("最小占空比由固件自动计算，不能手动设置".into());
+                    return Err("最小占空比由固件自动计算, 不能手动设置".into());
                 }
                 if ptr.starts_with("/instances/hw-platform/parameters/coreConfigs/")
                     && ptr.ends_with("/systemTickHz")
-                    && crate::core_policy::fixed_tick(self.configuration["target"]["mcu"].as_str().unwrap_or("")).is_some()
+                    && crate::core_policy::fixed_tick(
+                        self.configuration["target"]["mcu"].as_str().unwrap_or(""),
+                    )
+                    .is_some()
                 {
                     return Err("系统时基固定为 1 kHz".into());
                 }
@@ -73,7 +84,9 @@ impl ProjectService {
                     }
                     crate::generator::stm32_board::microsecond_timer(&self.configuration, &val)?;
                 }
-                if ptr == "/instances/hw-drivers/parameters/gateDriverEnablePin" && crate::neo_pins::supported(&self.configuration) {
+                if ptr == "/instances/hw-drivers/parameters/gateDriverEnablePin"
+                    && crate::neo_pins::supported(&self.configuration)
+                {
                     crate::neo_pins::set_gate(&mut self.configuration, &val)?;
                 } else if ptr == "/instances/algo-observer/parameters/sensorlessObserver"
                     && let Some(kind) = val.as_str()
@@ -179,11 +192,18 @@ impl ProjectService {
             }
             "set_sensorless_child_param" => {
                 if let (Some(key), Some(val)) = (params["key"].as_str(), params["value"].as_f64()) {
-                    let sl_kind = crate::sensorless::selection(&self.configuration).to_owned();
-                    let target_kind = if matches!(sl_kind.as_str(), "flux" | "smo") {
-                        sl_kind
-                    } else {
-                        "flux".to_owned()
+                    let (target_kind, param_key) = match key.split_once('.') {
+                        Some((kind @ ("flux" | "smo"), field)) => (kind.to_owned(), field),
+                        _ => {
+                            let sl_kind =
+                                crate::sensorless::selection(&self.configuration).to_owned();
+                            let kind = if matches!(sl_kind.as_str(), "flux" | "smo") {
+                                sl_kind
+                            } else {
+                                "flux".to_owned()
+                            };
+                            (kind, key)
+                        }
                     };
                     if let Some(children) =
                         self.configuration["instances"]["algo-observer"]["parameters"]["children"]
@@ -192,7 +212,7 @@ impl ProjectService {
                             .iter_mut()
                             .find(|c| c["type"].as_str() == Some(target_kind.as_str()))
                     {
-                        ch["parameters"][key] = json!(val.max(1e-6));
+                        ch["parameters"][param_key] = json!(val.max(1e-6));
                     }
                     self.normalize_current();
                 }
@@ -242,7 +262,8 @@ impl ProjectService {
             }
             "open_workspace_project" => {
                 let stem = params["stem"].as_str().ok_or("缺少工程名称")?;
-                let candidate = paths::resolve_project_file(&paths::projects_directory(&self.root).join(stem));
+                let candidate =
+                    paths::resolve_project_file(&paths::projects_directory(&self.root).join(stem));
                 if !candidate.is_file() {
                     return Err(format!("找不到工作区工程 {stem}"));
                 }
@@ -583,10 +604,13 @@ impl ProjectService {
                         .cloned()
                         .unwrap_or_default();
                     existing.retain(|f| {
-                        f["detection"]["kind"]
-                            .as_str()
-                            .is_some_and(|k| wanted.iter().any(|w| w == k)
-                                || !crate::deployment::calibration_faults::applicable(&self.configuration, k))
+                        f["detection"]["kind"].as_str().is_some_and(|k| {
+                            wanted.iter().any(|w| w == k)
+                                || !crate::deployment::calibration_faults::applicable(
+                                    &self.configuration,
+                                    k,
+                                )
+                        })
                     });
                     for kind in &wanted {
                         if existing
@@ -595,8 +619,11 @@ impl ProjectService {
                         {
                             continue;
                         }
-                        if !crate::deployment::calibration_faults::applicable(&self.configuration, kind)
-                            || fault_prerequisite_reason(&self.configuration, kind).is_some() {
+                        if !crate::deployment::calibration_faults::applicable(
+                            &self.configuration,
+                            kind,
+                        ) || fault_prerequisite_reason(&self.configuration, kind).is_some()
+                        {
                             continue;
                         }
                         if let Some(tpl) = crate::project_v3::instantiate_catalog_fault(
@@ -612,12 +639,11 @@ impl ProjectService {
                     self.normalize_current();
                 }
             }
-            "move_fault" => self.move_fault(params)?,
+            "move_fault_bit" => self.move_fault_bit(params)?,
+            "set_fault_bit" => self.set_fault_bit(params)?,
+            "reset_fault_word" => self.reset_fault_word()?,
             "set_fault_rule" => {
                 if let Some(fid) = params["faultId"].as_str() {
-                    if let Some(code) = params.get("code") {
-                        self.set_fault_code(fid, code)?;
-                    }
                     if let Some(faults) = self.configuration["design"]["faults"].as_array_mut()
                         && let Some(fault) =
                             faults.iter_mut().find(|f| f["id"].as_str() == Some(fid))
@@ -654,7 +680,12 @@ impl ProjectService {
                     (params["faultId"].as_str(), params["key"].as_str())
                     && let Some(val) = params.get("value").cloned()
                 {
-                    crate::deployment::fault_limits::edit(&mut self.configuration, fid, dkey, &val)?;
+                    crate::deployment::fault_limits::edit(
+                        &mut self.configuration,
+                        fid,
+                        dkey,
+                        &val,
+                    )?;
                     self.normalize_current();
                 }
             }
@@ -797,11 +828,16 @@ impl ProjectService {
             }
             "set_flash_single" | "set_flash_start" | "set_flash_end" => {
                 let region = params["region"].as_str().ok_or("请选择分区")?;
-                let (bank, sec) = params["sector"].as_str()
-                    .and_then(|s| s.split_once(':')).ok_or("请选择有效扇区")?;
-                self.update_sector_range(region, bank,
+                let (bank, sec) = params["sector"]
+                    .as_str()
+                    .and_then(|s| s.split_once(':'))
+                    .ok_or("请选择有效扇区")?;
+                self.update_sector_range(
+                    region,
+                    bank,
                     (op != "set_flash_end").then_some(sec),
-                    (op != "set_flash_start").then_some(sec))?;
+                    (op != "set_flash_start").then_some(sec),
+                )?;
             }
             "rescan_toolchains" => {
                 self.toolchains_cache = toolchains::refresh(&self.root)?;
@@ -809,11 +845,13 @@ impl ProjectService {
                 self.last_build_status =
                     Some(format!("已扫描到 {} 套工具链", self.toolchains_cache.len()));
             }
-            "set_codebase" | "set_sdk" | "import_component" | "check_components" | "update_component" | "switch_component" => {
+            "set_codebase" | "set_sdk" | "import_component" | "check_components"
+            | "update_component" | "switch_component" => {
                 self.last_build_status = Some(match op {
                     "switch_component" => {
                         let status = import::switch_component(
-                            params["component"].as_str().ok_or("请选择组件")?, &params["versionId"]
+                            params["component"].as_str().ok_or("请选择组件")?,
+                            &params["versionId"],
                         )?;
                         self.library_check.clear();
                         self.updates.refresh();
@@ -822,7 +860,10 @@ impl ProjectService {
                     "check_components" => self.updates.check()?,
                     "import_component" if params["component"].is_string() => {
                         let id = params["component"].as_str().ok_or("请选择组件")?;
-                        let path = params["path"].as_str().filter(|s| !s.is_empty()).ok_or("请选择目录或 ZIP 文件")?;
+                        let path = params["path"]
+                            .as_str()
+                            .filter(|s| !s.is_empty())
+                            .ok_or("请选择目录或 ZIP 文件")?;
                         let status = self.updates.import_local(id, Path::new(path))?;
                         self.library_check.clear();
                         self.updates.refresh();
@@ -882,7 +923,7 @@ impl ProjectService {
                 }
                 self.last_build_status = Some(format!("已导出配置备份至 {}", out_dir.display()));
             }
-            _ => return Err(format!("不支持的工程修改操作：{op}")),
+            _ => return Err(format!("不支持的工程修改操作: {op}")),
         }
 
         if let Some(before) = indexed_before {
@@ -897,9 +938,9 @@ impl ProjectService {
         if op == "recheck" {
             let errors = snapshot["validation"]["totalErrors"].as_u64().unwrap_or(0);
             let status = if errors == 0 {
-                "配置检查完成：0 项错误".into()
+                "配置检查完成: 0 项错误".into()
             } else {
-                format!("配置检查完成：{errors} 项待修正")
+                format!("配置检查完成: {errors} 项待修正")
             };
             snapshot["lastBuildStatus"] = json!(status);
             self.last_build_status = Some(status);
@@ -908,31 +949,54 @@ impl ProjectService {
     }
 
     fn update_sector_range(
-        &mut self, region: &str, bank_id: &str, new_start: Option<&str>, new_end: Option<&str>,
+        &mut self,
+        region: &str,
+        bank_id: &str,
+        new_start: Option<&str>,
+        new_end: Option<&str>,
     ) -> Result<(), String> {
-        if !matches!(region, "hw" | "algo" | "app" | "parameters" | "motion-calibration" | "fault-records") {
+        if !matches!(
+            region,
+            "hw" | "algo" | "app" | "parameters" | "motion-calibration" | "fault-records"
+        ) {
             return Err("未知的 Flash 分区".into());
         }
         let memory = &mut self.configuration["memory"];
-        let bank = configuration::items(&memory["layout"]["banks"]).iter()
-            .find(|b| b["id"] == bank_id).ok_or("所选 Bank 不存在")?;
+        let bank = configuration::items(&memory["layout"]["banks"])
+            .iter()
+            .find(|b| b["id"] == bank_id)
+            .ok_or("所选 Bank 不存在")?;
         let sectors = configuration::items(&bank["sectors"]);
-        let pos = |id: &str| sectors.iter().position(|s| s["id"] == id).ok_or("所选扇区不存在");
+        let pos = |id: &str| {
+            sectors
+                .iter()
+                .position(|s| s["id"] == id)
+                .ok_or("所选扇区不存在")
+        };
         let placement = &memory["placements"][region];
         let old = configuration::items(&placement["sectorIds"]);
         let same = placement["bankId"] == bank_id;
         let start = match new_start {
             Some(id) => pos(id)?,
-            None if same => pos(old.first().and_then(Value::as_str).ok_or("请先选择起始扇区")?)?,
+            None if same => pos(old
+                .first()
+                .and_then(Value::as_str)
+                .ok_or("请先选择起始扇区")?)?,
             None => return Err("结束扇区须与起始扇区位于同一 Bank".into()),
         };
         let end = match new_end {
             Some(id) => pos(id)?,
-            None if same && old.len() > 1 => old.last().and_then(Value::as_str)
-                .and_then(|id| pos(id).ok()).unwrap_or(start).max(start),
+            None if same && old.len() > 1 => old
+                .last()
+                .and_then(Value::as_str)
+                .and_then(|id| pos(id).ok())
+                .unwrap_or(start)
+                .max(start),
             None => start,
         };
-        if end < start { return Err("结束扇区不能早于起始扇区".into()); }
+        if end < start {
+            return Err("结束扇区不能早于起始扇区".into());
+        }
         let range = &sectors[start..=end];
         if range.iter().any(|s| s["reserved"] == true) {
             return Err("所选范围包含保留扇区".into());

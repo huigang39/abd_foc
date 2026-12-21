@@ -1,3 +1,4 @@
+use actuator_motion::midi::{ToneProcessor, ToneSettings};
 use std::f64::consts::TAU;
 use std::sync::Arc;
 
@@ -32,6 +33,7 @@ pub(super) struct SynthParams {
     pub decay_ms: f64,
     pub sustain: f64,
     pub release_ms: f64,
+    pub tone: ToneSettings,
 }
 
 impl Default for SynthParams {
@@ -46,6 +48,7 @@ impl Default for SynthParams {
             decay_ms: 50.0,
             sustain: 0.78,
             release_ms: 60.0,
+            tone: ToneSettings::default(),
         }
     }
 }
@@ -151,7 +154,11 @@ impl LocalDrumEngine {
     }
 
     fn noise(&mut self) -> f32 {
-        let mut x = if self.prng == 0 { 0x2468_ace1 } else { self.prng };
+        let mut x = if self.prng == 0 {
+            0x2468_ace1
+        } else {
+            self.prng
+        };
         x ^= x << 13;
         x ^= x >> 17;
         x ^= x << 5;
@@ -166,7 +173,6 @@ impl LocalDrumEngine {
         let amp = (f32::from(hit.velocity.max(16)) / 127.0).sqrt();
         match hit.kind {
             1 => {
-                // Kick
                 self.kick_amp = amp * 1.15;
                 self.kick_hz = 165.0;
                 self.kick_env = 1.0;
@@ -175,7 +181,6 @@ impl LocalDrumEngine {
                 self.duck_gain = self.duck_gain.min(1.0 - 0.28 * amp);
             }
             2 => {
-                // Snare
                 self.snare_amp = amp * 0.90;
                 self.snare_is_clap = false;
                 self.snare_hz = 215.0;
@@ -184,7 +189,6 @@ impl LocalDrumEngine {
                 self.snare_phase = 0.0;
             }
             3 => {
-                // Clap
                 self.snare_amp = amp * 0.85;
                 self.snare_is_clap = true;
                 self.snare_env = 0.0;
@@ -192,19 +196,16 @@ impl LocalDrumEngine {
                 self.clap_age_s = 0.0;
             }
             4 => {
-                // Closed Hi-Hat
                 self.hat_amp = amp * 0.52;
                 self.hat_env = 1.0;
                 self.hat_decay = 48.0;
             }
             5 => {
-                // Open Hi-Hat / Cymbal
                 self.hat_amp = amp * 0.56;
                 self.hat_env = 1.0;
                 self.hat_decay = 9.5;
             }
             6 => {
-                // Low Tom
                 self.tom_amp = amp * 0.90;
                 self.tom_hz = 155.0;
                 self.tom_end_hz = 72.0;
@@ -214,7 +215,6 @@ impl LocalDrumEngine {
                 self.tom_phase = 0.0;
             }
             7 => {
-                // High Tom
                 self.tom_amp = amp * 0.85;
                 self.tom_hz = 250.0;
                 self.tom_end_hz = 115.0;
@@ -224,7 +224,6 @@ impl LocalDrumEngine {
                 self.tom_phase = 0.0;
             }
             8 => {
-                // Rimshot
                 self.tom_amp = amp * 0.72;
                 self.tom_hz = 960.0;
                 self.tom_end_hz = 680.0;
@@ -308,7 +307,8 @@ impl LocalDrumEngine {
             }
         }
         if self.tom_env > 1e-4 {
-            self.tom_hz = self.tom_end_hz + (self.tom_hz - self.tom_end_hz) * (1.0 - dt * 35.0).max(0.0);
+            self.tom_hz =
+                self.tom_end_hz + (self.tom_hz - self.tom_end_hz) * (1.0 - dt * 35.0).max(0.0);
             self.tom_phase = (self.tom_phase + TAU * self.tom_hz * dt) % TAU;
             let s = self.tom_phase.sin() as f32;
             let s2 = (2.0 * self.tom_phase).sin() as f32;
@@ -341,6 +341,8 @@ pub(super) struct MidiSynth {
     triggered_notes: Vec<usize>,
     drum_engine: LocalDrumEngine,
     drain_blocks: u8,
+    tone_l: ToneProcessor,
+    tone_r: ToneProcessor,
 }
 
 impl Default for MidiSynth {
@@ -364,6 +366,8 @@ impl Default for MidiSynth {
             triggered_notes: Vec::with_capacity(MAX_LOCAL_VOICES),
             drum_engine: LocalDrumEngine::default(),
             drain_blocks: 0,
+            tone_l: ToneProcessor::new(SAMPLE_RATE),
+            tone_r: ToneProcessor::new(SAMPLE_RATE),
         }
     }
 }
@@ -402,25 +406,26 @@ impl MidiSynth {
     }
 
     pub(super) fn has_notes(&self) -> bool {
-        let has_pcm = self
-            .pcm_samples
-            .as_ref()
-            .is_some_and(|s| !s.is_empty());
+        let has_pcm = self.pcm_samples.as_ref().is_some_and(|s| !s.is_empty());
         (has_pcm || !self.notes.is_empty() || !self.drums.is_empty()) && self.duration_s > 0.0
     }
 
     pub(super) fn set_params(&mut self, params: SynthParams) {
+        let tone = params.tone.clamped();
         self.params = SynthParams {
             volume: params.volume.clamp(0.0, 1.0),
             drum_volume: params.drum_volume.clamp(0.0, 1.0),
             rate: params.rate.clamp(0.25, 4.0),
             transpose: params.transpose.clamp(-24, 24),
             loop_enabled: params.loop_enabled,
-            attack_ms: params.attack_ms.clamp(5.0, 200.0),
+            attack_ms: params.attack_ms.clamp(3.0, 200.0),
             decay_ms: params.decay_ms.clamp(15.0, 400.0),
             sustain: params.sustain.clamp(0.1, 1.0),
-            release_ms: params.release_ms.clamp(20.0, 500.0),
+            release_ms: params.release_ms.clamp(16.0, 500.0),
+            tone,
         };
+        self.tone_l.update(tone);
+        self.tone_r.update(tone);
     }
 
     pub(super) fn start_or_resume(&mut self) -> bool {
@@ -537,6 +542,8 @@ impl MidiSynth {
         self.voices.clear();
         self.triggered_notes.clear();
         self.drum_engine.reset();
+        self.tone_l.reset();
+        self.tone_r.reset();
     }
 
     pub(super) fn set_scrubbing(&mut self, scrubbing: bool) {
@@ -571,7 +578,17 @@ impl MidiSynth {
             let center = ((self.position_s * f64::from(sr)).round() as usize).min(pcm.len());
             let end = (center + actuator_motion::midi::SPECTRUM_FFT_SIZE / 2).min(pcm.len());
             let start = end.saturating_sub(actuator_motion::midi::SPECTRUM_FFT_SIZE);
-            actuator_motion::midi::compute_pcm_spectrum(&pcm[start..end], sr)
+            if self.params.tone.is_neutral() {
+                actuator_motion::midi::compute_pcm_spectrum(&pcm[start..end], sr)
+            } else {
+                let mut proc = ToneProcessor::new(sr);
+                proc.update(self.params.tone);
+                let shaped: Vec<f32> = pcm[start..end]
+                    .iter()
+                    .map(|&s| proc.process_sample(s))
+                    .collect();
+                actuator_motion::midi::compute_pcm_spectrum(&shaped, sr)
+            }
         } else {
             [0u8; actuator_motion::midi::SPECTRUM_BANDS]
         };
@@ -662,9 +679,7 @@ impl MidiSynth {
                 .min_by(|(_, a), (_, b)| {
                     let a_rel = a.stage == EnvStage::Release;
                     let b_rel = b.stage == EnvStage::Release;
-                    b_rel
-                        .cmp(&a_rel)
-                        .then_with(|| a.env.total_cmp(&b.env))
+                    b_rel.cmp(&a_rel).then_with(|| a.env.total_cmp(&b.env))
                 })
                 .map(|(i, _)| i)
             {
@@ -744,8 +759,10 @@ impl MidiSynth {
                 }
                 self.live_voices
                     .retain(|v| !(v.stage == EnvStage::Release && v.env <= 1e-4));
-                out[frame * CHANNELS] = (left * master).tanh();
-                out[frame * CHANNELS + 1] = (right * master).tanh();
+                let out_l = self.tone_l.process_sample((left * master).tanh());
+                let out_r = self.tone_r.process_sample((right * master).tanh());
+                out[frame * CHANNELS] = out_l;
+                out[frame * CHANNELS + 1] = out_r;
             }
             self.active_hz = self
                 .live_voices
@@ -795,8 +812,9 @@ impl MidiSynth {
                 let i1 = (i0 + 1).min(len - 1);
                 let frac = (fidx - fidx.floor()) as f32;
                 let sample = (pcm[i0] + (pcm[i1] - pcm[i0]) * frac) * vol;
-                out[frame * CHANNELS] = sample;
-                out[frame * CHANNELS + 1] = sample;
+                let shaped = self.tone_l.process_sample(sample);
+                out[frame * CHANNELS] = shaped;
+                out[frame * CHANNELS + 1] = shaped;
                 if !self.scrubbing {
                     self.position_s += dt_audio;
                 }
@@ -904,13 +922,17 @@ impl MidiSynth {
 
             let (drum_sample, duck) = self.drum_engine.step(dt_audio);
             let drum_mix = drum_sample * drum_gain;
-            out[frame * CHANNELS] = (left * master * duck + drum_mix).tanh();
-            out[frame * CHANNELS + 1] = (right * master * duck + drum_mix).tanh();
+            let raw_l = (left * master * duck + drum_mix).tanh();
+            let raw_r = (right * master * duck + drum_mix).tanh();
+            out[frame * CHANNELS] = self.tone_l.process_sample(raw_l);
+            out[frame * CHANNELS + 1] = self.tone_r.process_sample(raw_r);
 
             if !self.scrubbing {
                 self.position_s += dt_song;
             }
-            let end_limit = self.clip_end_s.map_or(self.duration_s, |e| e.min(self.duration_s));
+            let end_limit = self
+                .clip_end_s
+                .map_or(self.duration_s, |e| e.min(self.duration_s));
             if self.position_s >= end_limit {
                 if self.clip_end_s.is_none() && self.params.loop_enabled {
                     self.position_s %= self.duration_s;
@@ -945,7 +967,9 @@ impl MidiSynth {
             frame += 1;
         }
 
-        let end_limit = self.clip_end_s.map_or(self.duration_s, |e| e.min(self.duration_s));
+        let end_limit = self
+            .clip_end_s
+            .map_or(self.duration_s, |e| e.min(self.duration_s));
         if self.position_s >= end_limit && self.voices.is_empty() && self.drain_blocks == 0 {
             self.active_hz = 0.0;
             self.drain_blocks = 2;
@@ -1066,8 +1090,18 @@ mod tests {
         let mut synth = MidiSynth::default();
         synth.set_song(
             vec![
-                SynthNote { pitch: 60, start_s: 0.0, duration_s: 0.5, velocity: 100 },
-                SynthNote { pitch: 69, start_s: 0.5, duration_s: 0.5, velocity: 100 },
+                SynthNote {
+                    pitch: 60,
+                    start_s: 0.0,
+                    duration_s: 0.5,
+                    velocity: 100,
+                },
+                SynthNote {
+                    pitch: 69,
+                    start_s: 0.5,
+                    duration_s: 0.5,
+                    velocity: 100,
+                },
             ],
             1.2,
         );

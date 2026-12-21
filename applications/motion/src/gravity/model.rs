@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GravityModel {
     pub sin_coeff: f64,
     pub cos_coeff: f64,
@@ -38,7 +39,7 @@ pub fn fit_single_pendulum(holds: &[(f64, f64, f64)]) -> Result<GravityModel, St
         .filter(|(a, e, d)| a.is_finite() && e.is_finite() && d.is_finite())
         .collect();
     if valid.len() < 5 {
-        return Err("有效采样点不足，无法拟合单摆重力模型".into());
+        return Err("有效采样点不足, 无法拟合单摆重力模型".into());
     }
     let has_dir = valid.iter().any(|(_, _, d)| *d > 0.1) && valid.iter().any(|(_, _, d)| *d < -0.1);
     let (sin_coeff, cos_coeff, bias, coulomb) = if has_dir {
@@ -54,7 +55,7 @@ pub fn fit_single_pendulum(holds: &[(f64, f64, f64)]) -> Result<GravityModel, St
             }
         }
         let [s, c, b, f] = solve_linear::<4>(ata, aty)
-            .ok_or_else(|| "摆角跨度过小，无法唯一定位单摆重心相位".to_owned())?;
+            .ok_or_else(|| "摆角跨度过小, 无法唯一定位单摆重心相位".to_owned())?;
         (s, c, b, f)
     } else {
         let mut ata = [[0.0_f64; 3]; 3];
@@ -69,7 +70,7 @@ pub fn fit_single_pendulum(holds: &[(f64, f64, f64)]) -> Result<GravityModel, St
             }
         }
         let [s, c, b] = solve_linear::<3>(ata, aty)
-            .ok_or_else(|| "摆角跨度过小，无法唯一定位单摆重心相位".to_owned())?;
+            .ok_or_else(|| "摆角跨度过小, 无法唯一定位单摆重心相位".to_owned())?;
         (s, c, b, 0.0)
     };
     let mut err_sq = 0.0;

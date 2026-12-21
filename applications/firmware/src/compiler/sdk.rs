@@ -1,5 +1,8 @@
 use serde_json::Value;
-use std::{fs, path::{Path, PathBuf}};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 pub fn platform_sdk(workspace: &Path, project: &Value) -> Result<String, String> {
     let platform = crate::platforms::for_project(project).ok_or("请先安装当前 MCU 的平台适配包")?;
@@ -60,7 +63,7 @@ pub fn validate_platform_sdk_dir(
     candidate: &Path,
 ) -> Result<(String, String, PathBuf), String> {
     let platform =
-        crate::platforms::for_project(project).ok_or("请先在驱动板页面选择支持的 MCU")?;
+        crate::platforms::for_project(project).ok_or("请先在\"驱动板\"页面选择支持的 MCU")?;
     let validated = validate_for_platform(platform, candidate)?;
     Ok((platform.id.clone(), platform.name.clone(), validated))
 }
@@ -109,7 +112,7 @@ pub fn cube_sdk(workspace: &Path) -> Result<PathBuf, String> {
             choices.sort();
             choices.pop()
         })
-        .ok_or("未找到 STM32CubeH7 SDK, 请在「组件管理」中导入平台 SDK 的 ZIP 或目录")?;
+        .ok_or("未找到 STM32CubeH7 SDK, 请在\"组件管理\"中导入平台 SDK 的 ZIP 或目录")?;
     check_cube_sdk_dir(&candidate)
 }
 
@@ -119,7 +122,8 @@ pub(crate) fn validate_ssc_dir(path: &Path) -> Result<PathBuf, String> {
             return Err(format!("EtherCAT SSC 缺少 {file}"));
         }
     }
-    path.canonicalize().map_err(|e| format!("SSC 路径无效: {e}"))
+    path.canonicalize()
+        .map_err(|e| format!("SSC 路径无效: {e}"))
 }
 
 pub(crate) fn ssc_sdk(workspace: &Path) -> Result<PathBuf, String> {
@@ -134,6 +138,6 @@ pub(crate) fn ssc_sdk(workspace: &Path) -> Result<PathBuf, String> {
             .find(|path| path.join("ecat_def.h").is_file())
         })
         .filter(|path| path.join("ecat_def.h").is_file())
-        .ok_or_else(|| "请在「组件管理」中导入 EtherCAT SSC 的 ZIP 或目录".to_owned())
+        .ok_or_else(|| "请在\"组件管理\"中导入 EtherCAT SSC 的 ZIP 或目录".to_owned())
         .and_then(|path| validate_ssc_dir(&path))
 }

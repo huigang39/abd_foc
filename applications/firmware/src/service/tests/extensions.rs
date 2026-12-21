@@ -97,7 +97,7 @@ fn exercise(root: &Path) {
         handle_rpc_request(
             state,
             &json!({
-        "method":"extensions.validatePlatforms","params":{"platforms":[{"after":doc}]}}),
+        "method":"extensions.validate_platforms","params":{"platforms":[{"after":doc}]}}),
         )
     };
     assert!(preflight(&mut state, &platform)["error"]["message"].is_string());

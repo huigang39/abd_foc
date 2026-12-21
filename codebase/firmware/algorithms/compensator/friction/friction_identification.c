@@ -15,12 +15,14 @@ static bool positive(float value) {
 
 bool friction_identification_validate(const FrictionIdentificationConfig *config) {
     return config && positive(config->current_a) && positive(config->speed_rad_s) &&
-           positive(config->acceleration_rad_s2) &&
-           positive(config->speed_kp * 12) && isfinite(config->speed_ki * 12) && config->speed_ki >= 0 &&
+           positive(config->acceleration_rad_s2) && positive(config->speed_kp * 12) &&
+           isfinite(config->speed_ki * 12) && config->speed_ki >= 0 &&
            positive(config->residual_a) && config->settle_us >= 100000u &&
            config->sample_us >= 500000u && config->timeout_us < 0x80000000u &&
            FRICTION_SPEED_SAMPLES * (config->settle_us + (uint64_t)config->sample_us) +
-               (FRICTION_STATIC_TRIALS + FRICTION_PRELOAD_TRIALS) * (config->settle_us + (uint64_t)ABD_FRICTION_RAMP_US) < config->timeout_us;
+                   (FRICTION_STATIC_TRIALS + FRICTION_PRELOAD_TRIALS) *
+                       (config->settle_us + (uint64_t)ABD_FRICTION_RAMP_US) <
+               config->timeout_us;
 }
 
 static void fail(FrictionIdentificationState *state, uint8_t error) {
@@ -39,17 +41,23 @@ static bool valid(const FrictionIdentificationInput *input) {
 bool friction_identification_begin(const FrictionIdentificationConfig *config,
                                    FrictionIdentificationState *state,
                                    const FrictionIdentificationInput *input) {
-    if (!state) return false;
+    if (!state)
+        return false;
     *state = (FrictionIdentificationState){0};
     if (!friction_identification_validate(config) || !valid(input) ||
-        fabsf(input->speed_rad_s) > ABD_FRICTION_IDLE_SPEED || hypotf(input->id_a, input->iq_a) > ABD_FRICTION_IDLE_CURRENT) {
+        fabsf(input->speed_rad_s) > ABD_FRICTION_IDLE_SPEED ||
+        hypotf(input->id_a, input->iq_a) > ABD_FRICTION_IDLE_CURRENT) {
         fail(state, 0x50u);
         return false;
     }
     state->started_us = state->previous_us = state->phase_started_us = input->now_us;
     for (unsigned i = 0; i < FRICTION_LEVELS; ++i)
-        if (levels[i] <= config->speed_rad_s) state->sample_count += 4;
-    if (state->sample_count < 12) { fail(state, 0x50u); return false; }
+        if (levels[i] <= config->speed_rad_s)
+            state->sample_count += 4;
+    if (state->sample_count < 12) {
+        fail(state, 0x50u);
+        return false;
+    }
     state->previous_rad = state->rest_rad = input->position_rad;
     state->mean_speed_rad_s = input->speed_rad_s;
     state->feedback_speed_rad_s = input->speed_rad_s;
@@ -63,20 +71,25 @@ bool friction_identification_begin(const FrictionIdentificationConfig *config,
 }
 
 void friction_identification_cancel(FrictionIdentificationState *state) {
-    if (state) *state = (FrictionIdentificationState){0};
+    if (state)
+        *state = (FrictionIdentificationState){0};
 }
 
 static bool static_result(const FrictionIdentificationConfig *config,
                           FrictionIdentificationState *state) {
     for (unsigned direction = 0; direction < 2; ++direction) {
-        float values[3] = {state->static_raw[direction], state->static_raw[direction + 2],
+        float values[3] = {state->static_raw[direction],
+                           state->static_raw[direction + 2],
                            state->static_raw[direction + 4]};
         for (unsigned i = 0; i < 3; ++i)
             for (unsigned j = i + 1; j < 3; ++j)
                 if (values[i] > values[j]) {
-                    const float swap = values[i]; values[i] = values[j]; values[j] = swap;
+                    const float swap = values[i];
+                    values[i] = values[j];
+                    values[j] = swap;
                 }
-        if (values[2] - values[0] > fmaxf(ABD_FRICTION_SPREAD_FACTOR * config->residual_a, ABD_FRICTION_SPREAD * fabsf(values[1]))) {
+        if (values[2] - values[0] > fmaxf(ABD_FRICTION_SPREAD_FACTOR * config->residual_a,
+                                          ABD_FRICTION_SPREAD * fabsf(values[1]))) {
             fail(state, 0x58u);
             return false;
         }
@@ -93,26 +106,34 @@ static bool solve(double matrix[5][6], double output[5], unsigned count) {
     for (unsigned column = 0; column < count; ++column) {
         unsigned pivot = column;
         for (unsigned row = column + 1; row < count; ++row)
-            if (fabs(matrix[row][column]) > fabs(matrix[pivot][column])) pivot = row;
-        if (fabs(matrix[pivot][column]) < 1e-10) return false;
+            if (fabs(matrix[row][column]) > fabs(matrix[pivot][column]))
+                pivot = row;
+        if (fabs(matrix[pivot][column]) < 1e-10)
+            return false;
         for (unsigned i = 0; i < 6; ++i) {
             const double swap = matrix[column][i];
-            matrix[column][i] = matrix[pivot][i]; matrix[pivot][i] = swap;
+            matrix[column][i] = matrix[pivot][i];
+            matrix[pivot][i] = swap;
         }
         const double divisor = matrix[column][column];
-        for (unsigned i = column; i < 6; ++i) matrix[column][i] /= divisor;
+        for (unsigned i = column; i < 6; ++i)
+            matrix[column][i] /= divisor;
         for (unsigned row = 0; row < count; ++row) {
-            if (row == column) continue;
+            if (row == column)
+                continue;
             const double scale = matrix[row][column];
-            for (unsigned i = column; i < 6; ++i) matrix[row][i] -= scale * matrix[column][i];
+            for (unsigned i = column; i < 6; ++i)
+                matrix[row][i] -= scale * matrix[column][i];
         }
     }
-    for (unsigned i = 0; i < count; ++i) output[i] = matrix[i][5];
+    for (unsigned i = 0; i < count; ++i)
+        output[i] = matrix[i][5];
     return true;
 }
 
 static void fit_candidate(const FrictionIdentificationConfig *config,
-                          FrictionIdentificationState *state, float stribeck) {
+                          FrictionIdentificationState *state,
+                          float stribeck) {
     double normal[5][6] = {{0}}, coefficients[5];
     float exponential[FRICTION_SPEED_SAMPLES];
     for (unsigned i = 0; i < state->sample_count + 2; ++i) {
@@ -121,26 +142,36 @@ static void fit_candidate(const FrictionIdentificationConfig *config,
         const bool negative = ramp ? i != state->sample_count : v < 0;
         const float ratio = v / stribeck;
         const float e = fabsf(ratio) < 8 ? expf(-ratio * ratio) : 0;
-        if (!ramp) exponential[i] = e;
-        const double row[6] = {negative ? -1 : 1, v / config->speed_rad_s, 1,
-            negative ? 0 : e, negative ? -e : 0,
-            ramp ? state->static_mean[negative] : state->current[i]};
+        if (!ramp)
+            exponential[i] = e;
+        const double row[6] = {negative ? -1 : 1,
+                               v / config->speed_rad_s,
+                               1,
+                               negative ? 0 : e,
+                               negative ? -e : 0,
+                               ramp ? state->static_mean[negative] : state->current[i]};
         for (unsigned j = 0; j < 5; ++j)
-            for (unsigned k = j; k < 6; ++k) normal[j][k] += row[j] * row[k];
+            for (unsigned k = j; k < 6; ++k)
+                normal[j][k] += row[j] * row[k];
     }
     for (unsigned j = 0; j < 5; ++j)
-        for (unsigned k = 0; k < j; ++k) normal[j][k] = normal[k][j];
+        for (unsigned k = 0; k < j; ++k)
+            normal[j][k] = normal[k][j];
     for (unsigned pass = 0; pass < 4; ++pass) {
         double matrix[5][6];
         for (unsigned j = 0; j < 5; ++j)
-            for (unsigned k = 0; k < 6; ++k) matrix[j][k] = normal[j][k];
-        if (!solve(matrix, coefficients, 5)) return;
+            for (unsigned k = 0; k < 6; ++k)
+                matrix[j][k] = normal[j][k];
+        if (!solve(matrix, coefficients, 5))
+            return;
         unsigned bound = 0;
         for (unsigned j = 1; j < 5; ++j)
             if (j != 2 && coefficients[j] < 0 && (!bound || coefficients[j] < coefficients[bound]))
                 bound = j;
-        if (!bound) break;
-        for (unsigned j = 0; j < 5; ++j) normal[bound][j] = normal[j][bound] = 0;
+        if (!bound)
+            break;
+        for (unsigned j = 0; j < 5; ++j)
+            normal[bound][j] = normal[j][bound] = 0;
         normal[bound][bound] = 1;
         normal[bound][5] = 0;
     }
@@ -151,41 +182,51 @@ static void fit_candidate(const FrictionIdentificationConfig *config,
     const float negative_static = coulomb + (float)coefficients[4];
     if (!isfinite(coulomb) || !isfinite(viscous) || !isfinite(bias) || coulomb < 0 ||
         positive_static < coulomb || negative_static < coulomb ||
-        fabsf(bias) > ABD_FRICTION_PEAK_FACTOR * config->residual_a) return;
+        fabsf(bias) > ABD_FRICTION_PEAK_FACTOR * config->residual_a)
+        return;
     const float ep = positive_static + bias - state->static_mean[0];
     const float en = -negative_static + bias - state->static_mean[1];
     double square = ep * ep + en * en;
     float maximum = fmaxf(fabsf(ep), fabsf(en));
     for (unsigned i = 0; i < state->sample_count; ++i) {
         const float peak = state->speed[i] >= 0 ? positive_static : negative_static;
-        const float predicted = copysignf(coulomb + (peak - coulomb) * exponential[i],
-                                          state->speed[i]) + viscous * state->speed[i] + bias;
+        const float predicted =
+            copysignf(coulomb + (peak - coulomb) * exponential[i], state->speed[i]) +
+            viscous * state->speed[i] + bias;
         const float error = state->current[i] - predicted;
         square += error * error;
         maximum = fmaxf(maximum, fabsf(error));
     }
     const float residual = (float)sqrt(square / (state->sample_count + 2));
-    if (isfinite(residual) && residual < state->fit_error && maximum <= ABD_FRICTION_PEAK_FACTOR * config->residual_a) {
+    if (isfinite(residual) && residual < state->fit_error &&
+        maximum <= ABD_FRICTION_PEAK_FACTOR * config->residual_a) {
         state->fit_error = residual;
-        state->result = (FrictionIdentificationResult){
-            .coulomb_a = coulomb, .viscous_a_s = viscous, .bias_a = bias,
-            .residual_a = residual, .static_positive_a = positive_static,
-            .static_negative_a = negative_static, .stribeck_rad_s = stribeck};
+        state->result = (FrictionIdentificationResult){.coulomb_a = coulomb,
+                                                       .viscous_a_s = viscous,
+                                                       .bias_a = bias,
+                                                       .residual_a = residual,
+                                                       .static_positive_a = positive_static,
+                                                       .static_negative_a = negative_static,
+                                                       .stribeck_rad_s = stribeck};
     }
 }
 
 static void capture_interval(FrictionIdentificationState *state,
-                             const FrictionIdentificationInput *input, uint32_t elapsed) {
+                             const FrictionIdentificationInput *input,
+                             uint32_t elapsed) {
     state->current_integral += input->iq_a * elapsed;
     state->interval_us += elapsed;
-    if (state->interval_us < 4000u) return;
+    if (state->interval_us < 4000u)
+        return;
     FrictionTransient *trace = &state->transient[state->trial];
     const float dt = state->interval_us * 1e-6f;
-    trace->samples[trace->next] = (FrictionInterval){
-        dt, (float)((input->position_rad - state->interval_rad) / dt),
-        state->current_integral / state->interval_us};
+    trace->samples[trace->next] =
+        (FrictionInterval){dt,
+                           (float)((input->position_rad - state->interval_rad) / dt),
+                           state->current_integral / state->interval_us};
     trace->next = (trace->next + 1) % FRICTION_TRANSIENT_SAMPLES;
-    if (trace->count < FRICTION_TRANSIENT_SAMPLES) ++trace->count;
+    if (trace->count < FRICTION_TRANSIENT_SAMPLES)
+        ++trace->count;
     state->interval_us = 0;
     state->current_integral = 0;
     state->interval_rad = input->position_rad;
@@ -193,7 +234,8 @@ static void capture_interval(FrictionIdentificationState *state,
 
 static void static_step(const FrictionIdentificationConfig *config,
                         FrictionIdentificationState *state,
-                        const FrictionIdentificationInput *input, uint32_t elapsed) {
+                        const FrictionIdentificationInput *input,
+                        uint32_t elapsed) {
     const float dt = elapsed * 1e-6f;
     state->reference_rad_s = state->integral_a = 0;
     if (state->phase == FRICTION_REST) {
@@ -202,8 +244,10 @@ static void static_step(const FrictionIdentificationConfig *config,
             fabsf(state->mean_speed_rad_s) > .002f || hypotf(input->id_a, input->iq_a) > .1f) {
             state->stable_us = 0;
             state->rest_rad = input->position_rad;
-        } else state->stable_us += elapsed;
-        if (state->stable_us < config->settle_us) return;
+        } else
+            state->stable_us += elapsed;
+        if (state->stable_us < config->settle_us)
+            return;
         if (state->trial == FRICTION_STATIC_TRIALS) {
             if (static_result(config, state)) {
                 state->phase = FRICTION_SPEED;
@@ -226,13 +270,13 @@ static void static_step(const FrictionIdentificationConfig *config,
     const float sign = state->trial & 1u ? -1 : 1;
     const float limit = fminf(input->limit_a, config->current_a);
     capture_interval(state, input, elapsed);
-    if (!state->moving_us) state->ramp_a = fminf(limit, state->ramp_a + limit * dt / 8);
+    if (!state->moving_us)
+        state->ramp_a = fminf(limit, state->ramp_a + limit * dt / 8);
     state->effort_a = sign * state->ramp_a;
     state->measured_a += dt / (.01f + dt) * (input->iq_a - state->measured_a);
     const double travel = sign * (input->position_rad - state->rest_rad);
     if (!state->moving_us && travel > ABD_FRICTION_START_RAD + state->recoil_rad &&
-        sign * state->mean_speed_rad_s > ABD_FRICTION_START_SPEED &&
-        sign * state->measured_a > 0) {
+        sign * state->mean_speed_rad_s > ABD_FRICTION_START_SPEED && sign * state->measured_a > 0) {
         state->static_raw[state->trial] = state->measured_a;
         state->release_travel_rad = (float)travel;
         state->moving_us = elapsed;
@@ -240,11 +284,12 @@ static void static_step(const FrictionIdentificationConfig *config,
     } else if (state->moving_us) {
         const uint32_t coast_us = input->position_sample_us - state->sample_started_us;
         state->effort_a *= 1 - calibration_blend(coast_us / 16000.f);
-        if (coast_us < 16000u) return;
+        if (coast_us < 16000u)
+            return;
         const bool settled = coast_us >= 48000u;
         if (settled || travel < .0001)
             state->recoil_rad = fmaxf(state->recoil_rad,
-                clamp(state->release_travel_rad - (float)travel, 0, .0015f));
+                                      clamp(state->release_travel_rad - (float)travel, 0, .0015f));
         if (travel < .0001 || (settled && travel < .0003)) {
             state->moving_us = 0;
             state->ramp_a = 0;
@@ -265,40 +310,55 @@ static void static_step(const FrictionIdentificationConfig *config,
             state->stable_us = 0;
         }
     }
-    if (state->phase == FRICTION_RAMP && input->now_us - state->phase_started_us > ABD_FRICTION_RAMP_US)
+    if (state->phase == FRICTION_RAMP &&
+        input->now_us - state->phase_started_us > ABD_FRICTION_RAMP_US)
         fail(state, 0x57u);
 }
 
 bool friction_identification_step(const FrictionIdentificationConfig *config,
                                   FrictionIdentificationState *state,
                                   const FrictionIdentificationInput *input) {
-    if (!state || !state->active) return false;
-    if (!valid(input)) { fail(state, 0x53u); return false; }
+    if (!state || !state->active)
+        return false;
+    if (!valid(input)) {
+        fail(state, 0x53u);
+        return false;
+    }
     const uint32_t elapsed = input->now_us - state->previous_us;
     state->previous_us = input->now_us;
     const double displacement = input->position_rad - state->previous_rad;
     state->previous_rad = input->position_rad;
     if (input->now_us - state->started_us >= config->timeout_us || elapsed > ABD_FRICTION_STEP_US) {
-        fail(state, 0x51u); return false;
+        fail(state, 0x51u);
+        return false;
     }
     const float limit_a = fminf(input->limit_a, config->current_a);
-    if (fabsf(input->speed_rad_s) > config->speed_rad_s * ABD_FRICTION_SPEED_FACTOR + ABD_FRICTION_SPEED_MARGIN ||
+    if (fabsf(input->speed_rad_s) >
+            config->speed_rad_s * ABD_FRICTION_SPEED_FACTOR + ABD_FRICTION_SPEED_MARGIN ||
         hypotf(input->id_a, input->iq_a) > limit_a) {
-        fail(state, 0x52u); return false;
+        fail(state, 0x52u);
+        return false;
     }
-    if (!elapsed) return false;
+    if (!elapsed)
+        return false;
     const float dt = (float)elapsed * 1e-6f;
     const uint32_t position_elapsed = input->position_sample_us - state->previous_sample_us;
-    if (!position_elapsed && displacement != 0) { fail(state, 0x53u); return false; }
+    if (!position_elapsed && displacement != 0) {
+        fail(state, 0x53u);
+        return false;
+    }
     if (position_elapsed) {
-        if (position_elapsed > ABD_FRICTION_FEEDBACK_US) { fail(state, 0x53u); return false; }
+        if (position_elapsed > ABD_FRICTION_FEEDBACK_US) {
+            fail(state, 0x53u);
+            return false;
+        }
         state->feedback_speed_rad_s = (float)(displacement / (position_elapsed * 1e-6));
         state->previous_sample_us = input->position_sample_us;
     }
-    state->mean_speed_rad_s += dt / (.1f + dt) *
-        (state->feedback_speed_rad_s - state->mean_speed_rad_s);
-    state->filtered_speed_rad_s += dt / (.002f + dt) *
-        (state->feedback_speed_rad_s - state->filtered_speed_rad_s);
+    state->mean_speed_rad_s +=
+        dt / (.1f + dt) * (state->feedback_speed_rad_s - state->mean_speed_rad_s);
+    state->filtered_speed_rad_s +=
+        dt / (.002f + dt) * (state->feedback_speed_rad_s - state->filtered_speed_rad_s);
     if (state->phase == FRICTION_REST || state->phase == FRICTION_RAMP) {
         state->speed_window_us = input->now_us;
         state->speed_window_rad = input->position_rad;
@@ -308,30 +368,48 @@ bool friction_identification_step(const FrictionIdentificationConfig *config,
     }
     if (state->phase == FRICTION_FIT && state->fit_index < FRICTION_FIT_STEPS) {
         const float fraction = (float)state->fit_index / (FRICTION_FIT_STEPS - 1);
-        fit_candidate(config, state, state->fit_min_rad_s *
-            powf(state->fit_max_rad_s / state->fit_min_rad_s, fraction));
-        if (++state->fit_index < FRICTION_FIT_STEPS) return false;
-        if (!isfinite(state->fit_error)) { fail(state, 0x55u); return false; }
-        if (state->fit_error > config->residual_a) { fail(state, 0x56u); return false; }
+        fit_candidate(config,
+                      state,
+                      state->fit_min_rad_s *
+                          powf(state->fit_max_rad_s / state->fit_min_rad_s, fraction));
+        if (++state->fit_index < FRICTION_FIT_STEPS)
+            return false;
+        if (!isfinite(state->fit_error)) {
+            fail(state, 0x55u);
+            return false;
+        }
+        if (state->fit_error > config->residual_a) {
+            fail(state, 0x56u);
+            return false;
+        }
         return false;
     }
     if (state->phase == FRICTION_FIT) {
-        if (!friction_dynamic_fit_step(state, config->residual_a)) return false;
+        if (!friction_dynamic_fit_step(state, config->residual_a))
+            return false;
         state->active = false;
         state->completed = true;
         return true;
     }
     const bool stopping = state->phase == FRICTION_STOP;
-    const float target = stopping ? 0 : (state->plateau & 1u ? -1 : 1) *
-        levels[(state->plateau / 2) % (state->sample_count / 4)];
-    state->reference_rad_s = s_curve_ramp(&state->trajectory, state->reference_rad_s, target,
-        config->acceleration_rad_s2, config->acceleration_rad_s2, .25, dt);
+    const float target = stopping ? 0
+                                  : (state->plateau & 1u ? -1 : 1) *
+                                        levels[(state->plateau / 2) % (state->sample_count / 4)];
+    state->reference_rad_s = s_curve_ramp(&state->trajectory,
+                                          state->reference_rad_s,
+                                          target,
+                                          config->acceleration_rad_s2,
+                                          config->acceleration_rad_s2,
+                                          .25,
+                                          dt);
     if (stopping && !state->trajectory.count && state->reference_rad_s == 0) {
-        if (!state->stable_us) state->stop_current_a = state->effort_a;
+        if (!state->stable_us)
+            state->stop_current_a = state->effort_a;
         state->stable_us += elapsed;
         const float u = fminf(1, state->stable_us / 150000.f);
         state->effort_a = state->stop_current_a * (1 - calibration_blend(u));
-        if (u < 1 || fabsf(state->filtered_speed_rad_s) > .01f) return false;
+        if (u < 1 || fabsf(state->filtered_speed_rad_s) > .01f)
+            return false;
         state->phase = FRICTION_FIT;
         state->effort_a = state->integral_a = 0;
         state->reference_rad_s = 0;
@@ -351,31 +429,34 @@ bool friction_identification_step(const FrictionIdentificationConfig *config,
         state->speed_window_ready = false;
     } else if (input->now_us - state->speed_window_us >= 1000000u) {
         state->settled_speed_rad_s = (float)((input->position_rad - state->speed_window_rad) /
-            ((input->now_us - state->speed_window_us) * 1e-6));
+                                             ((input->now_us - state->speed_window_us) * 1e-6));
         state->speed_window_us = input->now_us;
         state->speed_window_rad = input->position_rad;
         state->speed_window_ready = true;
     }
     const float error = state->reference_rad_s - state->filtered_speed_rad_s;
-    const uint32_t adjustment_us = (uint32_t)fmaxf(ABD_FRICTION_ADJUST_US,
-        3.f * (3.f * config->settle_us + 2.f * config->sample_us));
+    const uint32_t adjustment_us = (uint32_t)fmaxf(
+        ABD_FRICTION_ADJUST_US, 3.f * (3.f * config->settle_us + 2.f * config->sample_us));
     if (!state->sampling && input->now_us - state->phase_started_us > adjustment_us) {
-        fail(state, 0x54u); return false;
+        fail(state, 0x54u);
+        return false;
     }
     const float scale = clamp(sqrtf(.25f / fmaxf(.02f, fabsf(state->reference_rad_s))), 1, 4);
     const float kp = config->speed_kp * scale;
     const float ki = config->speed_ki * scale * scale * sqrtf(scale);
-    state->integral_a = clamp(state->integral_a + config->speed_kp *
-        (state->controller_scale - scale) * error, -limit_a, limit_a);
+    state->integral_a =
+        clamp(state->integral_a + config->speed_kp * (state->controller_scale - scale) * error,
+              -limit_a,
+              limit_a);
     state->controller_scale = scale;
     const float increment = (float)(ki * (state->reference_rad_s * dt - displacement));
     const float integral = clamp(state->integral_a + increment, -limit_a, limit_a);
     const float effort = kp * error + integral;
-    if (!((effort > limit_a && increment > 0) ||
-          (effort < -limit_a && increment < 0))) state->integral_a = integral;
-    state->effort_a = clamp(kp * error + state->integral_a,
-                            -limit_a, limit_a);
-    if (stopping) return false;
+    if (!((effort > limit_a && increment > 0) || (effort < -limit_a && increment < 0)))
+        state->integral_a = integral;
+    state->effort_a = clamp(kp * error + state->integral_a, -limit_a, limit_a);
+    if (stopping)
+        return false;
     const float tolerance = fabsf(target) * ABD_FRICTION_SPEED_TOLERANCE;
     const bool settled = state->reference_rad_s == target && state->speed_window_ready &&
                          fabsf(state->settled_speed_rad_s - target) <= tolerance &&
@@ -386,7 +467,8 @@ bool friction_identification_step(const FrictionIdentificationConfig *config,
     }
     if (!state->sampling) {
         state->stable_us += elapsed;
-        if (state->stable_us < config->settle_us) return false;
+        if (state->stable_us < config->settle_us)
+            return false;
         state->sampling = true;
         state->sample_started_us = input->now_us;
         state->sample_rad = input->position_rad;
@@ -407,20 +489,25 @@ bool friction_identification_step(const FrictionIdentificationConfig *config,
         state->current_square += current_delta * (current - state->current_mean);
     }
     const uint32_t duration = input->now_us - state->sample_started_us;
-    if (duration < config->sample_us) return false;
-    const float measured_speed = (float)((input->position_rad - state->sample_rad) / (duration * 1e-6));
+    if (duration < config->sample_us)
+        return false;
+    const float measured_speed =
+        (float)((input->position_rad - state->sample_rad) / (duration * 1e-6));
     if (state->count < ABD_FRICTION_MIN_SAMPLES || !isfinite(state->current_mean)) {
-        fail(state, 0x54u); return false;
+        fail(state, 0x54u);
+        return false;
     }
     if (fabsf(measured_speed - target) > tolerance ||
-        sqrt(state->current_square / state->count) > config->residual_a * ABD_FRICTION_DEVIATION_FACTOR) {
+        sqrt(state->current_square / state->count) >
+            config->residual_a * ABD_FRICTION_DEVIATION_FACTOR) {
         state->sampling = false;
         state->stable_us = 0;
         return false;
     }
     state->speed[state->plateau] = measured_speed;
     state->current[state->plateau] = (float)state->current_mean;
-    if (++state->plateau == state->sample_count) state->phase = FRICTION_STOP;
+    if (++state->plateau == state->sample_count)
+        state->phase = FRICTION_STOP;
     state->sampling = false;
     state->stable_us = 0;
     state->speed_window_us = input->now_us;
@@ -431,12 +518,19 @@ bool friction_identification_step(const FrictionIdentificationConfig *config,
 }
 
 uint32_t friction_identification_progress(const FrictionIdentificationState *state) {
-    const uint32_t fraction = state->completed ? 1000u :
-        (state->trial + state->plateau + (state->conditioned ? FRICTION_PRELOAD_TRIALS : 0)) * 1000u /
-            (FRICTION_PRELOAD_TRIALS + FRICTION_STATIC_TRIALS + state->sample_count + 1);
-    const uint32_t stage = state->error ? 0x5fu : state->completed ? 0x5eu :
-        state->phase == FRICTION_REST ? 0x53u : state->phase == FRICTION_RAMP ? 0x54u :
-        state->phase == FRICTION_FIT ? 0x55u : state->phase == FRICTION_STOP ? 0x5du :
-        state->sampling ? 0x52u : 0x51u;
+    const uint32_t fraction =
+        state->completed
+            ? 1000u
+            : (state->trial + state->plateau + (state->conditioned ? FRICTION_PRELOAD_TRIALS : 0)) *
+                  1000u /
+                  (FRICTION_PRELOAD_TRIALS + FRICTION_STATIC_TRIALS + state->sample_count + 1);
+    const uint32_t stage = state->error                    ? 0x5fu
+                           : state->completed              ? 0x5eu
+                           : state->phase == FRICTION_REST ? 0x53u
+                           : state->phase == FRICTION_RAMP ? 0x54u
+                           : state->phase == FRICTION_FIT  ? 0x55u
+                           : state->phase == FRICTION_STOP ? 0x5du
+                           : state->sampling               ? 0x52u
+                                                           : 0x51u;
     return (stage << 16) | fraction;
 }

@@ -43,7 +43,6 @@ bool boot_park_release(BootPark *park,
                        bool (*shutdown)(void *),
                        void *context);
 void boot_park_io_notify(void);
-_Noreturn void boot_park_io_wait(BootParkShared *shared,
-                                const BootConfiguration *configuration);
+_Noreturn void boot_park_io_wait(BootParkShared *shared, const BootConfiguration *configuration);
 
 #endif

@@ -6,13 +6,23 @@ pub(super) fn start_telemetry(ctx: &StudioCtx) {
     let workspace = ctx.active_workspace;
     let floating = ctx.floating_panels;
     let workbench = ctx.workbench;
+    let layouts = ctx.dock_layouts;
     let dock = computed(move || {
-        if floating.with(|panels| !panels.is_empty()) { return true; }
+        if floating.with(|panels| !panels.is_empty()) {
+            return true;
+        }
         let active = workspace.get();
-        workbench.get()["workspaces"]
+        if workbench.get()["workspaces"]
             .as_array()
             .and_then(|items| items.iter().find(|item| item["id"] == active))
-            .is_some_and(|item| item["kind"] == "dock_area")
+            .is_some_and(|item| item["kind"] == "dock_area" || item["liveTelemetry"] == true)
+        {
+            return true;
+        }
+        layouts
+            .get()
+            .get(&active)
+            .is_some_and(|layout| !collect_layout_panels(layout).is_empty())
     });
     spawn(stream_samples(ctx.clone(), dock));
     spawn(poll_status(ctx.clone(), dock));

@@ -2,7 +2,7 @@ mod actions;
 mod catalog;
 mod device;
 mod dock;
-pub(crate) use dock::render_dock_panel_body;
+pub use dock::render_dock_panel_body;
 mod fields;
 mod indicators;
 mod layout;
@@ -19,6 +19,7 @@ mod statistics;
 mod tables;
 mod workflows;
 mod workspace;
+pub use workspace::render_page_contents;
 
 use actions::*;
 use catalog::*;
@@ -33,7 +34,7 @@ use pdo::*;
 use preview::*;
 use scope::*;
 use sdo::render_sdo_table_block;
-pub use sdo::render_backup_table;
+pub use sdo::{render_backup_table, render_sdo_snapshot_table};
 use statistics::*;
 use tables::*;
 use workflows::*;
@@ -44,18 +45,18 @@ use crate::{
     data_bind::value_to_plain_str,
     format::{format_enum_or_value, format_range_bounds, format_smart_num},
     state::{
-        ScopeSampleBuffer, StudioCtx, live_parameter, path_needs_fast_link, persist_dock_layouts,
-        with_tracked_data,
+        ScopeSampleBuffer, StudioCtx, live_parameter, path_needs_fast_link, with_tracked_data,
     },
     theme::{animated_tab_icon, dark, icon_svg, pal},
     widgets::{
         BtnTone, CommandSearchEntry, PageTocRegistry, action_btn, action_btn_flex,
-        choice_bar_reactive, command_search_box, compact_btn, compact_icon_btn, dropdown_select,
-        enable_select, field_cell, kpi_tile, multi_chip_selector, multi_chip_selector_reactive,
-        num_input_box, render_page_toc_rail, render_page_toc_rail_guided, render_proportion_bar, render_usage_meters,
-        section_card, section_card_stateful, status_badge, tabs_bar_reactive, text_input_box,
-        toggle, underline_tabs_bar_reactive, value_slider_box_opts, value_slider_box_with_bounds,
-        value_slider_box_with_default_max,
+        action_btn_with_tooltip, choice_bar_reactive, choice_or_dropdown_select,
+        command_search_box, compact_btn, compact_icon_btn, dropdown_select, enable_select,
+        field_cell, kpi_tile, multi_chip_selector, multi_chip_selector_reactive, num_input_box,
+        page_header_bar, page_header_title, render_page_toc_rail_responsive, render_proportion_bar,
+        render_usage_meters, section_card, section_card_stateful, status_badge, tabs_bar_reactive,
+        text_input_box, toggle, underline_tabs_bar_reactive, value_slider_box_with_bounds,
+        value_slider_box_with_commit_mode, value_slider_box_with_default_max,
     },
 };
 use nsh_base::{
@@ -90,11 +91,29 @@ fn parse_btn_tone(s: Option<&str>) -> BtnTone {
 }
 
 pub fn render_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElement {
-    match ws_spec["kind"].as_str().unwrap_or("sidebar_pages") {
-        "dock_area" => render_dock_workspace(ctx, ws_spec),
-        "single_page" => render_block(ctx, &ws_spec["block"]),
-        _ => render_sidebar_pages_workspace(ctx, ws_spec),
+    let kind = ws_spec["kind"].as_str().unwrap_or("sidebar_pages");
+    if kind == "dock_area" {
+        return render_dock_workspace(ctx, ws_spec);
     }
+    let has_dock = ws_spec["customDockHost"] != true
+        && !crate::workbench::panels::dock_panels(&ctx.workbench.get_untracked(), ws_spec)
+            .is_empty();
+    if !has_dock {
+        return match kind {
+            "single_page" => render_block(ctx, &ws_spec["block"]),
+            _ => render_sidebar_pages_workspace(ctx, ws_spec, true),
+        };
+    }
+    let c = ctx.clone();
+    let spec = ws_spec.clone();
+    let is_single = kind == "single_page";
+    render_hosted_dock_workspace(ctx, ws_spec, move || {
+        if is_single {
+            render_block(&c, &spec["block"])
+        } else {
+            render_sidebar_pages_workspace(&c, &spec, false)
+        }
+    })
 }
 
 pub fn render_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
@@ -163,7 +182,10 @@ pub(super) fn render_block_unconditional(ctx: &StudioCtx, block: &Value) -> AnyE
             block["panelId"].as_str().unwrap_or("scope"),
             block["scopeTab"].as_str(),
         ),
-        _ => crate::extension::current().panel(block["kind"].as_str().unwrap_or_default()).map(|panel| (panel.render)(ctx, block)).unwrap_or_else(|| view().into_element()),
+        _ => crate::extension::current()
+            .panel(block["kind"].as_str().unwrap_or_default())
+            .map(|panel| (panel.render)(ctx, block))
+            .unwrap_or_else(|| view().into_element()),
     }
 }
 

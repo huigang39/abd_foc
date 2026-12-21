@@ -2,7 +2,7 @@ use super::*;
 mod catalog;
 mod control;
 mod floating;
-pub(crate) use floating::detach as detach_panel;
+pub use floating::detach as detach_panel;
 
 type Reply = std::sync::mpsc::Sender<Value>;
 
@@ -191,8 +191,11 @@ fn inspect(ui_auto_ctx: &StudioCtx) -> Value {
         "toolchainsPending": code["buildEnv"]["toolchainsPending"],
         "scopeChannelCount": ui_auto_ctx.scope_buf.borrow().channels.len(),
     });
+    out["developerMode"] = json!(ui_auto_ctx.developer_mode.get_untracked());
+    out["appearance"] = json!(ui_auto_ctx.appearance_pref.get_untracked());
     out["linkTransport"] = lfast["transport"].clone();
     out["faultBits"] = lfast["txpdoValues"]["fault_bits"].clone();
+    out["faultWords"] = lfast["statusSummary"]["faultWords"].clone();
     out["errorCode"] = lfast["txpdoValues"]["error_code"].clone();
     out["scopeChannels"] = json!(ui_auto_ctx.scope_buf.borrow().channels.clone());
     out["floatingPanels"] = json!(ui_auto_ctx.floating_panel_ids());
@@ -208,8 +211,20 @@ fn inspect(ui_auto_ctx: &StudioCtx) -> Value {
     out["guideStep"] = json!(ui_auto_ctx.guide.step.get_untracked().map(|step| step + 1));
     out["guideTarget"] = ui_auto_ctx.guide.snapshot();
     out["statusNoticeId"] = json!(status_notice_id);
-    out["visibleToastIds"] = json!(ui_auto_ctx.visible_toasts.get_untracked().iter().map(|v| v.0).collect::<Vec<_>>());
+    out["visibleToastIds"] = json!(
+        ui_auto_ctx
+            .visible_toasts
+            .get_untracked()
+            .iter()
+            .map(|v| v.0)
+            .collect::<Vec<_>>()
+    );
     out["showConnectionPrompt"] = json!(ui_auto_ctx.connection_prompt.get_untracked().is_some());
+    out["screenRecording"] = match ui_auto_ctx.screen_recording.get_untracked() {
+        capture::ScreenRecordingPhase::Idle => json!("idle"),
+        capture::ScreenRecordingPhase::Recording { .. } => json!("recording"),
+        capture::ScreenRecordingPhase::Saving => json!("saving"),
+    };
     for key in ["deviceSn", "sessionDir", "recording", "recordingError"] {
         out[key] = lfast[key].clone();
     }
@@ -235,7 +250,8 @@ fn inspect(ui_auto_ctx: &StudioCtx) -> Value {
             .filter(|e| crate::state::sdo::visible_sdo_entry(e, offline))
             .count()
     );
-    out["sdoLoaded"] = json!(!offline && lf["sdoEntries"].as_array().is_some_and(|a| !a.is_empty()));
+    out["sdoLoaded"] =
+        json!(!offline && lf["sdoEntries"].as_array().is_some_and(|a| !a.is_empty()));
     out["sdoModifiedCount"] = json!(
         entries
             .as_array()

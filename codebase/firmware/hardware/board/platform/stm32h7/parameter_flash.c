@@ -1,6 +1,7 @@
 #include "parameter_flash.h"
 #include "flash_layout.h"
 #include "stm32h7xx_hal.h"
+#include "platform.h"
 #include "platform_ram.h"
 #include <string.h>
 
@@ -154,8 +155,8 @@ flash_operation(uint32_t address, const uint32_t *words, uint32_t timeout_cycles
     volatile uint32_t *status = address < 0x08100000u ? &FLASH->SR1 : &FLASH->SR2;
     volatile uint32_t *control = address < 0x08100000u ? &FLASH->CR1 : &FLASH->CR2;
     volatile uint32_t *clear = address < 0x08100000u ? &FLASH->CCR1 : &FLASH->CCR2;
-    const uint32_t errors = address < 0x08100000u ? FLASH_FLAG_ALL_ERRORS_BANK1 :
-                                                   FLASH_FLAG_ALL_ERRORS_BANK2 & 0x7fffffffu;
+    const uint32_t errors = address < 0x08100000u ? FLASH_FLAG_ALL_ERRORS_BANK1
+                                                  : FLASH_FLAG_ALL_ERRORS_BANK2 & 0x7fffffffu;
     const uint32_t base = address < 0x08100000u ? 0x08000000u : 0x08100000u;
     if (*status & (FLASH_SR_QW | FLASH_SR_BSY))
         return false;
@@ -170,8 +171,8 @@ flash_operation(uint32_t address, const uint32_t *words, uint32_t timeout_cycles
     } else {
         (*control) &= ~(FLASH_CR_PSIZE | FLASH_CR_SNB);
         (*control) |= FLASH_CR_SER | FLASH_VOLTAGE_RANGE_3 |
-                 (((address - base) / PARAMETER_SECTOR_BYTES) << FLASH_CR_SNB_Pos) |
-                 FLASH_CR_START;
+                      (((address - base) / PARAMETER_SECTOR_BYTES) << FLASH_CR_SNB_Pos) |
+                      FLASH_CR_START;
     }
     __ISB();
     __DSB();
@@ -201,8 +202,7 @@ static void invalidate(uint32_t address, uint32_t bytes) {
 static bool flash_write(uint32_t address, const uint32_t *words) {
     if (HAL_FLASH_Unlock() != HAL_OK)
         return false;
-    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
-    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+    platform_counter_start();
     const uint32_t primask = __get_PRIMASK();
     __disable_irq();
     const bool result = flash_operation(address, words, SystemCoreClock * 4u);
@@ -249,9 +249,14 @@ static bool select_region(void *ctx, unsigned index, ParameterStorage *storage) 
     *storage = (ParameterStorage){.context = (void *)(uintptr_t)index,
                                   .capacity_bytes = region(index).capacity_bytes,
                                   .slot_bytes = PARAMETER_SLOT_BYTES,
-                                  .read = read_flash, .program = program, .erase = erase,
-                                  .poll = poll, .acquire = acquire, .release = release,
-                                  .backup_region = index == 0 ? backup_region : NULL, .select_region = select_region};
+                                  .read = read_flash,
+                                  .program = program,
+                                  .erase = erase,
+                                  .poll = poll,
+                                  .acquire = acquire,
+                                  .release = release,
+                                  .backup_region = index == 0 ? backup_region : NULL,
+                                  .select_region = select_region};
     return true;
 }
 

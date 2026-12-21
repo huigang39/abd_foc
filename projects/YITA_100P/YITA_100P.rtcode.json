@@ -549,7 +549,7 @@
     "faultRules": [
       {
         "id": "fault-phase-current",
-        "code": 16387,
+        "code": 8976,
         "name": "相电流过流",
         "source": "hw-drivers",
         "severity": "error",
@@ -563,7 +563,7 @@
       },
       {
         "id": "fault-bus-undervoltage",
-        "code": 16388,
+        "code": 12832,
         "name": "母线欠压",
         "source": "hw-drivers",
         "severity": "error",
@@ -578,7 +578,7 @@
       },
       {
         "id": "fault-bus-overvoltage",
-        "code": 16389,
+        "code": 12816,
         "name": "母线过压",
         "source": "hw-drivers",
         "severity": "error",
@@ -593,7 +593,7 @@
       },
       {
         "id": "fault-encoder-electrical-offset",
-        "code": 16390,
+        "code": 28962,
         "name": "电角度零位未校准",
         "source": "app-calibration",
         "severity": "error",
@@ -607,7 +607,7 @@
       },
       {
         "id": "fault-phase-current-offset",
-        "code": 16391,
+        "code": 8720,
         "name": "电流采样零偏超限",
         "source": "hw-drivers",
         "severity": "error",
@@ -621,7 +621,7 @@
       },
       {
         "id": "fault-adc",
-        "code": 16392,
+        "code": 21008,
         "name": "电流采样异常",
         "source": "hw-peripherals",
         "severity": "error",
@@ -635,7 +635,7 @@
       },
       {
         "id": "fault-motor_overtemperature",
-        "code": 16393,
+        "code": 17168,
         "name": "电机过温",
         "source": "hw-peripherals",
         "severity": "error",
@@ -652,7 +652,7 @@
       },
       {
         "id": "fault-inverter_overtemperature",
-        "code": 16394,
+        "code": 16912,
         "name": "驱动板过温",
         "source": "hw-peripherals",
         "severity": "error",
@@ -669,7 +669,7 @@
       },
       {
         "id": "fault-foc-interrupt-timeout",
-        "code": 16395,
+        "code": 24835,
         "name": "FOC 中断超时",
         "source": "app-scheduler",
         "severity": "error",
@@ -684,7 +684,7 @@
       },
       {
         "id": "fault-encoder_timeout",
-        "code": 16396,
+        "code": 29441,
         "name": "编码器通信超时",
         "source": "hw-drivers",
         "severity": "error",
@@ -700,7 +700,7 @@
       },
       {
         "id": "fault-encoder_checksum",
-        "code": 16397,
+        "code": 29442,
         "name": "编码器数据校验失败",
         "source": "hw-drivers",
         "severity": "error",
@@ -715,7 +715,7 @@
       },
       {
         "id": "fault-overspeed",
-        "code": 16385,
+        "code": 33793,
         "name": "超速保护",
         "source": "app-fault",
         "severity": "critical",
@@ -731,7 +731,7 @@
       },
       {
         "id": "fault-control-oscillation",
-        "code": 16386,
+        "code": 34321,
         "name": "振荡保护",
         "source": "app-fault",
         "severity": "critical",

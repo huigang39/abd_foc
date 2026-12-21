@@ -51,7 +51,7 @@ fn progress_label(action: Option<&Action>, progress: Option<Progress>) -> (Strin
             let mib = 1024. * 1024.;
             fraction = Some(received as f32 / total.max(1) as f32);
             format!(
-                "下载中 {:.1} / {:.1} MiB（{}%）",
+                "下载中 {:.1} / {:.1} MiB ({}%)",
                 received as f64 / mib,
                 total as f64 / mib,
                 received * 100 / total.max(1)
@@ -87,7 +87,62 @@ impl Actions {
 
 pub fn modal_section() -> Box<dyn Fn(&StudioCtx) -> Option<AnyElement>> {
     let actions = Actions::new();
-    Box::new(move |ctx| Store::installed().map(|site| render(ctx, site, actions)))
+    Box::new(move |ctx| {
+        Some(match Store::installed() {
+            Some(site) => render(ctx, site, actions),
+            None => render_uninstalled(),
+        })
+    })
+}
+
+fn render_uninstalled() -> AnyElement {
+    view()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .px_3()
+        .py_2p5()
+        .rounded_md()
+        .bg(pal::card_subtle())
+        .child(
+            view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    view()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            text("ABD-FOC")
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_sm()
+                                .text_color(pal::TEXT_PRIMARY),
+                        )
+                        .child(
+                            text(format!("v{}", rtstudio_ui::APP_VERSION))
+                                .text_xs()
+                                .font_family(pal::FONT_MONO)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(pal::brand_ink()),
+                        ),
+                )
+                .child(
+                    text("本地开发构建")
+                        .text_xs()
+                        .text_color(pal::TEXT_MUTED),
+                ),
+        )
+        .child(
+            text("当前运行目录缺少发布清单 (rtstudio-release.json), 仅正式安装包支持在线检查更新, 版本切换与离线更新.")
+                .text_xs()
+                .text_color(pal::TEXT_SECONDARY),
+        )
+        .into_element()
 }
 
 fn render(ctx: &StudioCtx, store: Store, actions: Actions) -> AnyElement {
@@ -116,7 +171,7 @@ fn render(ctx: &StudioCtx, store: Store, actions: Actions) -> AnyElement {
     load_versions();
     let refresh = store.clone();
     let c = ctx.clone();
-    let shown = ctx.show_components;
+    let shown = ctx.show_updates;
     spawn(async move {
         while shown.get_untracked() {
             let active = running.get_untracked() || busy.get_untracked().is_some();
@@ -292,9 +347,9 @@ fn render(ctx: &StudioCtx, store: Store, actions: Actions) -> AnyElement {
         } else if switching {
             format!("下次启动切换至 v{target}")
         } else if state.pending.is_some() {
-            format!("当前 v{}，{}", state.active, state.notice)
+            format!("当前 v{}, {}", state.active, state.notice)
         } else if remote.is_none() {
-            "正在获取可用版本…".into()
+            "正在获取可用版本...".into()
         } else if matches!(remote, Some(Err(_))) {
             "仅显示本机版本".into()
         } else if !state.notice.is_empty() {
@@ -331,7 +386,12 @@ fn render(ctx: &StudioCtx, store: Store, actions: Actions) -> AnyElement {
                                     .rounded(px(2.))
                                     .overflow_hidden()
                                     .bg(pal::TRACK_BG)
-                                    .child(view().h(px(4.)).w(relative(f.clamp(0., 1.))).bg(pal::primary())),
+                                    .child(
+                                        view()
+                                            .h(px(4.))
+                                            .w(relative(f.clamp(0., 1.)))
+                                            .bg(pal::primary()),
+                                    ),
                             )
                         })
                 })
@@ -381,7 +441,7 @@ mod tests {
         });
         assert_eq!(
             name,
-            "正在切换版本 · v0.2.6 · 下载中 3.0 / 8.0 MiB（37%） · 已用 3 秒"
+            "正在切换版本 · v0.2.6 · 下载中 3.0 / 8.0 MiB (37%) · 已用 3 秒"
         );
         assert_eq!(fraction, Some(0.375));
         assert_eq!(label(Phase::VerifyArchive).1, None);

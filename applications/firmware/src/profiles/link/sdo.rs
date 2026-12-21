@@ -95,7 +95,11 @@ fn disambiguate_sdo_label(mod_id: &str, key: &str, raw_lbl: &str) -> String {
     raw_lbl.to_owned()
 }
 
-pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Value>) -> Vec<Value> {
+pub(super) fn build_entries(
+    project: &Value,
+    cal_procs: &[&str],
+    foc: Option<&Value>,
+) -> Vec<Value> {
     let mut sdo_entries = Vec::new();
     let mut sdo_offset: u32 = 0;
     let catalog = crate::configuration::catalog();
@@ -131,24 +135,45 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
                         let startup = inst_params["sensorlessStartup"]
                             .as_str()
                             .unwrap_or("forced");
-                        let active_child = inst_params["children"].as_array().and_then(|arr| {
-                            arr.iter().find(|c| c["type"].as_str() == Some(sl_kind))
-                        });
-                        let pll_bw = active_child
-                            .and_then(|c| c["parameters"]["pllBandwidthHz"].as_f64())
-                            .unwrap_or(50.0);
-                        let smo_gain = active_child
-                            .and_then(|c| c["parameters"]["gain"].as_f64())
-                            .unwrap_or(5.0);
+                        let child_of = |kind: &str| {
+                            inst_params["children"].as_array().and_then(|arr| {
+                                arr.iter().find(|c| {
+                                    c["type"].as_str() == Some(kind)
+                                        && c["compiled"].as_bool() != Some(false)
+                                        && c["enabled"].as_bool() != Some(false)
+                                })
+                            })
+                        };
 
                         let mut sl_specs: Vec<(&str, &str, &str, f64, bool)> = Vec::new();
-                        if sl_kind == "smo" {
-                            sl_specs.push(("smo_gain", "滑模注入幅值", "V", smo_gain, true));
+                        if let Some(smo) = child_of("smo") {
+                            let smo_gain = smo["parameters"]["gain"].as_f64().unwrap_or(5.0);
+                            let smo_pll =
+                                smo["parameters"]["pllBandwidthHz"].as_f64().unwrap_or(50.0);
+                            sl_specs.push(("smoGain", "滑模注入幅值", "V", smo_gain, true));
+                            sl_specs.push((
+                                "smoPllBandwidthHz",
+                                "滑模锁相环带宽",
+                                "Hz",
+                                smo_pll,
+                                true,
+                            ));
                         }
-                        sl_specs.push(("pll_bandwidth_hz", "锁相环带宽", "Hz", pll_bw, true));
+                        if let Some(flux) = child_of("flux") {
+                            let flux_pll = flux["parameters"]["pllBandwidthHz"]
+                                .as_f64()
+                                .unwrap_or(50.0);
+                            sl_specs.push((
+                                "fluxPllBandwidthHz",
+                                "磁链锁相环带宽",
+                                "Hz",
+                                flux_pll,
+                                true,
+                            ));
+                        }
                         if startup == "forced" {
                             sl_specs.push((
-                                "startup_current_a",
+                                "startupCurrentA",
                                 "强拖电流",
                                 "A",
                                 inst_params["startupCurrentA"].as_f64().unwrap_or(1.2),
@@ -156,14 +181,14 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
                             ));
                         }
                         sl_specs.push((
-                            "handoff_electrical_hz",
+                            "handoffElectricalHz",
                             "切换电频率",
                             "Hz",
                             inst_params["handoffElectricalHz"].as_f64().unwrap_or(20.0),
                             true,
                         ));
                         sl_specs.push((
-                            "startup_acceleration_hz_s",
+                            "startupAccelerationHzS",
                             "启动加速度",
                             "Hz/s",
                             inst_params["startupAccelerationHzS"]
@@ -172,7 +197,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
                             true,
                         ));
                         sl_specs.push((
-                            "handoff_time_ms",
+                            "handoffTimeMs",
                             "切换时长",
                             "ms",
                             inst_params["handoffTimeMs"].as_f64().unwrap_or(500.0),
@@ -180,21 +205,21 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
                         ));
                         if startup == "hfi" {
                             sl_specs.push((
-                                "hfi_frequency_hz",
+                                "hfiFrequencyHz",
                                 "注入频率",
                                 "Hz",
-                                inst_params["hfiFrequencyHz"].as_f64().unwrap_or(2000.0),
+                                inst_params["hfiFrequencyHz"].as_f64().unwrap_or(10000.0),
                                 true,
                             ));
                             sl_specs.push((
-                                "hfi_voltage_v",
+                                "hfiVoltageV",
                                 "注入电压",
                                 "V",
                                 inst_params["hfiVoltageV"].as_f64().unwrap_or(1.0),
                                 true,
                             ));
                             sl_specs.push((
-                                "hfi_polarity_current_a",
+                                "hfiPolarityCurrentA",
                                 "极性检测电流",
                                 "A",
                                 inst_params["hfiPolarityCurrentA"].as_f64().unwrap_or(0.5),
@@ -449,7 +474,13 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
                             let lbl = crate::configuration::label(&opt["label"]);
                             if matches!(
                                 lbl.as_ref(),
-                                "尚未确定" | "待确定" | "尚未确认" | "未确认" | "未选择" | "待选择" | "请选择"
+                                "尚未确定"
+                                    | "待确定"
+                                    | "尚未确认"
+                                    | "未确认"
+                                    | "未选择"
+                                    | "待选择"
+                                    | "请选择"
                             ) || matches!(
                                 opt["value"].as_str(),
                                 Some("unselected" | "unconfirmed")
@@ -559,7 +590,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
     for (idx, id, ptr, label, section, ty, unit, min_v, excl) in [
         (
             crate::sdo::catalog()[&0x7007].index,
-            "actuator.pole_pairs",
+            "actuator.polePairs",
             "/motor/polePairs",
             "极对数",
             "电机参数",
@@ -570,7 +601,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
         ),
         (
             crate::sdo::catalog()[&0x7003].index,
-            "actuator.resistance_ohm",
+            "actuator.resistanceOhm",
             "/motor/resistanceOhm",
             "相电阻",
             "电机参数",
@@ -581,7 +612,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
         ),
         (
             crate::sdo::catalog()[&0x7004].index,
-            "actuator.inductance_d_h",
+            "actuator.inductanceDH",
             "/motor/inductanceDH",
             "直轴电感 Ld",
             "电机参数",
@@ -592,7 +623,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
         ),
         (
             crate::sdo::catalog()[&0x7005].index,
-            "actuator.inductance_q_h",
+            "actuator.inductanceQH",
             "/motor/inductanceQH",
             "交轴电感 Lq",
             "电机参数",
@@ -603,7 +634,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
         ),
         (
             crate::sdo::catalog()[&0x7006].index,
-            "actuator.flux_wb",
+            "actuator.fluxWb",
             "/motor/fluxWb",
             "永磁磁链",
             "电机参数",
@@ -614,7 +645,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
         ),
         (
             crate::sdo::catalog()[&0x7002].index,
-            "actuator.inertia_kg_m2",
+            "actuator.inertiaKgM2",
             "/motor/inertiaKgM2",
             "转子转动惯量",
             "电机参数",
@@ -625,7 +656,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
         ),
         (
             crate::sdo::catalog()[&0x7008].index,
-            "actuator.rated_current_a",
+            "actuator.ratedCurrentA",
             "/motor/ratedCurrentA",
             "额定电流",
             "电机参数",
@@ -636,7 +667,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
         ),
         (
             crate::sdo::catalog()[&0x7001].index,
-            "actuator.max_current_a",
+            "actuator.maxCurrentA",
             "/motor/maxCurrentA",
             "峰值电流",
             "电机参数",
@@ -647,7 +678,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
         ),
         (
             crate::sdo::catalog()[&0x7009].index,
-            "actuator.rated_speed_rpm",
+            "actuator.ratedSpeedRpm",
             "/motor/ratedSpeedRpm",
             "额定转速",
             "电机参数",
@@ -658,7 +689,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
         ),
         (
             crate::sdo::catalog()[&0x700A].index,
-            "actuator.max_speed_rpm",
+            "actuator.maxSpeedRpm",
             "/motor/maxSpeedRpm",
             "峰值转速",
             "电机参数",
@@ -669,7 +700,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
         ),
         (
             crate::sdo::catalog()[&0x700B].index,
-            "actuator.reducer_ratio",
+            "actuator.reducerRatio",
             "/reducer/ratio",
             "减速比",
             "减速器参数",
@@ -680,7 +711,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
         ),
         (
             crate::sdo::catalog()[&0x700C].index,
-            "actuator.rated_torque_nm",
+            "actuator.ratedOutputTorqueNm",
             "/reducer/ratedOutputTorqueNm",
             "额定输出力矩",
             "减速器参数",
@@ -691,7 +722,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
         ),
         (
             crate::sdo::catalog()[&0x700D].index,
-            "actuator.max_output_torque_nm",
+            "actuator.maxOutputTorqueNm",
             "/reducer/maxOutputTorqueNm",
             "峰值输出力矩",
             "减速器参数",
@@ -737,7 +768,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
     for (idx, id, drv_ptr, periph_key, label, section, ty, unit, min_v, excl) in [
         (
             crate::sdo::catalog()[&0x7101].index,
-            "board.max_current_a",
+            "board.maxCurrentA",
             "/maxCurrentA",
             None,
             "最大采样电流",
@@ -749,7 +780,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
         ),
         (
             0x2130u16,
-            "board.shunt_resistance_ohm",
+            "board.shuntResistanceOhm",
             "/shuntResistanceOhm",
             None,
             "采样电阻",
@@ -761,7 +792,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
         ),
         (
             0x2140u16,
-            "board.current_amp_gain",
+            "board.currentAmplifierGain",
             "/currentAmplifierGain",
             Some("currentGain"),
             "电流运放增益",
@@ -773,7 +804,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
         ),
         (
             0x2150u16,
-            "board.phase_current_scale_a",
+            "board.phaseCurrentScaleA",
             "/phaseCurrentScale",
             None,
             "相电流满量程",
@@ -785,7 +816,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
         ),
         (
             0x2160u16,
-            "board.adc_bits",
+            "board.adcBits",
             "/adcBits",
             Some("adcBits"),
             "ADC 有效位数",
@@ -797,7 +828,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
         ),
         (
             0x2210u16,
-            "board.bus_voltage_v",
+            "board.busVoltageV",
             "/busVoltageV",
             Some("busVoltageV"),
             "母线标称电压",
@@ -809,7 +840,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
         ),
         (
             0x2220u16,
-            "board.bus_voltage_scale",
+            "board.busVoltageScale",
             "/busVoltageScale",
             None,
             "母线电压转换系数",
@@ -821,7 +852,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
         ),
         (
             0x2230u16,
-            "board.terminal_voltage_scale",
+            "board.terminalVoltageScale",
             "/terminalVoltageScale",
             None,
             "端电压转换系数",
@@ -833,7 +864,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
         ),
         (
             0x2310u16,
-            "board.pwm_hz",
+            "board.pwmHz",
             "/pwmHz",
             Some("pwmHz"),
             "PWM 载波频率",
@@ -845,7 +876,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
         ),
         (
             0x2320u16,
-            "board.current_loop_divider",
+            "board.currentLoopDivider",
             "/currentLoopDivider",
             Some("currentLoopDivider"),
             "电流环分频",
@@ -857,7 +888,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
         ),
         (
             0x2330u16,
-            "board.deadtime_ns",
+            "board.deadtimeNs",
             "/deadtimeNs",
             Some("deadtimeNs"),
             "死区时间",
@@ -920,7 +951,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
         let cur_offset = sdo_offset;
         sdo_offset += 4;
         sdo_entries.push(json!({
-            "id": "board.adc_offset_duration_ms",
+            "id": "board.adcOffsetDurationMs",
             "name": "adcOffsetDurationMs",
             "label": "零偏采样时长",
             "layer": "硬件",
@@ -934,7 +965,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
             "defaultValue": dur,
             "options": {},
             "binding": {
-                "symbol": "g_sdo.board.adc_offset_duration_ms",
+                "symbol": "g_sdo.board.adcOffsetDurationMs",
                 "mailboxOffset": 512 + cur_offset,
                 "index": 0x2170u16
             }
@@ -971,9 +1002,18 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
             };
             let cur_offset = sdo_offset;
             sdo_offset += 4;
+            let task_key = {
+                let mut chars = tid.chars();
+                match chars.next() {
+                    Some(first) => {
+                        format!("task{}{}Hz", first.to_ascii_uppercase(), chars.as_str())
+                    }
+                    None => "taskHz".into(),
+                }
+            };
             sdo_entries.push(json!({
-                "id": format!("app-scheduler.task_{tid}_hz"),
-                "name": format!("task_{tid}_hz"),
+                "id": format!("app-scheduler.{task_key}"),
+                "name": task_key,
                 "label": format!("{tname}频率"),
                 "layer": "应用",
                 "group": "调度器",
@@ -986,7 +1026,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
                 "defaultValue": hz,
                 "options": {},
                 "binding": {
-                    "symbol": format!("g_sdo.app_scheduler.task_{tid}_hz"),
+                    "symbol": format!("g_sdo.app_scheduler.{task_key}"),
                     "mailboxOffset": 512 + cur_offset,
                     "index": 0xA210u16 + slot as u16 * 0x10
                 }

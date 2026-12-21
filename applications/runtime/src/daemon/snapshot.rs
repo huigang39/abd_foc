@@ -15,7 +15,8 @@ impl RtlinkDaemonState {
     pub fn build_full_state(&self) -> Value {
         let mut midi = self.midi.to_full_json();
         midi["currentLimitA"] = json!(self.midi_current_limit_a());
-        let pcm_supported = self.connected && self.has_seqlock_mailbox() && self.pcm_stream_addr().is_some();
+        let pcm_supported =
+            self.connected && self.has_seqlock_mailbox() && self.pcm_stream_addr().is_some();
         let transport_supported = !self.connected || self.has_seqlock_mailbox();
         midi["audio"] = self.audio.to_full_json(pcm_supported, transport_supported);
         midi["startupSound"] = if !self.connected {
@@ -25,15 +26,18 @@ impl RtlinkDaemonState {
                 "supported": false,
                 "stored": false,
                 "enabled": false,
-                "reason": "当前连接方式暂不支持在线写入上电音效，请使用 J-Link 连接"
+                "reason": "当前连接方式暂不支持在线写入上电音效, 请使用 J-Link 连接"
             })
         } else {
             self.parameters.startup_sound.clone()
         };
         let mut state = self.live_state(self.probe_serials.first().copied(), midi);
-        state["modeOptions"] = json!(self.motion_catalog.options);
+        state["modeOptions"] = json!(self.active_motion_catalog().options);
         state["assistedControlVersion"] = json!(1);
-        state["diagnosticProfile"] = json!(self.profile.diagnostics);
+        state["diagnosticProfile"] = self.active_diagnostics_profile().clone();
+        if let Some(tchl) = &self.tchl_active {
+            state["tuningGroups"] = Value::Array(tchl.tuning_groups.clone());
+        }
         state["profileName"] = json!(self.profile.name);
         state["profilePath"] = json!(self.profile_path.as_ref().map(|p| p.display().to_string()));
         state["deviceRoot"] = json!(self.device_root());
@@ -52,7 +56,7 @@ impl RtlinkDaemonState {
 
     fn live_state(&self, detected_probe: Option<u32>, midi: Value) -> Value {
         let effective_mode = self.motion_mode();
-        let modes = &self.motion_catalog;
+        let modes = self.active_motion_catalog();
         let (target_unit, target_max) = modes.target(effective_mode);
         let (mode_has_vel_ff, mode_has_trq_ff) = modes.feedforward(effective_mode);
         let effort_unit = &modes.effort_unit;

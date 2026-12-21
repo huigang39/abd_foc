@@ -62,7 +62,11 @@ pub fn compact_to_v3(raw_internal: &Value) -> Value {
     let output_enc = prune_same_as_default(
         &output_enc_raw,
         tpl_drv,
-        &["outputEncoderCapability", "outputEncoderModel", "outputEncoderBits"],
+        &[
+            "outputEncoderCapability",
+            "outputEncoderModel",
+            "outputEncoderBits",
+        ],
     );
     let mut torque_sens = prune_same_as_default(&torque_sens_raw, tpl_drv, &["torqueCapability"]);
     let driver_chips = prune_same_as_default(
@@ -222,17 +226,17 @@ pub fn compact_to_v3(raw_internal: &Value) -> Value {
             .get("maxOutputTorqueNm")
             .and_then(Value::as_f64)
             .unwrap_or(0.0);
-        let est = if ratio_val <= 1.01 || (mot_rt >= 5.0 && max_out > 0.0 && max_out <= mot_rt * 5.0)
-        {
-            mot_rt
-        } else {
-            let raw_out = (mot_rt * ratio_val * 10.0).round() / 10.0;
-            if max_out > 0.0 && raw_out > max_out {
-                (max_out * 0.5 * 10.0).round() / 10.0
+        let est =
+            if ratio_val <= 1.01 || (mot_rt >= 5.0 && max_out > 0.0 && max_out <= mot_rt * 5.0) {
+                mot_rt
             } else {
-                raw_out
-            }
-        };
+                let raw_out = (mot_rt * ratio_val * 10.0).round() / 10.0;
+                if max_out > 0.0 && raw_out > max_out {
+                    (max_out * 0.5 * 10.0).round() / 10.0
+                } else {
+                    raw_out
+                }
+            };
         reducer.insert("ratedOutputTorqueNm".into(), json!(est));
     }
 
@@ -271,7 +275,10 @@ pub fn compact_to_v3(raw_internal: &Value) -> Value {
             let enabled = mod_val["enabled"].as_bool().unwrap_or(false);
             let rt_enabled = mod_val["runtimeEnabled"].as_bool().unwrap_or(enabled);
             let tpl_mod_params = default_tpl["instances"][mod_id]["parameters"].as_object();
-            let cur_params = mod_val["parameters"].as_object().cloned().unwrap_or_default();
+            let cur_params = mod_val["parameters"]
+                .as_object()
+                .cloned()
+                .unwrap_or_default();
             let keep_keys: &[&str] = if enabled {
                 &[
                     "controlLoops",
@@ -343,16 +350,14 @@ pub fn compact_to_v3(raw_internal: &Value) -> Value {
                         || (!fkind.is_empty() && df["detection"]["kind"].as_str() == Some(fkind))
                 })
                 .is_some_and(|df| df == f);
-            if !same_as_default || internal["design"]["faultTable"].is_object() {
+            if !same_as_default {
                 custom_faults.push(f.clone());
             }
         }
     }
     let fault_kinds_changed = cur_fault_kinds != default_fault_kinds;
 
-    let boot_core = internal["execution"]["bootCore"]
-        .as_str()
-        .unwrap_or("rv32");
+    let boot_core = internal["execution"]["bootCore"].as_str().unwrap_or("rv32");
     let mut non_boot_assignments = Map::new();
     if let Some(assigns) = internal["execution"]["assignments"].as_object() {
         for (m, core) in assigns {
@@ -392,16 +397,22 @@ pub fn compact_to_v3(raw_internal: &Value) -> Value {
         "build": Value::Object(build_compact),
         "policy": internal.get("firmwarePolicy").cloned().unwrap_or_else(|| json!({}))
     });
-    if internal["extensions"].as_object().is_some_and(|m| !m.is_empty()) {
+    if internal["extensions"]
+        .as_object()
+        .is_some_and(|m| !m.is_empty())
+    {
         firmware["extensions"] = internal["extensions"].clone();
     }
-    if internal["memory"]["placementMode"] != "layers"
-        && internal["memory"]["firmware"].is_object()
+    if internal["memory"]["placementMode"] != "layers" && internal["memory"]["firmware"].is_object()
     {
-        firmware["memory"]["coreImages"] = compact_regions(&mcu_def, &internal["memory"]["firmware"]);
+        firmware["memory"]["coreImages"] =
+            compact_regions(&mcu_def, &internal["memory"]["firmware"]);
     }
-    if internal["design"]["faultTable"].is_object() {
-        firmware["faultTable"] = internal["design"]["faultTable"].clone();
+    if internal["design"]["faultWord"].is_object() {
+        let slots = crate::deployment::fault_codes::fault_word_slots(&internal);
+        if !crate::deployment::fault_codes::is_default_fault_word(&slots) {
+            firmware["faultWord"] = crate::deployment::fault_codes::fault_word_overrides(&slots);
+        }
     }
     if fault_kinds_changed {
         firmware["activeFaultKinds"] = json!(cur_fault_kinds);

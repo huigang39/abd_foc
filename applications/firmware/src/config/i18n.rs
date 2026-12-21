@@ -14,6 +14,7 @@ static ACTIVE: AtomicUsize = AtomicUsize::new(usize::MAX);
 static CATALOGS: OnceLock<Vec<Catalog>> = OnceLock::new();
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Catalog {
     #[serde(default)]
     code: String,
@@ -116,5 +117,3 @@ macro_rules! tr {
         $crate::i18n::render($key, &[$((stringify!($name), $value.to_string())),+])
     };
 }
-
-

@@ -25,10 +25,12 @@ typedef struct {
     SlidingModeObserverConfig sliding_mode_observer;
     bool sliding_mode_observer_enabled;
     RotorObserverSource encoder_calibration_observer;
+    float deadtime_fraction, terminal_rc_s;
 } CurrentLoopConfig;
 
 typedef struct DriveFrame {
-    float phase_adc[3], bus_v, motor_angle_rad, output_angle_rad;
+    float phase_adc[3], bus_v, terminal_v[3], motor_angle_rad, output_angle_rad;
+    bool terminal_v_valid;
     float inverter_temperature_c, motor_temperature_c;
     bool inverter_temperature_valid, motor_temperature_valid;
     bool motor_valid, output_valid, hardware_fault;
@@ -47,15 +49,15 @@ typedef struct DriveOutput {
 
     float motor_direction, output_direction;
     uint32_t faults, warnings, calibration_progress;
+    uint32_t fault_words[5], warning_words[5];
     bool gate_enabled, offset_ready, alignment_ready, calibrating, output_direction_ready;
-    bool short_circuit, position_valid;
+    bool short_circuit, position_valid, torque_limited;
     bool sensorless;
     uint32_t sensorless_stage, sensorless_error;
     float position_rad;
     float motor_position_rad, output_position_rad;
     bool motor_position_valid, output_position_valid;
     uint16_t mode_status, error_code;
-    uint8_t fault_reason;
 } DriveOutput;
 
 typedef struct DriveMonitor {
@@ -104,7 +106,10 @@ typedef struct {
     float speed_rad_s, filtered_rad_s, duty_a, duty_b, duty_c, bus_v;
 } FrictionCurrentSample;
 
-enum { FRICTION_HISTORY = 32 };
+enum {
+    FRICTION_HISTORY = 32
+};
+
 typedef struct {
     uint32_t count;
     float peak_squared_a, speed_rad_s;
@@ -139,6 +144,13 @@ typedef struct CurrentLoopState {
     SlidingModeObserverState sliding_mode_observer;
     float observer_bus_v;
     bool observer_voltage_ready;
+    float observer_cmd_lpf_alpha_v, observer_cmd_lpf_beta_v;
+    float observer_v_dc_alpha_v, observer_v_dc_beta_v;
+    float observer_dt_comp_alpha_v, observer_dt_comp_beta_v;
+    float observer_v_err_alpha_v, observer_v_err_beta_v;
+    float observer_rc_w, observer_dc_w;
+    uint32_t observer_filter_elapsed_us;
+    bool observer_cmd_lpf_valid;
     float observer_phase_delta;
     bool observer_blending;
     CurrentAngleFeedback encoder_feedback;
@@ -165,10 +177,12 @@ static inline RotorObserverFeedback current_loop_observer_feedback(const DriveSa
                                                                    RotorObserverSource source) {
     if (source == ROTOR_OBSERVER_FLUX)
         return (RotorObserverFeedback){sample->flux_observer.angle_rad,
-            sample->flux_observer.speed_rad_s, sample->flux_observer.valid};
+                                       sample->flux_observer.speed_rad_s,
+                                       sample->flux_observer.valid};
     if (source == ROTOR_OBSERVER_SLIDING_MODE)
         return (RotorObserverFeedback){sample->sliding_mode_observer.angle_rad,
-            sample->sliding_mode_observer.speed_rad_s, sample->sliding_mode_observer.valid};
+                                       sample->sliding_mode_observer.speed_rad_s,
+                                       sample->sliding_mode_observer.valid};
     return (RotorObserverFeedback){0};
 }
 

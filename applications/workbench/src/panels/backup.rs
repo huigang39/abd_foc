@@ -3,8 +3,8 @@ use nsh_core::element::blocking;
 use rtstudio_ui::{
     theme::pal,
     widgets::{
-        BtnTone, action_btn, choice_bar_reactive, dropdown_select, readonly_dropdown,
-        text_input_box,
+        BtnTone, action_btn, choice_bar_reactive, dropdown_select, page_header_bar,
+        readonly_dropdown, text_input_box,
     },
 };
 use std::time::Duration;
@@ -94,7 +94,7 @@ impl Cache {
         let Some(updates) = ctx.start_job(
             "conn.erase_backup",
             "job:erase_backup",
-            format!("正在擦除{label}…"),
+            format!("正在擦除{label}..."),
         ) else {
             return;
         };
@@ -108,7 +108,7 @@ impl Cache {
                 let state = if was_connected {
                     let _ = updates.send(rtstudio_ui::cli_client::JobUpdate {
                         percent: 96,
-                        detail: "擦除完成，正在重新连接设备…".into(),
+                        detail: "擦除完成, 正在重新连接设备...".into(),
                     });
                     let connect_params = if device_sn.is_string() {
                         json!({"deviceSn": device_sn})
@@ -149,7 +149,7 @@ impl Cache {
                             ctx_task.finish_job(
                                 "job:erase_backup",
                                 "warning",
-                                &format!("已擦除{label}，请手动重新连接"),
+                                &format!("已擦除{label}, 请手动重新连接"),
                                 msg,
                             );
                         }
@@ -208,7 +208,7 @@ impl Cache {
         let next = match result {
             Ok(Ok(value)) if value["region"] == index && value["rows"].is_array() => value,
             Ok(Err(error)) => json!({"error":error}),
-            _ => json!({"error":"读取备份失败，请重新读取"}),
+            _ => json!({"error":"读取备份失败, 请重新读取"}),
         };
         let next = Rc::new(next);
         if index == 0 && sequence.is_none() {
@@ -300,18 +300,7 @@ pub(super) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
         let link = fast.get();
         link["transport"] == "jlink" && link["enabled"] != true
     });
-    let bar = view()
-        .flex()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .w_full()
-        .gap_2()
-        .px_3()
-        .py_1()
-        .bg(pal::card_bg())
-        .border_b_1()
-        .border_color(pal::BORDER)
+    let bar = page_header_bar()
         .child(choice_bar_reactive(
             move || region.get().to_string(),
             &[("0", "参数区"), ("1", "校准区"), ("2", "日志区")],
@@ -353,7 +342,7 @@ pub(super) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
         .child(view().flex_1().min_w(px(140.)).child(dynamic(move || {
             text_input_box(
                 &query.get(),
-                "搜索名称、分组或索引",
+                "搜索名称, 分组或索引",
                 false,
                 move |s| query.set(s.trim().to_owned()),
             )
@@ -395,9 +384,15 @@ pub(super) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
                             cache.erase(&c, i);
                         },
                     ))
-                    .child(action_btn("取消", None, BtnTone::Outline, false, move || {
-                        confirm_erase.set(None);
-                    }))
+                    .child(action_btn(
+                        "取消",
+                        None,
+                        BtnTone::Outline,
+                        false,
+                        move || {
+                            confirm_erase.set(None);
+                        },
+                    ))
                     .into_element()
             } else {
                 action_btn(
@@ -564,7 +559,11 @@ mod tests {
         let old = json!({"region":2,"versions":[],"invalid":2,"issues":[{"code":2}]});
         assert!(issue_message(&old).unwrap().contains("只读"));
         let mut cal = json!({"region":1,"versions":[],"invalid":16,"issues":[{"code":2}]});
-        assert!(issue_message(&cal).unwrap().contains("无法保存新的校准结果"));
+        assert!(
+            issue_message(&cal)
+                .unwrap()
+                .contains("无法保存新的校准结果")
+        );
         cal["versions"] = json!([{"sequence":1}]);
         assert!(!issue_message(&cal).unwrap().contains("只读"));
         cal["versions"] = json!([]);

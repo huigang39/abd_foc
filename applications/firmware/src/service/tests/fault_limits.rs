@@ -36,13 +36,26 @@ fn fault_thresholds_round_trip_and_reach_firmware_without_changing_response_code
             r["thresholdTitle"].as_str(),
             card.map(|c| c["title"].as_str().unwrap())
         );
-        if r["kind"].as_str().unwrap().starts_with("gw_") || r["kind"] == "calibration_c0e7" {
+        if r["kind"].as_str().unwrap().starts_with("gw_") || r["kind"] == "calibration_ff07" {
             assert!(card.is_none());
         }
     }
     assert_eq!(fields("phase_current_offset")[0]["value"], 2.5);
-    assert_eq!(fields("timing")[0]["value"].as_f64(), Some(150.));
-    assert_eq!(fields("calibration_c046")[0]["value"], 1.2);
+    assert_eq!(
+        fields("timing")
+            .iter()
+            .find(|f| f["key"] == "marginPercent")
+            .and_then(|f| f["value"].as_f64()),
+        Some(20.)
+    );
+    assert_eq!(
+        fields("timing")
+            .iter()
+            .find(|f| f["key"] == "controlIrqIntervalLimitPercent")
+            .and_then(|f| f["value"].as_f64()),
+        Some(150.)
+    );
+    assert_eq!(fields("calibration_ff88")[0]["value"], 1.2);
     let change = |kind: &str, key: &str, n: f64| {
         let f = fields(kind).iter().find(|f| f["key"] == key).unwrap();
         json!({"op":f["op"],"faultId":f["faultId"],"key":key,"value":n})
@@ -52,12 +65,12 @@ fn fault_thresholds_round_trip_and_reach_firmware_without_changing_response_code
         ("phase_current_offset", "adcOffsetTolerancePercent", 2.),
         ("timing", "controlIrqIntervalLimitPercent", 140.),
         ("adc", "adcRailPercent", 0.25),
-        ("calibration_c0f0", "encoderQueryMs", 750.),
-        ("calibration_c044", "zeroStd", 0.014),
-        ("calibration_c056", "frictionResidualA", 0.12),
-        ("calibration_c095", "rippleResidualNm", 0.2),
+        ("calibration_ff08", "encoderQueryMs", 750.),
+        ("calibration_ff86", "zeroStd", 0.014),
+        ("calibration_ff47", "frictionResidualA", 0.12),
+        ("calibration_ff66", "rippleResidualNm", 0.2),
         ("calibration_angle", "calibrationRepeatDeg", 18.),
-        ("calibration_c05d", "frictionBandC", 8.),
+        ("calibration_ff4e", "frictionBandC", 8.),
     ] {
         service.apply_mutation(&change(kind, key, n)).unwrap();
     }
@@ -88,12 +101,12 @@ fn fault_thresholds_round_trip_and_reach_firmware_without_changing_response_code
         ("phase_current_offset", "adcOffsetTolerancePercent"),
         ("timing", "controlIrqIntervalLimitPercent"),
         ("adc", "adcRailPercent"),
-        ("calibration_c0f0", "encoderQueryMs"),
-        ("calibration_c044", "zeroStd"),
-        ("calibration_c056", "frictionResidualA"),
-        ("calibration_c095", "rippleResidualNm"),
+        ("calibration_ff08", "encoderQueryMs"),
+        ("calibration_ff86", "zeroStd"),
+        ("calibration_ff47", "frictionResidualA"),
+        ("calibration_ff66", "rippleResidualNm"),
         ("calibration_angle", "calibrationRepeatDeg"),
-        ("calibration_c05d", "frictionBandC"),
+        ("calibration_ff4e", "frictionBandC"),
     ] {
         let original = fields(kind).iter().find(|f| f["key"] == key).unwrap()["value"]
             .as_f64()
@@ -108,7 +121,7 @@ fn fault_thresholds_round_trip_and_reach_firmware_without_changing_response_code
         "restoring defaults changed the project"
     );
     let state = service
-        .apply_mutation(&change("calibration_c051", "frictionTimeS", 100.))
+        .apply_mutation(&change("calibration_ff42", "frictionTimeS", 100.))
         .unwrap();
     assert!(state["validation"]["totalErrors"].as_u64().unwrap() > 0);
     assert!(

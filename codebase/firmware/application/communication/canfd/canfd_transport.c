@@ -17,10 +17,8 @@ void canfd_transport_init(CanFdTransport *state,
     state->ready = canfd_port_init(nominal_bps, data_bps);
 }
 
-static void handle_stream_cfg_frame(CanFdTransport *state,
-                                    const uint8_t *data,
-                                    uint8_t len,
-                                    uint32_t now_us) {
+static void
+handle_stream_cfg_frame(CanFdTransport *state, const uint8_t *data, uint8_t len, uint32_t now_us) {
     if (len < 4u)
         return;
     state->last_master_rx_us = now_us;

@@ -311,15 +311,35 @@ fn font_database() -> &'static std::sync::Arc<resvg::usvg::fontdb::Database> {
     DB.get_or_init(|| {
         let mut db = resvg::usvg::fontdb::Database::new();
         db.load_system_fonts();
-        for family in ["Maple Mono CN", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", "DejaVu Sans"] {
-            if db.faces().any(|f| f.families.iter().any(|(name, _)| name == family)) {
+        for family in [
+            "Maple Mono CN",
+            "Microsoft YaHei",
+            "PingFang SC",
+            "Noto Sans CJK SC",
+            "Segoe UI",
+            "DejaVu Sans",
+        ] {
+            if db
+                .faces()
+                .any(|f| f.families.iter().any(|(name, _)| name == family))
+            {
                 db.set_sans_serif_family(family);
                 db.set_serif_family(family);
                 break;
             }
         }
-        for family in ["Maple Mono CN", "Consolas", "Cascadia Mono", "Menlo", "DejaVu Sans Mono", "Microsoft YaHei"] {
-            if db.faces().any(|f| f.families.iter().any(|(name, _)| name == family)) {
+        for family in [
+            "Maple Mono CN",
+            "Consolas",
+            "Cascadia Mono",
+            "Menlo",
+            "DejaVu Sans Mono",
+            "Microsoft YaHei",
+        ] {
+            if db
+                .faces()
+                .any(|f| f.families.iter().any(|(name, _)| name == family))
+            {
                 db.set_monospace_family(family);
                 break;
             }

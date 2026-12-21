@@ -27,11 +27,11 @@ impl Intent {
     }
     fn description(self) -> &'static str {
         match self {
-            Debug => "关节试转、点动、波形运动和运行测试",
-            Hardware => "适配 MCU、驱动板、执行器和传感器",
-            Algorithm => "开发控制环、观测器、滤波和补偿算法",
-            Application => "开发通信、调度、状态机和故障处理功能",
-            Data => "查看实时和历史波形、日志与采样数据",
+            Debug => "关节试转, 点动, 波形运动和运行测试",
+            Hardware => "适配 MCU, 驱动板, 执行器和传感器",
+            Algorithm => "开发控制环, 观测器, 滤波和补偿算法",
+            Application => "开发通信, 调度, 状态机和故障处理功能",
+            Data => "查看实时和历史波形, 日志与采样数据",
         }
     }
     fn aliases(self) -> &'static str {
@@ -48,38 +48,38 @@ impl Intent {
     }
     pub fn placeholder(self) -> &'static str {
         match self {
-            Debug => "描述关节要怎样运动、持续多久，以及要测试什么",
-            Hardware => "描述要适配的芯片、板卡或传感器，可以附上手册",
-            Algorithm => "描述要添加或改进的算法、输入输出和验证目标",
-            Application => "描述源码库要新增的应用功能、接口和运行逻辑",
-            Data => "描述要查看的波形或日志，可指定设备、通道和时间段",
+            Debug => "描述关节要怎样运动, 持续多久, 以及要测试什么",
+            Hardware => "描述要适配的芯片, 板卡或传感器, 可以附上手册",
+            Algorithm => "描述要添加或改进的算法, 输入输出和验证目标",
+            Application => "描述源码库要新增的应用功能, 接口和运行逻辑",
+            Data => "描述要查看的波形或日志, 可指定设备, 通道和时间段",
         }
     }
     pub fn prompt(self, request: &str) -> String {
         let focus = match self {
             Debug => {
-                "先读当前状态。试转方式不明确时用 studio_ask 让用户选择点动、持续指令或波形，补齐方向、速度、时长等必要条件。不能自行启动。写入和每个设备动作都逐次确认，结果以反馈和采样为准。"
+                "先读当前状态. 试转方式不明确时用 studio_ask 让用户选择点动, 持续指令或波形, 补齐方向, 速度, 时长等必要条件. 不能自行启动. 写入和每个设备动作都逐次确认, 结果以反馈和采样为准."
             }
             Hardware => {
-                "适配固件源码库，从 codebase/firmware/hardware、平台和板卡定义入手。按资料核对芯片、引脚、接口、单位和时序。存在多种接法或型号时，用 studio_ask 让用户选择实际硬件。"
+                "适配固件源码库, 从 codebase/firmware/hardware, 平台和板卡定义入手. 按资料核对芯片, 引脚, 接口, 单位和时序. 存在多种接法或型号时, 用 studio_ask 让用户选择实际硬件."
             }
             Algorithm => {
-                "适配固件源码库，从 codebase/firmware/algorithms 入手。核对采样周期、状态、输入输出、单位、参数和测试。目标或方案有取舍时，用 studio_ask 让用户选择优先指标和验收条件。"
+                "适配固件源码库, 从 codebase/firmware/algorithms 入手. 核对采样周期, 状态, 输入输出, 单位, 参数和测试. 目标或方案有取舍时, 用 studio_ask 让用户选择优先指标和验收条件."
             }
             Application => {
-                "适配固件源码库，从 codebase/firmware/application 入手。核对任务调度、状态转换、通信接口和异常处理。行为或兼容范围有分歧时，用 studio_ask 让用户选择。"
+                "适配固件源码库, 从 codebase/firmware/application 入手. 核对任务调度, 状态转换, 通信接口和异常处理. 行为或兼容范围有分歧时, 用 studio_ask 让用户选择."
             }
             Data => {
-                "只读和展示，不发送运动、校准、写入或烧录指令。泛看历史数据时用 studio_history 的 browse 让用户选录波并绘图。已有选择时直接沿用。明确的波形用 plot，实时波形和日志可用浮窗。排查方向不明确时先查实际数据，再用 studio_ask 让用户选重点。"
+                "只读和展示, 不发送运动, 校准, 写入或烧录指令. 泛看历史数据时用 studio_history 的 browse 让用户选录波并绘图. 已有选择时直接沿用. 明确的波形用 plot, 实时波形和日志可用浮窗. 排查方向不明确时先查实际数据, 再用 studio_ask 让用户选重点."
             }
         };
         let integration = if self.developer() {
-            "需要修改时同步检查源码注册、选型、配置界面和测试，暂存供用户审阅。"
+            "需要修改时同步检查源码注册, 选型, 配置界面和测试, 暂存供用户审阅."
         } else {
             ""
         };
         format!(
-            "当前任务为「{}」。{focus}{integration}\n具体需求如下\n{request}",
+            "当前任务为\"{}\". {focus}{integration}\n具体需求如下\n{request}",
             self.name()
         )
     }
@@ -192,21 +192,18 @@ impl Menu {
             ctx.push_toast("warning", "请等待当前操作完成", "完成后可切换任务");
             return false;
         }
-        if chat.dev.get_untracked() != item.developer() {
+        if item.developer() && !chat.dev.get_untracked() {
             if chat.review.get_untracked().is_some() {
                 chat.tab.set(Tab::Changes);
                 ctx.push_toast("warning", "有待审阅的源码变更", "请先处理变更再切换模式");
                 return false;
             }
-            if item.developer() {
-                chat.unlock.set(Some(Rc::new(developer::Request::Task(
-                    item,
-                    draft.to_owned(),
-                ))));
-                return false;
-            }
-            chat.reset();
-            chat.dev.set(false);
+            chat.pending_task.set(Some(Rc::new(developer::PendingTask {
+                intent: item,
+                draft: draft.to_owned(),
+            })));
+            ctx.request_developer_mode(true);
+            return false;
         }
         chat.intent.set(Some(item));
         chat.draft.set(draft.to_owned());
@@ -262,7 +259,12 @@ impl Menu {
                 .border_b_1()
                 .border_color(pal::BORDER)
                 .when(items.is_empty(), |v| {
-                    v.child(text("无匹配任务").px_2().text_xs().text_color(pal::TEXT_MUTED))
+                    v.child(
+                        text("无匹配任务")
+                            .px_2()
+                            .text_xs()
+                            .text_color(pal::TEXT_MUTED),
+                    )
                 });
             for (i, item) in items.into_iter().enumerate() {
                 let selected = i == index;

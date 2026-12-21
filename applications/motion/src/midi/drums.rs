@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 pub const SOUND_DRUM_BASE: f32 = 14_081_000.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DrumKind {
     Kick,
     Snare,
@@ -86,6 +87,7 @@ impl DrumMode {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct MidiDrumHit {
     pub kind: DrumKind,
     pub velocity: u8,
@@ -110,8 +112,8 @@ impl PackedDrumTrigger {
     }
 
     pub fn merge_hit(&mut self, hit: MidiDrumHit) {
-        let amp6 = (((f64::from(hit.velocity.max(16)) / 127.0).sqrt() * 63.0).round() as u8)
-            .clamp(1, 63);
+        let amp6 =
+            (((f64::from(hit.velocity.max(16)) / 127.0).sqrt() * 63.0).round() as u8).clamp(1, 63);
         match hit.kind {
             DrumKind::Kick => {
                 if amp6 >= self.kick_amp6 {
@@ -182,7 +184,7 @@ pub fn pack_drum_frame(
     let w1 = tom_byte | (u32::from(duck_pct.min(60)) << 8) | (u32::from(trigger_id) << 16);
     [
         seq as f32,
-        SOUND_DRUM_BASE + (injection & 3) as f32,
+        SOUND_DRUM_BASE + (injection & 7) as f32,
         w0 as f32,
         w1 as f32,
         peak_a.max(0.0),
@@ -191,7 +193,7 @@ pub fn pack_drum_frame(
 
 #[cfg(test)]
 pub fn unpack_drum_frame(frame: [f32; 5]) -> Option<(u32, PackedDrumTrigger, u8, f32)> {
-    if !(SOUND_DRUM_BASE..=SOUND_DRUM_BASE + 3.0).contains(&frame[1]) {
+    if !(SOUND_DRUM_BASE..=SOUND_DRUM_BASE + 7.0).contains(&frame[1]) {
         return None;
     }
     let injection = (frame[1] - SOUND_DRUM_BASE).round() as u32;
@@ -263,37 +265,34 @@ pub fn generate_auto_drums(
                     push(DrumKind::ClosedHat, 78, 0.0);
                 }
             }
-            DrumMode::Pop => {
-                match beat_in_bar {
-                    0 => {
-                        push(DrumKind::Kick, 118, 0.0);
-                        push(DrumKind::ClosedHat, 82, 0.0);
-                        push(DrumKind::ClosedHat, 66, 0.5);
-                    }
-                    1 => {
-                        push(DrumKind::Snare, 110, 0.0);
-                        push(DrumKind::ClosedHat, 84, 0.0);
-                        push(DrumKind::ClosedHat, 68, 0.5);
-                    }
-                    2 => {
-                        push(DrumKind::Kick, 110, 0.0);
-                        push(DrumKind::ClosedHat, 80, 0.0);
-                        push(DrumKind::Kick, 88, 0.5);
-                        push(DrumKind::ClosedHat, 68, 0.5);
-                    }
-                    _ => {
-                        push(DrumKind::Snare, 112, 0.0);
-                        push(DrumKind::ClosedHat, 84, 0.0);
-                        if bar_idx % 2 == 1 {
-                            push(DrumKind::OpenHat, 78, 0.5);
-                        } else {
-                            push(DrumKind::ClosedHat, 70, 0.5);
-                        }
+            DrumMode::Pop => match beat_in_bar {
+                0 => {
+                    push(DrumKind::Kick, 118, 0.0);
+                    push(DrumKind::ClosedHat, 82, 0.0);
+                    push(DrumKind::ClosedHat, 66, 0.5);
+                }
+                1 => {
+                    push(DrumKind::Snare, 110, 0.0);
+                    push(DrumKind::ClosedHat, 84, 0.0);
+                    push(DrumKind::ClosedHat, 68, 0.5);
+                }
+                2 => {
+                    push(DrumKind::Kick, 110, 0.0);
+                    push(DrumKind::ClosedHat, 80, 0.0);
+                    push(DrumKind::Kick, 88, 0.5);
+                    push(DrumKind::ClosedHat, 68, 0.5);
+                }
+                _ => {
+                    push(DrumKind::Snare, 112, 0.0);
+                    push(DrumKind::ClosedHat, 84, 0.0);
+                    if bar_idx % 2 == 1 {
+                        push(DrumKind::OpenHat, 78, 0.5);
+                    } else {
+                        push(DrumKind::ClosedHat, 70, 0.5);
                     }
                 }
-            }
+            },
             DrumMode::Rnb => {
-                // Laid-back Neo-Soul / R&B groove: swung 16th hats, syncopated kick, ghost snare/rim.
                 let odd_bar = bar_idx % 2 == 1;
                 match beat_in_bar {
                     0 => {

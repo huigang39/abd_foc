@@ -9,6 +9,6 @@ pub mod units;
 pub mod validation;
 
 pub use equipment::actuator;
+pub use equipment::equipment_profiles;
 pub use units::core_policy;
 pub use validation::configuration_validation;
-pub use equipment::equipment_profiles;

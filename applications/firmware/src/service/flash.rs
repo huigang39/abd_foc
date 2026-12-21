@@ -382,9 +382,9 @@ fn flash_plan(
     } else if resolved.is_none() {
         Some("分区无效")
     } else if built && changed && layout["cm7"]["bootVectorAddress"].is_number() {
-        Some("启动布局已变更，需重新编译。烧录前请备份设备数据")
+        Some("启动布局已变更, 需重新编译. 烧录前请备份设备数据")
     } else if built && changed {
-        Some("分区已变更，需重新编译")
+        Some("分区已变更, 需重新编译")
     } else {
         None
     };
@@ -557,22 +557,37 @@ mod tests {
     #[test]
     fn unbuilt_neo_uses_mcu_ram_and_current_partitions_until_a_matching_build() {
         let (mut config, manifest) = neo();
-        for ((key, _, _, _), indices) in REGIONS.iter().zip([
-            vec![1], vec![2], vec![3, 4], vec![5], vec![6], vec![7],
-        ]) {
-            config["memory"]["placements"][*key]["sectorIds"] =
-                json!(indices.iter().map(|n| format!("bank1-sector{n}")).collect::<Vec<_>>());
+        for ((key, _, _, _), indices) in
+            REGIONS
+                .iter()
+                .zip([vec![1], vec![2], vec![3, 4], vec![5], vec![6], vec![7]])
+        {
+            config["memory"]["placements"][*key]["sectorIds"] = json!(
+                indices
+                    .iter()
+                    .map(|n| format!("bank1-sector{n}"))
+                    .collect::<Vec<_>>()
+            );
         }
-        for report in [Value::Null, json!({"status":"built","firmwareReady":false}), manifest] {
+        for report in [
+            Value::Null,
+            json!({"status":"built","firmwareReady":false}),
+            manifest,
+        ] {
             let plan = flash_plan(&config, &report, true, &[]);
             let ram = configuration::items(&plan["ramRegions"]);
             assert_eq!(ram.len(), 8);
             assert_eq!(ram[0]["name"], "ITCM");
             assert_eq!(ram[0]["capacityBytes"], 65536);
             assert_eq!(ram[1]["capacityBytes"], 131072);
-            assert!(ram.iter().all(|r| r["usedBytes"] == 0 && r["status"] == "待编译"));
+            assert!(
+                ram.iter()
+                    .all(|r| r["usedBytes"] == 0 && r["status"] == "待编译")
+            );
             let layers: Vec<_> = configuration::items(&plan["segments"])
-                .iter().filter(|s| s["isFirmware"] == true).collect();
+                .iter()
+                .filter(|s| s["isFirmware"] == true)
+                .collect();
             assert_eq!(layers.len(), 3);
             assert_eq!(layers[2]["kib"], 256.0);
             assert!(layers.iter().all(|s| s["usedKib"].is_null()

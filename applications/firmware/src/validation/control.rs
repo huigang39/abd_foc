@@ -56,14 +56,27 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             .filter(|hz| *hz > 0.0)
     {
         let trigger_divider = crate::generator::timing::adc_trigger_divider(project);
-        let period = crate::generator::schedule::period_microseconds(hz / f64::from(trigger_divider));
+        let period =
+            crate::generator::schedule::period_microseconds(hz / f64::from(trigger_divider));
         if crate::neo_pins::supported(project) && hz > 40_000. {
             if hz > 100_000. || hz.fract() != 0. || (200_000_000. / hz).fract() != 0. {
-                issues.push(issue("neo-pwm-frequency","error","PWM 频率无效",
-                    "NEO 的 PWM 频率不能超过 100 kHz，且应整除 200 MHz","hw-peripherals","pwmHz"));
+                issues.push(issue(
+                    "neo-pwm-frequency",
+                    "error",
+                    "PWM 频率无效",
+                    "NEO 的 PWM 频率不能超过 100 kHz, 且应整除 200 MHz",
+                    "hw-peripherals",
+                    "pwmHz",
+                ));
             } else if trigger_divider == 1 {
-                issues.push(issue("neo-pwm-divider","error","电流环分频无效",
-                    "请将 PWM 分频到 10–40 kHz 的整数微秒采样周期，例如 100 kHz 配 5 分频","hw-peripherals","currentLoopDivider"));
+                issues.push(issue(
+                    "neo-pwm-divider",
+                    "error",
+                    "电流环分频无效",
+                    "请将 PWM 分频到 10–40 kHz 的整数微秒采样周期, 例如 100 kHz 配 5 分频",
+                    "hw-peripherals",
+                    "currentLoopDivider",
+                ));
             }
         }
         if let Err(error) = crate::control_timing::resolve(project, period) {
@@ -187,7 +200,8 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 "",
             ));
         }
-        if observer_uses_model_angle(project) && !known(&value("algo-observer", "startupStrategy")) {
+        if observer_uses_model_angle(project) && !known(&value("algo-observer", "startupStrategy"))
+        {
             issues.push(issue(
                 "observer-startup",
                 "pending",
@@ -235,15 +249,13 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 "hall-calibration-type",
                 "error",
                 "霍尔校准需要霍尔编码器",
-                "在电机轴编码器中选择霍尔方案",
+                "在\"电机轴编码器\"中选择霍尔方案",
                 "app-calibration",
                 "procedures",
             ));
         }
     }
-    if ["hall"]
-        .iter()
-        .any(|p| calibration_enabled(project, p))
+    if ["hall"].iter().any(|p| calibration_enabled(project, p))
         && !positive(&value("app-calibration", "maxCurrentA"))
     {
         issues.push(issue(
@@ -282,9 +294,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
         }
     }
     let current = crate::generator::modules::motion_current_limit(project).ok();
-    if ["hall"]
-        .iter()
-        .any(|p| calibration_enabled(project, p))
+    if ["hall"].iter().any(|p| calibration_enabled(project, p))
         && current.is_some_and(|current| {
             value("app-calibration", "maxCurrentA")
                 .as_f64()
@@ -494,11 +504,16 @@ fn calibration(project: &Value, issues: &mut Vec<Value>) {
         })
         .collect::<Vec<_>>();
     if !unavailable.is_empty() {
+        let quoted = unavailable
+            .iter()
+            .map(|name| format!("\"{name}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
         issues.push(issue(
             "calibration-runtime-not-compiled",
             "error",
             "保存的校准选项不一致",
-            format!("{}尚未添加. 请重新添加对应校准项", unavailable.join(",")),
+            format!("{quoted}尚未添加. 请重新添加对应校准项"),
             "app-calibration",
             "enabledProcedures",
         ));
@@ -520,7 +535,7 @@ fn calibration(project: &Value, issues: &mut Vec<Value>) {
                         &format!("calibration-{id}-current"),
                         "pending",
                         "强拖电流待填写",
-                        format!("请填写{title}使用的强拖电流"),
+                        format!("请填写\"{title}\"使用的强拖电流"),
                         "app-calibration",
                         current_key,
                     ));
@@ -529,7 +544,7 @@ fn calibration(project: &Value, issues: &mut Vec<Value>) {
                         &format!("calibration-{id}-current"),
                         "error",
                         "强拖电流必须大于零",
-                        format!("{title}强拖电流必须为大于零的有效数值"),
+                        format!("\"{title}\"强拖电流必须为大于零的有效数值"),
                         "app-calibration",
                         current_key,
                     ));
@@ -541,7 +556,7 @@ fn calibration(project: &Value, issues: &mut Vec<Value>) {
                             &format!("calibration-{id}-currentLimitA"),
                             "error",
                             "强拖电流超过边界",
-                            format!("{title}强拖电流不得超过组件电流边界 {limit} A"),
+                            format!("\"{title}\"强拖电流不得超过组件电流边界 {limit} A"),
                             "app-calibration",
                             current_key,
                         ));
@@ -552,7 +567,7 @@ fn calibration(project: &Value, issues: &mut Vec<Value>) {
                     &format!("calibration-{id}-source"),
                     "pending",
                     "校准方式待选择",
-                    format!("选择{title}的强拖或已配置观测器"),
+                    format!("选择\"{title}\"的强拖或已配置观测器"),
                     "app-calibration",
                     source_key,
                 ));
@@ -695,10 +710,15 @@ fn comms(project: &Value, issues: &mut Vec<Value>) {
         );
     }
     let dual = crate::generator::foc::is_target(project)
-        && buses.len() == 2 && bound.is_some()
+        && buses.len() == 2
+        && bound.is_some()
         && buses[0]["id"] != buses[1]["id"]
-        && buses.iter().any(|bus| bus["transport"]=="canfd" && bus["protocol"]=="raw")
-        && buses.iter().any(|bus| bus["transport"]=="ethercat" && bus["protocol"]=="ethercat");
+        && buses
+            .iter()
+            .any(|bus| bus["transport"] == "canfd" && bus["protocol"] == "raw")
+        && buses
+            .iter()
+            .any(|bus| bus["transport"] == "ethercat" && bus["protocol"] == "ethercat");
     if buses.len() > 1 && !dual {
         add(
             "comms-multibus-unimplemented".into(),
@@ -916,7 +936,11 @@ fn cia402(project: &Value, issues: &mut Vec<Value>) {
                 "轨迹规划参数无效".into(),
                 reason,
                 "app-state",
-                if params["profileShape"] == "s_curve" { "profileSmoothingTimeMs" } else { "profileShape" },
+                if params["profileShape"] == "s_curve" {
+                    "profileSmoothingTimeMs"
+                } else {
+                    "profileShape"
+                },
             );
         }
         profiles.push("profileTargetTimeMs");
@@ -929,7 +953,7 @@ fn cia402(project: &Value, issues: &mut Vec<Value>) {
                 &format!("profile-missing-{key}"),
                 "pending",
                 "规划参数待填写".into(),
-                "请填写当前规划模式所需的速度、斜率或到达判据",
+                "请填写当前规划模式所需的速度, 斜率或到达判据",
                 "app-state",
                 "cia402Modes",
             );
@@ -947,8 +971,14 @@ fn cia402(project: &Value, issues: &mut Vec<Value>) {
 }
 fn validate_faults(project: &Value, issues: &mut Vec<Value>) {
     if let Err(error) = crate::deployment::fault_limits::Overrides::read(project) {
-        issues.push(issue("fault-detection-limits", "error", "故障检测参数无效",
-            error, "app-fault", ""));
+        issues.push(issue(
+            "fault-detection-limits",
+            "error",
+            "故障检测参数无效",
+            error,
+            "app-fault",
+            "",
+        ));
     }
     let driver = crate::model::active_equipment(project, "drivers");
     let safety_parameters = parameters(project, "app-fault");
@@ -962,8 +992,11 @@ fn validate_faults(project: &Value, issues: &mut Vec<Value>) {
         .as_f64()
         .zip(driver["busVoltageMaxV"].as_f64())
         .is_some_and(|(min, max)| min >= 0.0 && max > min);
-    if ["bus_voltage", "bus_undervoltage", "bus_overvoltage"].iter()
-        .any(|kind| required("busVoltageProtectionEnabled", kind)) && !voltage_valid {
+    if ["bus_undervoltage", "bus_overvoltage"]
+        .iter()
+        .any(|kind| required("busVoltageProtectionEnabled", kind))
+        && !voltage_valid
+    {
         issues.push(issue(
             "safety-driver-voltage",
             "pending",
@@ -1051,6 +1084,18 @@ fn validate_faults(project: &Value, issues: &mut Vec<Value>) {
                             &format!("{title}参数待配置"),
                             format!("请填写{}", text(&field["label"])),
                         );
+                    } else if key == "marginPercent" {
+                        if !value
+                            .as_f64()
+                            .is_some_and(|v| v.is_finite() && (0.0..100.0).contains(&v))
+                        {
+                            add(
+                                key,
+                                "error",
+                                &format!("{title}参数无效"),
+                                "FOC 中断裕量应为 0%~100% 且小于 100%".into(),
+                            );
+                        }
                     } else if !value
                         .as_f64()
                         .is_some_and(|v| v > 0.0 && (v as f32).is_finite())
@@ -1062,20 +1107,6 @@ fn validate_faults(project: &Value, issues: &mut Vec<Value>) {
                             format!("{}必须是有效的正数", text(&field["label"])),
                         );
                     }
-                }
-                if preset["id"] == "bus_voltage"
-                    && let (Some(min), Some(max)) = (
-                        detection["minVoltageV"].as_f64(),
-                        detection["maxVoltageV"].as_f64(),
-                    )
-                    && min >= max
-                {
-                    add(
-                        "range",
-                        "error",
-                        "母线电压范围无效",
-                        "欠压阈值必须小于过压阈值".into(),
-                    );
                 }
             } else {
                 add(
@@ -1089,13 +1120,13 @@ fn validate_faults(project: &Value, issues: &mut Vec<Value>) {
         }
         let message = match text(&fault["action"]) {
             _ if crate::generator::foc::direct_fault_supported(project, fault) => String::new(),
-            "brake" => format!("{title}的主动短路制动尚未接入目标输出控制, 不能替换为关闭 PWM"),
-            "none" => format!("{title}的无动作策略尚未接入; 当前诊断实现会锁存停机"),
+            "brake" => format!("\"{title}\"的主动短路制动尚未接入目标输出控制, 不能替换为关闭 PWM"),
+            "none" => format!("\"{title}\"的无动作策略尚未接入; 当前诊断实现会锁存停机"),
             _ if !detection.is_null() => {
-                format!("{title}的检测与逐项动作尚未接入固件生成, 不能仅保存参数而忽略检测")
+                format!("\"{title}\"的检测与逐项动作尚未接入固件生成, 不能仅保存参数而忽略检测")
             }
             "report" | "derate" => format!(
-                "{title}的{}策略尚未接入; 当前诊断实现会锁存停机",
+                "\"{title}\"的\"{}\"策略尚未接入; 当前诊断实现会锁存停机",
                 if fault["action"] == "report" {
                     "记录 / 上报"
                 } else {

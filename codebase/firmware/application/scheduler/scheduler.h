@@ -23,8 +23,10 @@ typedef struct {
     uint8_t order[TASK_COUNT];
 } TaskScheduler;
 
-bool scheduler_init(TaskScheduler *scheduler, const uint32_t periods[TASK_COUNT],
-                    const uint8_t priorities[TASK_COUNT], uint32_t now_us);
+bool scheduler_init(TaskScheduler *scheduler,
+                    const uint32_t periods[TASK_COUNT],
+                    const uint8_t priorities[TASK_COUNT],
+                    uint32_t now_us);
 uint32_t scheduler_poll(TaskScheduler *scheduler, uint32_t now_us);
 
 #endif

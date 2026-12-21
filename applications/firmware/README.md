@@ -20,4 +20,4 @@
 2. [运行参数](src/generator/foc/runtime_parameters.rs) 输出固件参数表。[SDO 字典](src/profiles/sdo.rs) 将存储键映射到对外索引。
 3. [预览](src/profiles/link/preview.rs) 和 [RTLink 对象](src/profiles/link/sdo.rs) 生成上位机参数。RTLink 的 [校准流程](src/profiles/link/workflows.rs) 复用生成 SDO 表时的 FOC 计算结果。
 4. [文件输出](src/profiles/link/output.rs) 负责写入配置。[本机会话通知](src/profiles/link/notify.rs) 在连接成功后才构造对应的内存配置，两种工具都在线时共用工程视图。
-5. 设备端的 [SDO 参数服务](../../codebase/firmware/sdo/service/parameter_service.c) 处理参数请求。[主机集成测试](../../tests/firmware/README.md) 覆盖保存、重启恢复和临时调试。
+5. 设备端的 [SDO 参数服务](../../codebase/firmware/sdo/service/parameter_service.c) 处理参数请求。[主机集成测试](../../tests/sil/firmware/README.md) 覆盖保存、重启恢复和临时调试。

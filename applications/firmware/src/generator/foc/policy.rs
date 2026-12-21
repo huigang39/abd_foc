@@ -23,36 +23,58 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
     let observer = &project["instances"]["algo-observer"]["parameters"];
     let flux = config["flux_observer_enabled"] == true;
     let sliding = config["sliding_mode_observer_enabled"] == true;
-    let source = if !(flux || sliding) { 0 } else { match observer["sensorlessObserver"].as_str() {
-        Some("smo") if sliding => 2,
-        Some("flux") if flux => 1,
-        Some("smo" | "flux") => return Err("无感运行选择的观测器未启用".into()),
-        _ => if flux { 1 } else { 2 },
-    }};
+    let source = if !(flux || sliding) {
+        0
+    } else {
+        match observer["sensorlessObserver"].as_str() {
+            Some("smo") if sliding => 2,
+            Some("flux") if flux => 1,
+            Some("smo" | "flux") => return Err("无感运行选择的观测器未启用".into()),
+            _ => {
+                if flux {
+                    1
+                } else {
+                    2
+                }
+            }
+        }
+    };
     let startup = match observer["sensorlessStartup"].as_str().unwrap_or("forced") {
-        "forced" => 0, "hfi" => 1, _ => return Err("请选择强拖或高频注入启动".into()),
+        "forced" => 0,
+        "hfi" => 1,
+        _ => return Err("请选择强拖或高频注入启动".into()),
     };
     let sensorless_number = |key: &str, default: f64, low: f64, high: f64| -> Result<f64, String> {
         let value = observer[key].as_f64().unwrap_or(default);
-        if value.is_finite() && value >= low && value <= high { Ok(value) }
-        else { Err(format!("无感参数 {key} 必须为 {low}~{high}")) }
+        if value.is_finite() && value >= low && value <= high {
+            Ok(value)
+        } else {
+            Err(format!("无感参数 {key} 必须为 {low}~{high}"))
+        }
     };
     let limit = config["current"]["current_limit_a"].as_f64().unwrap_or(0.0);
-    let period = config["sample_period_us"].as_f64().unwrap_or(50.0) * config["current_divider"].as_f64().unwrap_or(1.0) * 1e-6;
-    config["sensorless"] = if source == 0 { json!({"source":0}) } else { json!({"source":source,"startup":startup,
-        "current_a":sensorless_number("startupCurrentA",1.2f64.min(limit),0.001,limit)?,
-        "switch_rad_s":sensorless_number("handoffElectricalHz",20.0,2.0,1000.0)? * std::f64::consts::TAU,
-        "acceleration_rad_s2":sensorless_number("startupAccelerationHzS",50.0,0.01,1000.0)? * std::f64::consts::TAU,
-        "blend_s":sensorless_number("handoffTimeMs",500.0,100.0,5000.0)? * 0.001,
-        "lock_us":100000,"timeout_us":10000000,
-        "hfi":{"frequency_hz":sensorless_number("hfiFrequencyHz",2000.0f64.min(0.125/period),500.0,0.125/period)?,
-            "voltage_v":sensorless_number("hfiVoltageV",1.0,0.01,6.0)?,"bandwidth_hz":20.0,
-            "signal_floor_a":0.003,"polarity_current_a":sensorless_number("hfiPolarityCurrentA",0.5f64.min(limit),0.01,limit)?,
-            "polarity_contrast":0.02,"lock_us":100000,"timeout_us":3000000,
-            "inverse_saliency":config["current"]["inductance_d_h"].as_f64().unwrap_or(0.0) > config["current"]["inductance_q_h"].as_f64().unwrap_or(0.0)}
-    }) };
+    let period = config["sample_period_us"].as_f64().unwrap_or(50.0)
+        * config["current_divider"].as_f64().unwrap_or(1.0)
+        * 1e-6;
+    config["sensorless"] = if source == 0 {
+        json!({"source":0})
+    } else {
+        json!({"source":source,"startup":startup,
+            "current_a":sensorless_number("startupCurrentA",1.2f64.min(limit),0.001,limit)?,
+            "switch_rad_s":sensorless_number("handoffElectricalHz",20.0,2.0,1000.0)? * std::f64::consts::TAU,
+            "acceleration_rad_s2":sensorless_number("startupAccelerationHzS",50.0,0.01,1000.0)? * std::f64::consts::TAU,
+            "blend_s":sensorless_number("handoffTimeMs",500.0,100.0,5000.0)? * 0.001,
+            "lock_us":100000,"timeout_us":10000000,
+            "hfi":{"frequency_hz":sensorless_number("hfiFrequencyHz",10000.0f64.min(0.5/period),500.0,0.5/period)?,
+                "voltage_v":sensorless_number("hfiVoltageV",1.0,0.01,15.0)?,"bandwidth_hz":25.0,
+                "signal_floor_a":0.003,"polarity_current_a":sensorless_number("hfiPolarityCurrentA",0.5f64.min(limit),0.01,limit)?,
+                "polarity_contrast":0.02,"lock_us":100000,"timeout_us":3000000,
+                "inverse_saliency":config["current"]["inductance_d_h"].as_f64().unwrap_or(0.0) > config["current"]["inductance_q_h"].as_f64().unwrap_or(0.0)}
+        })
+    };
     let temperature_period = crate::schedule::temperature_period_us(project)?;
-    let [motor_us, board_us] = crate::temperature_filters::time_constants_us(project, temperature_period)?;
+    let [motor_us, board_us] =
+        crate::temperature_filters::time_constants_us(project, temperature_period)?;
     config["motor_temperature_filter_us"] = json!(motor_us);
     config["inverter_temperature_filter_us"] = json!(board_us);
     let mut periods = crate::schedule::background_periods_us(project)?;
@@ -61,13 +83,19 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
     crate::generator::foc_torque_control::configure_friction(project, config)?;
     crate::generator::foc_torque_control::configure_ripple(project, config)?;
     let tasks = crate::generator::schedule::scheduled_tasks(project)?;
-    let priorities = crate::schedule::BACKGROUND_TASKS.iter().copied()
+    let priorities = crate::schedule::BACKGROUND_TASKS
+        .iter()
+        .copied()
         .chain(std::iter::once(crate::schedule::TEMPERATURE_TASK))
-        .map(|id| tasks.iter().find(|task| task["id"] == id)
-            .and_then(|task| task["priority"].as_u64())
-            .or_else(|| (id == crate::schedule::SOUND_TASK).then_some(7))
-            .filter(|priority| (1..=15).contains(priority))
-            .ok_or_else(|| format!("{id} 任务优先级必须为 1~15 的整数")))
+        .map(|id| {
+            tasks
+                .iter()
+                .find(|task| task["id"] == id)
+                .and_then(|task| task["priority"].as_u64())
+                .or_else(|| (id == crate::schedule::SOUND_TASK).then_some(7))
+                .filter(|priority| (1..=15).contains(priority))
+                .ok_or_else(|| format!("{id} 任务优先级必须为 1~15 的整数"))
+        })
         .collect::<Result<Vec<_>, _>>()?;
     config["task_priority"] = json!(priorities);
     config["offset_on_enable"] = json!(
@@ -93,8 +121,11 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
     let limits = crate::control_timing::resolve(project, period as f64).map_err(|e| e.message)?;
     config["control_interval_limit_us"] = json!(limits.interval_us);
     config["control_budget_us"] = json!(limits.budget_us);
-    config["foc_budget_us"] = json!(crate::control_timing::foc_budget_us(project, period as f64)
-        .map_err(|error| error.message)?.unwrap_or(0));
+    config["foc_budget_us"] = json!(
+        crate::control_timing::foc_budget_us(project, period as f64)
+            .map_err(|error| error.message)?
+            .unwrap_or(0)
+    );
     config["adc_rail"] = json!(p("adcRailPercent") * 0.01);
     config["motor_temperature"] = crate::temperature::limits(project, "motor_overtemperature")?;
     config["inverter_temperature"] =
@@ -168,18 +199,24 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
                 .unwrap_or(f64::INFINITY);
             if electrical_speed <= std::f64::consts::TAU * drift * 0.5 {
                 return Err(
-                    "标定转速过低, 磁链观测器无法可靠锁定; 请提高转速或降低漂移校正截止频率"
-                        .into(),
+                    "标定转速过低, 磁链观测器无法可靠锁定; 请提高转速或降低漂移校正截止频率".into(),
                 );
             }
         } else if observer == 2 {
-            let emf = speed * config["ratio"].as_f64().unwrap_or(0.0)
+            let emf = speed
+                * config["ratio"].as_f64().unwrap_or(0.0)
                 * config["pole_pairs"].as_f64().unwrap_or(0.0)
                 * config["current"]["flux_wb"].as_f64().unwrap_or(0.0);
-            let floor = config["sliding_mode_observer"]["signal_floor_v"].as_f64().unwrap_or(f64::INFINITY);
-            let gain = config["sliding_mode_observer"]["gain_v"].as_f64().unwrap_or(0.0);
+            let floor = config["sliding_mode_observer"]["signal_floor_v"]
+                .as_f64()
+                .unwrap_or(f64::INFINITY);
+            let gain = config["sliding_mode_observer"]["gain_v"]
+                .as_f64()
+                .unwrap_or(0.0);
             if emf <= 2.0 * floor || emf >= gain * 0.8 {
-                return Err("标定转速产生的反电动势须高于滑模信号下限的两倍, 且低于切换增益的 80%".into());
+                return Err(
+                    "标定转速产生的反电动势须高于滑模信号下限的两倍, 且低于切换增益的 80%".into(),
+                );
             }
         }
     }
@@ -314,37 +351,68 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
 }
 
 pub fn report(project: &Value, config: &Value, policy: &Value) -> Value {
-    let mut faults: Vec<_> = crate::firmware_policy::FAULTS.iter()
-        .filter(|(_, kind, _)| *kind != "sensorless")
+    let mut faults: Vec<_> = crate::firmware_policy::FAULTS
+        .iter()
         .filter(|(_, kind, _)| crate::firmware_policy::fault_unavailable_reason(kind).is_none())
         .map(|(mask, kind, title)| {
-        let entry = array(&project["design"]["faults"]).iter().find(|f| f["detection"]["kind"] == *kind);
-        let enabled = config["fault_enabled_mask"].as_u64().unwrap_or(0) & u64::from(*mask) != 0;
-        let latched = entry.is_some_and(|f| f["latched"] == true);
-        json!({"kind":kind,"name":title,"category":crate::firmware_policy::fault_category(kind),"firmwareMask":mask,"projectCode":entry.map(|f| &f["code"]),
-            "condition":crate::firmware_policy::fault_description(kind),
-            "source":"project",
-            "configured":entry.is_some(),"enabled":enabled,"latched":latched,
-            "recovery":entry.map_or("automatic", |f| text(&f["recovery"])),
-            "detection":entry.map(|f| &f["detection"]),
-            "action":entry.map_or("stop", |f| text(&f["action"]))})
-    }).collect();
-    for reason in crate::deployment::calibration_faults::REASONS.iter().filter(|r|
-        crate::firmware_policy::fault_mask(&r.kind).is_none()
-        && crate::deployment::calibration_faults::applicable(project, &r.kind))
+            let entry = array(&project["design"]["faults"])
+                .iter()
+                .find(|f| f["detection"]["kind"] == *kind);
+            let enabled =
+                config["fault_enabled_mask"].as_u64().unwrap_or(0) & u64::from(*mask) != 0;
+            let latched = entry.is_some_and(|f| f["latched"] == true);
+            let (wire_word, wire_bit) =
+                crate::deployment::fault_codes::wire_word_bit(project, kind)
+                    .map_or((None, None), |(w, b)| (Some(w), Some(b)));
+            let wire_mask = wire_bit.map(|b| 1u32 << b);
+            json!({
+                "kind": kind,
+                "name": title,
+                "category": crate::firmware_policy::fault_category(kind),
+                "firmwareMask": mask,
+                "wireWord": wire_word,
+                "wireBit": wire_bit,
+                "wireMask": wire_mask,
+                "projectCode": entry.map(|f| &f["code"]),
+                "condition": crate::firmware_policy::fault_description(kind),
+                "source": "project",
+                "configured": entry.is_some(),
+                "enabled": enabled,
+                "latched": latched,
+                "recovery": entry.map_or("automatic", |f| text(&f["recovery"])),
+                "detection": entry.map(|f| &f["detection"]),
+                "action": entry.map_or("stop", |f| text(&f["action"]))
+            })
+        })
+        .collect();
+    for reason in crate::deployment::calibration_faults::REASONS
+        .iter()
+        .filter(|r| crate::deployment::calibration_faults::applicable(project, &r.kind))
     {
-        let entry = array(&project["design"]["faults"]).iter().find(|f| f["detection"]["kind"] == reason.kind);
+        let entry = array(&project["design"]["faults"])
+            .iter()
+            .find(|f| f["detection"]["kind"] == reason.kind);
+        let (wire_word, wire_bit) =
+            crate::deployment::fault_codes::wire_word_bit(project, &reason.kind)
+                .map_or((None, None), |(w, b)| (Some(w), Some(b)));
+        let wire_mask = wire_bit.map(|b| 1u32 << b);
         faults.push(json!({
-            "kind":reason.kind, "name":reason.label, "category":reason.project,
-            "firmwareMask":if reason.project == rt_shared::drive_error::SOFTWARE {
-                crate::firmware_policy::fault_mask("sensorless")
-            } else { None },
-            "projectCode":crate::deployment::fault_codes::reason_code(project, reason),
-            "condition":reason.message, "source":"project", "configured":entry.is_some(),
-            "enabled":config["calibration_fault_policy"][usize::from(reason.code as u8)].as_u64().unwrap_or(0) & 1 != 0,
-            "latched":entry.is_some_and(|f| f["latched"] == true),
-            "recovery":entry.map(|f| &f["recovery"]), "detection":entry.map(|f| &f["detection"]),
-            "action":entry.map(|f| &f["action"])
+            "kind": reason.kind,
+            "name": reason.label,
+            "category": crate::firmware_policy::fault_category(&reason.kind),
+            "firmwareMask": None::<u32>,
+            "wireWord": wire_word,
+            "wireBit": wire_bit,
+            "wireMask": wire_mask,
+            "projectCode": crate::deployment::fault_codes::reason_code(project, reason),
+            "condition": reason.message,
+            "source": "project",
+            "configured": entry.is_some(),
+            "enabled": config["calibration_fault_policy"][usize::from(reason.reason)].as_u64().unwrap_or(0) & 1 != 0,
+            "latched": entry.is_some_and(|f| f["latched"] == true),
+            "recovery": entry.map(|f| &f["recovery"]),
+            "detection": entry.map(|f| &f["detection"]),
+            "action": entry.map(|f| &f["action"])
         }));
     }
     let temperature_channels: Vec<_> =
@@ -356,14 +424,28 @@ pub fn report(project: &Value, config: &Value, policy: &Value) -> Value {
             )
             .collect();
     let mut fixed_rules = crate::firmware_policy::fixed_rules();
-    let limits = array(&project["design"]["faults"]).iter()
-        .filter(|r| crate::deployment::calibration_faults::applicable(project, text(&r["detection"]["kind"])))
+    let limits = array(&project["design"]["faults"])
+        .iter()
+        .filter(|r| {
+            crate::deployment::calibration_faults::applicable(
+                project,
+                text(&r["detection"]["kind"]),
+            )
+        })
         .filter_map(|r| {
             let fields = crate::deployment::fault_limits::cards(project, r);
-            let values = fields.iter().map(|f| (text(&f["key"]).to_owned(),f["value"].clone()))
+            let values = fields
+                .iter()
+                .map(|f| (text(&f["key"]).to_owned(), f["value"].clone()))
                 .collect::<serde_json::Map<String, Value>>();
-            (!values.is_empty()).then(|| (text(&r["detection"]["kind"]).to_owned(),Value::Object(values)))
-        }).collect::<serde_json::Map<String, Value>>();
+            (!values.is_empty()).then(|| {
+                (
+                    text(&r["detection"]["kind"]).to_owned(),
+                    Value::Object(values),
+                )
+            })
+        })
+        .collect::<serde_json::Map<String, Value>>();
     if crate::generator::hpm_board::is_target(project) {
         fixed_rules["watchdog"] =
             json!({"instance":"EWDG0","timeoutUs":250000,"feed":"completed-control-frame"});
@@ -415,14 +497,14 @@ pub fn unsupported(project: &Value) -> Vec<(String, String)> {
     }
     reject(
         (p("hw-peripherals")["hardwareTripCapability"] == "present"
-            && !crate::platforms::for_project(project)
-                .is_some_and(|p| p.supports("hardwareTrip")))
+            && !crate::platforms::for_project(project).is_some_and(|p| p.supports("hardwareTrip")))
             || !array(&p("hw-peripherals")["tripPaths"]).is_empty(),
         "hw-peripherals.tripPaths",
         "外部硬件保护输入尚未接入, 请勿将配置视为已生效",
     );
     reject(
-        p("hw-drivers")["gateDriverModel"] != "discrete" && !crate::generator::gate_driver::is_drv8353(project),
+        p("hw-drivers")["gateDriverModel"] != "discrete"
+            && !crate::generator::gate_driver::is_drv8353(project),
         "hw-drivers.gateDriverModel",
         "所选栅极驱动尚未实现寄存器配置",
     );
@@ -475,16 +557,35 @@ pub fn unsupported(project: &Value) -> Vec<(String, String)> {
                 task["frequencyHz"],
                 ["state_machine.step", "motion.step"]
             ]),
-            "communication" => json!(["periodic", task["priority"], task["frequencyHz"], ["commands.step"]]),
-            "calibration" => json!(["periodic", task["priority"], task["frequencyHz"], ["zeroing.step"]]),
-            "diagnostics" => json!(["diagnostics", task["priority"], task["frequencyHz"], ["diagnostics.step"]]),
-            crate::schedule::TEMPERATURE_TASK | crate::schedule::SOUND_TASK =>
-                json!(["periodic", task["priority"], task["frequencyHz"], []]),
+            "communication" => json!([
+                "periodic",
+                task["priority"],
+                task["frequencyHz"],
+                ["commands.step"]
+            ]),
+            "calibration" => json!([
+                "periodic",
+                task["priority"],
+                task["frequencyHz"],
+                ["zeroing.step"]
+            ]),
+            "diagnostics" => json!([
+                "diagnostics",
+                task["priority"],
+                task["frequencyHz"],
+                ["diagnostics.step"]
+            ]),
+            crate::schedule::TEMPERATURE_TASK | crate::schedule::SOUND_TASK => {
+                json!(["periodic", task["priority"], task["frequencyHz"], []])
+            }
             _ => Value::Null,
         };
         reject(
             expected.is_null()
-                || (task["id"] != "current" && task["priority"].as_u64().is_none_or(|value| !(1..=15).contains(&value)))
+                || (task["id"] != "current"
+                    && task["priority"]
+                        .as_u64()
+                        .is_none_or(|value| !(1..=15).contains(&value)))
                 || !task["budgetUs"].is_null()
                 || json!([
                     task["trigger"],
@@ -513,7 +614,12 @@ pub fn unsupported(project: &Value) -> Vec<(String, String)> {
             && calibration["runtimeEnabled"] == true
             && array(&calibration["parameters"]["enabledProcedures"])
                 .iter()
-                .any(|v| v != "electrical_zero" && v != "motor_encoder_nonlinear" && v != "friction" && v != "torque_ripple"),
+                .any(|v| {
+                    v != "electrical_zero"
+                        && v != "motor_encoder_nonlinear"
+                        && v != "friction"
+                        && v != "torque_ripple"
+                }),
         "app-calibration.enabledProcedures",
         "当前固件支持电角度零位, 弓望标定和摩擦辨识",
     );
@@ -523,8 +629,7 @@ pub fn unsupported(project: &Value) -> Vec<(String, String)> {
             && array(&calibration["parameters"]["enabledProcedures"])
                 .iter()
                 .any(|v| v == "motor_encoder_nonlinear")
-            && project["instances"]["hw-drivers"]["parameters"]["motorEncoderVendor"]
-                != "gongwang",
+            && project["instances"]["hw-drivers"]["parameters"]["motorEncoderVendor"] != "gongwang",
         "app-calibration.enabledProcedures",
         "弓望标定需要配置弓望编码器驱动",
     );

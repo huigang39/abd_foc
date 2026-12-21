@@ -163,7 +163,7 @@ pub(crate) fn fragments<'a>(
         Value::Array(_) => {
             return Err(crate::terminal::tr_format!(
                 "The source list for {choice} is empty.\nIn codebase/library.json, provide source paths or use null to omit this variant.\n{name}",
-                "{choice} 的源码列表为空。\n请在 codebase/library.json 中填写源码路径，无需源码时使用 null。\n{name}"
+                "{choice} 的源码列表为空.\n请在 codebase/library.json 中填写源码路径, 无需源码时使用 null.\n{name}"
             ));
         }
         _ => std::slice::from_ref(value),
@@ -173,7 +173,7 @@ pub(crate) fn fragments<'a>(
                 let n = index + 1;
                 crate::terminal::tr_format!(
                     "Source path {n} for {choice} is invalid.\nIn codebase/library.json, specify a nonempty path relative to codebase/.\n{name}",
-                    "{choice} 的第 {n} 项源码路径无效。\n请在 codebase/library.json 中填写相对于 codebase/ 的文件路径。\n{name}"
+                    "{choice} 的第 {n} 项源码路径无效.\n请在 codebase/library.json 中填写相对于 codebase/ 的文件路径.\n{name}"
                 )
             })
         }).collect()

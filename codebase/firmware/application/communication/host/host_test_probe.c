@@ -66,10 +66,10 @@ bool host_test_selftest(HostSelfTestReport *report) {
 
     HostContractAbi abi;
     host_test_contract_abi(&abi);
-    if (abi.mailbox_bytes == 256u && abi.offset_commit == 12u &&
-        abi.offset_request_crc == 28u && abi.offset_controlword == 32u &&
-        abi.offset_publication == 100u && abi.offset_feedback_crc == 120u &&
-        abi.offset_feedback == 124u && abi.offset_command_echo == 224u) {
+    if (abi.mailbox_bytes == 256u && abi.offset_commit == 12u && abi.offset_request_crc == 28u &&
+        abi.offset_controlword == 32u && abi.offset_publication == 100u &&
+        abi.offset_feedback_crc == 120u && abi.offset_feedback == 124u &&
+        abi.offset_command_echo == 224u) {
         local.checks_passed++;
     } else {
         local.failed_mask |= 1u << 0;

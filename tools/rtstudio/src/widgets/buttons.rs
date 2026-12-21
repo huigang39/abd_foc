@@ -19,6 +19,17 @@ pub fn action_btn(
     action_btn_flex(label, icon, tone, disabled, false, false, on_click)
 }
 
+pub fn action_btn_with_tooltip(
+    label: impl Into<String>,
+    icon: Option<&str>,
+    tone: BtnTone,
+    disabled: bool,
+    tooltip: Option<&str>,
+    on_click: impl Fn() + 'static,
+) -> AnyElement {
+    action_btn_build(label, icon, tone, disabled, false, false, tooltip, on_click)
+}
+
 pub fn action_btn_flex(
     label: impl Into<String>,
     icon: Option<&str>,
@@ -26,6 +37,29 @@ pub fn action_btn_flex(
     disabled: bool,
     flex_fill: bool,
     compact_pad: bool,
+    on_click: impl Fn() + 'static,
+) -> AnyElement {
+    action_btn_build(
+        label,
+        icon,
+        tone,
+        disabled,
+        flex_fill,
+        compact_pad,
+        None,
+        on_click,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn action_btn_build(
+    label: impl Into<String>,
+    icon: Option<&str>,
+    tone: BtnTone,
+    disabled: bool,
+    flex_fill: bool,
+    compact_pad: bool,
+    tooltip: Option<&str>,
     on_click: impl Fn() + 'static,
 ) -> AnyElement {
     let lbl = label.into();
@@ -116,6 +150,19 @@ pub fn action_btn_flex(
     if tone == BtnTone::Ghost {
         b = b.px_2();
     }
+    if let Some(tip) = tooltip.filter(|s| !s.is_empty()) {
+        b = b.tooltip(
+            view()
+                .px_2()
+                .py_1()
+                .rounded(px(5.5))
+                .bg(pal::POPOVER_BG)
+                .border_1()
+                .border_color(pal::control_border())
+                .app_class("shadow-md")
+                .child(text(tip.to_owned()).text_xs().text_color(pal::TEXT_PRIMARY)),
+        );
+    }
     b.into_element()
 }
 
@@ -126,12 +173,28 @@ pub fn compact_icon_btn(
     on_click: impl Fn() + 'static,
 ) -> AnyElement {
     let tip_str = tip.into();
-    let fg = if icon == "trash" || icon == "stop" {
-        pal::DANGER
+    let is_danger = icon == "trash" || icon == "stop";
+    let (bg, fg, border_c, hover_bg) = if is_danger {
+        (
+            pal::DANGER_SOFT,
+            pal::DANGER,
+            pal::DANGER_BORDER,
+            pal::DANGER_SOFT,
+        )
     } else if active {
-        pal::primary_fg()
+        (
+            pal::primary(),
+            pal::primary_fg(),
+            pal::primary_border(),
+            pal::primary_hover(),
+        )
     } else {
-        pal::TEXT_SECONDARY
+        (
+            pal::RAISED_BG,
+            pal::TEXT_SECONDARY,
+            pal::control_border(),
+            pal::HOVER_SURFACE,
+        )
     };
     let mut btn = button()
         .accessibility_label(tip_str.clone())
@@ -143,19 +206,15 @@ pub fn compact_icon_btn(
         .size(px(26.0))
         .rounded(px(6.0))
         .cursor(Cursor::Pointer)
-        .bg(if active { pal::primary() } else { pal::RAISED_BG })
+        .bg(bg)
         .border_1()
-        .border_color(if active {
-            pal::primary_border()
-        } else {
-            pal::control_border()
-        })
-        .hover(|h| {
-            h.bg(if active {
-                pal::primary_hover()
+        .border_color(border_c)
+        .hover(move |h| {
+            if is_danger {
+                h.opacity(0.85)
             } else {
-                pal::HOVER_SURFACE
-            })
+                h.bg(hover_bg)
+            }
         })
         .on_press(on_click)
         .child(icon_svg(icon, 13.5).text_color(fg));
@@ -210,7 +269,11 @@ pub fn compact_btn_with_icon(
         .px_2()
         .rounded(px(6.0))
         .cursor(Cursor::Pointer)
-        .bg(if active { pal::primary() } else { pal::RAISED_BG })
+        .bg(if active {
+            pal::primary()
+        } else {
+            pal::RAISED_BG
+        })
         .border_1()
         .border_color(if active {
             pal::primary_border()
@@ -258,6 +321,7 @@ pub fn status_badge(label: impl Into<String>, tone: &str) -> AnyElement {
         .flex()
         .flex_row()
         .items_center()
+        .justify_center()
         .gap_1()
         .px_2()
         .py_0p5()

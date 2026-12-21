@@ -8,7 +8,7 @@ impl RtlinkDaemonState {
                 .txpdo_values
                 .get("statusword")
                 .is_some_and(|s| s.is_finite() && (*s as u16 & 8) == 0)
-            && self.txpdo_values.get("fault_bits").is_none_or(|f| *f == 0.)
+            && !rt_shared::drive_error::words_any(&self.txpdo_fault_words())
             && self.fault_reset.is_none()
             && !self.gravity_running()
             && !self.midi.playing
@@ -32,9 +32,9 @@ impl RtlinkDaemonState {
             || !self.motion_ready(Instant::now())
             || self.jog_deadline.is_some()
         {
-            return Err("设备、模式或反馈状态不符，未下发运动指令".into());
+            return Err("设备, 模式或反馈状态不符, 未下发运动指令".into());
         }
-        let (unit, span) = self.motion_catalog.target(mode);
+        let (unit, span) = self.active_motion_catalog().target(mode);
         match method {
             "control.enable_neutral" => {
                 if self.disable_available()
@@ -49,7 +49,7 @@ impl RtlinkDaemonState {
                 self.push_log(
                     "info",
                     "control",
-                    "AI 助手 · 已确认使能，使用中性目标并清零前馈",
+                    "AI 助手 · 已确认使能, 使用中性目标并清零前馈",
                 );
             }
             "control.jog" => {
@@ -61,7 +61,7 @@ impl RtlinkDaemonState {
                         .iter()
                         .any(|k| self.rxpdo_values.get(*k).and_then(as_f64).unwrap_or(0.) != 0.)
                 {
-                    return Err("试转要求 CSV 已使能，目标和前馈均为零".into());
+                    return Err("试转要求 CSV 已使能, 目标和前馈均为零".into());
                 }
                 let speed = p["speed"]
                     .as_f64()
@@ -76,7 +76,7 @@ impl RtlinkDaemonState {
                 self.push_log(
                     "info",
                     "control",
-                    format!("AI 助手 · 已确认试转 {speed} rad/s，{ms} ms 后失能"),
+                    format!("AI 助手 · 已确认试转 {speed} rad/s, {ms} ms 后失能"),
                 );
             }
             _ => return Err("未知运动指令".into()),
@@ -152,9 +152,12 @@ mod tests {
         s.guarded_motion("control.jog", &p).unwrap();
         assert_eq!(s.rxpdo_values["target"], 0.01);
         assert!(s.guarded_motion("control.jog", &p).is_err());
-        let conflict = handle_rpc_request(&mut s, &json!({
-            "method":"control.write","params":{"writes":{"rxpdo.target":0.5}}
-        }));
+        let conflict = handle_rpc_request(
+            &mut s,
+            &json!({
+                "method":"control.write","params":{"writes":{"rxpdo.target":0.5}}
+            }),
+        );
         assert!(conflict["error"].is_object());
         assert_eq!(s.rxpdo_values["target"], 0.01);
         s.check_jog(s.jog_deadline.unwrap());

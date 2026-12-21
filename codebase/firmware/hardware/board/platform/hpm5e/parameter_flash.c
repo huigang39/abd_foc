@@ -58,12 +58,12 @@ static void hpm_invalidate_dcache(uint32_t address, uint32_t size) {
     }
 }
 
-__attribute__((section(".fast"), noinline))
-static bool hpm_xpi_write_ram(const uint32_t opt_words[4],
-                              uint32_t flash_offset,
-                              uint32_t erase_bytes,
-                              const uint32_t *words,
-                              uint32_t program_bytes) {
+__attribute__((section(".fast"), noinline)) static bool
+hpm_xpi_write_ram(const uint32_t opt_words[4],
+                  uint32_t flash_offset,
+                  uint32_t erase_bytes,
+                  const uint32_t *words,
+                  uint32_t program_bytes) {
     xpi_nor_config_option_t opt;
     opt.header.U = opt_words[0];
     opt.option0.U = opt_words[1];
@@ -77,18 +77,15 @@ static bool hpm_xpi_write_ram(const uint32_t opt_words[4],
         }
         hpm_nor_ready = true;
     }
-    const hpm_stat_t status = erase_bytes
-                                  ? rom_xpi_nor_erase(HPM_XPI0,
-                                                      xpi_xfer_channel_auto,
-                                                      &hpm_nor_cfg,
-                                                      flash_offset,
-                                                      erase_bytes)
-                                  : rom_xpi_nor_program(HPM_XPI0,
-                                                        xpi_xfer_channel_auto,
-                                                        &hpm_nor_cfg,
-                                                        words,
-                                                        flash_offset,
-                                                        program_bytes);
+    const hpm_stat_t status =
+        erase_bytes ? rom_xpi_nor_erase(
+                          HPM_XPI0, xpi_xfer_channel_auto, &hpm_nor_cfg, flash_offset, erase_bytes)
+                    : rom_xpi_nor_program(HPM_XPI0,
+                                          xpi_xfer_channel_auto,
+                                          &hpm_nor_cfg,
+                                          words,
+                                          flash_offset,
+                                          program_bytes);
     restore_global_irq(mstatus);
     return status == status_success;
 }
@@ -101,11 +98,8 @@ static bool hpm_flash_write(uint32_t address, uint32_t erase_bytes, const uint32
         hpm_flash_option[3],
     };
     platform_watchdog_feed();
-    const bool ok = hpm_xpi_write_ram(opt_words,
-                                      address - HPM_XPI0_FLASH_BASE,
-                                      erase_bytes,
-                                      words,
-                                      erase_bytes ? 0u : 32u);
+    const bool ok = hpm_xpi_write_ram(
+        opt_words, address - HPM_XPI0_FLASH_BASE, erase_bytes, words, erase_bytes ? 0u : 32u);
     hpm_invalidate_dcache(address, erase_bytes ? erase_bytes : 32u);
     platform_watchdog_feed();
     if (hpm_resume_control)

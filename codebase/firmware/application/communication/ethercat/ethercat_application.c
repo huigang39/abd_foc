@@ -34,16 +34,16 @@ static void disable(void) {
     publish(NULL, 0);
 }
 
-UINT8 ethercat_pdo_assign_write(UINT16 index, UINT8 subindex, UINT32 size,
-                                UINT16 MBXMEM *data, UINT8 complete) {
+UINT8 ethercat_pdo_assign_write(
+    UINT16 index, UINT8 subindex, UINT32 size, UINT16 MBXMEM *data, UINT8 complete) {
     const bool locked = outputs || inputs_active;
     EthercatPdoStatus status = ETHERCAT_PDO_UNSUPPORTED;
     if (index == 0x1c12u)
-        status = ethercat_pdo_assign_write_rx(&ethercat_rx_pdo_assign, subindex, size, data,
-                                              complete != 0u, locked);
+        status = ethercat_pdo_assign_write_rx(
+            &ethercat_rx_pdo_assign, subindex, size, data, complete != 0u, locked);
     else if (index == 0x1c13u)
-        status = ethercat_pdo_assign_write_tx(&ethercat_tx_pdo_assign, subindex, size, data,
-                                              complete != 0u, locked);
+        status = ethercat_pdo_assign_write_tx(
+            &ethercat_tx_pdo_assign, subindex, size, data, complete != 0u, locked);
     switch (status) {
     case ETHERCAT_PDO_OK:
         return 0;
@@ -58,8 +58,8 @@ UINT8 ethercat_pdo_assign_write(UINT16 index, UINT8 subindex, UINT32 size,
     }
 }
 
-UINT8 ethercat_restart_write(UINT16 index, UINT8 subindex, UINT32 size,
-                             UINT16 MBXMEM *data, UINT8 complete) {
+UINT8 ethercat_restart_write(
+    UINT16 index, UINT8 subindex, UINT32 size, UINT16 MBXMEM *data, UINT8 complete) {
     if (index != 0x2002u || subindex || complete)
         return ABORTIDX_UNSUPPORTED_ACCESS;
     if (size != sizeof(uint32_t))
@@ -166,13 +166,13 @@ void APPL_OutputMapping(UINT16 *data) {
 
     ethercat_rx_command = candidate;
     if (pdo_plan.rx_mask & ETHERCAT_RX_GROUP_MONITOR)
-        variable_monitor_request(platform_monitor_shared(), &candidate.monitor,
-                                 ethercat_platform_now_us());
+        variable_monitor_request(
+            platform_monitor_shared(), &candidate.monitor, ethercat_platform_now_us());
     publish(&candidate, 1);
 }
 
 void APPL_InputMapping(UINT16 *data) {
-    static uint32_t diagnostics[37];
+    static uint32_t diagnostics[45];
     (void)ethercat_read_feedback(ETHERCAT_MAILBOX, &ethercat_tx_feedback);
     if (pdo_plan.tx_mask & ETHERCAT_TX_GROUP_DIAGNOSTICS) {
         (void)ethercat_read_diagnostics(ETHERCAT_SHARED_DIAGNOSTICS, diagnostics);

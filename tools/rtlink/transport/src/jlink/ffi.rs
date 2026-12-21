@@ -4,11 +4,7 @@ use super::{
 };
 use libloading::Library;
 use std::ffi::{CStr, CString, c_char};
-use std::{
-    cell::Cell,
-    marker::PhantomData,
-    sync::Mutex,
-};
+use std::{cell::Cell, marker::PhantomData, sync::Mutex};
 
 type OpenFn = unsafe extern "C" fn() -> *const c_char;
 type CloseFn = unsafe extern "C" fn();
@@ -19,6 +15,7 @@ type ConnectFn = unsafe extern "C" fn() -> i32;
 type ReadMemFn = unsafe extern "C" fn(u32, u32, *mut u8, u32) -> i32;
 type WriteMemFn = unsafe extern "C" fn(u32, u32, *const u8) -> i32;
 type SetSpeedFn = unsafe extern "C" fn(u32);
+type GetSpeedFn = unsafe extern "C" fn() -> u32;
 type IsConnectedFn = unsafe extern "C" fn() -> c_char;
 type ClearErrorFn = unsafe extern "C" fn();
 type GetListFn = unsafe extern "C" fn(u32, *mut u8, i32) -> i32;
@@ -188,6 +185,7 @@ pub struct Jlink {
     rtt_running: bool,
     serial: Option<u32>,
     set_speed: SetSpeedFn,
+    get_speed: Option<GetSpeedFn>,
     is_connected: IsConnectedFn,
 }
 
@@ -195,11 +193,21 @@ impl Jlink {
     pub fn set_speed_khz(&mut self, speed_khz: u32) -> Result<(), String> {
         unsafe {
             if (self.is_connected)() == 0 {
-                return Err("J-Link 已断开，未修改调试速度".into());
+                return Err("J-Link 已断开, 未修改调试速度".into());
             }
             (self.set_speed)(speed_khz);
         }
         Ok(())
+    }
+
+    pub fn actual_speed_khz(&self) -> Option<u32> {
+        let get = self.get_speed?;
+        let khz = unsafe { get() };
+        (khz > 0 && khz <= 100_000).then_some(khz)
+    }
+
+    pub fn hss_is_running(&self) -> bool {
+        self.hss_running
     }
 
     pub fn serial(&self) -> Option<u32> {
@@ -332,6 +340,12 @@ impl Jlink {
             write_mem,
             clear_error,
             set_speed,
+            get_speed: unsafe {
+                library
+                    .get::<GetSpeedFn>(b"JLINKARM_GetSpeed\0")
+                    .ok()
+                    .map(|f| *f)
+            },
             is_connected,
             serial: resolved_serial,
             hss: unsafe {
@@ -616,7 +630,7 @@ impl Jlink {
             return Err("HSS 需要 1~64 个采样块, 目标频率为 10~50000 Hz".into());
         }
         let api = self.hss.as_ref().ok_or("当前 J-Link SDK 未提供 HSS 接口")?;
-        let period_us = 1_000_000_u32.div_ceil(hz);
+        let period_us = (1_000_000_u32 / hz.max(1)).clamp(20, 100_000);
         let result =
             unsafe { (api.start)(blocks.as_ptr(), blocks.len() as i32, period_us as i32, 1) };
         if result < 0 {
@@ -652,11 +666,19 @@ impl Jlink {
     }
 
     pub fn write(&self, address: u32, buffer: &[u8]) -> Result<(), String> {
-        let code = unsafe { (self.write_mem)(address, buffer.len() as u32, buffer.as_ptr()) };
-        if !transfer_succeeded(code, buffer.len()) {
-            return Err(format!("写入目标内存 0x{address:08X} 失败(返回值 {code})"));
+        let mut last_code = -1;
+        for attempt in 0..3 {
+            if attempt > 0 {
+                self.recover_transfer();
+            }
+            last_code = unsafe { (self.write_mem)(address, buffer.len() as u32, buffer.as_ptr()) };
+            if transfer_succeeded(last_code, buffer.len()) {
+                return Ok(());
+            }
         }
-        Ok(())
+        Err(format!(
+            "写入目标内存 0x{address:08X} 失败(返回值 {last_code})"
+        ))
     }
 
     pub fn recover_transfer(&self) {

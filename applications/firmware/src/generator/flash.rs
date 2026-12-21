@@ -58,7 +58,9 @@ pub fn resolve(project: &Value) -> Result<Value, String> {
     let cm4_external = dep.is_core_external("cm4");
     let bootloader = crate::bootloader::resolve(project)?;
     if (boot_external || cm4_external) && bootloader.is_some() {
-        return Err("存在外部保留引导或外部保留内核时, 不能同时启用 ABD 生成的整片 Bootloader".into());
+        return Err(
+            "存在外部保留引导或外部保留内核时, 不能同时启用 ABD 生成的整片 Bootloader".into(),
+        );
     }
     let cm7_entry = if boot_external {
         crate::deployment::primary_entry_address(project)
@@ -107,7 +109,11 @@ pub fn resolve(project: &Value) -> Result<Value, String> {
             ("package-a", &configuration.package[0]),
             ("package-b", &configuration.package[1]),
         ] {
-            occupied.push((u64::from(area.address), u64::from(area.address) + u64::from(area.bytes), name.to_owned()));
+            occupied.push((
+                u64::from(area.address),
+                u64::from(area.address) + u64::from(area.bytes),
+                name.to_owned(),
+            ));
         }
     }
     let mut layer_start = cm7_entry;
@@ -200,10 +206,7 @@ pub fn resolve(project: &Value) -> Result<Value, String> {
     occupied.sort_by_key(|range| range.0);
     for pair in occupied.windows(2) {
         if pair[0].1 > pair[1].0 {
-            return Err(format!(
-                "{} 与 {} 的 Flash 分区重叠",
-                pair[0].2, pair[1].2
-            ));
+            return Err(format!("{} 与 {} 的 Flash 分区重叠", pair[0].2, pair[1].2));
         }
     }
     if let Some(vector) = crate::deployment::external::boot_vector(project) {
@@ -211,7 +214,9 @@ pub fn resolve(project: &Value) -> Result<Value, String> {
         let start = app["address"].as_u64().ok_or("缺少应用层地址")?;
         let end = start + app["maxBytes"].as_u64().ok_or("缺少应用层容量")?;
         if start >= vector || vector + VECTOR_SLOT_BYTES >= end {
-            return Err(format!("NEO 的应用层需跨越外部引导向量表 0x{vector:08X}，请选择扇区 3–4"));
+            return Err(format!(
+                "NEO 的应用层需跨越外部引导向量表 0x{vector:08X}, 请选择扇区 3–4"
+            ));
         }
         result["cm7"]["bootVectorAddress"] = json!(vector);
     }
@@ -255,11 +260,21 @@ pub fn linker(source: &str, extension: &str, core: &str, layout: &Value) -> Resu
         for (id, name) in [("algo", "ALGO"), ("app", "APP")] {
             let base = layers[id]["address"].as_u64().ok_or("缺少固件层地址")?;
             let bytes = layers[id]["maxBytes"].as_u64().ok_or("缺少固件层容量")?;
-            if id == "app" && let Some(vector) = layout["cm7"]["bootVectorAddress"].as_u64() {
-                let low = vector.checked_sub(base).filter(|&n| n > 0).ok_or("引导向量表起点无效")?;
-                let high = vector.checked_add(VECTOR_SLOT_BYTES).ok_or("引导向量表地址溢出")?;
-                let remaining = base.checked_add(bytes).and_then(|end| end.checked_sub(high))
-                    .filter(|&n| n > 0).ok_or("应用层未给引导向量表预留空间")?;
+            if id == "app"
+                && let Some(vector) = layout["cm7"]["bootVectorAddress"].as_u64()
+            {
+                let low = vector
+                    .checked_sub(base)
+                    .filter(|&n| n > 0)
+                    .ok_or("引导向量表起点无效")?;
+                let high = vector
+                    .checked_add(VECTOR_SLOT_BYTES)
+                    .ok_or("引导向量表地址溢出")?;
+                let remaining = base
+                    .checked_add(bytes)
+                    .and_then(|end| end.checked_sub(high))
+                    .filter(|&n| n > 0)
+                    .ok_or("应用层未给引导向量表预留空间")?;
                 if extension == "ld" {
                     regions.push_str(&format!(
                         "  FLASH_APP (rx) : ORIGIN = 0x{base:08X}, LENGTH = 0x{low:X}\n  BOOT_VECTOR (rx) : ORIGIN = 0x{vector:08X}, LENGTH = 0x{VECTOR_SLOT_BYTES:X}\n  FLASH_APPHI (rx) : ORIGIN = 0x{high:08X}, LENGTH = 0x{remaining:X}\n"
@@ -311,8 +326,10 @@ pub fn arm_lto_linker(source: &str) -> String {
 }
 
 pub(crate) fn realtime_object(name: &str) -> bool {
-    name.contains("_algo_algo_current_") || name.contains("_algo_algo_observer_") ||
-        name.contains("_realtime_")
+    name.contains("_algo_algo_current_")
+        || name.contains("_algo_algo_observer_")
+        || name.contains("_algo_algo_modulation_")
+        || name.contains("_realtime_")
 }
 
 pub(crate) fn realtime_linker(
@@ -322,47 +339,104 @@ pub(crate) fn realtime_linker(
     layered: bool,
     objects: &[std::path::PathBuf],
 ) -> Result<String, String> {
-    let names: Vec<_> = objects.iter().filter_map(|p| p.file_name()).map(|n| n.to_string_lossy()).collect();
+    let names: Vec<_> = objects
+        .iter()
+        .filter_map(|p| p.file_name())
+        .map(|n| n.to_string_lossy())
+        .collect();
     let hot: Vec<_> = names.iter().filter(|n| realtime_object(n)).collect();
-    if hot.is_empty() { return Ok(source.to_owned()); }
-    let cold: Vec<_> = names.iter().filter(|n| n.contains("_algo_") && !realtime_object(n)).collect();
+    if hot.is_empty() {
+        return Ok(source.to_owned());
+    }
+    let cold: Vec<_> = names
+        .iter()
+        .filter(|n| n.contains("_algo_") && !realtime_object(n))
+        .collect();
     let mut output = source.to_owned();
     if arm {
         let region = regex::Regex::new(r"(?s)  RW_ITCM[^}]+\}").unwrap();
-        let existing = region.find(&output).ok_or("缺少 ITCM 链接区域")?.as_str().to_owned();
+        let existing = region
+            .find(&output)
+            .ok_or("缺少 ITCM 链接区域")?
+            .as_str()
+            .to_owned();
         let selectors = if lto {
             "*(.abd_realtime_text) *(.abd_realtime_rodata)".to_owned()
         } else {
             if layered {
-                output = output.replace("*cm7_module_*_algo_*.o (+RO)",
-                    &cold.iter().map(|n| format!("{n} (+RO)")).collect::<Vec<_>>().join(" "));
+                output = output.replace(
+                    "*cm7_module_*_algo_*.o (+RO)",
+                    &cold
+                        .iter()
+                        .map(|n| format!("{n} (+RO)"))
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                );
             }
-            hot.iter().map(|n| format!("{n} (+RO)")).collect::<Vec<_>>().join(" ")
+            hot.iter()
+                .map(|n| format!("{n} (+RO)"))
+                .collect::<Vec<_>>()
+                .join(" ")
         };
-        let hardware = if lto { String::new() } else {
-            ["ADC3_IRQHandler", "board_control_frame", "current_client_step", "current_client_commit", "current_service_execute"]
-                .iter().map(|name| format!("*(.text.{name})")).collect::<Vec<_>>().join(" ")
+        let library = "*rt_memcpy*.o (+RO) *rt_memclr*.o (+RO) *rt_memmove*.o (+RO) *fmodf.o (+RO) *remainderf.o (+RO) *frem*.o (+RO)";
+        let hardware = if lto {
+            library.to_owned()
+        } else {
+            format!("*(.text.actuator_electrical_angle) {library}")
         };
         let replacement = existing.replace('}', &format!(" {selectors} {hardware} }}"));
         if layered {
-            output = output.replace(&existing, "").replace("  ER_APP ", &format!("{replacement}\n  ER_APP "));
+            output = output
+                .replace(&existing, "")
+                .replace("  ER_APP ", &format!("{replacement}\n  ER_APP "));
         } else {
             output = output.replace(&existing, &replacement);
         }
     } else {
-        let region = regex::Regex::new(r"(?m)^  _siramfunc = LOADADDR\(\.ramfunc\);\r?\n  \.ramfunc[^\n]+\n").unwrap();
-        let existing = region.find(&output).ok_or("缺少高速代码复制区域")?.as_str().to_owned();
+        let region = regex::Regex::new(
+            r"(?m)^  _siramfunc = LOADADDR\(\.ramfunc\);\r?\n  \.ramfunc[^\n]+\n",
+        )
+        .unwrap();
+        let existing = region
+            .find(&output)
+            .ok_or("缺少高速代码复制区域")?
+            .as_str()
+            .to_owned();
         if layered {
-            output = output.replace("*cm7_module_*_algo_*.o (.text .text.* .rodata .rodata.*)",
-                &cold.iter().map(|n| format!("*{n} (.text .text.* .rodata .rodata.*)")).collect::<Vec<_>>().join(" "));
+            output = output.replace(
+                "*cm7_module_*_algo_*.o (.text .text.* .rodata .rodata.*)",
+                &cold
+                    .iter()
+                    .map(|n| format!("*{n} (.text .text.* .rodata .rodata.*)"))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            );
         }
-        let selectors = hot.iter().map(|n| format!("*{n} (.text .text.* .rodata .rodata.*)")).collect::<Vec<_>>().join(" ");
-        let mut replacement = existing.replace("*(.ramfunc .ramfunc.*)", &format!("*(.ramfunc .ramfunc.*) {selectors}"));
-        if !lto {
-            replacement = replacement.replace("_eramfunc = .;", "*(.text.ADC3_IRQHandler .text.board_control_frame .text.current_client_step .text.current_client_commit .text.current_service_execute) . = ALIGN(4); _eramfunc = .;");
+        let selectors = hot
+            .iter()
+            .map(|n| format!("*{n} (.text .text.* .rodata .rodata.*)"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let mut replacement = existing.replace(
+            "*(.ramfunc .ramfunc.*)",
+            &format!("*(.ramfunc .ramfunc.*) {selectors}"),
+        );
+        let library = "*libc*.a:*memcpy*.o (.text .text.*) *libc*.a:*memclr*.o (.text .text.*) *libc*.a:*memset*.o (.text .text.*) *libc*.a:*memmove*.o (.text .text.*) *libm*.a:*fmodf*.o (.text .text.*) *libm*.a:*rem*f*.o (.text .text.*)";
+        let extra = if lto {
+            library.to_owned()
+        } else {
+            format!("*(.text.actuator_electrical_angle) {library}")
+        };
+        replacement = replacement.replace(
+            "_eramfunc = .;",
+            &format!("{extra} . = ALIGN(4); _eramfunc = .;"),
+        );
+        if layered {
+            replacement = replacement.replace("AT> FLASH", "AT> FLASH_ALGO");
         }
-        if layered { replacement = replacement.replace("AT> FLASH", "AT> FLASH_ALGO"); }
-        output = output.replace(&existing, "").replace("  .text :", &format!("{replacement}  .text :"));
+        output = output
+            .replace(&existing, "")
+            .replace("  .text :", &format!("{replacement}  .text :"));
     }
     Ok(output)
 }
@@ -370,10 +444,16 @@ pub(crate) fn realtime_linker(
 pub fn header(layout: &Value) -> String {
     let mut result = "#ifndef FLASH_LAYOUT_H\n#define FLASH_LAYOUT_H\n\n".to_owned();
     if let Some(vector) = layout["cm7"]["bootVectorAddress"].as_u64() {
-        result.push_str(&format!("#define FLASH_CM7_BOOT_VECTOR_ADDRESS 0x{vector:08X}u\n"));
+        result.push_str(&format!(
+            "#define FLASH_CM7_BOOT_VECTOR_ADDRESS 0x{vector:08X}u\n"
+        ));
     }
     let mut slots = 16;
-    for region in layout["backup"].as_object().into_iter().flat_map(|m| m.values()) {
+    for region in layout["backup"]
+        .as_object()
+        .into_iter()
+        .flat_map(|m| m.values())
+    {
         let bytes = region["maxBytes"].as_u64().unwrap_or(0);
         let slot = if bytes % 8192 == 0 { 8192 } else { 4096 };
         slots = slots.max(bytes.div_ceil(slot));
@@ -418,4 +498,59 @@ pub fn header(layout: &Value) -> String {
     result
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
 
+    #[test]
+    fn realtime_object_includes_modulation_and_excludes_cold_algo() {
+        assert!(realtime_object("cm7_module_src_algo_algo_current_a.o"));
+        assert!(realtime_object("cm7_module_src_algo_algo_observer_a.o"));
+        assert!(realtime_object("cm7_module_src_algo_algo_modulation_a.o"));
+        assert!(realtime_object("cm7_module_lto_realtime_units.o"));
+        assert!(!realtime_object("cm7_module_src_algo_algo_compensator_a.o"));
+        assert!(!realtime_object("cm7_module_src_algo_algo_filter_a.o"));
+        assert!(!realtime_object(
+            "cm7_module_src_algo_cold_algo_current_a.o"
+        ));
+        assert!(!realtime_object(
+            "cm7_module_src_algo_cold_algo_observer_a.o"
+        ));
+    }
+
+    #[test]
+    fn realtime_linker_places_hot_algo_and_runtime_helpers_in_itcm() {
+        let objects = vec![
+            PathBuf::from("cm7_module_src_algo_algo_current_1.o"),
+            PathBuf::from("cm7_module_src_algo_algo_modulation_2.o"),
+            PathBuf::from("cm7_module_src_algo_algo_filter_3.o"),
+        ];
+        let sct = "LR_FLASH 0x08020000 0x00080000 {\n  ER_FLASH 0x08020000 0x00020000 { .ANY (+RO) }\n  ER_ALGO 0x08040000 FIXED 0x00020000 { *cm7_module_*_algo_*.o (+RO) }\n  ER_APP 0x08060000 FIXED 0x00020000 { *cm7_module_*_app_*.o (+RO) }\n  RW_ITCM 0x00000100 0xFF00 { *(.ramfunc) }\n}\n";
+        let arm_non_lto = realtime_linker(sct, true, false, true, &objects).unwrap();
+        assert!(arm_non_lto.contains(
+            "ER_ALGO 0x08040000 FIXED 0x00020000 { cm7_module_src_algo_algo_filter_3.o (+RO) }"
+        ));
+        assert!(arm_non_lto.contains("cm7_module_src_algo_algo_modulation_2.o (+RO)"));
+        assert!(arm_non_lto.contains("*(.ramfunc)"));
+        assert!(arm_non_lto.contains("*(.text.actuator_electrical_angle)"));
+        assert!(arm_non_lto.contains("*rt_memcpy*.o (+RO)"));
+        assert!(arm_non_lto.contains("*fmodf.o (+RO)"));
+        assert!(arm_non_lto.contains("*remainderf.o (+RO)"));
+
+        let arm_lto = realtime_linker(sct, true, true, true, &objects).unwrap();
+        assert!(arm_lto.contains("*(.ramfunc)"));
+        assert!(arm_lto.contains("*(.abd_realtime_text) *(.abd_realtime_rodata)"));
+        assert!(arm_lto.contains("*rt_memcpy*.o (+RO)"));
+
+        let ld = "SECTIONS {\n  .text_algo : { . = ALIGN(4); *cm7_module_*_algo_*.o (.text .text.* .rodata .rodata.*) . = ALIGN(4); } > FLASH_ALGO\n  .text : { *(.text .text.*) } > FLASH\n  _siramfunc = LOADADDR(.ramfunc);\n  .ramfunc : { . = ALIGN(4); _sramfunc = .; *(.ramfunc .ramfunc.*) . = ALIGN(4); _eramfunc = .; } > ITCM AT> FLASH\n}\n";
+        let gcc_non_lto = realtime_linker(ld, false, false, true, &objects).unwrap();
+        assert!(gcc_non_lto.contains(
+            "*cm7_module_src_algo_algo_modulation_2.o (.text .text.* .rodata .rodata.*)"
+        ));
+        assert!(gcc_non_lto.contains("*(.text.actuator_electrical_angle)"));
+        assert!(gcc_non_lto.contains("*libc*.a:*memcpy*.o (.text .text.*)"));
+        assert!(gcc_non_lto.contains("*libm*.a:*fmodf*.o (.text .text.*)"));
+        assert!(gcc_non_lto.contains("AT> FLASH_ALGO"));
+    }
+}

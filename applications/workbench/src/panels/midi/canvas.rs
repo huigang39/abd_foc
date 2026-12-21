@@ -1,9 +1,9 @@
-use rtstudio_ui::canvas_plot::{rect_bounds, rgb_c, rgba_c};
 use nsh_core::{
     canvas::{CanvasTextAlign, CanvasTextBaseline},
     element::Painter,
     geometry::px,
 };
+use rtstudio_ui::canvas_plot::{rect_bounds, rgb_c, rgba_c};
 
 pub const MIDI_PIANO_KEY_W: f32 = 46.0;
 pub const MIDI_RULER_H: f32 = 22.0;
@@ -270,7 +270,11 @@ pub fn paint_midi_piano_roll_canvas(
             }
             if cx1 - cx0 >= 76.0 {
                 let lbl = format!("{c0:.1}s–{c1:.1}s ({:.1}s)", c1 - c0);
-                let ink = if is_dark { [230, 245, 195] } else { [34, 54, 10] };
+                let ink = if is_dark {
+                    [230, 245, 195]
+                } else {
+                    [34, 54, 10]
+                };
                 p = p
                     .font("600 9.5px ui-monospace, 'SF Mono', Consolas, monospace")
                     .fill_style(rgb_c(ink[0], ink[1], ink[2]))
@@ -362,12 +366,36 @@ pub fn paint_midi_overview_bar(
     let w = width.max(180.0);
     let h = height.max(16.0);
     let dur = duration_s.max(0.1);
-    let bg = if is_dark { [24, 27, 34] } else { [241, 243, 246] };
-    let border = if is_dark { [46, 50, 58] } else { [220, 223, 229] };
-    let note_c = if is_dark { [112, 146, 220] } else { [82, 118, 212] };
-    let thumb_c = if is_dark { [255, 255, 255] } else { [36, 44, 58] };
-    let clip_c = if is_dark { [196, 236, 106] } else { [132, 184, 24] };
-    let head_c = if is_dark { [255, 107, 112] } else { [212, 58, 74] };
+    let bg = if is_dark {
+        [24, 27, 34]
+    } else {
+        [241, 243, 246]
+    };
+    let border = if is_dark {
+        [46, 50, 58]
+    } else {
+        [220, 223, 229]
+    };
+    let note_c = if is_dark {
+        [112, 146, 220]
+    } else {
+        [82, 118, 212]
+    };
+    let thumb_c = if is_dark {
+        [255, 255, 255]
+    } else {
+        [36, 44, 58]
+    };
+    let clip_c = if is_dark {
+        [196, 236, 106]
+    } else {
+        [132, 184, 24]
+    };
+    let head_c = if is_dark {
+        [255, 107, 112]
+    } else {
+        [212, 58, 74]
+    };
 
     let mut p = Painter::new()
         .fill_style(rgb_c(bg[0], bg[1], bg[2]))
@@ -452,14 +480,46 @@ pub fn paint_audio_waveform_canvas(
 ) -> Painter {
     let w = width.max(180.0);
     let h = height.max(120.0);
-    let bg = if is_dark { [20, 23, 29] } else { [247, 248, 250] };
-    let ruler_bg = if is_dark { [27, 30, 37] } else { [241, 242, 245] };
-    let border = if is_dark { [46, 50, 58] } else { [222, 224, 229] };
-    let grid = if is_dark { [38, 43, 52] } else { [228, 231, 237] };
-    let text_mut = if is_dark { [146, 152, 162] } else { [96, 101, 110] };
-    let bar_idle = if is_dark { [94, 128, 198] } else { [126, 152, 214] };
-    let bar_played = if is_dark { [186, 232, 92] } else { [132, 184, 24] };
-    let head_col = if is_dark { [255, 107, 112] } else { [212, 58, 74] };
+    let bg = if is_dark {
+        [20, 23, 29]
+    } else {
+        [247, 248, 250]
+    };
+    let ruler_bg = if is_dark {
+        [27, 30, 37]
+    } else {
+        [241, 242, 245]
+    };
+    let border = if is_dark {
+        [46, 50, 58]
+    } else {
+        [222, 224, 229]
+    };
+    let grid = if is_dark {
+        [38, 43, 52]
+    } else {
+        [228, 231, 237]
+    };
+    let text_mut = if is_dark {
+        [146, 152, 162]
+    } else {
+        [96, 101, 110]
+    };
+    let bar_idle = if is_dark {
+        [94, 128, 198]
+    } else {
+        [126, 152, 214]
+    };
+    let bar_played = if is_dark {
+        [186, 232, 92]
+    } else {
+        [132, 184, 24]
+    };
+    let head_col = if is_dark {
+        [255, 107, 112]
+    } else {
+        [212, 58, 74]
+    };
 
     let mut p = Painter::new()
         .fill_style(rgb_c(bg[0], bg[1], bg[2]))
@@ -484,7 +544,6 @@ pub fn paint_audio_waveform_canvas(
     let start = view_start_s.clamp(0.0, (dur - span).max(0.0));
     let end = start + span;
 
-    // Adaptive time ruler ticks for zoomed window
     let tick_step = if span > 180.0 {
         30.0
     } else if span > 90.0 {
@@ -526,7 +585,6 @@ pub fn paint_audio_waveform_canvas(
         t += tick_step;
     }
 
-    // Center axis line
     p = p
         .stroke_style(rgba_c(text_mut[0], text_mut[1], text_mut[2], 0.28))
         .line_width(1.0)
@@ -535,7 +593,6 @@ pub fn paint_audio_waveform_canvas(
         .line_to(track_x + track_w, mid_y)
         .stroke();
 
-    // Single-layer RMS loudness waveform bars anchored to song-time buckets (zero scroll shimmer)
     let head_x = track_x + (((cursor_s - start) / span) as f32) * track_w;
     if !peaks.is_empty() {
         let n = peaks.len();
@@ -593,15 +650,11 @@ pub fn paint_audio_waveform_canvas(
             p = p
                 .fill_style(rgba_c(col[0], col[1], col[2], alpha))
                 .begin_path()
-                .round_rect(
-                    rect_bounds(x0, mid_y - half, x1 - x0, half * 2.0),
-                    radius,
-                )
+                .round_rect(rect_bounds(x0, mid_y - half, x1 - x0, half * 2.0), radius)
                 .fill();
         }
     }
 
-    // Playhead vertical line when inside visible range
     if cursor_s >= start - 1e-4 && cursor_s <= end + 1e-4 {
         let clamped_x = head_x.clamp(track_x, track_x + track_w);
         p = p
@@ -636,11 +689,31 @@ pub fn paint_audio_overview_bar(
 ) -> Painter {
     let w = width.max(180.0);
     let h = height.max(16.0);
-    let bg = if is_dark { [24, 27, 34] } else { [241, 243, 246] };
-    let border = if is_dark { [46, 50, 58] } else { [222, 224, 229] };
-    let bar_c = if is_dark { [112, 148, 220] } else { [92, 126, 204] };
-    let thumb_c = if is_dark { [180, 192, 214] } else { [76, 88, 108] };
-    let head_c = if is_dark { [255, 107, 112] } else { [212, 58, 74] };
+    let bg = if is_dark {
+        [24, 27, 34]
+    } else {
+        [241, 243, 246]
+    };
+    let border = if is_dark {
+        [46, 50, 58]
+    } else {
+        [222, 224, 229]
+    };
+    let bar_c = if is_dark {
+        [112, 148, 220]
+    } else {
+        [92, 126, 204]
+    };
+    let thumb_c = if is_dark {
+        [180, 192, 214]
+    } else {
+        [76, 88, 108]
+    };
+    let head_c = if is_dark {
+        [255, 107, 112]
+    } else {
+        [212, 58, 74]
+    };
 
     let mut p = Painter::new()
         .fill_style(rgb_c(bg[0], bg[1], bg[2]))
@@ -716,12 +789,36 @@ pub fn paint_audio_spectrum_canvas(
 ) -> Painter {
     let w = width.max(180.0);
     let h = height.max(72.0);
-    let bg = if is_dark { [18, 21, 27] } else { [247, 248, 250] };
-    let grid = if is_dark { [44, 49, 58] } else { [224, 227, 232] };
-    let text_mut = if is_dark { [144, 150, 162] } else { [104, 110, 120] };
-    let low_col = if is_dark { [176, 232, 92] } else { [132, 184, 24] };
-    let high_col = if is_dark { [96, 178, 255] } else { [54, 118, 224] };
-    let peak_col = if is_dark { [236, 244, 255] } else { [46, 62, 86] };
+    let bg = if is_dark {
+        [18, 21, 27]
+    } else {
+        [247, 248, 250]
+    };
+    let grid = if is_dark {
+        [44, 49, 58]
+    } else {
+        [224, 227, 232]
+    };
+    let text_mut = if is_dark {
+        [144, 150, 162]
+    } else {
+        [104, 110, 120]
+    };
+    let low_col = if is_dark {
+        [176, 232, 92]
+    } else {
+        [132, 184, 24]
+    };
+    let high_col = if is_dark {
+        [96, 178, 255]
+    } else {
+        [54, 118, 224]
+    };
+    let peak_col = if is_dark {
+        [236, 244, 255]
+    } else {
+        [46, 62, 86]
+    };
 
     let mut p = Painter::new()
         .fill_style(rgb_c(bg[0], bg[1], bg[2]))
@@ -738,7 +835,12 @@ pub fn paint_audio_spectrum_canvas(
     for i in 0..=3 {
         let y = pad_t + plot_h * (i as f32 / 3.0);
         p = p
-            .stroke_style(rgba_c(grid[0], grid[1], grid[2], if i == 3 { 0.9 } else { 0.5 }))
+            .stroke_style(rgba_c(
+                grid[0],
+                grid[1],
+                grid[2],
+                if i == 3 { 0.9 } else { 0.5 },
+            ))
             .line_width(if i == 3 { 1.0 } else { 0.7 })
             .begin_path()
             .move_to(pad_l, y)

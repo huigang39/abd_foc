@@ -6,12 +6,16 @@ mod storage;
 
 use crate::profile::{DeviceProfile, ObjectIo};
 use actuator_model::status::DiagnosticFrame;
+use rt_shared::drive_error::{FAULT_WORD_COUNT, FaultWords, words_any};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub(super) struct DeviceDiagnostics {
-    latest: Option<(DiagnosticFrame, Instant)>,
+    latest: Option<(DiagnosticFrame, Instant, u64)>,
+    aux_words: Option<(FaultWords, FaultWords, Instant, u64)>,
+    mask_generation: u64,
+    valid_mask_generation: u64,
     mailbox: mailbox::DiagnosticsMailbox,
     canfd: canfd::DiagnosticsSlices,
 }
@@ -19,6 +23,9 @@ pub(super) struct DeviceDiagnostics {
 impl DeviceDiagnostics {
     pub(super) fn reset(&mut self) {
         self.latest = None;
+        self.aux_words = None;
+        self.mask_generation = 0;
+        self.valid_mask_generation = 0;
         self.mailbox.reset();
         self.canfd = Default::default();
     }
@@ -28,32 +35,76 @@ impl DeviceDiagnostics {
         self.canfd = Default::default();
     }
 
-    pub(super) fn accept(&mut self, frame: DiagnosticFrame) {
-        self.latest = Some((frame, Instant::now()));
+    pub(super) fn mask_generation(&self) -> u64 {
+        self.mask_generation
+    }
+
+    pub(super) fn invalidate_masks_through(&mut self, generation: u64) {
+        self.valid_mask_generation = self.valid_mask_generation.max(generation);
+    }
+
+    pub(super) fn accept(&mut self, mut frame: DiagnosticFrame) {
+        let now = Instant::now();
+        self.mask_generation += 1;
+        let generation = self.mask_generation;
+        if let Some((af, aw, aux_at, aux_gen)) = self.aux_words
+            && aux_gen > self.valid_mask_generation
+            && ((!words_any(&af) && !words_any(&aw))
+                || aux_at.elapsed() <= Duration::from_millis(2200))
+        {
+            frame.faults = af;
+            frame.warnings = aw;
+        }
+        self.latest = Some((frame, now, generation));
+    }
+
+    pub(super) fn accept_aux_faults(&mut self, faults: FaultWords, warnings: FaultWords) {
+        let now = Instant::now();
+        self.mask_generation += 1;
+        let generation = self.mask_generation;
+        self.aux_words = Some((faults, warnings, now, generation));
+        if let Some((frame, at, frame_gen)) = self.latest.as_mut() {
+            frame.faults = faults;
+            frame.warnings = warnings;
+            *at = now;
+            *frame_gen = generation;
+        }
     }
 
     fn stale(&self) -> bool {
         self.latest
             .as_ref()
-            .is_none_or(|(_, at)| at.elapsed() > Duration::from_millis(2200))
+            .is_none_or(|(_, at, _)| at.elapsed() > Duration::from_millis(2200))
     }
 
-    pub(super) fn active_masks(&self) -> (u32, u32) {
+    pub(super) fn active_masks_after(&self, min_generation: u64) -> (FaultWords, FaultWords) {
+        let cutoff = self.valid_mask_generation.max(min_generation);
+        if let Some((af, aw, at, aux_gen)) = self.aux_words
+            && aux_gen > cutoff
+        {
+            if (words_any(&af) || words_any(&aw)) && at.elapsed() > Duration::from_millis(2200) {
+                return ([0; FAULT_WORD_COUNT], [0; FAULT_WORD_COUNT]);
+            }
+            return (af, aw);
+        }
         match &self.latest {
-            Some((frame, _)) if !self.stale() => (frame.faults, frame.warnings),
-            _ => (0, 0),
+            Some((frame, _, frame_gen)) if !self.stale() && *frame_gen > cutoff => {
+                (frame.faults, frame.warnings)
+            }
+            _ => ([0; FAULT_WORD_COUNT], [0; FAULT_WORD_COUNT]),
         }
     }
 
-    pub(super) fn active_faults_since(&self, since: Instant) -> u32 {
-        match &self.latest {
-            Some((frame, at)) if !self.stale() && *at >= since => frame.faults,
-            _ => 0,
-        }
+    pub(super) fn active_masks(&self) -> (FaultWords, FaultWords) {
+        self.active_masks_after(0)
+    }
+
+    pub(super) fn active_faults_after(&self, min_generation: u64) -> FaultWords {
+        self.active_masks_after(min_generation).0
     }
 
     pub(super) fn storage_region(&self, key: &str) -> Option<(u32, u32)> {
-        let (frame, _) = self.latest.as_ref()?;
+        let (frame, _, _) = self.latest.as_ref()?;
         if self.stale() {
             return None;
         }
@@ -62,7 +113,7 @@ impl DeviceDiagnostics {
     }
 
     pub(super) fn sound_current_limit_a(&self) -> Option<f64> {
-        let (frame, _) = self.latest.as_ref()?;
+        let (frame, _, _) = self.latest.as_ref()?;
         if self.stale() {
             return None;
         }
@@ -71,14 +122,14 @@ impl DeviceDiagnostics {
     }
 
     pub(super) fn storage_readonly(&self, key: &str) -> bool {
-        self.latest.as_ref().is_some_and(|(frame, _)| {
+        self.latest.as_ref().is_some_and(|(frame, _, _)| {
             !self.stale() && frame.storage.get(key).is_some_and(|u| u.readonly)
         })
     }
 
     pub(super) fn snapshot(&self) -> Value {
         json!({
-            "sample": self.latest.as_ref().map(|(frame, _)| frame),
+            "sample": self.latest.as_ref().map(|(frame, _, _)| frame),
             "stale": self.stale()
         })
     }

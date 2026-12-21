@@ -7,7 +7,7 @@ pub(super) fn apply_gui_write(
     live_overrides: &mut HashMap<String, f64>,
     profile: Option<&DeviceProfile>,
     transport: Option<TransportKind>,
-    loaded_symbols: Option<&[ std::sync::Arc<MemoryVariable> ]>,
+    loaded_symbols: Option<&[std::sync::Arc<MemoryVariable>]>,
     jlink: Option<&crate::jlink::ffi::Jlink>,
     shared_jlink: Option<&crate::session_share::ActiveSessionInfo>,
     master: Option<&mut Master>,
@@ -24,13 +24,14 @@ pub(super) fn apply_gui_write(
         n == cmd.key || n == format!("tx_{}", cmd.key)
     });
     if tx_matched
-        && let Ok(num) = raw_str
-            .parse::<f64>()
-            .or_else(|_| match raw_str.to_ascii_lowercase().as_str() {
-                "true" | "on" => Ok(1.0),
-                "false" | "off" => Ok(0.0),
-                _ => Err(()),
-            })
+        && let Ok(num) =
+            raw_str
+                .parse::<f64>()
+                .or_else(|_| match raw_str.to_ascii_lowercase().as_str() {
+                    "true" | "on" => Ok(1.0),
+                    "false" | "off" => Ok(0.0),
+                    _ => Err(()),
+                })
         && num.is_finite()
     {
         live_overrides.insert(cmd.key.clone(), num);

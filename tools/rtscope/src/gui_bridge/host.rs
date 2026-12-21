@@ -444,12 +444,9 @@ fn handle_host_conn(
         }
         ("POST", "/log") => {
             let doc = serde_json::from_slice::<Value>(&body).unwrap_or_else(|_| json!({}));
-            let message = doc
-                .get("message")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim()
-                .to_owned();
+            let message = rt_shared::diagnostics::log_message(
+                doc.get("message").and_then(Value::as_str).unwrap_or(""),
+            );
             if !message.is_empty() {
                 let level = doc
                     .get("level")

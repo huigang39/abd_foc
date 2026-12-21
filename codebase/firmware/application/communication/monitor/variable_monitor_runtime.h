@@ -25,8 +25,8 @@ static void variable_monitor_poll(uint32_t core, uint32_t now) {
         return;
     VariableMonitorSample sample;
     const uint32_t interrupt_state = platform_irq_save();
-    const bool ready = variable_monitor_step(&state, &request, core, build, now, received_us,
-                                             platform_monitor_read, &sample);
+    const bool ready = variable_monitor_step(
+        &state, &request, core, build, now, received_us, platform_monitor_read, &sample);
     platform_irq_restore(interrupt_state);
     if (ready)
         variable_monitor_publish(&shared->cores[core], &sample);

@@ -4,6 +4,7 @@ use std::sync::Arc;
 pub const MAX_WATCH_VARIABLES: usize = 32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ScalarType {
     Bool,
     I8,
@@ -207,6 +208,7 @@ impl ScalarType {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct MemoryVariable {
     pub id: u64,
     pub name: String,
@@ -216,6 +218,7 @@ pub struct MemoryVariable {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct VariableReading {
     pub variable: Arc<MemoryVariable>,
     #[serde(deserialize_with = "crate::session_share::nan_f64")]

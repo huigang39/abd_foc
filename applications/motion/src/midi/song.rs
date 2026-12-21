@@ -11,6 +11,7 @@ fn wire_note_id(seq: u16) -> u16 {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct MidiNote {
     pub id: u16,
     pub pitch: u8,
@@ -20,6 +21,7 @@ pub struct MidiNote {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct MidiTrackData {
     pub title: String,
     pub duration_s: f64,
@@ -44,6 +46,7 @@ impl MidiTrackData {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct MidiSong {
     pub name: String,
     pub tracks: Vec<MidiTrackData>,
@@ -143,7 +146,6 @@ impl MidiSong {
                     }
                     TrackEventKind::Midi { channel, message } => {
                         let cur_s = timeline.seconds_at(abs_tick);
-                        // GM Channel 10 (0-based index 9) is percussion: keep out of melodic chords.
                         if channel.as_int() == 9 {
                             if let MidiMessage::NoteOn { key, vel } = message {
                                 let v = vel.as_int();
@@ -244,10 +246,7 @@ impl MidiSong {
             if drums_out.is_empty() {
                 return Err("MIDI 文件中未找到可播放的音符轨道".into());
             }
-            let drum_dur = drums_out
-                .last()
-                .map_or(0.5, |d| d.start_s + 0.25)
-                .max(0.5);
+            let drum_dur = drums_out.last().map_or(0.5, |d| d.start_s + 0.25).max(0.5);
             tracks_out.push(MidiTrackData {
                 title: format!("鼓轨 ({} 记)", drums_out.len()),
                 duration_s: drum_dur,
@@ -279,10 +278,7 @@ impl MidiSong {
             );
         }
 
-        let max_dur = tracks_out
-            .iter()
-            .map(|t| t.duration_s)
-            .fold(0.2, f64::max);
+        let max_dur = tracks_out.iter().map(|t| t.duration_s).fold(0.2, f64::max);
         let beat_ticks = ppq.max(1.0);
         let max_beats = (((max_tick as f64 / beat_ticks).ceil() as usize) + 4).min(8192);
         let mut beat_times_s = Vec::with_capacity(max_beats.min(512));

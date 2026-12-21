@@ -297,7 +297,7 @@
         "oscillatorHz": 25000000,
         "busClockHz": 200000000,
         "timerClockHz": 200000000,
-        "microsecondTimer": "auto",
+        "microsecondTimer": null,
         "coreConfigs": {
           "cm7": {
             "clockHz": 400000000,
@@ -415,6 +415,54 @@
               "adcBits": 14
             },
             "preset": "bus-voltage"
+          },
+          {
+            "id": "ADC3-terminal-u",
+            "name": "U 相端电压",
+            "kind": "adc",
+            "instance": "ADC3",
+            "pins": {
+              "INP8": "PF6"
+            },
+            "settings": {
+              "sampleCycles": 16.5,
+              "trigger": "HRTIM1",
+              "currentGain": null,
+              "adcBits": 14
+            },
+            "preset": "terminal-voltage"
+          },
+          {
+            "id": "ADC1-terminal-v",
+            "name": "V 相端电压",
+            "kind": "adc",
+            "instance": "ADC1",
+            "pins": {
+              "INP10": "PC0"
+            },
+            "settings": {
+              "sampleCycles": 16.5,
+              "trigger": "HRTIM1",
+              "currentGain": null,
+              "adcBits": 14
+            },
+            "preset": "terminal-voltage"
+          },
+          {
+            "id": "ADC2-terminal-w",
+            "name": "W 相端电压",
+            "kind": "adc",
+            "instance": "ADC2",
+            "pins": {
+              "INP9": "PB0"
+            },
+            "settings": {
+              "sampleCycles": 16.5,
+              "trigger": "HRTIM1",
+              "currentGain": null,
+              "adcBits": 14
+            },
+            "preset": "terminal-voltage"
           },
           {
             "id": "USART2",

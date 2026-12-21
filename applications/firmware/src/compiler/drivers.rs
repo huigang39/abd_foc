@@ -183,9 +183,7 @@ pub mod driver_registration {
             &package["protocolDescriptor"],
             "abd_driver_parse",
         )?;
-        let supplied = package["source"]
-            .as_array()
-            .ok_or("导入模块缺少受控源码")?;
+        let supplied = package["source"].as_array().ok_or("导入模块缺少受控源码")?;
         let files = manifest["files"]
             .as_array()
             .ok_or("导入模块缺少源码摘要清单")?;
@@ -197,9 +195,9 @@ pub mod driver_registration {
             let name = &expected["name"];
             require(
                 supplied.iter().filter(|file| file["name"] == *name).count() == 1
-                    && supplied
-                        .iter()
-                        .any(|file| file["name"] == *name && file["content"] == expected["content"]),
+                    && supplied.iter().any(|file| {
+                        file["name"] == *name && file["content"] == expected["content"]
+                    }),
                 "导入源码与当前 Rust 受控模板不一致, 拒绝执行",
             )?;
             let content = text(&expected["content"]);
@@ -221,9 +219,7 @@ pub mod driver_registration {
                 == 1,
             "导入对象清单无效; 原对象不会被执行或复用",
         )?;
-        let tests = package["tests"]
-            .as_array()
-            .ok_or("导入模块缺少独立示例")?;
+        let tests = package["tests"].as_array().ok_or("导入模块缺少独立示例")?;
         for example in tests {
             let proof = evidence
                 .iter()

@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 
 pub struct Reason {
     pub code: u16,
+    pub reason: u8,
     pub kind: String,
     pub project: &'static str,
     pub label: &'static str,
@@ -13,62 +14,63 @@ pub struct Reason {
 pub static REASONS: LazyLock<Vec<Reason>> = LazyLock::new(|| {
     CALIBRATION_ERRORS
         .iter()
-        .map(|&(code, project, message)| {
+        .map(|&(code, reason, project, message)| {
             let kind = super::firmware_policy::CALIBRATION_FAULTS
                 .iter()
-                .find(|(id, _)| *id == code as u8)
+                .find(|(id, _)| *id == reason)
                 .map(|(_, name)| (*name).to_owned())
                 .unwrap_or_else(|| format!("calibration_{code:04x}"));
             let label = match code {
-                0xc0e7 => "编码器报告标定超时",
-                0xc0f0 => "状态查询超时",
-                0xc0f1 => "标定通信中断",
-                0xc0f7 => "标定流程超时",
-                0xc0f2 => "标定帧校验失败",
-                0xc0f3 => "标定应答异常",
-                0xc0f4 => "驱动或标定配置不可用",
-                0xc0f5 => "无感控制锁定超时",
-                0xc0f8 => "无感控制配置无效",
-                0xc0f9 => "无感控制输入无效",
-                0xc0fa => "高频注入极性辨识失败",
-                0xc001 => "转动反馈无效",
-                0xc002 => "编码器方向不一致",
-                0xc003 => "电角度偏差超限",
-                0xc004 => "输出轴运动不匹配",
-                0xc005 => "测量结果过于分散",
-                0xc007 => "编码器反馈持续无效",
-                0xc050 => "辨识启动条件不满足",
-                0xc051 => "稳定采样超时",
-                0xc052 => "电流或速度超限",
-                0xc053 => "编码器或电流反馈无效",
-                0xc054 => "稳定采样不足或波动过大",
-                0xc055 => "摩擦模型拟合失败",
-                0xc056 => "正反转一致性或拟合误差超限",
-                0xc057 => "静摩擦启动确认超时",
-                0xc058 => "静摩擦启动电流不一致",
-                0xc059 => "温度异常或预热超时",
-                0xc05a => "温点辨识配置无效",
-                0xc05b => "动态摩擦模型（LuGre）无效",
-                0xc05c => "温度稳定超时",
-                0xc05d => "绕组温度高于所选温区",
-                0xc090 => "启动条件或传感器数据无效",
-                0xc094 => "角度覆盖不足或阶次分离失败",
-                0xc095 => "拟合残差或补偿幅值超限",
-                0xc006 => "标零前未停稳",
-                0xc040 => "标零启动条件不满足",
-                0xc041 => "运动或采样超时",
-                0xc042 => "未稳定回到标零位置",
-                0xc043 => "编码器或力矩反馈无效",
-                0xc044 => "力矩采样波动过大",
-                0xc045 => "力矩采样持续漂移",
-                0xc046 => "正反向力矩差值过大",
-                0xc047 => "多次标零结果不一致",
-                0xc048 => "采样未停稳或电流未归零",
-                0xc049 => "回弹或零点重复性超限",
+                0x6201 => "无感控制锁定超时",
+                0x6203 => "无感控制配置无效",
+                0x6204 => "无感控制输入无效",
+                0x6205 => "高频注入极性辨识失败",
+                0xff07 => "编码器报告标定超时",
+                0xff08 => "状态查询超时",
+                0xff09 => "标定通信中断",
+                0xff0a => "标定帧校验失败",
+                0xff0b => "标定应答异常",
+                0xff0c => "驱动或标定配置不可用",
+                0xff0d => "标定流程超时",
+                0xff21 => "转动反馈无效",
+                0xff22 => "编码器方向不一致",
+                0xff23 => "电角度偏差超限",
+                0xff24 => "输出轴运动不匹配",
+                0xff25 => "测量结果过于分散",
+                0xff26 => "编码器反馈持续无效",
+                0xff41 => "辨识启动条件不满足",
+                0xff42 => "稳定采样超时",
+                0xff43 => "电流或速度超限",
+                0xff44 => "编码器或电流反馈无效",
+                0xff45 => "稳定采样不足或波动过大",
+                0xff46 => "摩擦模型拟合失败",
+                0xff47 => "正反转一致性或拟合误差超限",
+                0xff48 => "静摩擦启动确认超时",
+                0xff49 => "静摩擦启动电流不一致",
+                0xff4a => "温度异常或预热超时",
+                0xff4b => "温点辨识配置无效",
+                0xff4c => "动态摩擦模型 (LuGre) 无效",
+                0xff4d => "温度稳定超时",
+                0xff4e => "绕组温度高于所选温区",
+                0xff61 => "启动条件或传感器数据无效",
+                0xff65 => "角度覆盖不足或阶次分离失败",
+                0xff66 => "拟合残差或补偿幅值超限",
+                0xff81 => "标零前未停稳",
+                0xff82 => "标零启动条件不满足",
+                0xff83 => "运动或采样超时",
+                0xff84 => "未稳定回到标零位置",
+                0xff85 => "编码器或力矩反馈无效",
+                0xff86 => "力矩采样波动过大",
+                0xff87 => "力矩采样持续漂移",
+                0xff88 => "正反向力矩差值过大",
+                0xff89 => "多次标零结果不一致",
+                0xff8a => "采样未停稳或电流未归零",
+                0xff8b => "回弹或零点重复性超限",
                 _ => message,
             };
             Reason {
                 code,
+                reason,
                 kind,
                 project,
                 label,
@@ -80,35 +82,35 @@ pub static REASONS: LazyLock<Vec<Reason>> = LazyLock::new(|| {
 
 pub fn explanation(r: &Reason) -> &'static str {
     match r.code {
-        0xc0e1 => "弓望编码器报错 E1：安装气隙小于允许下限",
-        0xc0e2 => "弓望编码器报错 E2：安装气隙超过允许上限",
-        0xc0e3 => "弓望编码器报错 E3：正弦与余弦通道的幅值比例未达标",
-        0xc0e4 => "弓望编码器报错 E4：主码道与辅助码道的相对位置超出容差",
-        0xc0e5 => "弓望编码器报错 E5：主码道与辅助码道测得的方向相反",
-        0xc0e6 => "弓望编码器报错 E6：未能确认本次标定的转动方向",
-        0xc0e7 => "弓望编码器报错 E7：编码器内部标定超过时限",
-        0xc0f6 => "运行中失去角度锁定，或估算转速与目标转速偏差过大",
-        0xc040 => "标零配置或反馈无效，或 PWM 未关闭、电流未满足归零条件",
-        0xc043 => "编码器或力矩数据无效，或力矩采样序号未按时更新",
-        0xc048 => "采样时 PWM 仍开启，或电流超过零电流判定上限",
-        0xc049 => "回弹修正量超限，或修正后超出正反向差值或零点极差上限",
-        0xc050 => "启动未就绪、速度或电流过高，或有效速度档位不足",
-        0xc051 => "辨识、停稳或降流归零超时，或采样间隔过长",
-        0xc052 => "超过校准页辨识电流或速度限制，或预热期间堵转",
-        0xc055 => "无法求解有效摩擦模型，或偏置及峰值误差超出残差限制",
-        0xc058 => "三次静摩擦启动电流极差超过中值比例和拟合残差倍数中的较大值",
-        0xc05b => "温点数据异常、温度越界，或动态摩擦模型（LuGre）参数不满足约束",
-        0xc095 => "拟合残差或补偿幅值超限，幅值上限按正反向较小可用力矩计算",
-        0xc053 => "采样时未取得有效的编码器数据或相电流反馈",
-        0xc054 => "稳定段样本不足，或样本波动超过辨识容差",
-        0xc091 => "连续两次力矩采样的时间间隔超过允许上限",
-        0xc092 => "正向或反向扫描未在规定时间内完成",
-        0xc093 => "扫描期间测得的转速超出辨识允许范围",
-        0xc041 => "未能在规定时间内完成标零运动或采集足够样本",
-        0xc042 => "执行器未回到目标位置，或回到后未能保持稳定",
-        0xc044 => "同一采样窗口内的力矩变化超过允许范围",
-        0xc045 => "采样期间力矩持续向同一方向变化，零点不稳定",
-        0xc047 => "各轮测得的零点差异超出允许范围",
+        0x6202 => "运行中失去角度锁定, 或估算转速与目标转速偏差过大",
+        0xff01 => "弓望编码器报错 E1: 安装气隙小于允许下限",
+        0xff02 => "弓望编码器报错 E2: 安装气隙超过允许上限",
+        0xff03 => "弓望编码器报错 E3: 正弦与余弦通道的幅值比例未达标",
+        0xff04 => "弓望编码器报错 E4: 主码道与辅助码道的相对位置超出容差",
+        0xff05 => "弓望编码器报错 E5: 主码道与辅助码道测得的方向相反",
+        0xff06 => "弓望编码器报错 E6: 未能确认本次标定的转动方向",
+        0xff07 => "弓望编码器报错 E7: 编码器内部标定超过时限",
+        0xff41 => "启动未就绪, 速度或电流过高, 或有效速度档位不足",
+        0xff42 => "辨识, 停稳或降流归零超时, 或采样间隔过长",
+        0xff43 => "超过校准页辨识电流或速度限制, 或预热期间堵转",
+        0xff44 => "采样时未取得有效的编码器数据或相电流反馈",
+        0xff45 => "稳定段样本不足, 或样本波动超过辨识容差",
+        0xff46 => "无法求解有效摩擦模型, 或偏置及峰值误差超出残差限制",
+        0xff49 => "三次静摩擦启动电流极差超过中值比例和拟合残差倍数中的较大值",
+        0xff4c => "温点数据异常, 温度越界, 或动态摩擦模型 (LuGre) 参数不满足约束",
+        0xff62 => "连续两次力矩采样的时间间隔超过允许上限",
+        0xff63 => "正向或反向扫描未在规定时间内完成",
+        0xff64 => "扫描期间测得的转速超出辨识允许范围",
+        0xff66 => "拟合残差或补偿幅值超限, 幅值上限按正反向较小可用力矩计算",
+        0xff82 => "标零配置或反馈无效, 或 PWM 未关闭, 电流未满足归零条件",
+        0xff83 => "未能在规定时间内完成标零运动或采集足够样本",
+        0xff84 => "执行器未回到目标位置, 或回到后未能保持稳定",
+        0xff85 => "编码器或力矩数据无效, 或力矩采样序号未按时更新",
+        0xff86 => "同一采样窗口内的力矩变化超过允许范围",
+        0xff87 => "采样期间力矩持续向同一方向变化, 零点不稳定",
+        0xff89 => "各轮测得的零点差异超出允许范围",
+        0xff8a => "采样时 PWM 仍开启, 或电流超过零电流判定上限",
+        0xff8b => "回弹修正量超限, 或修正后超出正反向差值或零点极差上限",
         _ => r.message,
     }
 }
@@ -125,15 +127,23 @@ pub fn procedure_enabled(project: &Value, procedure: &str) -> bool {
     let driver = &project["instances"]["hw-drivers"];
     let params = &driver["parameters"];
     if procedure == "torque_zero" {
-        return driver["enabled"] == true && driver["runtimeEnabled"] == true
+        return driver["enabled"] == true
+            && driver["runtimeEnabled"] == true
             && params["torqueCapability"] == "present"
-            && crate::configuration::items(&project["instances"]["app-params"]["parameters"]["zeroing"])
-                .iter().any(|item| item == procedure);
+            && crate::configuration::items(
+                &project["instances"]["app-params"]["parameters"]["zeroing"],
+            )
+            .iter()
+            .any(|item| item == procedure);
     }
-    calibration["enabled"] == true && calibration["runtimeEnabled"] == true
+    calibration["enabled"] == true
+        && calibration["runtimeEnabled"] == true
         && (procedure != "motor_encoder_nonlinear" || params["motorEncoderVendor"] == "gongwang")
-        && ["procedures", "enabledProcedures"].iter().all(|&key|
-            crate::configuration::items(&calibration["parameters"][key]).iter().any(|p| p == procedure))
+        && ["procedures", "enabledProcedures"].iter().all(|&key| {
+            crate::configuration::items(&calibration["parameters"][key])
+                .iter()
+                .any(|p| p == procedure)
+        })
 }
 
 pub fn applicable(project: &Value, kind: &str) -> bool {
@@ -141,16 +151,24 @@ pub fn applicable(project: &Value, kind: &str) -> bool {
     if r.project == rt_shared::drive_error::SOFTWARE {
         let running = crate::sensorless::selection(project) != "none";
         return match r.code {
-            0xc0fa => running && project["instances"]["algo-observer"]["parameters"]["sensorlessStartup"] == "hfi",
-            0xc0f5 | 0xc0f6 => running || (procedure_enabled(project, "motor_encoder_nonlinear")
-                && crate::generator::foc_flux::calibration_selected(project).is_ok_and(|v| v != 0)),
+            0x6205 => {
+                running
+                    && project["instances"]["algo-observer"]["parameters"]["sensorlessStartup"]
+                        == "hfi"
+            }
+            0x6201 | 0x6202 => {
+                running
+                    || (procedure_enabled(project, "motor_encoder_nonlinear")
+                        && crate::generator::foc_flux::calibration_selected(project)
+                            .is_ok_and(|v| v != 0))
+            }
             _ => running,
         };
     }
     let procedure = match r.code {
-        0xc0e1..=0xc0e7 | 0xc0f0..=0xc0f7 => "motor_encoder_nonlinear",
-        0xc050..=0xc05d => "friction",
-        0xc090..=0xc095 => "torque_ripple",
+        0xff01..=0xff0d => "motor_encoder_nonlinear",
+        0xff41..=0xff4e => "friction",
+        0xff61..=0xff66 => "torque_ripple",
         code if torque(code) => "torque_zero",
         _ => "electrical_zero",
     };
@@ -160,8 +178,13 @@ pub fn applicable(project: &Value, kind: &str) -> bool {
 pub fn subgroup(kind: &str) -> Option<&'static str> {
     match kind {
         "gw_overspeed" | "gw_airgap" | "gw_overtemperature" => Some("弓望"),
-        "encoder_electrical_offset" => Some("电角度零位校准"),
-        _ => reason(kind).map(|r| r.project).filter(|&name| name != rt_shared::drive_error::SOFTWARE),
+        _ => reason(kind).map(|r| {
+            if r.project == rt_shared::drive_error::SOFTWARE {
+                "无感控制"
+            } else {
+                r.project
+            }
+        }),
     }
 }
 
@@ -169,17 +192,22 @@ pub fn title<'a>(kind: &str, raw: &'a str) -> &'a str {
     reason(kind).map_or(raw, |r| r.label)
 }
 
-fn torque(code: u16) -> bool {
-    matches!(code, 0xc006 | 0xc040..=0xc049)
+pub fn torque(code: u16) -> bool {
+    (0xff81..=0xff8b).contains(&code)
 }
 
 fn template(r: &Reason) -> Value {
     json!({
-        "id":format!("fault-{}",r.kind), "name":r.label, "code":r.code,
-        "source":if r.project == rt_shared::drive_error::SOFTWARE { "app-fault" } else { "app-calibration" },
-        "severity":"error", "action":"stop",
-        "latched":true, "recovery":"command", "description":r.message,
-        "detection":{"kind":r.kind}
+        "id": format!("fault-{}", r.kind),
+        "name": r.label,
+        "code": r.code,
+        "source": if r.project == rt_shared::drive_error::SOFTWARE { "app-fault" } else { "app-calibration" },
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": r.message,
+        "detection": { "kind": r.kind }
     })
 }
 
@@ -193,21 +221,32 @@ pub fn add_presets(catalog: &mut Value) {
         }
         if r.project == rt_shared::drive_error::SOFTWARE {
             faults.push(json!({
-                "id": r.kind, "title": r.label, "source":"app-fault", "fields":[],
-                "template":template(r)
+                "id": r.kind,
+                "title": r.label,
+                "source": "app-fault",
+                "fields": [],
+                "template": template(r)
             }));
             continue;
         }
-        let driver = if matches!(r.code, 0xc0e1..=0xc0e7 | 0xc0f0..=0xc0f7) {
-            json!({"capability":"encoderCapability","vendorKey":"motorEncoderVendor","vendor":"gongwang"})
-        } else if torque(r.code) || matches!(r.code, 0xc090..=0xc095) {
-            json!({"capability":"torqueCapability"})
+        let driver = if (0xff01..=0xff0d).contains(&r.code) {
+            json!({
+                "capability": "encoderCapability",
+                "vendorKey": "motorEncoderVendor",
+                "vendor": "gongwang"
+            })
+        } else if torque(r.code) || (0xff61..=0xff66).contains(&r.code) {
+            json!({ "capability": "torqueCapability" })
         } else {
-            json!({"capability":"encoderCapability"})
+            json!({ "capability": "encoderCapability" })
         };
         faults.push(json!({
-            "id": r.kind, "title": r.label, "source":"app-calibration", "fields":[],
-            "requiresDriver":driver, "template":template(r)
+            "id": r.kind,
+            "title": r.label,
+            "source": "app-calibration",
+            "fields": [],
+            "requiresDriver": driver,
+            "template": template(r)
         }));
     }
 }
@@ -217,7 +256,9 @@ pub const SENSORLESS_SLOTS: [usize; 5] = [0xf5, 0xf6, 0xf8, 0xf9, 0xfa];
 pub fn sensorless_ready(project: &Value, flags: &[u8; 256]) -> bool {
     let hfi = project["instances"]["algo-observer"]["parameters"]["sensorlessStartup"] == "hfi";
     crate::sensorless::selection(project) != "none"
-        && SENSORLESS_SLOTS.iter().all(|&i| (i == 0xfa && !hfi) || flags[i] & 1 != 0)
+        && SENSORLESS_SLOTS
+            .iter()
+            .all(|&i| (i == 0xfa && !hfi) || flags[i] & 1 != 0)
 }
 
 pub fn policy(fault: &Value) -> u8 {

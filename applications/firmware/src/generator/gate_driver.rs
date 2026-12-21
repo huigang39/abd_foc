@@ -46,17 +46,20 @@ pub fn source(project: &Value) -> Result<String, String> {
         || parameters["gateDriverInterface"] != "spi"
         || resource["kind"] != "spi"
         || resource["instance"] != "SPI2"
-        || !crate::neo_pins::valid(project,resource)
+        || !crate::neo_pins::valid(project, resource)
         || number(&resource["settings"]["mode"]) != Some(1)
         || number(&resource["settings"]["wordBits"]) != Some(16)
     {
         return Err("NEO 的 DRV8353 需要 高电平使能, SPI2 有效引脚, 模式 1, 16 位传输".into());
     }
-    let pin = |key:&str| crate::neo_pins::number(pins[key].as_str().unwrap_or("")).ok_or_else(||format!("SPI2 缺少 {key} 引脚"));
-    let (cp,cn)=pin("SCK")?;
-    let (ip,in_pin)=pin("MISO")?;
-    let (op,on)=pin("MOSI")?;
-    let (sp,sn)=pin(if pins["NSS"].is_string(){"NSS"}else{"CS"})?;
+    let pin = |key: &str| {
+        crate::neo_pins::number(pins[key].as_str().unwrap_or(""))
+            .ok_or_else(|| format!("SPI2 缺少 {key} 引脚"))
+    };
+    let (cp, cn) = pin("SCK")?;
+    let (ip, in_pin) = pin("MISO")?;
+    let (op, on) = pin("MOSI")?;
+    let (sp, sn) = pin(if pins["NSS"].is_string() { "NSS" } else { "CS" })?;
     let clock = number(&resource["settings"]["clockHz"]).ok_or("DRV8353 SPI 时钟未配置")?;
     let divider = [2, 4, 8, 16, 32, 64, 128, 256]
         .into_iter()

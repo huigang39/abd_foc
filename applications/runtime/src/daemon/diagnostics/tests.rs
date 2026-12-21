@@ -28,7 +28,7 @@ fn decode_channel_statistics_and_interrupt_times() {
     put(36, 400_000_000);
 
     let frame = codec::decode(1, &raw).unwrap();
-    assert_eq!(frame.faults, 1 << 22);
+    assert_eq!(frame.faults, [1 << 22, 0, 0, 0, 0]);
     assert_eq!(frame.channels[0].valid_frames, 125400);
     assert_eq!(frame.channels[0].device_status, 4);
     assert_eq!(frame.channels[1].sample_period_us, 1000);
@@ -54,17 +54,17 @@ fn canfd_incomplete_cycle_cannot_reuse_old_slices() {
     for index in 0..4 {
         device.receive_canfd(&slice(index, 7));
     }
-    assert_eq!(device.active_masks(), (7, 0));
+    assert_eq!(device.active_masks(), ([7, 0, 0, 0, 0], [0; 5]));
     for index in [0, 2, 3] {
         device.receive_canfd(&slice(index, 9));
     }
-    assert_eq!(device.active_masks(), (7, 0));
+    assert_eq!(device.active_masks(), ([7, 0, 0, 0, 0], [0; 5]));
     for index in 0..4 {
         device.receive_canfd(&slice(index, 11));
     }
-    assert_eq!(device.active_masks(), (11, 0));
+    assert_eq!(device.active_masks(), ([11, 0, 0, 0, 0], [0; 5]));
     device.reset();
-    assert_eq!(device.active_masks(), (0, 0));
+    assert_eq!(device.active_masks(), ([0; 5], [0; 5]));
     assert!(device.snapshot()["sample"].is_null());
 }
 
@@ -72,15 +72,15 @@ fn canfd_incomplete_cycle_cannot_reuse_old_slices() {
 fn stale_sample_remains_visible_without_overriding_live_faults() {
     let mut device = DeviceDiagnostics::default();
     device.accept(DiagnosticFrame {
-        faults: 9,
-        warnings: 2,
+        faults: [9, 0, 0, 0, 0],
+        warnings: [2, 0, 0, 0, 0],
         ..Default::default()
     });
     device.latest.as_mut().unwrap().1 -= Duration::from_secs(3);
-    assert_eq!(device.active_masks(), (0, 0));
+    assert_eq!(device.active_masks(), ([0; 5], [0; 5]));
     let snapshot = device.snapshot();
     assert_eq!(snapshot["stale"], true);
-    assert_eq!(snapshot["sample"]["faults"], 9);
+    assert_eq!(snapshot["sample"]["faults"], json!([9, 0, 0, 0, 0]));
 }
 
 #[test]
@@ -113,23 +113,29 @@ fn mailbox_checks_session_crc_boot_and_timing_scale() {
             let request = &mem[16..80];
             assert_eq!(crc32fast::hash(&request[..60]).to_le_bytes(), request[60..]);
             assert_eq!(request[8], 8);
+            let page = u32::from_le_bytes(request[12..16].try_into().unwrap());
             data[..4].copy_from_slice(&request[..4]);
             data[4] = 1;
             data[8..12].copy_from_slice(&boot.get().to_le_bytes());
             data[176..180].copy_from_slice(&request[4..8]);
             data[180..184].copy_from_slice(&request[60..64]);
-            for (index, value) in [
-                (0, 0x3147_4444u32),
-                (2, 3),
-                (20, 0x324d_4954),
-                (21, 6000),
-                (27, 10),
-                (36, 400000000),
-            ] {
-                let offset = 28 + index * 4;
-                data[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+            if page == 0 {
+                for (index, value) in [
+                    (0, 0x3147_4444u32),
+                    (2, 3),
+                    (20, 0x324d_4954),
+                    (21, 6000),
+                    (27, 10),
+                    (36, 400000000),
+                ] {
+                    let offset = 28 + index * 4;
+                    data[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+                }
+                data[184..244].copy_from_slice(&storage_reply()[184..244]);
+            } else {
+                data[28..32].copy_from_slice(&0x3554_4c46u32.to_le_bytes());
+                data[32..36].copy_from_slice(&5u32.to_le_bytes());
             }
-            data[184..244].copy_from_slice(&storage_reply()[184..244]);
             let crc = crc32fast::hash(&data[..252]);
             data[252..].copy_from_slice(&(crc ^ u32::from(!valid.get())).to_le_bytes());
         }
@@ -142,7 +148,9 @@ fn mailbox_checks_session_crc_boot_and_timing_scale() {
     device.poll_via_raw(&profile, read, write);
     assert!(device.latest.is_none());
     device.poll_via_raw(&profile, read, write);
-    assert_eq!(device.active_masks(), (3, 0));
+    assert!(device.latest.is_none());
+    device.poll_via_raw(&profile, read, write);
+    assert_eq!(device.active_masks(), ([3, 5, 0, 0, 0], [0; 5]));
     let sample = &device.snapshot()["sample"];
     assert_eq!(sample["boot"], 11);
     assert_eq!(sample["timing"]["latestUs"], 15.0);
@@ -150,7 +158,7 @@ fn mailbox_checks_session_crc_boot_and_timing_scale() {
     assert_eq!(sample["storage"]["motion-calibration"]["writtenBytes"], 0);
     assert_eq!(sample["storage"]["fault-records"]["writtenBytes"], 4096);
     device.poll_via_raw(&profile, read, write);
-    assert_eq!(writes.get(), 4);
+    assert_eq!(writes.get(), 6);
     device.reset();
     assert!(device.snapshot()["sample"].is_null());
 }
@@ -216,7 +224,6 @@ fn flash_usage_detects_readonly_partitions_from_bits_errors_and_unrecognized_dat
     assert!(!healthy["motion-calibration"].readonly);
     assert!(!healthy["fault-records"].readonly);
 
-    // Written bytes > 0 with generation == 0 flags readonly on legacy firmware.
     reply[55 * 4..56 * 4].copy_from_slice(&4096u32.to_le_bytes());
     reply[61 * 4..62 * 4].copy_from_slice(&0u32.to_le_bytes());
     reply[62 * 4..63 * 4].copy_from_slice(&0u32.to_le_bytes());
@@ -224,14 +231,12 @@ fn flash_usage_detects_readonly_partitions_from_bits_errors_and_unrecognized_dat
     assert!(legacy_ro["motion-calibration"].readonly);
     assert!(legacy_ro["fault-records"].readonly);
 
-    // Valid calibration generation >= 1 with written bytes > 0 is writable.
     reply[61 * 4..62 * 4].copy_from_slice(&3u32.to_le_bytes());
     reply[62 * 4..63 * 4].copy_from_slice(&1u32.to_le_bytes());
     let restored = storage::from_mailbox(&reply);
     assert!(!restored["motion-calibration"].readonly);
     assert!(!restored["fault-records"].readonly);
 
-    // Explicit firmware readonly flags (0x800 / 0x1000) or parameter readonly bit (word 6 bit 1).
     reply[6 * 4..7 * 4].copy_from_slice(&2u32.to_le_bytes());
     reply[60 * 4..61 * 4].copy_from_slice(&(0x700u32 | 0x800u32 | 0x1000u32).to_le_bytes());
     let flagged = storage::from_mailbox(&reply);
@@ -239,7 +244,6 @@ fn flash_usage_detects_readonly_partitions_from_bits_errors_and_unrecognized_dat
     assert!(flagged["motion-calibration"].readonly);
     assert!(flagged["fault-records"].readonly);
 
-    // backup_error == 1 also flags calibration readonly.
     reply[60 * 4..61 * 4].copy_from_slice(&(0x700u32 | 1u32).to_le_bytes());
     let erred = storage::from_mailbox(&reply);
     assert!(erred["motion-calibration"].readonly);
@@ -297,4 +301,125 @@ fn decodes_snd1_sound_diagnostics_and_current_limit() {
     assert!((sound.amplitude_a - 4.5).abs() < 1e-5);
     assert!((sound.available_a - 28.0).abs() < 1e-5);
     assert!((sound.current_limit_a - 33.234).abs() < 1e-3);
+}
+
+#[test]
+fn aux_faults_supersede_stale_slices_and_invalidate_through_preserves_newer_frames() {
+    let mut device = DeviceDiagnostics::default();
+    let stale_faults = [0, 0, 1u32 << 6, 0, 0];
+    let stale_warnings = [0, 0, 1u32 << 5, 0, 0];
+    device.accept(DiagnosticFrame {
+        faults: stale_faults,
+        warnings: stale_warnings,
+        ..Default::default()
+    });
+    assert_eq!(device.active_masks(), (stale_faults, stale_warnings));
+
+    device.accept_aux_faults([0; 5], [0; 5]);
+    assert_eq!(device.active_masks(), ([0; 5], [0; 5]));
+
+    device.accept(DiagnosticFrame {
+        faults: stale_faults,
+        warnings: stale_warnings,
+        ..Default::default()
+    });
+    assert_eq!(device.active_masks(), ([0; 5], [0; 5]));
+
+    let cleared_gen = device.mask_generation();
+    device.invalidate_masks_through(cleared_gen);
+    assert_eq!(device.active_masks(), ([0; 5], [0; 5]));
+
+    let fresh_faults = [1u32 << 3, 0, 0, 0, 0];
+    device.accept(DiagnosticFrame {
+        faults: fresh_faults,
+        ..Default::default()
+    });
+    assert_eq!(device.active_masks(), (fresh_faults, [0; 5]));
+}
+
+#[test]
+fn mailbox_and_canfd_decode_cpu_load_telemetry_when_present() {
+    let mut slices = canfd::DiagnosticsSlices::default();
+    let mut base = [0u8; 160];
+    base[0..4].copy_from_slice(&0x3147_4444u32.to_le_bytes());
+    base[20 * 4..21 * 4].copy_from_slice(&0x324d_4954u32.to_le_bytes());
+    base[21 * 4..22 * 4].copy_from_slice(&4000u32.to_le_bytes());
+    base[25 * 4..26 * 4].copy_from_slice(&50u32.to_le_bytes());
+    base[27 * 4..28 * 4].copy_from_slice(&100u32.to_le_bytes());
+    base[36 * 4..37 * 4].copy_from_slice(&400_000_000u32.to_le_bytes());
+    for slice in 0..4u8 {
+        let mut pkt = [0u8; 48];
+        pkt[0] = 0x90;
+        pkt[1] = slice;
+        let off = usize::from(slice) * 40;
+        pkt[4..44].copy_from_slice(&base[off..off + 40]);
+        let _ = slices.receive(&pkt);
+    }
+    let mut slice4 = [0u8; 64];
+    slice4[0] = 0x90;
+    slice4[1] = 4;
+    slice4[36..40].copy_from_slice(&0x3554_4c46u32.to_le_bytes());
+    slice4[40..44].copy_from_slice(&0x3155_5043u32.to_le_bytes());
+    slice4[44..48].copy_from_slice(&3250u32.to_le_bytes());
+    slice4[48..52].copy_from_slice(&88u32.to_le_bytes());
+    slice4[52..56].copy_from_slice(&4u32.to_le_bytes());
+    slice4[56..60].copy_from_slice(&2u32.to_le_bytes());
+    slice4[60..64].copy_from_slice(&10_000u32.to_le_bytes());
+    let frame = slices.receive(&slice4).expect("slice 4 frame");
+    let cpu = frame.cpu.expect("CPU1 decoded");
+    assert_eq!(cpu.background_busy_bp, 3250);
+    assert_eq!(cpu.background_peak_us, 88);
+    assert_eq!(cpu.background_skipped, 4);
+    assert_eq!(cpu.communication_skipped, 2);
+    assert_eq!(cpu.communication_hz, 10_000);
+
+    let profile = DeviceProfile {
+        diagnostics: json!({ "parametersAddress": "0x2000" }),
+        ..Default::default()
+    };
+    let mut device = DeviceDiagnostics::default();
+    let buffer = std::cell::RefCell::new([0u8; 512]);
+    let write = |addr: u32, data: &[u8]| {
+        let offset = (addr - 0x2000) as usize;
+        buffer.borrow_mut()[offset..offset + data.len()].copy_from_slice(data);
+        Ok(())
+    };
+    let read = |addr: u32, data: &mut [u8]| {
+        if addr == 0x2000 {
+            for (word, value) in [0x3152_4150u32, 1, 7, 512].into_iter().enumerate() {
+                data[word * 4..word * 4 + 4].copy_from_slice(&value.to_le_bytes());
+            }
+        } else {
+            let mem = buffer.borrow();
+            let request = &mem[16..80];
+            let page = u32::from_le_bytes(request[12..16].try_into().unwrap());
+            data[..4].copy_from_slice(&request[..4]);
+            data[4] = 1;
+            data[8..12].copy_from_slice(&7u32.to_le_bytes());
+            data[176..180].copy_from_slice(&request[4..8]);
+            data[180..184].copy_from_slice(&request[60..64]);
+            if page == 0 {
+                data[28..32].copy_from_slice(&0x3147_4444u32.to_le_bytes());
+            } else {
+                data[28..32].copy_from_slice(&0x3554_4c46u32.to_le_bytes());
+                data[64..68].copy_from_slice(&0x3155_5043u32.to_le_bytes());
+                data[68..72].copy_from_slice(&4500u32.to_le_bytes());
+                data[72..76].copy_from_slice(&55u32.to_le_bytes());
+                data[76..80].copy_from_slice(&1u32.to_le_bytes());
+                data[80..84].copy_from_slice(&0u32.to_le_bytes());
+                data[84..88].copy_from_slice(&20_000u32.to_le_bytes());
+            }
+            let crc = crc32fast::hash(&data[..252]);
+            data[252..].copy_from_slice(&crc.to_le_bytes());
+        }
+        Ok(())
+    };
+    device.poll_via_raw(&profile, read, write);
+    device.poll_via_raw(&profile, read, write);
+    let cpu_json = &device.snapshot()["sample"]["cpu"];
+    assert_eq!(cpu_json["backgroundBusyBp"], 4500);
+    assert_eq!(cpu_json["backgroundPeakUs"], 55);
+    assert_eq!(cpu_json["backgroundSkipped"], 1);
+    assert_eq!(cpu_json["communicationSkipped"], 0);
+    assert_eq!(cpu_json["communicationHz"], 20_000);
 }

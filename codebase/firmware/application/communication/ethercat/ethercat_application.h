@@ -22,10 +22,10 @@ UINT16 APPL_StopInputHandler(void);
 UINT16 APPL_StartOutputHandler(void);
 UINT16 APPL_StopOutputHandler(void);
 UINT16 APPL_GenerateMapping(UINT16 *input_size, UINT16 *output_size);
-UINT8 ethercat_pdo_assign_write(UINT16 index, UINT8 subindex, UINT32 size,
-                                UINT16 MBXMEM *data, UINT8 complete);
-UINT8 ethercat_restart_write(UINT16 index, UINT8 subindex, UINT32 size,
-                             UINT16 MBXMEM *data, UINT8 complete);
+UINT8 ethercat_pdo_assign_write(
+    UINT16 index, UINT8 subindex, UINT32 size, UINT16 MBXMEM *data, UINT8 complete);
+UINT8 ethercat_restart_write(
+    UINT16 index, UINT8 subindex, UINT32 size, UINT16 MBXMEM *data, UINT8 complete);
 void APPL_InputMapping(UINT16 *data);
 void APPL_OutputMapping(UINT16 *data);
 void ethercat_eeprom_init(void);

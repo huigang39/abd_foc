@@ -128,7 +128,10 @@ fn parse_mem_target(name_and_rhs: &str) -> Result<(String, MemTargetSpec), Strin
     }
 }
 
-fn parse_bus_object_target(raw: &str, prefix: &str) -> Result<(String, u16, u8, ScalarType), String> {
+fn parse_bus_object_target(
+    raw: &str,
+    prefix: &str,
+) -> Result<(String, u16, u8, ScalarType), String> {
     let (alias_opt, rhs) = match raw.split_once('=') {
         Some((a, b)) => (Some(a.trim().to_owned()), b.trim()),
         None => (None, raw.trim()),
@@ -168,7 +171,16 @@ fn extract_alias_name(body: &str) -> String {
 fn is_rx_mode_prefix(prefix: &str) -> bool {
     matches!(
         prefix.trim().to_ascii_lowercase().as_str(),
-        "hss" | "dmr" | "rtt" | "rtt-plus" | "rtt_plus" | "rttplus" | "pdo" | "sdo" | "poll" | "polling"
+        "hss"
+            | "dmr"
+            | "rtt"
+            | "rtt-plus"
+            | "rtt_plus"
+            | "rttplus"
+            | "pdo"
+            | "sdo"
+            | "poll"
+            | "polling"
     )
 }
 
@@ -461,7 +473,8 @@ impl RxSpec {
                     .or_else(|| item.get("index"))
                     .and_then(Value::as_str)
                     .ok_or("pdo 通道缺少 \"target\" 或 \"index\" (例如 0x6064:0x00:i32)")?;
-                let (inferred, index, subindex, scalar) = parse_bus_object_target(target_str, "pdo")?;
+                let (inferred, index, subindex, scalar) =
+                    parse_bus_object_target(target_str, "pdo")?;
                 let name = item
                     .get("name")
                     .and_then(Value::as_str)
@@ -481,7 +494,8 @@ impl RxSpec {
                     .or_else(|| item.get("index"))
                     .and_then(Value::as_str)
                     .ok_or("sdo 通道缺少 \"target\" (例如 0x6077:0x00:i16)")?;
-                let (inferred, index, subindex, scalar) = parse_bus_object_target(target_str, "sdo")?;
+                let (inferred, index, subindex, scalar) =
+                    parse_bus_object_target(target_str, "sdo")?;
                 let name = item
                     .get("name")
                     .and_then(Value::as_str)
@@ -774,7 +788,8 @@ impl TxSpec {
                     .or_else(|| item.get("index"))
                     .and_then(Value::as_str)
                     .ok_or("pdo 发送通道缺少 \"target\" 或 \"index\"")?;
-                let (inferred, index, subindex, scalar) = parse_bus_object_target(target_str, "pdo")?;
+                let (inferred, index, subindex, scalar) =
+                    parse_bus_object_target(target_str, "pdo")?;
                 let name = item
                     .get("name")
                     .and_then(Value::as_str)
@@ -795,7 +810,8 @@ impl TxSpec {
                     .or_else(|| item.get("index"))
                     .and_then(Value::as_str)
                     .ok_or("sdo 发送通道缺少 \"target\"")?;
-                let (inferred, index, subindex, scalar) = parse_bus_object_target(target_str, "sdo")?;
+                let (inferred, index, subindex, scalar) =
+                    parse_bus_object_target(target_str, "sdo")?;
                 let name = item
                     .get("name")
                     .and_then(Value::as_str)

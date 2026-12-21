@@ -54,11 +54,17 @@ pub(super) fn render_segmented_tabs_block(ctx: &StudioCtx, block: &Value) -> Any
 pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let raw_lbl = block["label"].as_str().unwrap_or("").to_owned();
     let (control_kind, val_path, opts_path) = if block["projectPicker"] == true {
-        ("project_picker".to_owned(), "$code/projectPath".to_owned(), Some("$code/presets/projectChoices".to_owned()))
+        (
+            "project_picker".to_owned(),
+            "$code/projectPath".to_owned(),
+            Some("$code/presets/projectChoices".to_owned()),
+        )
     } else {
-        (block["control"].as_str().unwrap_or("text").to_owned(),
-         block["valuePath"].as_str().unwrap_or("").to_owned(),
-         block["optionsPath"].as_str().map(str::to_owned))
+        (
+            block["control"].as_str().unwrap_or("text").to_owned(),
+            block["valuePath"].as_str().unwrap_or("").to_owned(),
+            block["optionsPath"].as_str().map(str::to_owned),
+        )
     };
     let inline_opts = block["options"].as_array().cloned();
     let unit = block["unit"].as_str().unwrap_or("").to_owned();
@@ -171,6 +177,9 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
 
         let c_act = ctx.clone();
         let act = on_change;
+        let commit_on_release = block["commitOnRelease"].as_bool().unwrap_or_else(|| {
+            act["action"].as_str() == Some("rpc") && act["method"].as_str() == Some("conn.set")
+        });
 
         let default_max = block["defaultMax"].as_f64();
         let slider_h = if min.is_some() && (max.is_some() || default_max.is_some()) {
@@ -202,12 +211,13 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
             let is_dis = dis_slider_memo.get();
             let c_act_in = c_act.clone();
             let act_in = act.clone();
+            let vp_in = val_path.clone();
             let inf_in = Rc::clone(&in_flight);
             let pend_in = Rc::clone(&pending_val);
             let sent_in = Rc::clone(&last_sent);
             let ts_in = Rc::clone(&last_commit_ts);
             let ext_in = Rc::clone(&last_ext);
-            let slider_ctrl = value_slider_box_opts(
+            let slider_ctrl = value_slider_box_with_commit_mode(
                 val_sig,
                 interacting_sig,
                 span_memo,
@@ -217,6 +227,7 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                 slider_h,
                 is_dis,
                 unit_memo,
+                commit_on_release,
                 move |v| {
                     *ts_in.borrow_mut() = Some(Instant::now());
                     sent_in.set(Some(v));
@@ -230,6 +241,7 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                         inf_in.set(true);
                         let c_pump = c_act_in.clone();
                         let act_pump = act_in.clone();
+                        let vp_pump = vp_in.clone();
                         let inf_pump = Rc::clone(&inf_in);
                         let pend_pump = Rc::clone(&pend_in);
                         let sent_pump = Rc::clone(&sent_in);
@@ -258,7 +270,16 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                                 .await;
                                 match res {
                                     Ok(Ok(payload)) if pend_pump.get().is_none() => {
-                                        c_pump.apply_rtlink_payload(payload, None)
+                                        c_pump.apply_rtlink_payload(payload, None);
+                                        if commit_on_release && !interacting_sig.get_untracked() {
+                                            let confirmed =
+                                                clamp_init(c_pump.with_data_untracked(|dc| {
+                                                    dc.resolve(&vp_pump).as_f64().unwrap_or(next_v)
+                                                }));
+                                            *ext_pump.borrow_mut() = confirmed;
+                                            sent_pump.set(Some(confirmed));
+                                            val_sig.set(confirmed);
+                                        }
                                     }
                                     Ok(Ok(_)) => (),
                                     Ok(Err(e)) => {
@@ -410,6 +431,7 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
         cur_val: Value,
         opts: Vec<Value>,
         btn_txt: String,
+        btn_tip: Option<String>,
     }
 
     let rejection =
@@ -428,6 +450,7 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let c_slice = ctx.clone();
     let raw_lbl_slice = raw_lbl.clone();
     let is_btn = control_kind == "button";
+    let has_dynamic_opts = opts_path.is_some();
     let slice_memo = computed(move || {
         with_tracked_data(&c_slice, track_dis_fast, false, |dc| {
             let eff_readonly = readonly || dis_when.as_ref().is_some_and(|cond| dc.eval_when(cond));
@@ -442,17 +465,10 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
             } else {
                 inline_opts.clone().unwrap_or_default()
             };
-            let btn_txt = if is_btn {
-                let picked_name = cur_val
-                    .as_str()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .and_then(|s| std::path::Path::new(s).file_name())
-                    .and_then(|n| n.to_str())
-                    .map(str::to_owned);
-                picked_name.unwrap_or_else(|| dc.interpolate(&btn_lbl_tpl))
+            let (btn_txt, btn_tip) = if is_btn {
+                button_field_display(&cur_val, || dc.interpolate(&btn_lbl_tpl))
             } else {
-                String::new()
+                (String::new(), None)
             };
             FieldViewSlice {
                 eff_readonly,
@@ -460,6 +476,7 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                 cur_val,
                 opts,
                 btn_txt,
+                btn_tip,
             }
         })
     });
@@ -475,6 +492,7 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
             cur_val,
             opts,
             btn_txt,
+            btn_tip,
         } = slice_memo.get();
 
         let c_act = c.clone();
@@ -483,27 +501,40 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
 
         let mut inner_ctrl = match control_kind.as_str() {
             "project_picker" => {
-                let selected = opts.iter().find(|row| row["value"] == cur_val)
-                    .map(|row| &row["value"]).unwrap_or(&Value::Null);
+                let selected = opts
+                    .iter()
+                    .find(|row| row["value"] == cur_val)
+                    .map(|row| &row["value"])
+                    .unwrap_or(&Value::Null);
                 if opts.is_empty() {
                     crate::widgets::readonly_dropdown(selected, &[], "暂无可打开的工程", max_w)
                 } else {
-                    crate::widgets::dropdown_with_commit(selected, &opts, &placeholder, max_w, false, move |path| {
-                        let state = c_act.code_state.get_untracked();
-                        if path == state["projectPath"] || eff_readonly { return; }
-                        if state["dirty"] == true || c_act.pending_edits.get_untracked() > 0 {
-                            c_act.push_toast("warning", "请先保存当前工程再切换", "");
-                            return;
-                        }
-                        c_act.call_rtcode("project.open", json!({"path":path}), None);
-                    })
+                    crate::widgets::dropdown_with_commit(
+                        selected,
+                        &opts,
+                        &placeholder,
+                        max_w,
+                        false,
+                        move |path| {
+                            let state = c_act.code_state.get_untracked();
+                            if path == state["projectPath"] || eff_readonly {
+                                return;
+                            }
+                            if state["dirty"] == true || c_act.pending_edits.get_untracked() > 0 {
+                                c_act.push_toast("warning", "请先保存当前工程再切换", "");
+                                return;
+                            }
+                            c_act.call_rtcode("project.open", json!({"path":path}), None);
+                        },
+                    )
                 }
             }
-            "button" => action_btn(
+            "button" => action_btn_with_tooltip(
                 btn_txt,
                 btn_icon.as_deref(),
                 btn_tone,
                 eff_readonly,
+                btn_tip.as_deref(),
                 move || {
                     c_act.execute_action(&act_clk, Value::Null, None);
                 },
@@ -519,12 +550,27 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                 },
             ),
             "select" => {
-                if eff_readonly {
+                if !has_dynamic_opts {
+                    choice_or_dropdown_select(
+                        &cur_val,
+                        &opts,
+                        &placeholder,
+                        max_w,
+                        eff_readonly,
+                        move |v| {
+                            c_act.execute_action(&act_chg, v, None);
+                        },
+                    )
+                } else if eff_readonly {
                     let cur_str = value_to_plain_str(&cur_val);
                     crate::widgets::readonly_dropdown(
                         &cur_val,
                         &opts,
-                        if cur_str.is_empty() { &placeholder } else { &cur_str },
+                        if cur_str.is_empty() {
+                            &placeholder
+                        } else {
+                            &cur_str
+                        },
                         max_w,
                     )
                 } else {
@@ -573,12 +619,62 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
             return inner_ctrl;
         }
         if inline {
-            return view().flex().flex_row().items_center().w_full().gap_3()
-                .child(text(lbl).w(px(74.)).text_xs().font_weight(FontWeight::MEDIUM).text_color(pal::TEXT_SECONDARY))
-                .child(view().flex().flex_col().flex_1().min_w(px(0.)).child(inner_ctrl))
+            return view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .w_full()
+                .gap_3()
+                .child(
+                    text(lbl)
+                        .w(px(74.))
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(pal::TEXT_SECONDARY),
+                )
+                .child(
+                    view()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .child(inner_ctrl),
+                )
                 .into_element();
         }
         field_cell(lbl, "", None, inner_ctrl)
     })
     .into_element()
+}
+
+fn button_field_display(
+    cur_val: &Value,
+    fallback: impl FnOnce() -> String,
+) -> (String, Option<String>) {
+    let picked_path = cur_val.as_str().map(str::trim).filter(|s| !s.is_empty());
+    let picked_name = picked_path
+        .and_then(|s| std::path::Path::new(s).file_name())
+        .and_then(|n| n.to_str())
+        .map(str::to_owned);
+    match (picked_path, picked_name) {
+        (Some(full), Some(name)) => (name, Some(full.to_owned())),
+        _ => (fallback(), None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn button_field_shows_file_name_and_keeps_full_path_tooltip() {
+        let full = "/projects/NEO_100P/build/foc.hex";
+        let (label, tip) = button_field_display(&json!(full), || "选择固件...".into());
+        assert_eq!(label, "foc.hex");
+        assert_eq!(tip.as_deref(), Some(full));
+
+        let (empty_label, empty_tip) = button_field_display(&json!(""), || "选择固件...".into());
+        assert_eq!(empty_label, "选择固件...");
+        assert_eq!(empty_tip, None);
+    }
 }

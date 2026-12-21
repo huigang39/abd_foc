@@ -14,6 +14,17 @@ impl RtlinkDaemonState {
         self.transport.hash(&mut h);
         self.connected.hash(&mut h);
         self.parameters.generation.hash(&mut h);
+        self.tchl_active
+            .as_ref()
+            .map(|t| {
+                (
+                    t.sdo.generation,
+                    t.metadata_generation,
+                    t.mit_mapped,
+                    t.info.mit_torque_closed_loop,
+                )
+            })
+            .hash(&mut h);
         self.jlink_probe.hash(&mut h);
         self.probe_serials.hash(&mut h);
         self.network_adapters.hash(&mut h);
@@ -23,7 +34,9 @@ impl RtlinkDaemonState {
         self.jlink_speed_khz.hash(&mut h);
         self.elf_path.hash(&mut h);
         self.firmware_file.hash(&mut h);
-        self.flash_preserve_parameters.hash(&mut h);
+        self.flash_overwrite_parameters.hash(&mut h);
+        self.flash_clear_calibration.hash(&mut h);
+        self.flash_clear_logs.hash(&mut h);
         self.ethercat_nic.hash(&mut h);
         self.ethercat_slave.hash(&mut h);
         self.ethercat_pdo_profile.hash(&mut h);
@@ -45,6 +58,7 @@ impl RtlinkDaemonState {
         self.torque_loop_override.hash(&mut h);
         self.sensorless_enabled.hash(&mut h);
         self.sensorless_available().hash(&mut h);
+        self.pdo_tuning_supported().hash(&mut h);
         self.wave_target.hash_into(&mut h);
         self.wave_vel_ff.hash_into(&mut h);
         self.wave_trq_ff.hash_into(&mut h);
@@ -64,7 +78,7 @@ impl RtlinkDaemonState {
         self.midi.playing.hash(&mut h);
         self.midi.paused.hash(&mut h);
         self.midi.loop_enabled.hash(&mut h);
-        self.midi.torque_axis.hash(&mut h);
+        self.midi.axis_mode.hash(&mut h);
         self.midi.harmonics.hash(&mut h);
         self.midi.polyphony.hash(&mut h);
         self.midi.attack_ms.hash(&mut h);
@@ -74,6 +88,10 @@ impl RtlinkDaemonState {
         self.midi.amplitude_a.to_bits().hash(&mut h);
         self.midi.rate.to_bits().hash(&mut h);
         self.midi.volume.to_bits().hash(&mut h);
+        self.midi.tone.bass_db.to_bits().hash(&mut h);
+        self.midi.tone.mid_db.to_bits().hash(&mut h);
+        self.midi.tone.treble_db.to_bits().hash(&mut h);
+        self.midi.tone.effect.hash(&mut h);
         self.midi.drum_mode.hash(&mut h);
         self.midi.drum_volume.to_bits().hash(&mut h);
         self.midi.song.drums.len().hash(&mut h);
@@ -83,7 +101,11 @@ impl RtlinkDaemonState {
         self.midi.speed_link_ref_rad_s.to_bits().hash(&mut h);
         self.midi.speed_link_bidirectional.hash(&mut h);
         self.midi_current_limit_a().to_bits().hash(&mut h);
-        self.audio.track.as_ref().map(|t| (&t.name, t.ulaw_samples.len())).hash(&mut h);
+        self.audio
+            .track
+            .as_ref()
+            .map(|t| (&t.name, t.ulaw_samples.len()))
+            .hash(&mut h);
         self.audio.playing.hash(&mut h);
         self.audio.paused.hash(&mut h);
         self.audio.mic_active.hash(&mut h);

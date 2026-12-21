@@ -1,0 +1,181 @@
+import argparse
+import json
+import os
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+
+TESTS = Path(__file__).resolve().parent
+ROOT = TESTS.parents[2]
+LIBRARY = ROOT / "codebase"
+BUILD = ROOT / "target" / "firmware-tests"
+
+SOURCES = {
+    "test_actuator_calibration": ("actuator",),
+    "test_bootloader": ("bootloader", "boot_hash", "boot_trial", "boot_foe", "boot_service"),
+    "test_calibration_review": (
+        "actuator", "alignment", "byte_order", "checksum", "cia402", "control_mode", "host",
+        "host_fast_torque", "host_mailbox", "friction_temperature", "parameter_backup", "parameter_catalog", "parameter_log",
+        "parameter_records", "parameter_store", "parameters", "speed_observer",
+    ),
+    "test_canfd_transport": (
+        "actuator", "byte_order", "canfd_pdo", "canfd_sdo", "canfd_transport", "checksum",
+        "cia402", "control_mode", "host", "host_fast_torque", "host_mailbox", "parameter_records",
+        "parameter_store",
+    ),
+    "test_encoder_gw": ("gw",),
+    "test_ethercat_pdo": ("ethercat_pdo",),
+    "test_foc_timing": ("hardware_runtime", "hardware_service", "current_client", "core_exchange"),
+    "test_fault_categories": ("encoder_nonlinearity", "sensorless_calibration", "sensorless_drive", "hfi_observer", "fault", "lifecycle", "control_mode", "drive_state", "temperature", "speed_observer",
+        "torque_zero", "s_curve", "alignment", "speed_controller", "torque_control", "torque_controller",
+        "torque_filter", "torque_dob_config", "vibration_damping_config", "actuator"),
+    "test_friction_heat": ("friction_heating", "friction_thermal", "friction_temperature",
+        "friction_identification", "friction_dynamics", "s_curve"),
+    "test_friction_current": ("friction", "friction_config", "friction_identification", "friction_dynamics", "s_curve"),
+    "test_hfi_observer": ("angle_delay", "current_controller", "current_controller_config", "hfi_observer", "sensorless_drive"),
+    "test_motion_planning": ("motion", "s_curve"),
+    "test_parameter_records": ("byte_order", "parameter_records"),
+    "test_parameter_store_geometry": ("byte_order", "checksum", "parameter_records", "parameter_store"),
+    "test_pdo_tuning": (
+        "actuator", "byte_order", "canfd_pdo", "canfd_sdo", "canfd_transport", "checksum",
+        "cia402", "control_mode", "current_controller_config", "ethercat_pdo",
+        "host", "host_fast_torque", "host_mailbox", "host_parameters", "parameter_records",
+        "parameter_store", "speed_observer", "torque_controller",
+    ),
+    "test_position_feedback": ("position_tracker", "position_reference"),
+    "test_protocol": ("byte_order", "checksum", "host_mailbox", "host_fast_torque"),
+    "test_shared_memory": ("byte_order", "checksum", "control_mode", "shared_memory_transport"),
+    "test_sound_injection": (
+        "actuator", "angle_delay", "byte_order", "checksum", "cia402", "control_mode",
+        "current_controller", "current_controller_config", "high_frequency_injection",
+        "host", "host_fast_torque", "host_mailbox", "sound_synthesis",
+    ),
+    "test_speed_observer": ("speed_observer",),
+    "test_torque_control": (
+        "actuator", "algorithm_exchange", "friction", "friction_config", "friction_temperature", "report_harmonics",
+        "torque_control", "torque_motion", "torque_controller", "torque_dob",
+        "torque_dob_config", "torque_filter",
+        "torque_filter_config", "torque_harmonic", "torque_harmonic_config", "torque_residual", "torque_zero", "torque_zero_control", "s_curve",
+        "vibration_damping", "vibration_damping_config",
+    ),
+    "test_torque_feedback": ("torque_controller",),
+    "test_torque_reference": ("torque_controller",),
+    "test_torque_ripple": ("torque_ripple_identification", "s_curve", "torque_harmonic", "torque_harmonic_fit",
+                           "torque_harmonic_config"),
+    "test_torque_sensor": ("byte_order", "checksum", "kw", "ld", "smh", "torque_sensor", "xh"),
+    "test_torque_zero_control": ("actuator", "torque_zero", "torque_zero_control", "s_curve"),
+}
+SOURCES["test_alignment_resume"] = tuple(dict.fromkeys((
+    *SOURCES["test_calibration_review"], *SOURCES["test_torque_control"],
+    "calibration", "drive_state", "lifecycle", "speed_controller",
+)))
+SOURCES["test_startup_sound"] = tuple(dict.fromkeys((
+    *SOURCES["test_alignment_resume"],
+    "sound", "sound_synthesis", "high_frequency_injection",
+    "parameter_service", "parameter_mailbox",
+    "friction_identification", "friction_dynamics", "torque_ripple_identification",
+    "temperature", "current_controller", "current_controller_config",
+)))
+SOURCES["test_test_interface"] = tuple(dict.fromkeys((
+    *SOURCES["test_fault_categories"],
+    "byte_order", "checksum", "fault_selftest",
+    "host_mailbox", "host_test_probe",
+    "parameter_records", "parameter_store", "parameter_test_probe",
+)))
+
+
+def compose_headers():
+    selection = {
+        "control_feedback": "motion",
+        "calibration_observer": "flux",
+        "speed_feedback": "pll",
+        "current_observer": "none",
+        "current_sliding_observer": "none",
+        "algorithm_execution": "local",
+        "calibration_storage": "volatile",
+    }
+    manifest = json.loads((LIBRARY / "library.json").read_text(encoding="utf-8"))
+    generated = BUILD / "include" / "composition"
+    generated.mkdir(parents=True, exist_ok=True)
+    for name, spec in manifest["composition"].items():
+        variant = selection.get(spec["select"])
+        if variant is None:
+            continue
+        source = spec["variants"][variant]
+        parts = source if isinstance(source, list) else [source]
+        fragment = b"\n".join((LIBRARY / part).read_bytes() for part in parts if part)
+        (generated / Path(name).name).write_bytes(fragment)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Build and run native firmware tests with GCC")
+    parser.add_argument("tests", nargs="*", help="Test names without the .c extension")
+    parser.add_argument("--cc", default=os.environ.get("CC", "gcc"))
+    parser.add_argument("-j", "--jobs", type=int, default=3)
+    args = parser.parse_args()
+    missing = {path.stem for path in TESTS.glob("test_*.c")} - SOURCES.keys()
+    if missing:
+        parser.error(f"Register test dependencies in SOURCES for {sorted(missing)}")
+    selected = args.tests or sorted(SOURCES)
+    unknown = set(selected) - SOURCES.keys()
+    if unknown:
+        parser.error(f"Unknown tests {sorted(unknown)}")
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
+
+    compose_headers()
+    dependencies = {source for name in selected for source in SOURCES[name]}
+    sources = {}
+    for path in LIBRARY.rglob("*.c"):
+        if path.stem in dependencies:
+            if path.stem in sources:
+                parser.error(f"Ambiguous firmware source {path.name}")
+            sources[path.stem] = path
+    if dependencies - sources.keys():
+        parser.error(f"Missing sources {sorted(dependencies - sources.keys())}")
+    headers = sorted({path.parent for path in LIBRARY.rglob("*.h")})
+    flags = ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-Wpedantic"]
+    flags += [f"-I{path}" for path in [BUILD / "include", *headers]]
+    env = dict(os.environ, TEMP=str(BUILD), TMP=str(BUILD), TMPDIR=str(BUILD))
+
+    def run(name):
+        output = BUILD / (name + (".exe" if os.name == "nt" else ""))
+        support_tests = {
+            "test_alignment_resume",
+            "test_calibration_review",
+            "test_canfd_transport",
+            "test_encoder_gw",
+            "test_foc_timing",
+            "test_pdo_tuning",
+            "test_startup_sound",
+        }
+        command = [args.cc]
+        if name in support_tests:
+            command.append(f"-I{TESTS / 'support'}")
+        command.extend(flags)
+        if name in {"test_alignment_resume", "test_calibration_review", "test_fault_categories", "test_startup_sound", "test_test_interface"}:
+            command.append("-flto")
+        if name == "test_torque_sensor":
+            command.insert(1, f"-I{TESTS / 'support'}")
+        command.append(TESTS / f"{name}.c")
+        command.extend(sources[key] for key in SOURCES[name])
+        command.extend(["-lm", "-o", output])
+        for invocation in (command, [output]):
+            result = subprocess.run(invocation, cwd=BUILD, env=env, capture_output=True)
+            if result.returncode:
+                print(f"FAIL {name} ({result.returncode})", flush=True)
+                print((result.stdout + result.stderr).decode(errors="replace"), flush=True)
+                return False
+        print(f"PASS {name}", flush=True)
+        return True
+
+    with ThreadPoolExecutor(args.jobs) as pool:
+        passed = sum(pool.map(run, sorted(set(selected))))
+    total = len(set(selected))
+    print(f"{passed}/{total} firmware tests passed")
+    return 0 if passed == total else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

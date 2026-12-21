@@ -77,12 +77,15 @@ bool torque_zero_stationary(const TorqueZeroConfig *config,
                             bool motor_valid,
                             bool output_valid,
                             float dt_s);
-bool torque_zero_begin(const TorqueZeroConfig *config, TorqueZeroState *state,
+bool torque_zero_begin(const TorqueZeroConfig *config,
+                       TorqueZeroState *state,
                        const TorqueZeroInput *input);
 void torque_zero_cancel(TorqueZeroState *state);
 
-bool torque_zero_step(const TorqueZeroConfig *config, TorqueZeroState *state,
-                      const TorqueZeroInput *input, float *zero_nm);
+bool torque_zero_step(const TorqueZeroConfig *config,
+                      TorqueZeroState *state,
+                      const TorqueZeroInput *input,
+                      float *zero_nm);
 uint32_t torque_zero_progress(const TorqueZeroConfig *config, const TorqueZeroState *state);
 
 #endif

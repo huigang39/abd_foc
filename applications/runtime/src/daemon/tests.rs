@@ -95,7 +95,9 @@ fn declarative_v3_workflow_executes_writes_polls_scatter_and_commits() {
 
     state.txpdo_values.insert("valid_flags".into(), 0.);
     state.txpdo_values.insert("motor_position_rad".into(), 3.49);
-    state.txpdo_values.insert("electrical_angle_rad".into(), -2.77);
+    state
+        .txpdo_values
+        .insert("electrical_angle_rad".into(), -2.77);
     state.poll_workflows();
     assert!(state.workflow_scatter["electrical_zero"].is_empty());
 
@@ -437,7 +439,7 @@ fn workflow_view_and_alignment_follow_the_profile() {
     );
     s.txpdo_values.insert("custom_stage".into(), 2.);
     s.txpdo_values
-        .insert("fault_bits".into(), ELECTRICAL_OFFSET as f64);
+        .insert("fault_bits".into(), (1u32 << ELECTRICAL_OFFSET_SLOT) as f64);
     let wf = &s.serialize_workflows()[0];
     assert_eq!(wf["progressView"], view);
     assert_eq!(wf["stage"], 2);
@@ -451,10 +453,12 @@ fn calibration_status_uses_real_faults_and_pending_does_not_mean_saved() {
     let mut state = RtlinkDaemonState::new(Some(&yita_rtlink_path()), None);
     state.connected = true;
     state.txpdo_values.insert("statusword".into(), 8.);
-    state.diagnostics.accept(actuator_model::status::DiagnosticFrame {
-        faults: ELECTRICAL_OFFSET,
-        ..Default::default()
-    });
+    state
+        .diagnostics
+        .accept(actuator_model::status::DiagnosticFrame {
+            faults: [1u32 << ELECTRICAL_OFFSET_SLOT, 0, 0, 0, 0],
+            ..Default::default()
+        });
     assert_eq!(state.compute_status_summary()["state"], "fault");
     state.start_workflow("electrical_zero", None).unwrap();
     state.txpdo_values.insert("valid_flags".into(), 16.);
@@ -465,10 +469,16 @@ fn calibration_status_uses_real_faults_and_pending_does_not_mean_saved() {
     let active = state.build_fast_state();
     assert_eq!(active["statusSummary"]["state"], "calibrating");
     assert_eq!(active["statusSummary"]["faultBits"], 0);
-    assert_eq!(active["diagnostics"]["sample"]["faults"], ELECTRICAL_OFFSET);
+    assert_eq!(
+        active["diagnostics"]["sample"]["faults"],
+        json!([1u32 << ELECTRICAL_OFFSET_SLOT, 0, 0, 0, 0])
+    );
     assert!(active.get("diagnosticProfile").is_none());
     assert!(active["diagnostics"].get("cards").is_none());
-    assert_eq!(state.build_full_state()["diagnosticProfile"], state.profile.diagnostics);
+    assert_eq!(
+        state.build_full_state()["diagnosticProfile"],
+        state.profile.diagnostics
+    );
     state.txpdo_values.insert("fault_bits".into(), 1.);
     assert_eq!(state.compute_status_summary()["state"], "fault");
     assert_eq!(state.build_fast_state()["statusSummary"]["faultBits"], 1);
@@ -484,7 +494,10 @@ fn calibration_status_uses_real_faults_and_pending_does_not_mean_saved() {
         .txpdo_values
         .insert("calibration_progress".into(), 100.);
     state.poll_workflows();
-    assert_eq!(state.compute_status_summary()["state"], "pendingConfirmation");
+    assert_eq!(
+        state.compute_status_summary()["state"],
+        "pendingConfirmation"
+    );
     let results = state.serialize_workflows();
     let zero = results
         .iter()
@@ -503,10 +516,12 @@ fn calibration_status_uses_real_faults_and_pending_does_not_mean_saved() {
 fn warning_codes_and_fault_priority() {
     let mut state = RtlinkDaemonState::new(Some(&yita_rtlink_path()), None);
     state.connected = true;
-    state.diagnostics.accept(actuator_model::status::DiagnosticFrame {
-        warnings: 1,
-        ..Default::default()
-    });
+    state
+        .diagnostics
+        .accept(actuator_model::status::DiagnosticFrame {
+            warnings: [1, 0, 0, 0, 0],
+            ..Default::default()
+        });
     assert_eq!(state.compute_status_summary()["warningBits"], 1);
     state.txpdo_values.insert("fault_bits".into(), 2147483648.);
     assert_eq!(state.compute_status_summary()["state"], "fault");
@@ -516,7 +531,14 @@ fn warning_codes_and_fault_priority() {
     state
         .txpdo_values
         .insert("statusword".into(), 0x8080 as f64);
-    assert_eq!(state.compute_status_summary()["warningBits"], 0x100000);
+    assert_eq!(
+        state.compute_status_summary()["warningWords"],
+        json!([0, 1u32 << 4, 0, 0, 0])
+    );
+    state.profile.diagnostics["faults"] = json!([
+        {"word": 0, "bitIndex": 3, "bit": 1u32 << 3, "slot": 3, "id": "inverter_overtemperature", "title": "驱动板过温", "category": "温度"}
+    ]);
+    assert_eq!(state.compute_status_summary()["warningBits"], 1u32 << 3);
 }
 
 #[test]
@@ -539,10 +561,13 @@ fn fast_and_full_snapshots_keep_common_fields_and_distinct_payloads() {
     assert!(full["connectionSummary"].as_str().unwrap().contains("1234"));
     assert_ne!(full["connectionSummary"], fast["connectionSummary"]);
     assert_eq!(full["logs"].as_array().unwrap().len(), 160);
-    assert_eq!(full["logs"][0]["message"], "message 169");
-    assert_eq!(full["logs"][159]["message"], "message 10");
+    assert_eq!(full["logs"][0]["message"], "message 169.");
+    assert_eq!(full["logs"][159]["message"], "message 10.");
     assert!(full["logs"][0]["timeS"].is_number());
-    assert_eq!(full["sdoEntries"].as_array().unwrap().len(), state.profile.sdo.len());
+    assert_eq!(
+        full["sdoEntries"].as_array().unwrap().len(),
+        state.profile.sdo.len()
+    );
     assert!(full["midi"]["notes"].is_array());
     assert!(fast["midi"].get("notes").is_none());
     assert!(fast.get("sdoEntries").is_none());
@@ -559,12 +584,18 @@ fn perf_rtlink_snapshots() {
     for _ in 0..100 {
         std::hint::black_box(state.build_full_state());
     }
-    eprintln!("100 full YITA snapshots with 160 logs in {:?}", start.elapsed());
+    eprintln!(
+        "100 full YITA snapshots with 160 logs in {:?}",
+        start.elapsed()
+    );
     let start = Instant::now();
     for _ in 0..500 {
         std::hint::black_box(state.build_fast_state());
     }
-    eprintln!("500 fast YITA snapshots with 160 logs in {:?}", start.elapsed());
+    eprintln!(
+        "500 fast YITA snapshots with 160 logs in {:?}",
+        start.elapsed()
+    );
 }
 
 #[test]
@@ -585,8 +616,13 @@ fn calibration_changes_the_stop_action_without_faking_the_drive_status() {
         assert!(stop["error"].is_null(), "{id}: {stop}");
         assert_eq!(s.rxpdo_values["controlword"], 6);
         assert_eq!(s.running_calibration(), None);
-        let abort = wf["onDiscard"]["writes"]["rxpdo.cal_command"].as_u64().unwrap() as u8;
-        assert_eq!(s.pending_flag_pulses.iter().copied().collect::<Vec<_>>(), [0, abort, 0]);
+        let abort = wf["onDiscard"]["writes"]["rxpdo.cal_command"]
+            .as_u64()
+            .unwrap() as u8;
+        assert_eq!(
+            s.pending_flag_pulses.iter().copied().collect::<Vec<_>>(),
+            [0, abort, 0]
+        );
         s.pending_flag_pulses.clear();
     }
     s.txpdo_values.insert("valid_flags".into(), 16.);
@@ -594,16 +630,23 @@ fn calibration_changes_the_stop_action_without_faking_the_drive_status() {
     let stop = handle_rpc_request(&mut s, &json!({"method":"conn.toggle_enable"}));
     assert!(stop["error"].is_null());
     assert_eq!(s.rxpdo_values["controlword"], 6);
-    assert_eq!(s.pending_flag_pulses.iter().copied().collect::<Vec<_>>(), [0, 2, 0]);
+    assert_eq!(
+        s.pending_flag_pulses.iter().copied().collect::<Vec<_>>(),
+        [0, 2, 0]
+    );
     s.pending_flag_pulses.clear();
     s.txpdo_values.insert("valid_flags".into(), 0.);
-    s.workflow_states.insert("electrical_zero".into(), WorkflowPhase::PendingConfirm);
+    s.workflow_states
+        .insert("electrical_zero".into(), WorkflowPhase::PendingConfirm);
     assert!(!s.disable_available());
     let stop = handle_rpc_request(&mut s, &json!({"method":"conn.disable"}));
     assert!(stop["error"].is_null());
     assert_eq!(s.rxpdo_values["controlword"], 6);
     assert!(s.pending_flag_pulses.is_empty());
-    assert_eq!(s.workflow_states["electrical_zero"], WorkflowPhase::PendingConfirm);
+    assert_eq!(
+        s.workflow_states["electrical_zero"],
+        WorkflowPhase::PendingConfirm
+    );
 }
 
 #[test]
@@ -623,19 +666,16 @@ fn reloading_same_connected_profile_keeps_live_parameters_and_diagnostics() {
     );
     s.diagnostics.accept(frame);
 
-    // Same project & same parameter mailbox (e.g. incremental build finished while connected).
     let same = s.profile.clone();
     s.apply_profile(same, None);
     assert!(s.parameters.entries.is_some());
     assert!(s.diagnostics.storage_readonly("motion-calibration"));
 
-    // Calibration start and confirm are blocked while calibration storage is readonly.
     assert!(s.start_workflow("electrical_zero", None).is_err());
     s.workflow_states
         .insert("electrical_zero".into(), WorkflowPhase::PendingConfirm);
     assert!(s.confirm_workflow("electrical_zero").is_err());
 
-    // Switching to another project resets live parameters and diagnostics.
     let mut other = s.profile.clone();
     other.name = "OTHER_PROJECT".into();
     s.apply_profile(other, None);
@@ -672,7 +712,10 @@ fn virtual_actuator_full_lifecycle_seqlock_sdo_calibration_and_fault_reset() {
         }
     };
 
-    let res = call("conn.set", json!({"transport": "virtual", "sampleHz": 200.0}));
+    let res = call(
+        "conn.set",
+        json!({"transport": "virtual", "sampleHz": 200.0}),
+    );
     assert!(res.get("error").is_none(), "{res}");
     let res = call("test.virtual_config", json!({"calibrationTicks": 6}));
     assert!(res.get("error").is_none(), "{res}");
@@ -728,7 +771,10 @@ fn virtual_actuator_full_lifecycle_seqlock_sdo_calibration_and_fault_reset() {
     assert!(res.get("error").is_none(), "{res}");
     thread::sleep(Duration::from_millis(120));
     let vstate = call("test.virtual_state", json!({}));
-    assert_eq!(vstate["result"]["completedCalibrations"].as_u64().unwrap() & 1, 1);
+    assert_eq!(
+        vstate["result"]["completedCalibrations"].as_u64().unwrap() & 1,
+        1
+    );
 
     let res = call("conn.toggle_enable", json!({}));
     assert!(res.get("error").is_none(), "{res}");
@@ -751,7 +797,10 @@ fn virtual_actuator_full_lifecycle_seqlock_sdo_calibration_and_fault_reset() {
     let speed = fast["result"]["txpdoValues"]["output_speed_rad_s"]
         .as_f64()
         .unwrap_or(0.0);
-    assert!(speed > 0.5, "expected virtual output speed > 0.5, got {speed}");
+    assert!(
+        speed > 0.5,
+        "expected virtual output speed > 0.5, got {speed}"
+    );
 
     let res = call(
         "test.inject_fault",
@@ -780,4 +829,184 @@ fn virtual_actuator_full_lifecycle_seqlock_sdo_calibration_and_fault_reset() {
     assert!(res.get("error").is_none(), "{res}");
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
     ticker.join().unwrap();
+}
+
+#[test]
+fn scope_set_channels_rpc_deduplicates_and_preserves_order() {
+    let mut state = RtlinkDaemonState::initialize(None, None);
+    let res = rpc::handle_rpc_request(
+        &mut state,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "scope.set_channels",
+            "params": {
+                "channels": [" electrical_angle_rad ", "", "iq_a", "electrical_angle_rad", "rx_iq_a"]
+            }
+        }),
+    );
+    assert_eq!(res["result"]["ok"], true);
+    assert_eq!(
+        state.scope_preferred_channels,
+        vec![
+            "electrical_angle_rad".to_owned(),
+            "iq_a".to_owned(),
+            "rx_iq_a".to_owned()
+        ]
+    );
+}
+
+#[test]
+fn single_matching_ethercat_adapter_is_auto_selected_without_manual_choice() {
+    let mut state = RtlinkDaemonState::initialize(None, None);
+    let single = vec![json!({
+        "value": r"\Device\NPF_{SINGLE-NIC}",
+        "label": "以太网 · Realtek 2.5GbE",
+        "note": "已连接"
+    })];
+    HardwareOptions {
+        probes: Vec::new(),
+        network: single.clone(),
+        canfd: Vec::new(),
+    }
+    .apply(&mut state);
+    assert_eq!(state.ethercat_nic, r"\Device\NPF_{SINGLE-NIC}");
+
+    let mut multi_state = RtlinkDaemonState::initialize(None, None);
+    let multi = vec![
+        json!({"value": "nic-a", "label": "NIC A", "note": "已连接"}),
+        json!({"value": "nic-b", "label": "NIC B", "note": "未连接"}),
+    ];
+    HardwareOptions {
+        probes: Vec::new(),
+        network: multi,
+        canfd: Vec::new(),
+    }
+    .apply(&mut multi_state);
+    assert!(multi_state.ethercat_nic.is_empty());
+
+    let mut switch_state = RtlinkDaemonState::initialize(None, None);
+    switch_state.network_adapters = single;
+    let res = rpc::handle_rpc_request(
+        &mut switch_state,
+        &json!({"method": "conn.set", "params": {"transport": "ethercat"}}),
+    );
+    assert!(res.get("error").is_none());
+    assert_eq!(switch_state.transport, "ethercat");
+    assert_eq!(switch_state.ethercat_nic, r"\Device\NPF_{SINGLE-NIC}");
+}
+
+#[test]
+fn profile_sync_preserves_live_ethercat_session_and_ignores_foreign_background_builds() {
+    let dir = tempfile::tempdir().unwrap();
+    let main_dir = dir.path().join("projects/NEO_75H_LD");
+    let foreign_dir = dir.path().join("target/verify-observer/NEO_75H_LD");
+    fs::create_dir_all(&main_dir).unwrap();
+    fs::create_dir_all(&foreign_dir).unwrap();
+
+    let mut base_profile = DeviceProfile::load_from_path(&yita_rtlink_path()).unwrap();
+    base_profile.name = "NEO_75H_LD".into();
+    base_profile.base_dir = Some(main_dir.clone());
+    base_profile.connection.transport = Some("jlink".into());
+    base_profile.connection.supports_ethercat = true;
+
+    let mut s = RtlinkDaemonState::initialize(None, None);
+    s.apply_profile(base_profile.clone(), None);
+    let res = rpc::handle_rpc_request(
+        &mut s,
+        &json!({"method": "conn.set", "params": {"transport": "ethercat"}}),
+    );
+    assert!(res.get("error").is_none());
+    assert_eq!(s.transport, "ethercat");
+
+    s.apply_profile(base_profile.clone(), None);
+    assert_eq!(
+        s.transport, "ethercat",
+        "reloading an EtherCAT-capable profile must keep user-selected EtherCAT transport"
+    );
+
+    s.connected = true;
+    s.ethercat_nic = "eth0".into();
+    s.workflow_states.insert(
+        "electrical_zero".into(),
+        WorkflowPhase::Running {
+            started: Instant::now(),
+            progress_tenths: 50,
+            feedback_seen: true,
+            prior_error: 0,
+        },
+    );
+
+    let mut foreign_profile = base_profile.clone();
+    foreign_profile.base_dir = Some(foreign_dir.clone());
+    let foreign_file = foreign_dir.join("NEO_75H_LD.rtlink.json");
+    fs::write(&foreign_file, serde_json::to_vec(&foreign_profile).unwrap()).unwrap();
+
+    let res = rpc::handle_rpc_request(
+        &mut s,
+        &json!({
+            "method": "profile.load",
+            "params": {"path": foreign_file.display().to_string(), "background": true}
+        }),
+    );
+    assert!(res.get("error").is_none());
+    assert_eq!(s.transport, "ethercat");
+    assert_eq!(s.profile.base_dir.as_deref(), Some(main_dir.as_path()));
+    assert!(matches!(
+        s.workflow_states.get("electrical_zero"),
+        Some(WorkflowPhase::Running { .. })
+    ));
+
+    let same_bg = rpc::handle_rpc_request(
+        &mut s,
+        &json!({
+            "method": "profile.apply",
+            "params": {"profile": base_profile, "background": true}
+        }),
+    );
+    assert!(same_bg.get("error").is_none());
+    assert_eq!(s.transport, "ethercat");
+    assert!(matches!(
+        s.workflow_states.get("electrical_zero"),
+        Some(WorkflowPhase::Running { .. })
+    ));
+
+    s.connected = false;
+    let mut jlink_only = base_profile;
+    jlink_only.connection.supports_ethercat = false;
+    s.apply_profile(jlink_only, None);
+    assert_eq!(s.transport, "jlink");
+}
+
+#[test]
+fn ethercat_connect_fails_without_responding_slave_and_clears_stale_selection() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut profile = DeviceProfile::load_from_path(&yita_rtlink_path()).unwrap();
+    profile.base_dir = Some(dir.path().to_path_buf());
+    profile.connection.supports_ethercat = true;
+
+    let mut state = RtlinkDaemonState::initialize(None, None);
+    state.apply_profile(profile, None);
+    state.transport = "ethercat".into();
+    state.ethercat_nic = "nonexistent-ethercat-nic-for-test".into();
+    state.ethercat_slave = 1;
+    state.scanned_slaves = vec![json!({"value": 1, "label": "#1 · Stale", "note": ""})];
+
+    let res = rpc::handle_rpc_request(
+        &mut state,
+        &json!({"method": "conn.connect", "params": {"deviceSn": "TEST-ECAT"}}),
+    );
+    assert!(res.get("error").is_none());
+    assert_eq!(res["result"]["connected"], false);
+    assert!(!state.connected);
+    assert_eq!(res["result"]["notice"]["tone"], "warning");
+    assert_eq!(res["result"]["notice"]["title"], "连接 EtherCAT 失败");
+    assert!(state.scanned_slaves.is_empty());
+    assert_eq!(state.ethercat_slave, 0);
+    assert!(
+        state
+            .logs
+            .iter()
+            .any(|l| l.source == "connect" && l.message.contains("连接 EtherCAT 失败"))
+    );
 }

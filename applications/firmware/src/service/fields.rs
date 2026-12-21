@@ -212,18 +212,55 @@ pub(super) fn localize_core_fields(mcu_def: &Value) -> Value {
     Value::Object(map)
 }
 
-pub(super) fn neo_board_variants() -> impl Iterator<Item = &'static Value> {
-    configuration::items(&configuration::catalog()["actuatorPresets"])
-        .iter()
-        .map(|item| item.get("asset").unwrap_or(item))
-        .filter(|asset| asset["boardConfig"].is_object()
-            && asset["id"].as_str().is_some_and(|id| id.starts_with("neo_")))
+pub(super) fn canonical_neo_board_id(id: &str) -> &str {
+    if !id.starts_with("neo_") {
+        return id;
+    }
+    for suffix in ["_kw", "_ld", "_smh", "_xh"] {
+        if let Some(stem) = id.strip_suffix(suffix) {
+            return stem;
+        }
+    }
+    id
+}
+
+pub(super) fn canonical_neo_board_name(name: &str) -> &str {
+    if !name.starts_with("NEO_") {
+        return name;
+    }
+    for suffix in ["_KW", "_LD", "_SMH", "_XH"] {
+        if let Some(stem) = name.strip_suffix(suffix) {
+            return stem;
+        }
+    }
+    name
+}
+
+pub(super) fn neo_board_variants() -> Vec<(&'static str, &'static str, &'static Value)> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for item in configuration::items(&configuration::catalog()["actuatorPresets"]) {
+        let asset = item.get("asset").unwrap_or(item);
+        if !asset["boardConfig"].is_object() {
+            continue;
+        }
+        let Some(raw_id) = asset["id"].as_str().filter(|id| id.starts_with("neo_")) else {
+            continue;
+        };
+        let id = canonical_neo_board_id(raw_id);
+        if seen.insert(id) {
+            let name = canonical_neo_board_name(asset["name"].as_str().unwrap_or(raw_id));
+            out.push((id, name, asset));
+        }
+    }
+    out
 }
 
 pub(super) fn selected_board_preset(board: &Value) -> Value {
-    let id = board["id"].as_str().unwrap_or_default();
+    let raw_id = board["id"].as_str().unwrap_or_default();
+    let id = canonical_neo_board_id(raw_id);
     if id != "neo"
-        && (neo_board_variants().any(|a| a["id"] == id)
+        && (neo_board_variants().iter().any(|(vid, _, _)| *vid == id)
             || configuration::items(&configuration::catalog()["boardPresets"])
                 .iter()
                 .any(|b| b["id"] == id))
@@ -246,15 +283,19 @@ fn board_preset_note(mcu: &str, gate_driver: &str) -> String {
 pub(super) fn build_board_preset_list() -> Vec<Value> {
     let mut out = vec![json!({"value": "driver-0", "label": "自定义", "note": ""})];
     for board in configuration::items(&configuration::catalog()["boardPresets"]) {
-        let Some(id) = board["id"].as_str() else { continue };
+        let Some(id) = board["id"].as_str() else {
+            continue;
+        };
         let driver = &board["driver"];
         let mcu = driver["mcu"].as_str().unwrap_or_default();
-        let gate = driver["hardware"]["hw-drivers"]["gateDriverModel"].as_str().unwrap_or_default();
+        let gate = driver["hardware"]["hw-drivers"]["gateDriverModel"]
+            .as_str()
+            .unwrap_or_default();
         if id == "neo" {
-            out.extend(neo_board_variants().map(|asset| {
+            out.extend(neo_board_variants().into_iter().map(|(vid, vname, asset)| {
                 let model = asset["boardConfig"]["gateDriver"].as_str().unwrap_or(gate);
                 json!({
-                    "value": asset["id"], "label": asset["name"], "mcu": mcu,
+                    "value": vid, "label": vname, "mcu": mcu,
                     "note": board_preset_note(mcu, model)
                 })
             }));
@@ -434,12 +475,15 @@ pub(super) fn build_clock_field_list(config: &Value, core_fields: &Value) -> Vec
         use crate::generator::stm32_board;
         let key = "microsecondTimer";
         let mut timer = localize_param_schema(
-            "hw-platform", key, configuration::field("hw-platform", key), hw_plat,
+            "hw-platform",
+            key,
+            configuration::field("hw-platform", key),
+            hw_plat,
         );
+        if !matches!(timer["value"].as_str(), Some("TIM2" | "TIM5")) {
+            timer["value"] = json!(stm32_board::default_microsecond_timer(config));
+        }
         for option in timer["options"].as_array_mut().into_iter().flatten() {
-            if option["value"] == "auto" {
-                option["note"] = json!(stm32_board::default_microsecond_timer(config));
-            }
             if stm32_board::microsecond_timer(config, &option["value"]).is_err() {
                 option["disabled"] = json!(true);
                 option["note"] = json!("已占用");

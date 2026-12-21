@@ -307,6 +307,8 @@ impl Esi {
                                 | 0x202a
                                 | 0x202c
                                 | 0x202e
+                                | 0x2400
+                                | 0x2402
                         )
                 };
                 for entry in description
@@ -346,8 +348,10 @@ impl Esi {
 fn perf_esi_dictionary() {
     use std::fmt::Write;
 
-    let mut xml = String::from(r#"<EtherCATInfo><Vendor><Id>1</Id></Vendor>
-        <Device><Type ProductCode="2"/><Dictionary><Objects>"#);
+    let mut xml = String::from(
+        r#"<EtherCATInfo><Vendor><Id>1</Id></Vendor>
+        <Device><Type ProductCode="2"/><Dictionary><Objects>"#,
+    );
     for index in 0x2000..0x2c00 {
         write!(xml, "<Object><Index>{index}</Index><Type>UINT</Type><Name>obj{index}</Name><BitSize>16</BitSize></Object>").unwrap();
     }

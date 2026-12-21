@@ -128,7 +128,7 @@ use std::{
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum DebugInterface {
     #[default]
     Swd,
@@ -170,7 +170,7 @@ pub struct DebugTarget {
     pub identity_address: u32,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum Backend {
     Stm32h7,
     Hpm5e,
@@ -406,9 +406,7 @@ impl Platform {
                     || !mcu["routes"].is_array()
                     || !mcu["memory"]["layout"]["banks"].is_array()
                 {
-                    return Err(
-                        "MCU 能力定义缺少厂商, 架构, 内核, 字段, 引脚路由或存储布局".into(),
-                    );
+                    return Err("MCU 能力定义缺少厂商, 架构, 内核, 字段, 引脚路由或存储布局".into());
                 }
                 if !matches!(mcu["architecture"].as_str(), Some("arm" | "riscv"))
                     || !mcu["mcu"].as_str().is_some_and(|name| self.matches(name))
@@ -574,10 +572,7 @@ impl Platform {
         Ok(())
     }
     pub fn source(&self, relative: &str) -> Result<PathBuf, String> {
-        contained(
-            self.root.as_deref().ok_or("平台包源目录不可用")?,
-            relative,
-        )
+        contained(self.root.as_deref().ok_or("平台包源目录不可用")?, relative)
     }
 }
 fn identifier(value: &str) -> bool {
@@ -666,7 +661,9 @@ impl Registry {
                 registry.errors.push(format!("{}: {error}", platform.id));
                 continue;
             }
-            registry.platforms.retain(|existing| existing.id != platform.id);
+            registry
+                .platforms
+                .retain(|existing| existing.id != platform.id);
             registry.platforms.push(platform);
         }
         let mut paths: Vec<_> = std::fs::read_dir(directory)
@@ -744,5 +741,3 @@ pub fn for_mcu(mcu: &str) -> Option<&'static Platform> {
 pub fn for_project(project: &Value) -> Option<&'static Platform> {
     for_mcu(project["target"]["mcu"].as_str().unwrap_or(""))
 }
-
-

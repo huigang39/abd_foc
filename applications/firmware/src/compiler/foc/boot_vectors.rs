@@ -57,7 +57,7 @@ pub(super) fn verify(
     };
     let section = elf
         .section_by_name(name)
-        .ok_or("缺少外部引导向量表，请全量编译")?;
+        .ok_or("缺少外部引导向量表, 请全量编译")?;
     let table = section.data().map_err(|e| e.to_string())?;
     let offset = vector
         .checked_sub(u64::from(base))
@@ -74,7 +74,7 @@ pub(super) fn verify(
     let high = vector + crate::generator::flash::VECTOR_SLOT_BYTES;
     let upper = elf
         .section_by_name(if arm { "ER_APPHI" } else { ".text_apphi" })
-        .ok_or("缺少启动向量后的应用层代码段，请检查应用层包版本")?;
+        .ok_or("缺少启动向量后的应用层代码段, 请检查应用层包版本")?;
     let start = (high - u64::from(base)) as usize;
     let bytes = upper.data().map_err(|e| e.to_string())?;
     if upper.address() != high

@@ -5,15 +5,22 @@ pub fn adc_trigger_divider(project: &Value) -> u32 {
     let hw = &project["instances"]["hw-peripherals"]["parameters"];
     let pwm = hw["pwmHz"].as_f64().unwrap_or_default();
     let total = hw["currentLoopDivider"].as_f64().unwrap_or_default();
-    if pwm <= 40_000. || !crate::neo_pins::supported(project)
-        || !(1.0..=65536.).contains(&total) || total.fract()!=0. {
+    if pwm <= 40_000.
+        || !crate::neo_pins::supported(project)
+        || !(1.0..=65536.).contains(&total)
+        || total.fract() != 0.
+    {
         return 1;
     }
-    (2..=10).rev().find(|&n| {
-        let hz = pwm / f64::from(n);
-        (total as u32) % n == 0 && (10_000.0..=40_000.).contains(&hz)
-            && schedule::period_microseconds(hz).fract() == 0.
-    }).unwrap_or(1)
+    (2..=10)
+        .rev()
+        .find(|&n| {
+            let hz = pwm / f64::from(n);
+            (total as u32) % n == 0
+                && (10_000.0..=40_000.).contains(&hz)
+                && schedule::period_microseconds(hz).fract() == 0.
+        })
+        .unwrap_or(1)
 }
 
 pub fn adc_offset_samples(project: &Value) -> Result<u32, String> {

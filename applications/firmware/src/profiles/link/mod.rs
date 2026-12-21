@@ -236,9 +236,29 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "binding": { "mailboxOffset": 190, "index": "0x603F:0x00" }
         }),
         json!({
-            "id": "fault_bits", "name": "fault_bits", "label": "故障字",
+            "id": "fault_bits", "name": "fault_bits", "label": "故障字 · 执行器",
             "group": "状态", "type": "u32", "unit": "", "format": "hex", "writable": false,
             "binding": { "mailboxOffset": 128, "index": "0x2604:0x04" }
+        }),
+        json!({
+            "id": "fault_bits_1", "name": "fault_bits_1", "label": "故障字 · 驱动板",
+            "group": "状态", "type": "u32", "unit": "", "format": "hex", "writable": false,
+            "binding": { "index": "0x2604:0x05" }
+        }),
+        json!({
+            "id": "fault_bits_2", "name": "fault_bits_2", "label": "故障字 · 软件",
+            "group": "状态", "type": "u32", "unit": "", "format": "hex", "writable": false,
+            "binding": { "index": "0x2604:0x06" }
+        }),
+        json!({
+            "id": "fault_bits_3", "name": "fault_bits_3", "label": "故障字 · 校准",
+            "group": "状态", "type": "u32", "unit": "", "format": "hex", "writable": false,
+            "binding": { "index": "0x2604:0x07" }
+        }),
+        json!({
+            "id": "fault_bits_4", "name": "fault_bits_4", "label": "故障字 · 辨识",
+            "group": "状态", "type": "u32", "unit": "", "format": "hex", "writable": false,
+            "binding": { "index": "0x2604:0x08" }
         }),
         json!({
             "id": "calibration_progress", "name": "calibration_progress", "label": "校准进度",
@@ -309,6 +329,7 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
         json!({ "id": "torque_kt", "name": "torque_kt", "label": "力矩环 Kt", "group": "调参", "type": "f32", "defaultValue": 0.0, "writable": true, "hidden": true, "binding": { "mailboxOffset": 76, "index": "0x210B:0x00" } }),
         json!({ "id": "torque_ks", "name": "torque_ks", "label": "力矩环 Ks", "group": "调参", "type": "f32", "defaultValue": 0.0, "writable": true, "hidden": true, "binding": { "mailboxOffset": 80, "index": "0x210C:0x00" } }),
         json!({ "id": "torque_kv", "name": "torque_kv", "label": "力矩环 Kv", "group": "调参", "type": "f32", "defaultValue": 0.0, "writable": true, "hidden": true, "binding": { "mailboxOffset": 84, "index": "0x210D:0x00" } }),
+        json!({ "id": "torque_limit", "name": "torque_limit", "label": "力矩限幅", "group": "调参", "type": "f32", "unit": "N·m", "defaultValue": 0.0, "writable": true, "hidden": true, "binding": { "mailboxOffset": 92, "index": "0x210F:0x00" } }),
     ];
 
     let host_commands = vec![
@@ -387,6 +408,11 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "id": "torque_kv", "name": "torque_kv", "label": "力矩环 Kv",
             "group": "调参", "type": "f32", "unit": "", "defaultValue": 0.0, "writable": false,
             "binding": { "index": "0x210D:0x00" }
+        }),
+        json!({
+            "id": "torque_limit", "name": "torque_limit", "label": "力矩限幅",
+            "group": "调参", "type": "f32", "unit": "N·m", "defaultValue": 0.0, "writable": false,
+            "binding": { "index": "0x210F:0x00" }
         }),
     ];
 
@@ -536,6 +562,7 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
                 "dataBitrate": canfd_data_bps,
                 "termination": false,
                 "txPdoCobBase": 0x180,
+                "auxFaultCobBase": 0x1A0,
                 "rxPdoCobBase": 0x200,
                 "streamCfgCobBase": 0x2A0,
                 "sdoReqCobBase": 0x600,
@@ -615,7 +642,8 @@ mod tests {
     fn output_channels_keep_both_torques_together_without_rescaling() {
         let raw: Value = serde_json::from_str(include_str!(
             "../../../../../projects/NEO_75H_KW/NEO_75H_KW.rtcode.json"
-        )).unwrap();
+        ))
+        .unwrap();
         let view = crate::build_view(&crate::project_v3::expand_v3_to_internal(&raw));
         let link = build_rtlink_profile(&view, None);
         let scope = crate::rtscope_profile::build_rtscope_profile(&view);
@@ -624,7 +652,10 @@ mod tests {
             (&scope["channels"], "TxPDO · 输出轴"),
         ] {
             let rows = channels.as_array().unwrap();
-            let load = rows.iter().position(|c| c["id"] == "load_torque_nm").unwrap();
+            let load = rows
+                .iter()
+                .position(|c| c["id"] == "load_torque_nm")
+                .unwrap();
             let em = &rows[load + 1];
             assert_eq!(rows[load]["group"], group);
             assert_eq!(em["id"], "em_torque_nm");

@@ -11,7 +11,14 @@ fn boot_addresses(plan: &Value) -> Option<[(&'static str, String); 2]> {
     } else {
         let reset = plan["entry"].as_u64().map(|entry| format!("0x{entry:08X}"));
         Some([
-            (if plan["bootVectorAddress"].is_number() { "镜像基址" } else { "向量表" }, format!("0x{base:08X}")),
+            (
+                if plan["bootVectorAddress"].is_number() {
+                    "镜像基址"
+                } else {
+                    "向量表"
+                },
+                format!("0x{base:08X}"),
+            ),
             ("复位入口", reset.unwrap_or_else(|| "编译后显示".into())),
         ])
     }
@@ -135,11 +142,28 @@ pub(super) fn render_env_checks_grid_block(ctx: &StudioCtx, block: &Value) -> An
 }
 
 fn component_check(checked: bool, enabled: bool, toggle: impl Fn() + 'static) -> AnyElement {
-    let control = view().w(px(17.)).h(px(17.)).flex_shrink_0().flex().items_center().justify_center()
-        .rounded(px(4.)).border_1()
-        .border_color(if checked { pal::primary_border() } else { pal::control_border() })
-        .bg(if checked { pal::primary() } else { pal::POPOVER_BG })
-        .when(checked, |v| v.child(icon_svg("check", 13.).text_color(pal::primary_fg())));
+    let control = view()
+        .w(px(17.))
+        .h(px(17.))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(4.))
+        .border_1()
+        .border_color(if checked {
+            pal::primary_border()
+        } else {
+            pal::control_border()
+        })
+        .bg(if checked {
+            pal::primary()
+        } else {
+            pal::POPOVER_BG
+        })
+        .when(checked, |v| {
+            v.child(icon_svg("check", 13.).text_color(pal::primary_fg()))
+        });
     if enabled {
         control.on_press(move || toggle()).into_element()
     } else {
@@ -153,7 +177,10 @@ fn component_versions(item: &Value) -> Vec<Value> {
         "note": if item["ready"] == true { "当前" } else { "" }
     })];
     let saved = item["versions"].as_array().map_or(&[][..], Vec::as_slice);
-    if item["available"] == true && item["id"] != "app" && !saved.iter().any(|v| v["latest"] == true) {
+    if item["available"] == true
+        && item["id"] != "app"
+        && !saved.iter().any(|v| v["latest"] == true)
+    {
         options.push(json!({"value":"online","label":item["version"],"note":"在线"}));
     }
     options.extend_from_slice(saved);
@@ -448,7 +475,27 @@ pub(super) fn render_kpi_grid_block(ctx: &StudioCtx, block: &Value) -> AnyElemen
             let mut row = view().flex().flex_row().flex_wrap().w_full().gap_2();
             for it in &items {
                 let lbl = it["label"].as_str().unwrap_or("");
-                let unit = it["unit"].as_str().unwrap_or("");
+                let raw_unit = it["unit"].as_str().unwrap_or("");
+                let unit_owned = if let Some(up) = it["unitPath"].as_str() {
+                    value_to_plain_str(dc.resolve_ref(up))
+                } else if raw_unit.contains("{{") {
+                    dc.interpolate(raw_unit)
+                } else {
+                    raw_unit.to_owned()
+                };
+                let unit = unit_owned.as_str();
+                let caption_owned = if let Some(cp) = it["captionPath"].as_str() {
+                    value_to_plain_str(dc.resolve_ref(cp))
+                } else if let Some(raw_caption) = it["caption"].as_str() {
+                    if raw_caption.contains("{{") {
+                        dc.interpolate(raw_caption)
+                    } else {
+                        raw_caption.to_owned()
+                    }
+                } else {
+                    String::new()
+                };
+                let caption = (!caption_owned.is_empty()).then_some(caption_owned);
                 let prefix = it["prefix"].as_str().unwrap_or("");
                 let sub_prefix = it["subPrefix"].as_str().unwrap_or("");
                 let dec_opt = it["decimals"].as_u64().map(|d| d as usize);
@@ -584,7 +631,7 @@ pub(super) fn render_kpi_grid_block(ctx: &StudioCtx, block: &Value) -> AnyElemen
                             ),
                     );
                 } else {
-                    row = row.child(kpi_tile(lbl, val_str, unit, None));
+                    row = row.child(kpi_tile(lbl, val_str, unit, caption));
                 }
             }
             row.into_element()

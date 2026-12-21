@@ -5,7 +5,8 @@ use serde_json::{Value, json};
 fn name(cfg: &Value, model: u8, slot: usize) -> String {
     if cfg["id"] == "torque_sensor"
         && let Some((_, _, label)) = actuator_model::status::TORQUE_SENSOR_MODELS
-            .iter().find(|m| m.0 == model)
+            .iter()
+            .find(|m| m.0 == model)
     {
         return format!("{label}力矩传感器");
     }
@@ -18,9 +19,16 @@ fn name(cfg: &Value, model: u8, slot: usize) -> String {
 }
 
 fn frequency(cfg: &Value, period_us: u32) -> String {
-    let hz = 1_000_000u32.checked_div(period_us).map(u64::from)
-        .or_else(|| cfg["reportHz"].as_u64()).filter(|&n| n > 0);
-    let label = if cfg["id"] == "encoder" { "请求频率" } else { "上报频率" };
+    let hz = 1_000_000u32
+        .checked_div(period_us)
+        .map(u64::from)
+        .or_else(|| cfg["reportHz"].as_u64())
+        .filter(|&n| n > 0);
+    let label = if cfg["id"] == "encoder" {
+        "请求频率"
+    } else {
+        "上报频率"
+    };
     hz.map(|hz| format!("{label} {hz} Hz")).unwrap_or_default()
 }
 
@@ -30,17 +38,44 @@ fn status_bits<'a>(d: &ChannelStatistics, cfg: &'a Value) -> &'a [Value] {
         .map_or(&[], Vec::as_slice)
 }
 
-fn fault_mask(d: &ChannelStatistics, cfg: &Value) -> u32 {
-    let mut mask = 0;
+fn fault_active(
+    d: &ChannelStatistics,
+    cfg: &Value,
+    eff_faults: &rt_shared::drive_error::FaultWords,
+) -> bool {
+    let mut matched_any = false;
     for def in status_bits(d, cfg) {
         if d.device_status & (def["mask"].as_u64().unwrap_or(0) as u32) != 0 {
-            mask |= def["faultMask"].as_u64().unwrap_or(0) as u32;
+            if let Some(slot) = def["faultSlot"]
+                .as_u64()
+                .and_then(|v| usize::try_from(v).ok())
+            {
+                matched_any = true;
+                if rt_shared::drive_error::words_has_slot(eff_faults, slot) {
+                    return true;
+                }
+            } else if let Some(mask) = def["faultMask"].as_u64().map(|v| v as u32)
+                && mask != 0
+            {
+                matched_any = true;
+                if eff_faults[0] & mask != 0 {
+                    return true;
+                }
+            }
         }
     }
-    if mask == 0 && d.device_status != 0 {
-        mask = cfg["defaultFaultMask"].as_u64().unwrap_or(0) as u32;
+    if !matched_any && d.device_status != 0 {
+        if let Some(slots) = cfg["defaultFaultSlots"].as_array() {
+            return slots.iter().any(|v| {
+                v.as_u64()
+                    .and_then(|s| usize::try_from(s).ok())
+                    .is_some_and(|slot| rt_shared::drive_error::words_has_slot(eff_faults, slot))
+            });
+        }
+        let mask = cfg["defaultFaultMask"].as_u64().unwrap_or(0) as u32;
+        return eff_faults[0] & mask != 0;
     }
-    mask
+    false
 }
 
 fn device_messages(d: &ChannelStatistics, cfg: &Value) -> Option<String> {
@@ -49,7 +84,7 @@ fn device_messages(d: &ChannelStatistics, cfg: &Value) -> Option<String> {
     }
     if !d.status_received {
         return Some(if d.device_status & 0xff00 != 0 {
-            "外设上报异常，等待详细诊断".into()
+            "外设上报异常, 等待详细诊断".into()
         } else {
             "尚未收到外设状态".into()
         });
@@ -71,16 +106,16 @@ fn device_messages(d: &ChannelStatistics, cfg: &Value) -> Option<String> {
     let unknown = (d.device_status & 0xff) & !known_mask;
     for bit in 0..8 {
         if unknown & (1 << bit) != 0 {
-            messages.push(format!("未识别状态位（bit {bit}）"));
+            messages.push(format!("未识别状态位 (bit {bit})"));
         }
     }
     if d.device_status & 0xff00 != 0 && messages.is_empty() {
-        messages.push("外设上报异常，诊断字未给出具体原因".into());
+        messages.push("外设上报异常, 诊断字未给出具体原因".into());
     }
     Some(if messages.is_empty() {
         "正常".into()
     } else {
-        messages.join("、")
+        messages.join(", ")
     })
 }
 
@@ -90,7 +125,7 @@ pub(super) fn append(
     live: Option<&DiagnosticFrame>,
     connected: bool,
     stale: bool,
-    eff_faults: u32,
+    eff_faults: &rt_shared::drive_error::FaultWords,
 ) {
     if let Some(arr) = drivers.as_array() {
         for (idx, cfg) in arr.iter().enumerate() {
@@ -118,7 +153,7 @@ pub(super) fn append(
                 };
                 let hz_meta = frequency(cfg, d.sample_period_us);
                 let loss_lbl = if d.estimated_loss {
-                    "丢帧数（估算）"
+                    "丢帧数 (估算)"
                 } else {
                     "未响应请求数"
                 };
@@ -135,7 +170,7 @@ pub(super) fn append(
                             "neutral"
                         } else if d.device_status == 0 {
                             "success"
-                        } else if fault_mask(d, cfg) & eff_faults != 0 {
+                        } else if fault_active(d, cfg, eff_faults) {
                             "danger"
                         } else {
                             "warning"

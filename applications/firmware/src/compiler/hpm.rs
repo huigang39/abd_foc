@@ -108,7 +108,7 @@ pub(crate) fn sdk(workspace: &Path) -> Result<PathBuf, String> {
     if !candidate.is_dir() {
         return Err(crate::terminal::tr(
             "HPM SDK not found. Select the SDK directory in the build settings.",
-            "未找到 HPM SDK, 请在「组件管理」中导入平台 SDK 的 ZIP 或目录",
+            "未找到 HPM SDK, 请在\"组件管理\"中导入平台 SDK 的 ZIP 或目录",
         )
         .into());
     }
@@ -130,10 +130,7 @@ fn fast_source(module: &str, source: &Path, layered: bool) -> bool {
             name,
             "algorithm_exchange.c" | "control_exchange.c" | "hardware_exchange.c"
         ),
-        "hw-peripherals" => matches!(
-            name,
-            "ytd_hpm5e.c" | "hardware_runtime.c" | "current_client.c"
-        ),
+        "hw-peripherals" => matches!(name, "yita.c" | "hardware_runtime.c" | "current_client.c"),
         "hw-platform" => matches!(name, "core_exchange.c" | "gpio.c" | "memory.c" | "uart.c"),
         _ => false,
     }
@@ -233,7 +230,11 @@ pub(crate) fn compile(
         );
         let module = text(&unit["moduleId"]);
         let layer = crate::layer_packages::module_layer(module);
-        let fast = fast_source(unit["executionModule"].as_str().unwrap_or(module), &src, layered);
+        let fast = fast_source(
+            unit["executionModule"].as_str().unwrap_or(module),
+            &src,
+            layered,
+        );
         sources.push((
             src,
             format!("module_{i}_{layer}"),
@@ -335,16 +336,17 @@ pub(crate) fn compile(
         args.extend(["-c".into(), external(source), "-o".into(), external(&obj)]);
         let uses_depfile = source.extension().is_some_and(|e| e == "c" || e == "S");
         let (dep_path, sig_path) = crate::incremental::dep_and_sig_paths(&obj_dir, name);
-        let was_cached = if !full && crate::incremental::is_up_to_date(
-            &file_cache,
-            &obj,
-            uses_depfile.then_some(dep_path.as_path()),
-            &sig_path,
-            &compiler_key,
-            &args,
-            source,
-            &[],
-        ) {
+        let was_cached = if !full
+            && crate::incremental::is_up_to_date(
+                &file_cache,
+                &obj,
+                uses_depfile.then_some(dep_path.as_path()),
+                &sig_path,
+                &compiler_key,
+                &args,
+                source,
+                &[],
+            ) {
             runner.record(&compiler, &args);
             true
         } else {
@@ -417,16 +419,18 @@ pub(crate) fn compile(
             ]);
             args.extend(group.iter().map(|p| external(p)));
             args.extend(["-o".into(), external(&combined)]);
-            if !full && crate::incremental::is_link_up_to_date(
-                &file_cache,
-                &combined,
-                &combined,
-                &combined_sig,
-                &compiler_key,
-                &args,
-                &linker,
-                group,
-            ) {
+            if !full
+                && crate::incremental::is_link_up_to_date(
+                    &file_cache,
+                    &combined,
+                    &combined,
+                    &combined_sig,
+                    &compiler_key,
+                    &args,
+                    &linker,
+                    group,
+                )
+            {
                 runner.record(&compiler, &args);
             } else {
                 crate::incremental::invalidate(&combined_sig)?;
@@ -589,16 +593,18 @@ pub(crate) fn compile(
         .map(str::to_owned),
     );
     args.push(external(&elf));
-    if !full && crate::incremental::is_link_up_to_date(
-        &file_cache,
-        &elf,
-        &elf,
-        &link_sig,
-        &compiler_key,
-        &args,
-        &linker,
-        &objects,
-    ) {
+    if !full
+        && crate::incremental::is_link_up_to_date(
+            &file_cache,
+            &elf,
+            &elf,
+            &link_sig,
+            &compiler_key,
+            &args,
+            &linker,
+            &objects,
+        )
+    {
         runner.record(&compiler, &args);
     } else {
         crate::incremental::invalidate(&link_sig)?;
@@ -614,7 +620,9 @@ pub(crate) fn compile(
     }
     let elf_bytes = fs::read(&elf).map_err(|e| e.to_string())?;
     let obj = object::File::parse(elf_bytes.as_slice()).map_err(|e| e.to_string())?;
-    if obj.architecture() != object::Architecture::Riscv32 || obj.entry() != flash_base + crate::generator::hpm_board::APP_ENTRY_OFFSET {
+    if obj.architecture() != object::Architecture::Riscv32
+        || obj.entry() != flash_base + crate::generator::hpm_board::APP_ENTRY_OFFSET
+    {
         return Err("HPM ELF 架构或 ROM 启动入口不符".into());
     }
     let mut symbols = json!({});

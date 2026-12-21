@@ -2,7 +2,7 @@ mod config;
 mod discovery;
 mod rpc;
 mod workspace;
-pub use config::{DiscoveredTools, ToolPathsConfig};
+pub use config::{AppearanceMode, DiscoveredTools, StudioPreferences, ToolPathsConfig};
 use discovery::*;
 pub use rpc::JobUpdate;
 use rpc::ProviderEndpoint;
@@ -24,7 +24,7 @@ use std::{
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum StartupStage {
     CheckingTools,
     WaitingForCargo,
@@ -46,11 +46,13 @@ pub(crate) struct StartupProgress {
 impl StartupProgress {
     pub(crate) fn for_stage(stage: StartupStage) -> Self {
         let (percent, detail) = match stage {
-            StartupStage::CheckingTools => (5, "正在检查配套工具状态…"),
-            StartupStage::WaitingForCargo => (10, "正在等待 Cargo 释放文件锁…"),
-            StartupStage::BuildingTools => (12, "正在准备编译配套工具…"),
-            StartupStage::StartingServices => (92, "正在启动 rtcode / rtlink / rtscope 后台服务…"),
-            StartupStage::LoadingProject => (96, "正在加载工程配置与设备状态…"),
+            StartupStage::CheckingTools => (5, "正在检查配套工具状态..."),
+            StartupStage::WaitingForCargo => (10, "正在等待 Cargo 释放文件锁..."),
+            StartupStage::BuildingTools => (12, "正在准备编译配套工具..."),
+            StartupStage::StartingServices => {
+                (92, "正在启动 rtcode / rtlink / rtscope 后台服务...")
+            }
+            StartupStage::LoadingProject => (96, "正在加载工程配置与设备状态..."),
             StartupStage::Ready => (100, "就绪"),
         };
         Self {
@@ -320,10 +322,16 @@ impl CliOrchestrator {
         revision: Option<u64>,
     ) -> Option<crate::state::SampleDelta> {
         #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
         struct Response {
             result: crate::state::SampleDelta,
         }
-        let params = json!({"sinceSeq": since, "knownRevision": revision});
+        let params = json!({
+            "sinceSeq": since,
+            "knownRevision": revision,
+            "format": "b64",
+            "maxRows": 32768
+        });
         let line = self
             .rtscope_ep
             .try_lock()

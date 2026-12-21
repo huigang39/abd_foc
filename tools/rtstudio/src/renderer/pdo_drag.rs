@@ -226,7 +226,7 @@ impl PdoDrag {
             let offset = surface_origin(&window);
             let target = hit(&d.zones, d.pointer);
             let caption = if target.is_some() {
-                format!("＋ {}", d.label)
+                format!("+ {}", d.label)
             } else {
                 d.label
             };

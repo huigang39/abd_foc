@@ -48,7 +48,20 @@ fn sdo_modified_tracks_persisted_value_and_ignores_temporary_tuning() {
     assert_eq!(description(&reply).unwrap()["modified"], false);
     put(&mut reply, 10, 0);
     put(&mut reply, 11, 0);
-    assert_eq!(description(&reply).unwrap()["modified"], false);
+    let live_desc = description(&reply).unwrap();
+    assert_eq!(live_desc["modified"], false);
+    assert_eq!(live_desc["requiresReboot"], false);
+    assert_eq!(live_desc["section"], "在线调整");
+    put(&mut reply, 10, 16 | 1);
+    let dis_desc = description(&reply).unwrap();
+    assert_eq!(dis_desc["requiresDisabled"], true);
+    assert_eq!(dis_desc["requiresReboot"], false);
+    assert_eq!(dis_desc["section"], "需停机修改");
+    put(&mut reply, 10, 16 | 1 | 32);
+    let reb_desc = description(&reply).unwrap();
+    assert_eq!(reb_desc["requiresDisabled"], true);
+    assert_eq!(reb_desc["requiresReboot"], true);
+    assert_eq!(reb_desc["section"], "重启生效");
 }
 
 struct Device {
@@ -267,8 +280,6 @@ fn read_during_calibration_propagates_timeout_and_reset() {
     assert_eq!(reader.try_recv().unwrap().unwrap_err(), err);
     assert!(c.entries.is_none() && c.failed);
 
-    // Pending confirmation refresh reads INFO as soon as motion is idle,
-    // without waiting for pending_calibration_confirm to clear.
     let mut c = dev.loaded();
     c.refresh_pending_calibration();
     assert!(c.poll_calibration_refresh_state(false, false).is_none());
@@ -667,7 +678,9 @@ fn enabled_drive_rejects_flash_save_reset_and_disabled_only_write_without_cleari
     let profile = crate::project_profiles::yita_dir().join("YITA_100P.rtlink.json");
     let mut state = RtlinkDaemonState::initialize(Some(&profile), None);
     state.connected = true;
-    state.txpdo_values.insert("statusword".into(), 0x0027 as f64);
+    state
+        .txpdo_values
+        .insert("statusword".into(), 0x0027 as f64);
     assert!(state.disable_available());
     state.parameters.entries = Some(vec![json!({
         "id": "param.6702",
@@ -686,7 +699,11 @@ fn enabled_drive_rejects_flash_save_reset_and_disabled_only_write_without_cleari
         json!({"id": 3, "method": "sdo.write", "params": {"key": "param.6702", "value": 20.0}}),
     ] {
         let reply = dispatch(&shared, &req);
-        assert!(reply["error"]["message"].as_str().is_some_and(|m| m.contains("失能")));
+        assert!(
+            reply["error"]["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("失能"))
+        );
     }
     let state = shared.lock().unwrap();
     assert!(!state.parameters.failed);

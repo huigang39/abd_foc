@@ -26,7 +26,15 @@ pub fn paint_scope_plot(
     read_sample: Option<&dyn Fn(&ScopeCurve, f64) -> Option<(f64, String)>>,
 ) -> (Painter, Option<ChartHoverReadout>) {
     let layout = plot.layout((width, height), None);
-    paint_chart(plot, width, height, is_dark, hover_px_x, read_sample, &layout)
+    paint_chart(
+        plot,
+        width,
+        height,
+        is_dark,
+        hover_px_x,
+        read_sample,
+        &layout,
+    )
 }
 
 pub fn paint_scope_range(
@@ -138,7 +146,7 @@ fn paint_chart(
     let y1_lbl = tab["yLabel"].as_str().unwrap_or("").trim();
     if !y1_lbl.is_empty() {
         p = p
-            .font("600 11px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
+            .font(&pal::canvas_font_ui(600, 11.0))
             .text_baseline(CanvasTextBaseline::Middle)
             .text_align(CanvasTextAlign::Left)
             .fill_style(rgb_c(muted[0], muted[1], muted[2]))
@@ -151,7 +159,7 @@ fn paint_chart(
         .filter(|s| !s.is_empty());
     if has_right && let Some(y2_lbl) = y2_lbl_opt {
         p = p
-            .font("600 11px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
+            .font(&pal::canvas_font_ui(600, 11.0))
             .text_baseline(CanvasTextBaseline::Middle)
             .text_align(CanvasTextAlign::Right)
             .fill_style(rgb_c(muted[0], muted[1], muted[2]))
@@ -202,7 +210,7 @@ fn paint_chart(
                 .line_to(leg_x + 15.0, 15.0)
                 .stroke()
                 .line_dash(&[])
-                .font("600 11px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
+                .font(&pal::canvas_font_ui(600, 11.0))
                 .text_align(CanvasTextAlign::Left)
                 .text_baseline(CanvasTextBaseline::Middle)
                 .fill_style(rgb_c(fg[0], fg[1], fg[2]))
@@ -211,7 +219,7 @@ fn paint_chart(
         }
     }
 
-    p = p.font("400 11px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif");
+    p = p.font(&pal::canvas_font_ui(400, 11.0));
     let y_ticks = layout.left.labels.len() - 1;
     for i in 0..=y_ticks {
         let frac = i as f64 / y_ticks as f64;
@@ -234,9 +242,11 @@ fn paint_chart(
             .fill_text(&layout.left.labels[i], min_x - TICK_GAP, gy);
 
         if let Some(axis) = &layout.right {
-            p = p
-                .text_align(CanvasTextAlign::Left)
-                .fill_text(&axis.labels[i], max_x + gutter + TICK_GAP, gy);
+            p = p.text_align(CanvasTextAlign::Left).fill_text(
+                &axis.labels[i],
+                max_x + gutter + TICK_GAP,
+                gy,
+            );
         }
     }
 
@@ -290,7 +300,7 @@ fn paint_chart(
 
     if !x_unit_lbl.is_empty() {
         p = p
-            .font("500 10.5px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
+            .font(&pal::canvas_font_ui(500, 10.5))
             .text_align(CanvasTextAlign::Center)
             .text_baseline(CanvasTextBaseline::Bottom)
             .fill_style(rgb_c(muted[0], muted[1], muted[2]))
@@ -311,7 +321,7 @@ fn paint_chart(
     if !has_points {
         if let Some(hint) = tab["emptyHint"].as_str() {
             p = p
-                .font("500 12px 'Microsoft YaHei', sans-serif")
+                .font(&pal::canvas_font_ui(500, 12.0))
                 .text_align(CanvasTextAlign::Center)
                 .text_baseline(CanvasTextBaseline::Middle)
                 .fill_style(rgb_c(muted[0], muted[1], muted[2]))
@@ -343,7 +353,7 @@ fn paint_chart(
                     .begin_path()
                     .round_rect(rect_bounds(badge_x, ty - 7.0, 14.0, 14.0), px(3.0))
                     .fill()
-                    .font("700 9.5px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
+                    .font(&pal::canvas_font_ui(700, 9.5))
                     .text_align(CanvasTextAlign::Center)
                     .text_baseline(CanvasTextBaseline::Middle)
                     .fill_style(rgb_c(24, 24, 27))
@@ -402,7 +412,7 @@ fn paint_chart(
                     .begin_path()
                     .round_rect(rect_bounds(bx, min_y + y_off - 8.0, bw, 16.0), px(3.5))
                     .fill()
-                    .font("600 10px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
+                    .font(&pal::canvas_font_ui(600, 10.0))
                     .text_align(CanvasTextAlign::Center)
                     .text_baseline(CanvasTextBaseline::Middle)
                     .fill_style(rgb_c(255, 255, 255))

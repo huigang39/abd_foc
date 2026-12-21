@@ -28,9 +28,10 @@ static float encoder_angle(const DriveState *state, bool raw) {
         return NAN;
     const CalibrationAlignmentBackup *prior = &state->calibration_backup;
     const float direction = prior->staged ? prior->encoder_direction : state->encoder_direction;
-    const float offset = prior->staged ? prior->electrical_offset_rad : state->electrical_offset_rad;
-    return actuator_electrical_angle(frame->motor_angle_rad, direction, state->config.pole_pairs,
-                                     raw ? 0.0f : offset);
+    const float offset =
+        prior->staged ? prior->electrical_offset_rad : state->electrical_offset_rad;
+    return actuator_electrical_angle(
+        frame->motor_angle_rad, direction, state->config.pole_pairs, raw ? 0.0f : offset);
 }
 
 float calibration_encoder_angle(const DriveState *state) {
@@ -74,9 +75,11 @@ void calibration_settle_alignment(DriveState *drive_state) {
     drive_state->output_direction_ready = backup->output_direction_ready;
     drive_state->aligned = backup->aligned;
     if (backup->aligned) {
-        drive_state->faults = (drive_state->faults & ~(uint32_t)FAULT_ELECTRICAL_OFFSET) | backup->faults;
+        drive_state->faults =
+            (drive_state->faults & ~(uint32_t)FAULT_ELECTRICAL_OFFSET) | backup->faults;
         drive_state->policy_faults =
-            (drive_state->policy_faults & ~(uint32_t)FAULT_ELECTRICAL_OFFSET) | backup->policy_faults;
+            (drive_state->policy_faults & ~(uint32_t)FAULT_ELECTRICAL_OFFSET) |
+            backup->policy_faults;
     }
     if (changed) {
         drive_state->position_origin_ready = false;

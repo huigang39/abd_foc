@@ -276,19 +276,13 @@ fn horizontal_resize_handle(
         })
         .on_responder_release(move |_: &ResponderEvent| dragging.set(false))
         .on_responder_terminate(move |_: &ResponderEvent| dragging.set(false))
-        .child(
-            view()
-                .w(px(28.0))
-                .h(px(2.5))
-                .rounded_full()
-                .bg(move || {
-                    if dragging.get() {
-                        pal::brand_ink()
-                    } else {
-                        pal::BORDER_STRONG
-                    }
-                }),
-        )
+        .child(view().w(px(28.0)).h(px(2.5)).rounded_full().bg(move || {
+            if dragging.get() {
+                pal::brand_ink()
+            } else {
+                pal::BORDER_STRONG
+            }
+        }))
         .into_element()
 }
 
@@ -334,19 +328,13 @@ fn vertical_resize_handle(container_w: Signal<f32>, col_ratio: Signal<f32>) -> A
         })
         .on_responder_release(move |_: &ResponderEvent| dragging.set(false))
         .on_responder_terminate(move |_: &ResponderEvent| dragging.set(false))
-        .child(
-            view()
-                .w(px(2.5))
-                .h(px(28.0))
-                .rounded_full()
-                .bg(move || {
-                    if dragging.get() {
-                        pal::brand_ink()
-                    } else {
-                        pal::BORDER_STRONG
-                    }
-                }),
-        )
+        .child(view().w(px(2.5)).h(px(28.0)).rounded_full().bg(move || {
+            if dragging.get() {
+                pal::brand_ink()
+            } else {
+                pal::BORDER_STRONG
+            }
+        }))
         .into_element()
 }
 
@@ -578,9 +566,7 @@ pub(super) fn render_oscilloscope_block(
                     .flex_shrink_0()
                 } else {
                     row.flex_1()
-                        .flex_grow(move || {
-                            row_weights.get().get(row_idx).copied().unwrap_or(1.0)
-                        })
+                        .flex_grow(move || row_weights.get().get(row_idx).copied().unwrap_or(1.0))
                         .min_h(px(0.))
                         .overflow_hidden()
                 };
@@ -724,7 +710,11 @@ fn render_scope_pane(
         !is_sub && selection.is_none() && scope_buf_rc.borrow().preset_tabs.is_none(),
     );
     let saved = selection
-        .or_else(|| (!is_sub).then(|| scope_buf_rc.borrow().scope_defaults(tab)).flatten())
+        .or_else(|| {
+            (!is_sub)
+                .then(|| scope_buf_rc.borrow().scope_defaults(tab))
+                .flatten()
+        })
         .unwrap_or_default();
     let init_vis = if is_sub || customized {
         saved.channels
@@ -778,10 +768,15 @@ fn render_scope_pane(
             let mode = view_mode_sig.get();
             let frozen_t = frozen_t_sig.get();
             let mut persist_changed = false;
-            if user_customized.get() || mode != ScopeViewMode::Follow || paused_sig.get()
-                || win_s_sig.get() != 2.0 || scale_mode_sig.get() != "dual"
-                || trig_mode_sig.get() != "auto" || !trig_ch_sig.get().is_empty()
-                || trig_edge_sig.get() != "rising" || trig_lvl_sig.get() != 0.
+            if user_customized.get()
+                || mode != ScopeViewMode::Follow
+                || paused_sig.get()
+                || win_s_sig.get() != 2.0
+                || scale_mode_sig.get() != "dual"
+                || trig_mode_sig.get() != "auto"
+                || !trig_ch_sig.get().is_empty()
+                || trig_edge_sig.get() != "rising"
+                || trig_lvl_sig.get() != 0.
                 || local_min_t_sig.get().is_some()
                 || view_ctx.scope_selections.borrow().contains_key(&panel)
             {
@@ -806,12 +801,16 @@ fn render_scope_pane(
                 selection.window = next_win;
                 selection.scale_mode = next_scale;
                 selection.trigger = next_trigger;
-                selection.from = local_min_t_sig
-                    .get()
-                    .map(|t| (b.epoch, t));
+                selection.from = local_min_t_sig.get().map(|t| (b.epoch, t));
             }
             if persist_changed {
                 view_ctx.save_scope_state();
+                view_ctx
+                    .scope_channels_rev
+                    .update(|n| *n = n.wrapping_add(1));
+                view_ctx
+                    .scope_channels_rev
+                    .update(|n| *n = n.wrapping_add(1));
             }
             if view_ctx.active_scope().as_deref() != Some(panel.as_str()) {
                 return;
@@ -1316,7 +1315,11 @@ fn wheel_view(
 ) -> (ScopeViewMode, f64) {
     let previous = (max - min).max(MIN_TIME_SPAN_S);
     let scaled = previous / factor;
-    let span = if scaled.is_finite() { scaled.max(MIN_TIME_SPAN_S) } else { previous };
+    let span = if scaled.is_finite() {
+        scaled.max(MIN_TIME_SPAN_S)
+    } else {
+        previous
+    };
     if !paused && matches!(mode, ScopeViewMode::All | ScopeViewMode::Follow) {
         return (ScopeViewMode::Follow, span);
     }
@@ -1347,9 +1350,20 @@ mod zoom_tests {
     fn wheel_preserves_cursor_time_when_paused_or_panned() {
         let (mode, w) = wheel_view(ScopeViewMode::All, true, (9., 129.), 0.3, 1.2);
         assert_eq!(w, 100.);
-        assert!(mode == ScopeViewMode::Manual { x_min: 15., x_max: 115. });
+        assert!(
+            mode == ScopeViewMode::Manual {
+                x_min: 15.,
+                x_max: 115.
+            }
+        );
         let (panned, _) = wheel_view(mode, false, (15., 115.), 0.3, 2.);
-        assert_eq!(panned, ScopeViewMode::Manual { x_min: 30., x_max: 80. });
+        assert_eq!(
+            panned,
+            ScopeViewMode::Manual {
+                x_min: 30.,
+                x_max: 80.
+            }
+        );
         let (mode, w) = wheel_view(ScopeViewMode::Follow, true, (10., 70.), 0.5, 0.5);
         assert_eq!(w, 120.);
         assert!(

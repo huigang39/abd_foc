@@ -17,19 +17,25 @@ impl ProjectService {
         self.load_project_inner(path, notify, true)
     }
 
-    pub(super) fn load_project_inner(&mut self, path: &Path, notify: bool, require_sdk: bool) -> Result<(), String> {
+    pub(super) fn load_project_inner(
+        &mut self,
+        path: &Path,
+        notify: bool,
+        require_sdk: bool,
+    ) -> Result<(), String> {
         let resolved = paths::resolve_project_file(path);
-        let bytes = std::fs::read(&resolved).map_err(|e| format!("读取工程失败：{e}"))?;
+        let bytes = std::fs::read(&resolved).map_err(|e| format!("读取工程失败: {e}"))?;
         let parsed: Value =
-            serde_json::from_slice(&bytes).map_err(|e| format!("解析工程 JSON 失败：{e}"))?;
-        if parsed["schemaVersion"].as_u64().is_some_and(|v|v>3) {
-            return Err("此工程格式较新，请切换到支持该格式的版本，原文件已保留".into());
+            serde_json::from_slice(&bytes).map_err(|e| format!("解析工程 JSON 失败: {e}"))?;
+        if parsed["schemaVersion"].as_u64().is_some_and(|v| v > 3) {
+            return Err("此工程格式较新, 请切换到支持该格式的版本, 原文件已保留".into());
         }
         if !crate::project_v3::is_v3(&parsed) {
             return Err("请选择 .rtcode.json 工程文件".into());
         }
         if require_sdk {
-            self.updates.require(parsed["board"]["mcu"].as_str().unwrap_or_default())?;
+            self.updates
+                .require(parsed["board"]["mcu"].as_str().unwrap_or_default())?;
         }
         self.last_build_status = None;
         self.project_path = Some(resolved);
@@ -92,7 +98,10 @@ impl ProjectService {
         {
             Some(p) => p,
             None => {
-                let name = self.configuration["name"].as_str().unwrap_or("NewProject").trim();
+                let name = self.configuration["name"]
+                    .as_str()
+                    .unwrap_or("NewProject")
+                    .trim();
                 if name.is_empty()
                     || name == "."
                     || name == ".."
@@ -105,7 +114,9 @@ impl ProjectService {
                 let dir = paths::projects_directory(&self.root).join(name);
                 let target = dir.join(format!("{name}.rtcode.json"));
                 if target.exists() {
-                    return Err(format!("同名工程「{name}」已存在，请先修改工程名称或另存为"));
+                    return Err(format!(
+                        "同名工程\"{name}\"已存在, 请先修改工程名称或另存为"
+                    ));
                 }
                 target
             }
@@ -127,18 +138,26 @@ impl ProjectService {
         }
         let compact_v3 = crate::project_v3::compact_to_v3(&self.configuration);
         let bytes = serde_json::to_vec_pretty(&compact_v3).map_err(|e| e.to_string())?;
-        let parent=target.parent().filter(|p|!p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-        if target.try_exists().map_err(|e|e.to_string())? {
-            let previous=std::fs::read(target).map_err(|e|e.to_string())?;
-            if previous == bytes {return Ok(());}
-            if let Ok(doc)=serde_json::from_slice::<Value>(&previous)
-                && doc["schemaVersion"].as_u64().is_some_and(|v|v>3) {
-                return Err("不能覆盖较新格式的工程，请另存为旧版副本".into());
+        let parent = target
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        if target.try_exists().map_err(|e| e.to_string())? {
+            let previous = std::fs::read(target).map_err(|e| e.to_string())?;
+            if previous == bytes {
+                return Ok(());
+            }
+            if let Ok(doc) = serde_json::from_slice::<Value>(&previous)
+                && doc["schemaVersion"].as_u64().is_some_and(|v| v > 3)
+            {
+                return Err("不能覆盖较新格式的工程, 请另存为旧版副本".into());
             }
             if let Some(store) = actuator_updates::Store::installed()
                 && let Ok(status) = store.status()
             {
-                let dir = parent.join(".rtstudio-backups").join(status.active.to_string());
+                let dir = parent
+                    .join(".rtstudio-backups")
+                    .join(status.active.to_string());
                 let backup = dir.join(target.file_name().ok_or("工程名无效")?);
                 if !backup.try_exists().map_err(|e| e.to_string())? {
                     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -146,7 +165,7 @@ impl ProjectService {
                 }
             }
         }
-        atomic_project_write(target,&bytes,true)
+        atomic_project_write(target, &bytes, true)
     }
 
     pub(super) fn execute_with_progress(
@@ -157,9 +176,14 @@ impl ProjectService {
     ) -> Result<Value, String> {
         report("[准备] 校验工程配置与构建环境");
         self.library_check.clear();
-        let result = self.run_codegen_or_build(compile, full, report).map_err(|err| crate::friendly_error(&err));
+        let result = self
+            .run_codegen_or_build(compile, full, report)
+            .map_err(|err| crate::friendly_error(&err));
         if let Err(err) = &result {
-            self.last_build_status = Some(format!("构建未通过 · {}",err.lines().next().unwrap_or_default()));
+            self.last_build_status = Some(format!(
+                "构建未通过 · {}",
+                err.lines().next().unwrap_or_default()
+            ));
             self.revision += 1;
         }
         result
@@ -250,11 +274,17 @@ impl ProjectService {
     }
 
     pub(super) fn discover_workspace_projects(&self) -> Vec<Value> {
-        let mut dirs = vec![paths::projects_directory(&self.root), self.root.join("projects")];
+        let mut dirs = vec![
+            paths::projects_directory(&self.root),
+            self.root.join("projects"),
+        ];
         if let Some(folder) = self.project_path.as_deref().and_then(Path::parent) {
             for dir in [Some(folder), folder.parent()].into_iter().flatten() {
-                if dir.file_name().and_then(|n| n.to_str()).is_some_and(|n|
-                    n.eq_ignore_ascii_case("projects")) {
+                if dir
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.eq_ignore_ascii_case("projects"))
+                {
                     dirs.push(dir.to_owned());
                     break;
                 }
@@ -266,12 +296,19 @@ impl ProjectService {
     }
 }
 
-fn atomic_project_write(target:&Path,bytes:&[u8],overwrite:bool)->Result<(),String>{
+fn atomic_project_write(target: &Path, bytes: &[u8], overwrite: bool) -> Result<(), String> {
     use std::io::Write;
-    let parent=target.parent().filter(|p|!p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let mut file=tempfile::NamedTempFile::new_in(parent).map_err(|e|e.to_string())?;
-    file.write_all(bytes).map_err(|e|e.to_string())?;
-    file.as_file().sync_all().map_err(|e|e.to_string())?;
-    let saved=if overwrite { file.persist(target) } else {file.persist_noclobber(target)};
-    saved.map(|_|()).map_err(|e|format!("未覆盖原工程，{e}"))
+    let parent = target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+    file.write_all(bytes).map_err(|e| e.to_string())?;
+    file.as_file().sync_all().map_err(|e| e.to_string())?;
+    let saved = if overwrite {
+        file.persist(target)
+    } else {
+        file.persist_noclobber(target)
+    };
+    saved.map(|_| ()).map_err(|e| format!("未覆盖原工程, {e}"))
 }

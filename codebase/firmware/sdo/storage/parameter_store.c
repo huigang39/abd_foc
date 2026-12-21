@@ -41,8 +41,12 @@ static uint32_t snapshot_written_bytes(const uint8_t *data, uint32_t size) {
     return bytes;
 }
 
-bool parameter_store_snapshot(const ParameterStore *store, unsigned slot, uint64_t *sequence,
-                              uint8_t *data, uint32_t *length, uint32_t *written) {
+bool parameter_store_snapshot(const ParameterStore *store,
+                              unsigned slot,
+                              uint64_t *sequence,
+                              uint8_t *data,
+                              uint32_t *length,
+                              uint32_t *written) {
     if (!store || !store->available || store->phase || slot >= store_slot_count(store) ||
         !sequence || !data || !length || !written)
         return false;
@@ -54,12 +58,14 @@ bool parameter_store_snapshot(const ParameterStore *store, unsigned slot, uint64
     *sequence = 0;
     *length = 0;
     *written = 0;
-    if (!(store->occupied[slot / 32u] & (1u << (slot % 32u)))) return true;
+    if (!(store->occupied[slot / 32u] & (1u << (slot % 32u))))
+        return true;
     *written = UINT32_MAX;
     if (!store->io.read(store->io.context, base, header, 32) ||
         !store->io.read(store->io.context, base + commit_offset, commit, 32) ||
-        byte_order_read_u32_le(header) != SNAPSHOT_MAGIC || byte_order_read_u32_le(commit) != COMMIT_MAGIC ||
-        byte_order_read_u32_le(header + 4) != 1 || byte_order_read_u32_le(commit + 4) != 1 ||
+        byte_order_read_u32_le(header) != SNAPSHOT_MAGIC ||
+        byte_order_read_u32_le(commit) != COMMIT_MAGIC || byte_order_read_u32_le(header + 4) != 1 ||
+        byte_order_read_u32_le(commit + 4) != 1 ||
         checksum_crc32(header, 28) != byte_order_read_u32_le(header + 28) ||
         checksum_crc32(commit, 28) != byte_order_read_u32_le(commit + 28))
         return false;
@@ -85,15 +91,19 @@ const ParameterSnapshot *parameter_store_snapshot_info(const ParameterStore *sto
     return &store->snapshots[slot];
 }
 
-bool parameter_store_snapshot_read(const ParameterStore *store, unsigned slot, uint64_t sequence,
-                                    uint32_t offset, void *data, uint32_t length) {
+bool parameter_store_snapshot_read(const ParameterStore *store,
+                                   unsigned slot,
+                                   uint64_t sequence,
+                                   uint32_t offset,
+                                   void *data,
+                                   uint32_t length) {
     const ParameterSnapshot *snapshot = parameter_store_snapshot_info(store, slot);
     if (!snapshot || !snapshot->valid || !sequence || snapshot->sequence != sequence ||
         offset > snapshot->length || length > snapshot->length - offset || (length && !data))
         return false;
-    return !length || store->io.read(store->io.context,
-                                     slot * store_slot_bytes(store) + 32u + offset,
-                                     data, length);
+    return !length ||
+           store->io.read(
+               store->io.context, slot * store_slot_bytes(store) + 32u + offset, data, length);
 }
 
 void parameter_store_init(ParameterStore *store, ParameterStorage io) {
@@ -103,10 +113,10 @@ void parameter_store_init(ParameterStore *store, ParameterStorage io) {
     store->latest_slot = -1;
     store->tag = store->context = store->flags = UINT32_MAX;
     const uint32_t raw_capacity = io.capacity_bytes ? io.capacity_bytes : PARAMETER_SECTOR_BYTES;
-    const uint32_t slot_bytes = io.slot_bytes ? io.slot_bytes
-                                              : (raw_capacity >= PARAMETER_SLOT_BYTES
-                                                     ? PARAMETER_SLOT_BYTES
-                                                     : raw_capacity);
+    const uint32_t slot_bytes =
+        io.slot_bytes
+            ? io.slot_bytes
+            : (raw_capacity >= PARAMETER_SLOT_BYTES ? PARAMETER_SLOT_BYTES : raw_capacity);
     const bool geometry_valid = slot_bytes >= 256u && (slot_bytes % 32u) == 0u &&
                                 raw_capacity >= slot_bytes && (raw_capacity % slot_bytes) == 0u;
     uint32_t slot_count = geometry_valid ? (raw_capacity / slot_bytes) : 0u;
@@ -115,8 +125,8 @@ void parameter_store_init(ParameterStore *store, ParameterStorage io) {
     store->slot_bytes = slot_bytes;
     store->slot_count = slot_count;
     store->capacity_bytes = geometry_valid ? (slot_count * slot_bytes) : 0u;
-    store->available = geometry_valid && slot_count > 0u &&
-                       io.read && io.program && io.erase && io.poll;
+    store->available =
+        geometry_valid && slot_count > 0u && io.read && io.program && io.erase && io.poll;
     store->usage_valid = store->available;
     store->backup_available = io.backup_region != NULL;
     if (store->backup_available)
@@ -255,18 +265,23 @@ bool parameter_store_backup_usage(const ParameterStore *store, BackupFlashUsage 
 }
 
 bool parameter_store_begin(ParameterStore *store, const uint8_t *data, uint32_t size) {
-    return parameter_store_begin_tagged(store, data, size, store->tag, store->context, store->flags);
+    return parameter_store_begin_tagged(
+        store, data, size, store->tag, store->context, store->flags);
 }
 
-bool parameter_store_begin_tagged(ParameterStore *store, const uint8_t *data, uint32_t size,
-                                  uint32_t tag, uint32_t context, uint32_t flags) {
+bool parameter_store_begin_tagged(ParameterStore *store,
+                                  const uint8_t *data,
+                                  uint32_t size,
+                                  uint32_t tag,
+                                  uint32_t context,
+                                  uint32_t flags) {
     if (!store->available || store->readonly || store->failed || store->phase ||
         store->generation == UINT64_MAX - 1 || size > store_data_max(store) ||
         !parameter_records_valid(data, size))
         return false;
     store->failed = false;
-    if (size == store->length && !memcmp(data, store->data, size) &&
-        tag == store->tag && context == store->context && flags == store->flags)
+    if (size == store->length && !memcmp(data, store->data, size) && tag == store->tag &&
+        context == store->context && flags == store->flags)
         return true;
     memcpy(store->pending, data, size);
     store->pending_length = size;

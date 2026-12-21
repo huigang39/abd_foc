@@ -29,7 +29,7 @@ const AUDIO_QUEUE_PROPERTY_CURRENT_DEVICE: u32 = u32::from_be_bytes(*b"aqcd");
 const CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
 
 const BUFFER_COUNT: usize = 4;
-const BLOCK_SAMPLES: usize = 320; // 20 ms @ 16 kHz
+const BLOCK_SAMPLES: usize = 320;
 
 #[repr(C)]
 struct AudioObjectPropertyAddress {
@@ -194,9 +194,8 @@ fn device_has_input_streams(dev_id: AudioObjectId) -> bool {
         element: AUDIO_OBJECT_PROPERTY_ELEMENT_MAIN,
     };
     let mut size = 0u32;
-    let status = unsafe {
-        AudioObjectGetPropertyDataSize(dev_id, &addr, 0, ptr::null(), &mut size)
-    };
+    let status =
+        unsafe { AudioObjectGetPropertyDataSize(dev_id, &addr, 0, ptr::null(), &mut size) };
     status == 0 && size > 0
 }
 
@@ -208,13 +207,7 @@ pub(super) fn list_devices() -> Vec<AudioInputDevice> {
     };
     let mut size = 0u32;
     let status = unsafe {
-        AudioObjectGetPropertyDataSize(
-            AUDIO_OBJECT_SYSTEM_OBJECT,
-            &addr,
-            0,
-            ptr::null(),
-            &mut size,
-        )
+        AudioObjectGetPropertyDataSize(AUDIO_OBJECT_SYSTEM_OBJECT, &addr, 0, ptr::null(), &mut size)
     };
     if status != 0 || size == 0 {
         return Vec::new();
@@ -242,8 +235,8 @@ pub(super) fn list_devices() -> Vec<AudioInputDevice> {
         let Some(uid) = device_cfstring_prop(dev_id, AUDIO_DEVICE_PROPERTY_UID) else {
             continue;
         };
-        let label = device_cfstring_prop(dev_id, AUDIO_DEVICE_PROPERTY_NAME)
-            .unwrap_or_else(|| uid.clone());
+        let label =
+            device_cfstring_prop(dev_id, AUDIO_DEVICE_PROPERTY_NAME).unwrap_or_else(|| uid.clone());
         let is_virtual = is_virtual_cable_name(&label) || is_virtual_cable_name(&uid);
         out.push(AudioInputDevice {
             id: uid,
@@ -278,10 +271,10 @@ extern "C" fn input_callback(
     let buf = unsafe { &*buffer };
     let sample_n = (buf.audio_data_byte_size as usize) / std::mem::size_of::<f32>();
     if !buf.audio_data.is_null() && sample_n > 0 {
-        let samples =
-            unsafe { std::slice::from_raw_parts(buf.audio_data as *const f32, sample_n) };
+        let samples = unsafe { std::slice::from_raw_parts(buf.audio_data as *const f32, sample_n) };
         if let Ok(mut dsp) = ctx.dsp.lock() {
             let mut ulaw = Vec::with_capacity(sample_n);
+            dsp.set_tone(ctx.shared.tone());
             let lvl = dsp.process_f32(
                 samples,
                 SOUND_PCM_SAMPLE_RATE_HZ,
@@ -326,7 +319,7 @@ impl PlatformCapture {
                     (Some(dev.id.clone()), format!("虚拟扬声器 ({})", dev.label))
                 } else {
                     return Err(
-                        "未检测到 macOS 虚拟音频设备（如 BlackHole）。请先安装 BlackHole 2ch（brew install blackhole-2ch），将系统输出切至 BlackHole 2ch 后即可让电机作为独立扬声器播放；或切换为「麦克风」直接收音。"
+                        "未检测到 macOS 虚拟音频设备 (如 BlackHole). 请先安装 BlackHole 2ch (brew install blackhole-2ch), 将系统输出切至 BlackHole 2ch 后即可让电机作为独立扬声器播放; 或切换为\"麦克风\"直接收音."
                             .into(),
                     );
                 }
@@ -401,9 +394,7 @@ impl PlatformCapture {
                         AudioQueueDispose(queue, 1);
                         drop(Box::from_raw(ctx_ptr));
                     }
-                    return Err(format!(
-                        "无法切换到指定 macOS 音频输入设备 (OSStatus {st})"
-                    ));
+                    return Err(format!("无法切换到指定 macOS 音频输入设备 (OSStatus {st})"));
                 }
             }
         }
@@ -436,7 +427,7 @@ impl PlatformCapture {
                 drop(Box::from_raw(ctx_ptr));
             }
             return Err(format!(
-                "无法启动 macOS 音频采集（请检查系统隐私中的麦克风权限，OSStatus {st}）"
+                "无法启动 macOS 音频采集 (请检查系统隐私中的麦克风权限, OSStatus {st})"
             ));
         }
 

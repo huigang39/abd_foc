@@ -202,5 +202,3 @@ pub fn pack(mut manifest: Manifest, images: &[&[u8]]) -> Result<Package, String>
         bytes,
     })
 }
-
-

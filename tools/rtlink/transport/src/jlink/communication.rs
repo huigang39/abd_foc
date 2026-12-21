@@ -1,8 +1,7 @@
 use super::{
     ffi::{HssBlock, Jlink},
     hss::Stream as HssStream,
-    symbols,
-    tuning,
+    symbols, tuning,
 };
 use crate::{DebugInterface, ScalarType};
 use serde_json::{Value, json};
@@ -220,16 +219,28 @@ fn wait_for_rtt_buffers(
             let mut ups = Vec::new();
             for idx in 0..n_up as u32 {
                 if let Ok((name, size, flags)) = jlink.rtt_buffer_desc(idx, true)
-                    && (!name.is_empty() || size > 0) {
-                        ups.push(RttBuffer { index: idx, name, size, flags });
-                    }
+                    && (!name.is_empty() || size > 0)
+                {
+                    ups.push(RttBuffer {
+                        index: idx,
+                        name,
+                        size,
+                        flags,
+                    });
+                }
             }
             let mut downs = Vec::new();
             for idx in 0..n_down as u32 {
                 if let Ok((name, size, flags)) = jlink.rtt_buffer_desc(idx, false)
-                    && (!name.is_empty() || size > 0) {
-                        downs.push(RttBuffer { index: idx, name, size, flags });
-                    }
+                    && (!name.is_empty() || size > 0)
+                {
+                    downs.push(RttBuffer {
+                        index: idx,
+                        name,
+                        size,
+                        flags,
+                    });
+                }
             }
             if !ups.is_empty() || !downs.is_empty() {
                 return Ok((ups, downs));
@@ -672,7 +683,8 @@ fn capture_hss(
         first = last;
     }
 
-    let (mut jlink, _) = tuning::open_device_tuned(Some(cfg.probe), cfg.speed_khz, &cfg.device, cfg.interface)?;
+    let (mut jlink, _) =
+        tuning::open_device_tuned(Some(cfg.probe), cfg.speed_khz, &cfg.device, cfg.interface)?;
     let (active_hz, period_us) = match tuning::descend(&tuning::rate_ladder(cfg.hz), |hz| {
         jlink.hss_start(&blocks, hz)
     }) {
@@ -870,7 +882,8 @@ fn capture_rtt(
     cfg: CaptureConfig<'_>,
     progress: Option<&(dyn Fn(&str) + Send + Sync)>,
 ) -> Result<Value, String> {
-    let (mut jlink, _) = tuning::open_device_tuned(Some(cfg.probe), cfg.speed_khz, &cfg.device, cfg.interface)?;
+    let (mut jlink, _) =
+        tuning::open_device_tuned(Some(cfg.probe), cfg.speed_khz, &cfg.device, cfg.interface)?;
     let block_addr = resolve_rtt_block_addr(cfg.rtt_address, cfg.elf_path);
     jlink.rtt_start(block_addr, cfg.rtt_search_ranges.as_deref())?;
     let (ups, _) = wait_for_rtt_buffers(&jlink, Duration::from_millis(cfg.timeout_ms))?;
@@ -948,7 +961,8 @@ fn capture_rtt_plus(
     progress: Option<&(dyn Fn(&str) + Send + Sync)>,
 ) -> Result<Value, String> {
     let config_payload = encode_rtt_plus_config(&cfg.watches)?;
-    let (mut jlink, _) = tuning::open_device_tuned(Some(cfg.probe), cfg.speed_khz, &cfg.device, cfg.interface)?;
+    let (mut jlink, _) =
+        tuning::open_device_tuned(Some(cfg.probe), cfg.speed_khz, &cfg.device, cfg.interface)?;
     if cfg.reset_target {
         if let Some(cb) = progress {
             cb("[RTT-Plus] 正在复位目标芯片以进入 JS_RTT_WaitForConfig 握手");
@@ -1093,7 +1107,10 @@ mod tests {
         );
 
         assert!(CommunicationMode::parse("poll").is_err());
-        assert_eq!(CommunicationMode::parse("rtt-plus").unwrap(), CommunicationMode::RttPlus);
+        assert_eq!(
+            CommunicationMode::parse("rtt-plus").unwrap(),
+            CommunicationMode::RttPlus
+        );
     }
 
     #[test]

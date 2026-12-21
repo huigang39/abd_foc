@@ -5,20 +5,23 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-static inline bool observer_qualified(bool qualified, uint32_t elapsed_us,
-                                      uint32_t acquisition_us, uint32_t *stable_us,
+static inline bool observer_qualified(bool qualified,
+                                      uint32_t elapsed_us,
+                                      uint32_t acquisition_us,
+                                      uint32_t *stable_us,
                                       uint32_t *invalid_us) {
     if (qualified) {
         *invalid_us = 0;
         if (*stable_us < acquisition_us)
-            *stable_us += elapsed_us < acquisition_us - *stable_us
-                ? elapsed_us : acquisition_us - *stable_us;
+            *stable_us +=
+                elapsed_us < acquisition_us - *stable_us ? elapsed_us : acquisition_us - *stable_us;
     } else {
         if (*invalid_us < 10000u)
-            *invalid_us += elapsed_us < 10000u - *invalid_us
-                ? elapsed_us : 10000u - *invalid_us;
-        if (*stable_us < acquisition_us || *invalid_us >= 10000u)
+            *invalid_us += elapsed_us < 10000u - *invalid_us ? elapsed_us : 10000u - *invalid_us;
+        if (*invalid_us >= 10000u)
             *stable_us = 0;
+        else if (*stable_us < acquisition_us)
+            *stable_us = *stable_us > elapsed_us * 2u ? *stable_us - elapsed_us * 2u : 0u;
     }
     return qualified && *stable_us >= acquisition_us;
 }
@@ -26,18 +29,34 @@ static inline bool observer_qualified(bool qualified, uint32_t elapsed_us,
 static inline void observer_sincos(float angle, float *sine, float *cosine) {
     const float pi = 3.14159265358979323846f;
     float x = angle;
-    if (x > pi) x -= 2 * pi;
-    if (x < -pi) x += 2 * pi;
-    if (x < -pi || x > pi) x = remainderf(x, 2 * pi);
+    if (x > pi)
+        x -= 2 * pi;
+    if (x < -pi)
+        x += 2 * pi;
+    if (x < -pi || x > pi)
+        x = remainderf(x, 2 * pi);
     float sign = 1;
-    if (x > pi * 0.5f) { x = pi - x; sign = -1; }
-    else if (x < -pi * 0.5f) { x = -pi - x; sign = -1; }
+    if (x > pi * 0.5f) {
+        x = pi - x;
+        sign = -1;
+    } else if (x < -pi * 0.5f) {
+        x = -pi - x;
+        sign = -1;
+    }
     const float squared = x * x;
-    *sine = x * (1 + squared * (-1.0f / 6 + squared * (1.0f / 120 +
-        squared * (-1.0f / 5040 + squared * (1.0f / 362880 - squared / 39916800)))));
-    *cosine = sign * (1 + squared * (-0.5f + squared * (1.0f / 24 +
-        squared * (-1.0f / 720 + squared * (1.0f / 40320 +
-        squared * (-1.0f / 3628800 + squared / 479001600))))));
+    *sine =
+        x * (1 + squared * (-1.0f / 6 +
+                            squared * (1.0f / 120 +
+                                       squared * (-1.0f / 5040 + squared * (1.0f / 362880 -
+                                                                            squared / 39916800)))));
+    *cosine =
+        sign *
+        (1 + squared *
+                 (-0.5f +
+                  squared * (1.0f / 24 + squared * (-1.0f / 720 +
+                                                    squared * (1.0f / 40320 +
+                                                               squared * (-1.0f / 3628800 +
+                                                                          squared / 479001600))))));
 }
 
 static inline __attribute__((always_inline)) float observer_atan2(float y, float x) {

@@ -37,9 +37,10 @@ mod cache {
             let executable = item["executable"].as_str()?.to_owned();
             if !Path::new(&executable).is_file() {
                 item["supported"] = false.into();
-                item["reason"] =
-                    format!("已缓存的编译器文件不存在：{executable}。请点击「重新扫描」后选择可用安装")
-                        .into();
+                item["reason"] = format!(
+                    "已缓存的编译器文件不存在: {executable}. 请点击\"重新扫描\"后选择可用安装"
+                )
+                .into();
             }
         }
         Some(items)
@@ -60,7 +61,6 @@ mod cache {
         result.map_err(|error| format!("无法保存本机编译器列表: {}. {error}", path.display()))
     }
 }
-
 
 use crate::process;
 use serde_json::{Value, json};
@@ -163,9 +163,7 @@ fn path_id(family: &str, path: &Path) -> String {
 
 pub fn firmware_unavailable_reason(item: &Value) -> &str {
     if item["supported"] != true {
-        item["reason"]
-            .as_str()
-            .unwrap_or("编译器或配套工具不完整")
+        item["reason"].as_str().unwrap_or("编译器或配套工具不完整")
     } else if !firmware_ready(item) {
         "此固件需要 GNU Arm GCC 或 Arm Compiler 6.22 及以上的 6.x 版本"
     } else {
@@ -480,7 +478,7 @@ fn inspect(file: &Path) -> Result<Value, String> {
         "label":format!("{} {version}",if driver=="gcc"{if target=="arm-none-eabi"{"GNU Arm GCC"}else if target.starts_with("riscv"){"RISC-V GCC"}else{target.as_str()}}else{"Arm Compiler"}),"location":file.parent().and_then(Path::parent).and_then(Path::file_name).map(|s|s.to_string_lossy()),
         "executable":path,"archiver":archiver,"ltoArchiver":lto_archiver,
         "prefix":if driver=="gcc" {Some(path.trim_end_matches("gcc.exe").trim_end_matches("gcc"))} else {None},
-        "reason":if license_missing{"Arm Compiler 尚未授权，激活授权后重新扫描，或选择 GNU Arm GCC"}else if nano_specs_missing{"缺少 newlib-nano（nano.specs），请安装完整版工具链或使用内置编译器"}else if supported{""}else{"编译器目标或归档工具未满足构建要求"}}),
+        "reason":if license_missing{"Arm Compiler 尚未授权, 激活授权后重新扫描, 或选择 GNU Arm GCC"}else if nano_specs_missing{"缺少 newlib-nano (nano.specs), 请安装完整版工具链或使用内置编译器"}else if supported{""}else{"编译器目标或归档工具未满足构建要求"}}),
     )
 }
 pub fn public(item: &Value) -> Value {
@@ -558,15 +556,12 @@ pub fn resolve(root: &Path, project: &Value) -> Result<Value, String> {
         .collect();
     if items.len() != 1 {
         return Err(format!(
-            "工程选择的 {} 安装未匹配到本机缓存中的唯一安装，请重新选择编译器；安装或移动工具后请点击「重新扫描」",
+            "工程选择的 {} 安装未匹配到本机缓存中的唯一安装, 请重新选择编译器; 安装或移动工具后请点击\"重新扫描\"",
             selection_label(project)
         ));
     }
     if items[0]["supported"] != true {
-        return Err(items[0]["reason"]
-            .as_str()
-            .unwrap_or("编译器不支持")
-            .into());
+        return Err(items[0]["reason"].as_str().unwrap_or("编译器不支持").into());
     }
 
     let executable = items[0]["executable"].as_str().ok_or("编译器路径缺失")?;
@@ -574,7 +569,7 @@ pub fn resolve(root: &Path, project: &Value) -> Result<Value, String> {
         .map_err(|error| format!("所选编译器无法使用: {executable}. {error}"))?;
     if current["id"] != items[0]["id"] || current["version"] != items[0]["version"] {
         return Err(format!(
-            "所选编译器安装或版本已变化：{executable}。请点击「重新扫描」后重新选择"
+            "所选编译器安装或版本已变化: {executable}. 请点击\"重新扫描\"后重新选择"
         ));
     }
     if current["supported"] != true {

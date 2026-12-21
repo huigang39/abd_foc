@@ -74,6 +74,7 @@ fn control(config: &mut Value, has_tq: bool) {
     let ctrl = &mut config["instances"]["app-control"]["parameters"];
     if !has_tq {
         if let Some(obj) = ctrl.as_object_mut() {
+            obj.remove("torqueClosedLoop");
             obj.remove("torqueLimitNm");
         }
     }
@@ -108,6 +109,9 @@ fn control(config: &mut Value, has_tq: bool) {
     }
     if has_tq {
         ctrl["controlLoops"] = json!(["torque", "speed", "position", "pd"]);
+        if ctrl["torqueClosedLoop"].is_null() {
+            ctrl["torqueClosedLoop"] = json!(false);
+        }
         if ctrl["torqueKt"].is_null() {
             ctrl["torqueKt"] = json!(1.0);
         }
@@ -164,6 +168,20 @@ fn observers(config: &mut Value, has_tq: bool) {
             "enabled": true,
             "routing": {},
             "parameters": { "pllBandwidthHz": 50 }
+        }));
+    }
+    if !obs_children
+        .iter()
+        .any(|c| c["type"].as_str() == Some("smo"))
+    {
+        obs_children.push(json!({
+            "id": "smo",
+            "type": "smo",
+            "name": "滑模观测器",
+            "compiled": true,
+            "enabled": true,
+            "routing": {},
+            "parameters": { "gain": 5, "pllBandwidthHz": 50 }
         }));
     }
     config["instances"]["algo-observer"]["parameters"]["children"] = Value::Array(obs_children);

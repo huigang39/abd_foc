@@ -72,7 +72,8 @@ void canfd_sound_receive(CanFdTransport *state, const CanFdRawFrame *rx, uint32_
         return;
     state->last_master_rx_us = now_us;
     HostMailbox command = {.request = 1u,
-                           .controlword = state->mailbox.controlword ? state->mailbox.controlword : 6u,
+                           .controlword =
+                               state->mailbox.controlword ? state->mailbox.controlword : 6u,
                            .mode = state->mailbox.mode ? state->mailbox.mode : 10,
                            .sequence = state->mailbox.sequence + 1u};
     for (unsigned i = 0; i < 10u; ++i)
@@ -88,9 +89,11 @@ void canfd_tuning_receive(CanFdTransport *state, const CanFdRawFrame *rx, uint32
     const uint32_t mask = byte_order_read_u32_le(rx->data);
     if (!mask || (mask & ~HOST_TUNING_MASK_ALL) != 0u)
         return;
+    if ((mask & HOST_TUNING_TORQUE_LIMIT) != 0u && rx->length < 40u)
+        return;
     float values[HOST_TUNING_SLOT_COUNT] = {0};
     for (unsigned i = 0u; i < HOST_TUNING_SLOT_COUNT; ++i) {
-        if ((mask & (1u << i)) != 0u &&
+        if ((mask & host_tuning_slot_bit(i)) != 0u &&
             !byte_order_read_f32_le(rx->data + 4u + i * 4u, &values[i]))
             return;
     }
@@ -106,6 +109,45 @@ void canfd_transport_feedback(CanFdTransport *state,
     host_feedback(&state->host, &state->mailbox, frame, config, output);
     if (!state->ready || !state->streaming_active)
         return;
+
+    ControlMode mode = CONTROL_MODE_CST;
+    (void)control_mode_decode(state->host.mode, &mode);
+    uint32_t canonical_faults[FAULT_WORD_COUNT] = {0};
+    uint32_t canonical_warnings[FAULT_WORD_COUNT] = {0};
+    if (output) {
+        for (unsigned i = 0u; i < FAULT_WORD_COUNT; ++i) {
+            canonical_faults[i] = output->fault_words[i];
+            canonical_warnings[i] = output->warning_words[i];
+        }
+        if (output->calibrating || output->sensorless || control_mode_is_open_loop(mode) ||
+            mode == CONTROL_MODE_HM)
+            fault_words_clear_slot(canonical_faults, FAULT_SLOT_ELECTRICAL_OFFSET);
+    }
+    uint32_t wire_faults[FAULT_WORD_COUNT];
+    uint32_t wire_warnings[FAULT_WORD_COUNT];
+    fault_words_encode(canonical_faults, config ? config->fault_word_bits : NULL, wire_faults);
+    fault_words_encode(canonical_warnings, config ? config->fault_word_bits : NULL, wire_warnings);
+    const bool faults_changed = !state->have_fault_tx ||
+                                !fault_words_equal(wire_faults, state->last_fault_words) ||
+                                !fault_words_equal(wire_warnings, state->last_warning_words);
+    const bool faults_active = fault_words_any(wire_faults) || fault_words_any(wire_warnings);
+    if (faults_changed ||
+        (faults_active && (uint32_t)(now_us - state->last_fault_tx_us) >= 100000u)) {
+        uint8_t aux[40] = {0};
+        for (unsigned i = 0u; i < FAULT_WORD_COUNT; ++i) {
+            byte_order_write_u32_le(aux + i * 4u, wire_faults[i]);
+            byte_order_write_u32_le(aux + 20u + i * 4u, wire_warnings[i]);
+        }
+        if (canfd_port_send((uint16_t)(0x1A0u + state->node_id), aux, 40u, state->use_brs)) {
+            for (unsigned i = 0u; i < FAULT_WORD_COUNT; ++i) {
+                state->last_fault_words[i] = wire_faults[i];
+                state->last_warning_words[i] = wire_warnings[i];
+            }
+            state->last_fault_tx_us = now_us;
+            state->have_fault_tx = true;
+        }
+    }
+
     if ((uint32_t)(now_us - state->last_tx_us) < state->tx_period_us)
         return;
     state->last_tx_us = now_us;

@@ -9,7 +9,7 @@ use std::sync::{
 use std::thread::{self, JoinHandle};
 
 const VIRTUAL_SINK_NAME: &str = "abd_foc_motor_speaker";
-const BLOCK_SAMPLES: usize = 320; // 20 ms @ 16 kHz
+const BLOCK_SAMPLES: usize = 320;
 
 pub(super) fn list_devices() -> Vec<AudioInputDevice> {
     let Ok(output) = Command::new("pactl")
@@ -60,10 +60,12 @@ fn create_virtual_speaker_sink() -> Result<(String, String), String> {
         .stdin(Stdio::null())
         .stderr(Stdio::piped())
         .output()
-        .map_err(|e| format!("无法调用 pactl 创建虚拟扬声器（请确认已安装 PipeWire/PulseAudio）：{e}"))?;
+        .map_err(|e| {
+            format!("无法调用 pactl 创建虚拟扬声器 (请确认已安装 PipeWire/PulseAudio): {e}")
+        })?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-        return Err(format!("创建 Linux 虚拟扬声器失败：{err}"));
+        return Err(format!("创建 Linux 虚拟扬声器失败: {err}"));
     }
     let module_id = String::from_utf8_lossy(&out.stdout).trim().to_owned();
     if module_id.is_empty() {
@@ -146,7 +148,10 @@ fn spawn_capture_process(target: Option<&str>, allow_arecord: bool) -> Result<Ch
         return Ok(child);
     }
 
-    Err("未找到可用的 Linux 音频采集工具（请安装 pulseaudio-utils / pipewire-bin / alsa-utils）".into())
+    Err(
+        "未找到可用的 Linux 音频采集工具 (请安装 pulseaudio-utils / pipewire-bin / alsa-utils)"
+            .into(),
+    )
 }
 
 pub(super) struct PlatformCapture {
@@ -179,13 +184,15 @@ impl PlatformCapture {
                 } else {
                     resolve_default_monitor()
                 };
-                (Some(monitor), "系统声音 (PipeWire/Pulse 环回)".to_owned(), false)
+                (
+                    Some(monitor),
+                    "系统声音 (PipeWire/Pulse 环回)".to_owned(),
+                    false,
+                )
             }
             AudioSourceKind::Mic => {
                 let target = (!device_id.trim().is_empty()).then(|| device_id.to_owned());
-                let label = target
-                    .clone()
-                    .unwrap_or_else(|| "默认麦克风".to_owned());
+                let label = target.clone().unwrap_or_else(|| "默认麦克风".to_owned());
                 (target, label, true)
             }
         };
@@ -240,6 +247,7 @@ impl PlatformCapture {
                             mono.push(f32::from(s) * (1.0 / 32768.0));
                         }
                         ulaw.clear();
+                        dsp.set_tone(shared.tone());
                         let lvl = dsp.process_f32(
                             &mono,
                             SOUND_PCM_SAMPLE_RATE_HZ,

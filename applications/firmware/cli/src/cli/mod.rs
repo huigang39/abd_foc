@@ -11,7 +11,7 @@ pub fn schema() -> Value {
     let mut schema = commands::schema();
     let commands = schema["commands"].as_array_mut().unwrap();
     commands.extend([
-        json!({"name":"tui","args":["[--project <file>]","[--root <dir>]","[--output <dir>]"],"description":tr("Browse, inspect, generate and build projects in the terminal", "终端工程浏览、配置检查、源码生成与构建")}),
+        json!({"name":"tui","args":["[--project <file>]","[--root <dir>]","[--output <dir>]"],"description":tr("Browse, inspect, generate and build projects in the terminal", "终端工程浏览, 配置检查, 源码生成与构建")}),
         json!({"name":"gui","args":["[--project <file>]","[--workbench <file>]"],"description":tr("Open the RTStudio configuration workspace", "打开 rtstudio 的配置页面")}),
     ]);
     schema

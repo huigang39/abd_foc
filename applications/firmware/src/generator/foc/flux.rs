@@ -58,10 +58,20 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<bool, String> {
         0.001,
         0.25 / (std::f64::consts::TAU * period_s),
     )?;
-    let flux = config["current"]["flux_wb"]
+    let flux_required = project["instances"]["algo-observer"]["parameters"]["sensorlessObserver"]
+        .as_str()
+        != Some("smo")
+        || text(&project["instances"]["app-calibration"]["parameters"]["nonlinearSource"])
+            .ends_with(":flux.angle");
+    let Some(flux) = config["current"]["flux_wb"]
         .as_f64()
         .filter(|v| v.is_finite() && *v > 0.0)
-        .ok_or("磁链观测器需要电机磁链参数")?;
+    else {
+        if flux_required {
+            return Err("磁链观测器需要电机磁链参数".into());
+        }
+        return Ok(false);
+    };
     config["flux_observer"] = json!({
         "resistance_ohm":config["current"]["resistance_ohm"],
         "inductance_d_h":config["current"]["inductance_d_h"],
@@ -72,7 +82,8 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<bool, String> {
         "extraction":0
     });
     config["flux_observer_enabled"] = json!(
-        child["enabled"] == true && project["instances"]["algo-observer"]["runtimeEnabled"] != false
+        child["enabled"] == true
+            && project["instances"]["algo-observer"]["runtimeEnabled"] != false
     );
     Ok(true)
 }
