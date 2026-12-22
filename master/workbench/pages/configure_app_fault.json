@@ -1,0 +1,776 @@
+{
+  "id": "app-fault",
+  "title": "故障",
+  "icon": "app-fault",
+  "maxWidth": 1080,
+  "blocks": [
+    {
+      "kind": "card",
+      "title": "可选故障",
+      "children": [
+        {
+          "kind": "field",
+          "control": "multiselect",
+          "label": "",
+          "valuePath": "$code/selectedFaultKinds",
+          "optionsPath": "$code/availableOptions/faults",
+          "onChange": {
+            "action": "rpc",
+            "service": "rtcode",
+            "method": "project.mutate",
+            "params": {
+              "op": "set_selected_faults",
+              "kinds": "$value"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "故障表",
+      "when": {
+        "path": "$code/faultRows",
+        "notEmpty": true
+      },
+      "children": [
+        {
+          "kind": "data_table",
+          "rowsPath": "$code/faultRows",
+          "detailCardsPath": "$code/faultThresholdCards",
+          "minWidth": 1040,
+          "groupBy": "group",
+          "subgroupBy": "subgroup",
+          "childGroupBy": "childGroup",
+          "columns": [
+            {
+              "key": "codeHex",
+              "title": "故障码",
+              "width": 78,
+              "tone": "primary",
+              "tabular": true,
+              "nowrap": true
+            },
+            {
+              "key": "bitLabel",
+              "title": "故障位",
+              "width": 168,
+              "nowrap": true
+            },
+            {
+              "key": "displayName",
+              "title": "名称",
+              "width": 260,
+              "tone": "primary",
+              "nowrap": true
+            },
+            {
+              "key": "reason",
+              "title": "原因",
+              "flex": true
+            },
+            {
+              "key": "actionUi",
+              "title": "触发",
+              "width": 256,
+              "control": "select",
+              "options": [
+                {
+                  "value": "none",
+                  "label": "无动作"
+                },
+                {
+                  "value": "warning",
+                  "label": "仅警告"
+                },
+                {
+                  "value": "stop",
+                  "label": "关断输出"
+                },
+                {
+                  "value": "brake",
+                  "label": "短路制动"
+                }
+              ],
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_fault_rule",
+                  "faultId": "{{$row/id}}",
+                  "action": "$value"
+                }
+              }
+            },
+            {
+              "key": "recovery",
+              "title": "恢复",
+              "width": 124,
+              "control": "select",
+              "rowOptionsKey": "recoveryOptions",
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_fault_rule",
+                  "faultId": "{{$row/id}}",
+                  "recovery": "$value"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "故障字 0 · 执行器",
+      "tocGroup": "故障字",
+      "tocTitle": "字0 · 执行器",
+      "headerActions": [
+        {
+          "label": "恢复默认排列",
+          "tone": "ghost",
+          "when": {
+            "path": "$code/faultWordCustomized",
+            "eq": true
+          },
+          "onClick": {
+            "action": "rpc",
+            "service": "rtcode",
+            "method": "project.mutate",
+            "params": {
+              "op": "reset_fault_word"
+            }
+          }
+        }
+      ],
+      "children": [
+        {
+          "kind": "data_table",
+          "rowsPath": "$code/faultWordRows",
+          "filter": {
+            "key": "wordIndex",
+            "value": 0
+          },
+          "emptyText": "当前故障字未分配故障位",
+          "reorderable": true,
+          "reorderOp": "move_fault_bit",
+          "minWidth": 920,
+          "columns": [
+            {
+              "key": "wordIndex",
+              "title": "故障字",
+              "width": 216,
+              "control": "select",
+              "rowOptionsKey": "wordOptions",
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_fault_bit",
+                  "faultId": "{{$row/id}}",
+                  "word": "$value"
+                }
+              }
+            },
+            {
+              "key": "bitIndex",
+              "title": "故障位",
+              "width": 108,
+              "control": "select",
+              "rowOptionsKey": "bitOptions",
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_fault_bit",
+                  "faultId": "{{$row/id}}",
+                  "bit": "$value"
+                }
+              }
+            },
+            {
+              "key": "maskHex",
+              "title": "掩码",
+              "width": 114,
+              "tone": "muted",
+              "tabular": true,
+              "nowrap": true
+            },
+            {
+              "key": "category",
+              "title": "分类",
+              "width": 76,
+              "nowrap": true
+            },
+            {
+              "key": "displayName",
+              "title": "名称",
+              "flex": true,
+              "tone": "primary"
+            },
+            {
+              "key": "codesText",
+              "title": "故障码",
+              "width": 96,
+              "tabular": true,
+              "nowrap": true
+            },
+            {
+              "key": "statusText",
+              "title": "状态",
+              "width": 60,
+              "align": "center",
+              "display": "status_icon"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "故障字 1 · 驱动板",
+      "tocGroup": "故障字",
+      "tocTitle": "字1 · 驱动板",
+      "headerActions": [
+        {
+          "label": "恢复默认排列",
+          "tone": "ghost",
+          "when": {
+            "path": "$code/faultWordCustomized",
+            "eq": true
+          },
+          "onClick": {
+            "action": "rpc",
+            "service": "rtcode",
+            "method": "project.mutate",
+            "params": {
+              "op": "reset_fault_word"
+            }
+          }
+        }
+      ],
+      "children": [
+        {
+          "kind": "data_table",
+          "rowsPath": "$code/faultWordRows",
+          "filter": {
+            "key": "wordIndex",
+            "value": 1
+          },
+          "emptyText": "当前故障字未分配故障位",
+          "reorderable": true,
+          "reorderOp": "move_fault_bit",
+          "minWidth": 920,
+          "columns": [
+            {
+              "key": "wordIndex",
+              "title": "故障字",
+              "width": 216,
+              "control": "select",
+              "rowOptionsKey": "wordOptions",
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_fault_bit",
+                  "faultId": "{{$row/id}}",
+                  "word": "$value"
+                }
+              }
+            },
+            {
+              "key": "bitIndex",
+              "title": "故障位",
+              "width": 108,
+              "control": "select",
+              "rowOptionsKey": "bitOptions",
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_fault_bit",
+                  "faultId": "{{$row/id}}",
+                  "bit": "$value"
+                }
+              }
+            },
+            {
+              "key": "maskHex",
+              "title": "掩码",
+              "width": 114,
+              "tone": "muted",
+              "tabular": true,
+              "nowrap": true
+            },
+            {
+              "key": "category",
+              "title": "分类",
+              "width": 76,
+              "nowrap": true
+            },
+            {
+              "key": "displayName",
+              "title": "名称",
+              "flex": true,
+              "tone": "primary"
+            },
+            {
+              "key": "codesText",
+              "title": "故障码",
+              "width": 96,
+              "tabular": true,
+              "nowrap": true
+            },
+            {
+              "key": "statusText",
+              "title": "状态",
+              "width": 60,
+              "align": "center",
+              "display": "status_icon"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "故障字 2 · 软件",
+      "tocGroup": "故障字",
+      "tocTitle": "字2 · 软件",
+      "headerActions": [
+        {
+          "label": "恢复默认排列",
+          "tone": "ghost",
+          "when": {
+            "path": "$code/faultWordCustomized",
+            "eq": true
+          },
+          "onClick": {
+            "action": "rpc",
+            "service": "rtcode",
+            "method": "project.mutate",
+            "params": {
+              "op": "reset_fault_word"
+            }
+          }
+        }
+      ],
+      "children": [
+        {
+          "kind": "data_table",
+          "rowsPath": "$code/faultWordRows",
+          "filter": {
+            "key": "wordIndex",
+            "value": 2
+          },
+          "emptyText": "当前故障字未分配故障位",
+          "reorderable": true,
+          "reorderOp": "move_fault_bit",
+          "minWidth": 920,
+          "columns": [
+            {
+              "key": "wordIndex",
+              "title": "故障字",
+              "width": 216,
+              "control": "select",
+              "rowOptionsKey": "wordOptions",
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_fault_bit",
+                  "faultId": "{{$row/id}}",
+                  "word": "$value"
+                }
+              }
+            },
+            {
+              "key": "bitIndex",
+              "title": "故障位",
+              "width": 108,
+              "control": "select",
+              "rowOptionsKey": "bitOptions",
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_fault_bit",
+                  "faultId": "{{$row/id}}",
+                  "bit": "$value"
+                }
+              }
+            },
+            {
+              "key": "maskHex",
+              "title": "掩码",
+              "width": 114,
+              "tone": "muted",
+              "tabular": true,
+              "nowrap": true
+            },
+            {
+              "key": "category",
+              "title": "分类",
+              "width": 76,
+              "nowrap": true
+            },
+            {
+              "key": "displayName",
+              "title": "名称",
+              "flex": true,
+              "tone": "primary"
+            },
+            {
+              "key": "codesText",
+              "title": "故障码",
+              "width": 96,
+              "tabular": true,
+              "nowrap": true
+            },
+            {
+              "key": "statusText",
+              "title": "状态",
+              "width": 60,
+              "align": "center",
+              "display": "status_icon"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "故障字 3 · 校准 · 编码器",
+      "tocGroup": "故障字",
+      "tocTitle": "字3 · 校准 · 编码器",
+      "headerActions": [
+        {
+          "label": "恢复默认排列",
+          "tone": "ghost",
+          "when": {
+            "path": "$code/faultWordCustomized",
+            "eq": true
+          },
+          "onClick": {
+            "action": "rpc",
+            "service": "rtcode",
+            "method": "project.mutate",
+            "params": {
+              "op": "reset_fault_word"
+            }
+          }
+        }
+      ],
+      "children": [
+        {
+          "kind": "data_table",
+          "rowsPath": "$code/faultWordRows",
+          "filter": {
+            "key": "wordIndex",
+            "value": 3
+          },
+          "emptyText": "当前故障字未分配故障位",
+          "reorderable": true,
+          "reorderOp": "move_fault_bit",
+          "minWidth": 920,
+          "columns": [
+            {
+              "key": "wordIndex",
+              "title": "故障字",
+              "width": 216,
+              "control": "select",
+              "rowOptionsKey": "wordOptions",
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_fault_bit",
+                  "faultId": "{{$row/id}}",
+                  "word": "$value"
+                }
+              }
+            },
+            {
+              "key": "bitIndex",
+              "title": "故障位",
+              "width": 108,
+              "control": "select",
+              "rowOptionsKey": "bitOptions",
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_fault_bit",
+                  "faultId": "{{$row/id}}",
+                  "bit": "$value"
+                }
+              }
+            },
+            {
+              "key": "maskHex",
+              "title": "掩码",
+              "width": 114,
+              "tone": "muted",
+              "tabular": true,
+              "nowrap": true
+            },
+            {
+              "key": "category",
+              "title": "分类",
+              "width": 76,
+              "nowrap": true
+            },
+            {
+              "key": "displayName",
+              "title": "名称",
+              "flex": true,
+              "tone": "primary"
+            },
+            {
+              "key": "codesText",
+              "title": "故障码",
+              "width": 96,
+              "tabular": true,
+              "nowrap": true
+            },
+            {
+              "key": "statusText",
+              "title": "状态",
+              "width": 60,
+              "align": "center",
+              "display": "status_icon"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "故障字 4 · 校准 · 力矩传感器",
+      "tocGroup": "故障字",
+      "tocTitle": "字4 · 校准 · 力矩传感器",
+      "headerActions": [
+        {
+          "label": "恢复默认排列",
+          "tone": "ghost",
+          "when": {
+            "path": "$code/faultWordCustomized",
+            "eq": true
+          },
+          "onClick": {
+            "action": "rpc",
+            "service": "rtcode",
+            "method": "project.mutate",
+            "params": {
+              "op": "reset_fault_word"
+            }
+          }
+        }
+      ],
+      "children": [
+        {
+          "kind": "data_table",
+          "rowsPath": "$code/faultWordRows",
+          "filter": {
+            "key": "wordIndex",
+            "value": 4
+          },
+          "emptyText": "当前故障字未分配故障位",
+          "reorderable": true,
+          "reorderOp": "move_fault_bit",
+          "minWidth": 920,
+          "columns": [
+            {
+              "key": "wordIndex",
+              "title": "故障字",
+              "width": 216,
+              "control": "select",
+              "rowOptionsKey": "wordOptions",
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_fault_bit",
+                  "faultId": "{{$row/id}}",
+                  "word": "$value"
+                }
+              }
+            },
+            {
+              "key": "bitIndex",
+              "title": "故障位",
+              "width": 108,
+              "control": "select",
+              "rowOptionsKey": "bitOptions",
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_fault_bit",
+                  "faultId": "{{$row/id}}",
+                  "bit": "$value"
+                }
+              }
+            },
+            {
+              "key": "maskHex",
+              "title": "掩码",
+              "width": 114,
+              "tone": "muted",
+              "tabular": true,
+              "nowrap": true
+            },
+            {
+              "key": "category",
+              "title": "分类",
+              "width": 76,
+              "nowrap": true
+            },
+            {
+              "key": "displayName",
+              "title": "名称",
+              "flex": true,
+              "tone": "primary"
+            },
+            {
+              "key": "codesText",
+              "title": "故障码",
+              "width": 96,
+              "tabular": true,
+              "nowrap": true
+            },
+            {
+              "key": "statusText",
+              "title": "状态",
+              "width": 60,
+              "align": "center",
+              "display": "status_icon"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "故障字 5 · 校准 · 摩擦",
+      "tocGroup": "故障字",
+      "tocTitle": "字5 · 校准 · 摩擦",
+      "headerActions": [
+        {
+          "label": "恢复默认排列",
+          "tone": "ghost",
+          "when": {
+            "path": "$code/faultWordCustomized",
+            "eq": true
+          },
+          "onClick": {
+            "action": "rpc",
+            "service": "rtcode",
+            "method": "project.mutate",
+            "params": {
+              "op": "reset_fault_word"
+            }
+          }
+        }
+      ],
+      "children": [
+        {
+          "kind": "data_table",
+          "rowsPath": "$code/faultWordRows",
+          "filter": {
+            "key": "wordIndex",
+            "value": 5
+          },
+          "emptyText": "当前故障字未分配故障位",
+          "reorderable": true,
+          "reorderOp": "move_fault_bit",
+          "minWidth": 920,
+          "columns": [
+            {
+              "key": "wordIndex",
+              "title": "故障字",
+              "width": 216,
+              "control": "select",
+              "rowOptionsKey": "wordOptions",
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_fault_bit",
+                  "faultId": "{{$row/id}}",
+                  "word": "$value"
+                }
+              }
+            },
+            {
+              "key": "bitIndex",
+              "title": "故障位",
+              "width": 108,
+              "control": "select",
+              "rowOptionsKey": "bitOptions",
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_fault_bit",
+                  "faultId": "{{$row/id}}",
+                  "bit": "$value"
+                }
+              }
+            },
+            {
+              "key": "maskHex",
+              "title": "掩码",
+              "width": 114,
+              "tone": "muted",
+              "tabular": true,
+              "nowrap": true
+            },
+            {
+              "key": "category",
+              "title": "分类",
+              "width": 76,
+              "nowrap": true
+            },
+            {
+              "key": "displayName",
+              "title": "名称",
+              "flex": true,
+              "tone": "primary"
+            },
+            {
+              "key": "codesText",
+              "title": "故障码",
+              "width": 96,
+              "tabular": true,
+              "nowrap": true
+            },
+            {
+              "key": "statusText",
+              "title": "状态",
+              "width": 60,
+              "align": "center",
+              "display": "status_icon"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

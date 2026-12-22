@@ -1,0 +1,467 @@
+[
+  {
+    "capabilities": [
+      "encoderCapability"
+    ],
+    "procedures": [
+      "nonlinear",
+      "motor_encoder_nonlinear",
+      "output_encoder_nonlinear"
+    ],
+    "workflow": {
+      "id": "encoder_joint",
+      "alignment": true,
+      "progressView": {
+        "type": "segments",
+        "firstStage": 1,
+        "perRow": 8,
+        "stepPercent": 5.5,
+        "singleRowStepPercent": 10,
+        "waiting": "等待编码器反馈",
+        "finishing": "正在读取标定结果",
+        "rows": [
+          { "variant": "motor", "label": "电机轴", "status": "电机轴标定中" },
+          { "variant": "output", "label": "输出轴", "status": "输出轴标定中" }
+        ]
+      },
+      "title": "编码器校准",
+      "actionLabel": "标定",
+      "reActionLabel": "重新标定",
+      "completedLabel": "已标定",
+      "completedChannel": "txpdo.completed_calibrations",
+      "completedMask": 6,
+      "variants": [
+        {
+          "id": "all",
+          "label": "全部标定",
+          "completedMask": 6,
+          "timeoutSeconds": 375.0,
+          "writes": {
+            "rxpdo.controlword": 6,
+            "rxpdo.target": 0.0,
+            "rxpdo.cal_command": 8
+          }
+        },
+        {
+          "id": "motor",
+          "label": "电机轴标定",
+          "completedMask": 2,
+          "timeoutSeconds": 195.0,
+          "writes": {
+            "rxpdo.controlword": 6,
+            "rxpdo.target": 0.0,
+            "rxpdo.cal_command": 136
+          },
+          "archive": {
+            "name": "encoder_motor",
+            "title": "电机轴编码器校准",
+            "channels": [
+              "motor_position_rad"
+            ]
+          }
+        },
+        {
+          "id": "output",
+          "label": "输出轴标定",
+          "completedMask": 4,
+          "timeoutSeconds": 195.0,
+          "writes": {
+            "rxpdo.controlword": 6,
+            "rxpdo.target": 0.0,
+            "rxpdo.cal_command": 24
+          },
+          "archive": {
+            "name": "encoder_output",
+            "title": "输出轴编码器校准",
+            "channels": [
+              "output_position_rad"
+            ]
+          }
+        }
+      ],
+      "onStart": {
+        "writes": {
+          "rxpdo.controlword": 6,
+          "rxpdo.target": 0.0,
+          "rxpdo.cal_command": 8
+        },
+        "openScopeTab": "live-encoder_joint"
+      },
+      "poll": {
+        "progressChannel": "txpdo.calibration_progress",
+        "stateChannel": "txpdo.pending_calibration_confirm",
+        "readyValue": 17,
+        "timeoutSeconds": 375.0,
+        "requireFeedback": true
+      },
+      "onDiscard": {
+        "label": "中止",
+        "writes": {
+          "rxpdo.cal_command": 2
+        }
+      },
+      "archive": {
+        "channels": [
+          "motor_position_rad",
+          "output_position_rad"
+        ]
+      },
+      "requiresConfirm": false
+    }
+  },
+  {
+    "capabilities": [
+      "encoderCapability"
+    ],
+    "procedures": [
+      "electrical_zero"
+    ],
+    "workflow": {
+      "id": "electrical_zero",
+      "alignment": true,
+      "progressView": {
+        "type": "cycles",
+        "countPath": "/actuator/motor/polePairs",
+        "rows": [
+          { "stage": 2, "label": "正向" },
+          { "stage": 3, "label": "反向" }
+        ],
+        "completeStages": [4, 5],
+        "timing": {
+          "start": { "path": "/firmware/policy/calibrationStartS", "default": 1.2 },
+          "end": { "path": "/firmware/policy/calibrationRampS", "default": 1.0 },
+          "cycle": [
+            { "path": "/firmware/policy/calibrationSweepS", "default": 1.0 },
+            { "path": "/firmware/policy/calibrationHoldS", "default": 1.0 }
+          ]
+        },
+        "labels": ["通电对齐", "正向扫角", "反向扫角", "降流停机", "待确认"],
+        "firstStage": 1
+      },
+      "title": "电角度零位校准",
+      "actionLabel": "校准",
+      "reActionLabel": "重新校准",
+      "completedLabel": "已校准",
+      "completedChannel": "txpdo.completed_calibrations",
+      "completedMask": 1,
+      "onStart": {
+        "writes": {
+          "rxpdo.controlword": 6,
+          "rxpdo.target": 0.0,
+          "rxpdo.cal_hold": 132,
+          "rxpdo.cal_confirm": 0,
+          "rxpdo.cal_command": 1
+        },
+        "openScopeTab": "live-electrical_zero"
+      },
+      "poll": {
+        "progressChannel": "txpdo.calibration_progress",
+        "stateChannel": "txpdo.pending_calibration_confirm",
+        "readyValue": 5,
+        "timeoutSeconds": 120.0,
+        "captureScatter": {
+          "xChannel": "electrical_angle_rad",
+          "yChannel": "motor_position_rad"
+        },
+        "previewScopeModel": "model-electrical_zero",
+        "requireFeedback": true
+      },
+      "onConfirm": {
+        "label": "写入",
+        "writes": {
+          "rxpdo.cal_confirm": 1,
+          "rxpdo.cal_command": 130
+        },
+        "commitScopeModel": "model-electrical_zero"
+      },
+      "onDiscard": {
+        "label": "放弃",
+        "writes": {
+          "rxpdo.cal_confirm": 2,
+          "rxpdo.cal_command": 131
+        }
+      },
+      "archive": {
+        "channels": [
+          "electrical_angle_rad",
+          "motor_position_rad",
+          "id_a",
+          "iq_a"
+        ],
+        "scatter": true
+      }
+    }
+  },
+  {
+    "capabilities": [
+      "encoderCapability"
+    ],
+    "timeoutPath": "/friction_identification/timeout_us",
+    "procedures": [
+      "friction"
+    ],
+    "workflow": {
+      "id": "friction_id",
+      "progressView": {
+        "type": "steps",
+        "labels": ["预热", "静摩擦测试", "双向测量", "减速", "拟合", "待确认"],
+        "preloadTrials": 2,
+        "levelsRadS": [0.02, 0.05, 0.10, 0.20, 0.50, 1, 2, 3.5, 5],
+        "stageMap": { "96": 0, "97": 0, "98": 0, "99": 0, "100": 0, "83": 1, "84": 1, "81": 2, "82": 2, "93": 3, "85": 4, "101": 4, "94": 5 }
+      },
+      "title": "摩擦辨识",
+      "actionLabel": "辨识",
+      "reActionLabel": "重新辨识",
+      "completedLabel": "已辨识",
+      "completedChannel": "txpdo.completed_calibrations",
+      "completedMask": 16,
+      "variants": [
+        {
+          "id": "all",
+          "label": "全部辨识",
+          "completedMask": 3840,
+          "timeoutSeconds": 11815.0,
+          "writes": {
+            "rxpdo.controlword": 6,
+            "rxpdo.target": 0.0,
+            "rxpdo.cal_hold": 132,
+            "rxpdo.cal_confirm": 0,
+            "rxpdo.cal_command": 144
+          }
+        },
+        {
+          "id": "20",
+          "label": "20 °C",
+          "completedMask": 256,
+          "timeoutSeconds": 2965.0,
+          "writes": {
+            "rxpdo.controlword": 6,
+            "rxpdo.target": 0.0,
+            "rxpdo.cal_hold": 132,
+            "rxpdo.cal_confirm": 0,
+            "rxpdo.cal_command": 145
+          }
+        },
+        {
+          "id": "40",
+          "label": "40 °C",
+          "completedMask": 512,
+          "timeoutSeconds": 2965.0,
+          "writes": {
+            "rxpdo.controlword": 6,
+            "rxpdo.target": 0.0,
+            "rxpdo.cal_hold": 132,
+            "rxpdo.cal_confirm": 0,
+            "rxpdo.cal_command": 146
+          }
+        },
+        {
+          "id": "60",
+          "label": "60 °C",
+          "completedMask": 1024,
+          "timeoutSeconds": 2965.0,
+          "writes": {
+            "rxpdo.controlword": 6,
+            "rxpdo.target": 0.0,
+            "rxpdo.cal_hold": 132,
+            "rxpdo.cal_confirm": 0,
+            "rxpdo.cal_command": 147
+          }
+        },
+        {
+          "id": "80",
+          "label": "80 °C",
+          "completedMask": 2048,
+          "timeoutSeconds": 2965.0,
+          "writes": {
+            "rxpdo.controlword": 6,
+            "rxpdo.target": 0.0,
+            "rxpdo.cal_hold": 132,
+            "rxpdo.cal_confirm": 0,
+            "rxpdo.cal_command": 148
+          }
+        }
+      ],
+      "onStart": {
+        "writes": {
+          "rxpdo.controlword": 6,
+          "rxpdo.target": 0.0,
+          "rxpdo.cal_hold": 132,
+          "rxpdo.cal_confirm": 0,
+          "rxpdo.cal_command": 128
+        },
+        "openScopeTab": "live-friction_id"
+      },
+      "poll": {
+        "progressChannel": "txpdo.calibration_progress",
+        "stateChannel": "txpdo.pending_calibration_confirm",
+        "readyValue": 94,
+        "timeoutSeconds": 615.0,
+        "captureScatter": {
+          "xChannel": "output_speed_rad_s",
+          "yChannel": "iq_a"
+        },
+        "previewScopeModel": "model-friction_id",
+        "requireFeedback": true
+      },
+      "onConfirm": {
+        "label": "写入",
+        "writes": {
+          "rxpdo.cal_confirm": 1,
+          "rxpdo.cal_command": 130
+        },
+        "commitScopeModel": "model-friction_id"
+      },
+      "onDiscard": {
+        "label": "放弃",
+        "writes": {
+          "rxpdo.cal_confirm": 2,
+          "rxpdo.cal_command": 131
+        }
+      },
+      "archive": {
+        "channels": [
+          "output_speed_rad_s",
+          "iq_a",
+          "id_a",
+          "motor_temp_c",
+          "inverter_temp_c"
+        ],
+        "scatter": true,
+        "report": "friction"
+      }
+    }
+  },
+  {
+    "capabilities": [
+      "encoderCapability",
+      "torqueCapability"
+    ],
+    "timeoutPath": "/torque_ripple_identification/timeout_us",
+    "procedures": [
+      "torque_ripple"
+    ],
+    "workflow": {
+      "id": "torque_ripple",
+      "progressView": {
+        "type": "steps",
+        "labels": ["正向采集", "减速", "反向采集", "停机", "倍频拟合", "待确认"],
+        "firstStage": 1,
+        "lastStep": 4
+      },
+      "title": "负载力矩倍频辨识",
+      "actionLabel": "辨识",
+      "reActionLabel": "重新辨识",
+      "completedLabel": "已辨识",
+      "completedChannel": "txpdo.completed_calibrations",
+      "completedMask": 32,
+      "onStart": {
+        "writes": {
+          "rxpdo.controlword": 6,
+          "rxpdo.target": 0.0,
+          "rxpdo.cal_hold": 132,
+          "rxpdo.cal_confirm": 0,
+          "rxpdo.cal_command": 129
+        },
+        "openScopeTab": "live-torque_ripple"
+      },
+      "poll": {
+        "progressChannel": "txpdo.calibration_progress",
+        "stateChannel": "txpdo.pending_calibration_confirm",
+        "readyValue": 5,
+        "timeoutSeconds": 1815.0,
+        "captureScatter": {
+          "xChannel": "motor_position_rad",
+          "yChannel": "load_torque_nm"
+        },
+        "previewScopeModel": "model-torque_ripple",
+        "requireFeedback": true
+      },
+      "onConfirm": {
+        "label": "写入",
+        "writes": {
+          "rxpdo.cal_confirm": 1,
+          "rxpdo.cal_command": 130
+        },
+        "commitScopeModel": "model-torque_ripple"
+      },
+      "onDiscard": {
+        "label": "放弃",
+        "writes": {
+          "rxpdo.cal_confirm": 2,
+          "rxpdo.cal_command": 131
+        }
+      },
+      "archive": {
+        "channels": [
+          "motor_position_rad",
+          "output_position_rad",
+          "load_torque_nm"
+        ],
+        "scatter": true
+      }
+    }
+  },
+  {
+    "capabilities": [
+      "torqueCapability"
+    ],
+    "timeoutPath": "/torque/zero/timeout_us",
+    "workflow": {
+      "id": "load_torque_zero",
+      "progressView": {
+        "type": "steps",
+        "labels": ["往返预热", "移至起点", "回位", "静置", "测零偏", "待确认"],
+        "firstStage": 1,
+        "lastStep": 4
+      },
+      "title": "力矩传感器零位校准",
+      "actionLabel": "校准",
+      "reActionLabel": "重新校准",
+      "completedLabel": "已校准",
+      "completedChannel": "txpdo.completed_calibrations",
+      "completedMask": 8,
+      "onStart": {
+        "writes": {
+          "rxpdo.controlword": 6,
+          "rxpdo.target": 0.0,
+          "rxpdo.cal_hold": 132,
+          "rxpdo.cal_confirm": 0,
+          "rxpdo.cal_command": 32
+        },
+        "openScopeTab": "live-load_torque_zero"
+      },
+      "poll": {
+        "progressChannel": "txpdo.calibration_progress",
+        "stateChannel": "txpdo.pending_calibration_confirm",
+        "readyValue": 5,
+        "timeoutSeconds": 615.0,
+        "captureScatter": null,
+        "previewScopeModel": "model-load_torque_zero",
+        "requireFeedback": true,
+        "alternateReadyValue": 0
+      },
+      "onConfirm": {
+        "label": "写入",
+        "writes": {
+          "rxpdo.cal_confirm": 1,
+          "rxpdo.cal_command": 130
+        },
+        "commitScopeModel": "model-load_torque_zero"
+      },
+      "onDiscard": {
+        "label": "放弃",
+        "writes": {
+          "rxpdo.cal_confirm": 2,
+          "rxpdo.cal_command": 131
+        }
+      },
+      "archive": {
+        "channels": [
+          "load_torque_nm",
+          "output_position_rad"
+        ]
+      }
+    }
+  }
+]

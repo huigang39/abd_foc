@@ -1,0 +1,648 @@
+mod workflows;
+
+use crate::project_profiles;
+use crate::ui::workbench::panels::{Activity, Playback, playback, resolve};
+use crate::ui::{state, workbench};
+use nsh_base::dock::{DockAreaLayout, PanelKeys};
+use serde_json::json;
+
+#[test]
+fn project_rtstudio_json_inherits_template_and_resolves_four_companion_files() {
+    crate::install();
+    let wb_file = project_profiles::yita_dir().join("YITA_100P.rtstudio.json");
+    let loaded = workbench::load_workbench(Some(&wb_file), None, None);
+
+    assert_eq!(loaded.doc["schema"], workbench::SCHEMA_RTSTUDIO_V1);
+    assert!(
+        loaded
+            .project_path
+            .as_ref()
+            .is_some_and(|p| p.ends_with("YITA_100P.rtcode.json"))
+    );
+    assert!(
+        loaded
+            .rtlink_profile_path
+            .as_ref()
+            .is_some_and(|p| p.ends_with("YITA_100P.rtlink.json"))
+    );
+    assert!(
+        loaded
+            .rtscope_profile_path
+            .as_ref()
+            .is_some_and(|p| p.ends_with("YITA_100P.rtscope.json"))
+    );
+
+    let workspaces = loaded.doc["workspaces"].as_array().unwrap();
+    assert_eq!(workspaces.len(), 5);
+    assert_eq!(workspaces[0]["kind"], "sidebar_pages");
+    assert_eq!(workspaces[1]["kind"], "dock_area");
+    assert_eq!(workspaces[2]["id"], "test");
+    assert_eq!(workspaces[2]["title"], "测试");
+    assert_eq!(workspaces[2]["kind"], "single_page");
+    assert_eq!(workspaces[2]["block"]["kind"], "hardware_test_panel");
+    assert_eq!(workspaces[3]["id"], "shelf");
+    assert_eq!(workspaces[3]["title"], "货架");
+    assert_eq!(workspaces[3]["kind"], "single_page");
+    assert_eq!(workspaces[3]["block"]["kind"], "shelf_panel");
+    assert_eq!(workspaces[4]["id"], "assistant");
+    assert_eq!(workspaces[4]["kind"], "single_page");
+    assert_eq!(workspaces[4]["block"]["kind"], "assistant_panel");
+
+    let (active_ws, pages, docks) =
+        state::initial_workspace_states(&loaded.doc, Some("operate"), None, None);
+    assert_eq!(active_ws, "operate");
+    assert_eq!(pages.get("configure").map(String::as_str), Some("overview"));
+    let op_dock = docks.get("operate").expect("operate dock layout");
+    let serialized = serde_json::to_value(op_dock.to_state(&PanelKeys)).unwrap();
+    let restored =
+        DockAreaLayout::from_state(&serde_json::from_value(serialized).unwrap(), &mut PanelKeys);
+    assert!(state::layout_has_panel(&restored, "op::scope"));
+    assert!(state::layout_has_panel(&restored, "op::control"));
+}
+
+#[test]
+fn every_declarative_rpc_in_workbench_template_uses_supported_backend_methods() {
+    crate::install();
+    let wb_file = project_profiles::yita_dir().join("YITA_100P.rtstudio.json");
+    let loaded = workbench::load_workbench(Some(&wb_file), None, None);
+
+    const RTCODE_METHODS: &[&str] = &[
+        "ping",
+        "server.info",
+        "project.state",
+        "project.mutate",
+        "project.open",
+        "project.new",
+        "project.save",
+        "project.generate",
+        "project.build",
+        "project.profile",
+        "project.scope_profile",
+    ];
+    const RTLINK_METHODS: &[&str] = &[
+        "ping",
+        "daemon.info",
+        "device.query",
+        "device.configure",
+        "device.toggle",
+        "device.connect",
+        "device.disconnect",
+        "device.enable",
+        "device.disable",
+        "device.discover",
+        "device.clear_fault",
+        "device.reboot",
+        "device.erase_backup",
+        "device.load_description",
+        "device.action",
+        "adapter.exchange",
+        "update.transfer",
+        "pdo.read",
+        "pdo.write",
+        "pdo.zero",
+        "pdo.enable_neutral",
+        "pdo.jog",
+        "pdo.tune",
+        "pdo.inject",
+        "sdo.read",
+        "sdo.write",
+        "sdo.save",
+        "sdo.restore",
+        "sdo.history",
+        "workflow.start",
+        "workflow.confirm",
+        "workflow.discard",
+        "logs.clear",
+    ];
+    const RTSCOPE_METHODS: &[&str] = &[
+        "ping",
+        "daemon.info",
+        "scope.configure",
+        "scope.read",
+        "scope.ingest",
+    ];
+
+    fn walk_rpc_specs(v: &serde_json::Value, count: &mut usize) {
+        match v {
+            serde_json::Value::Object(map) => {
+                if map.get("action").and_then(|x| x.as_str()) == Some("rpc") {
+                    let service = map
+                        .get("service")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("rtcode");
+                    let method = map.get("method").and_then(|x| x.as_str()).unwrap_or("");
+                    match service {
+                        "rtcode" => assert!(
+                            RTCODE_METHODS.contains(&method),
+                            "Unsupported rtcode RPC method in template: {method}"
+                        ),
+                        "rtlink" => assert!(
+                            RTLINK_METHODS.contains(&method),
+                            "Unsupported rtlink RPC method in template: {method}"
+                        ),
+                        "rtscope" => assert!(
+                            method.is_empty() || RTSCOPE_METHODS.contains(&method),
+                            "Unsupported rtscope RPC method in template: {method}"
+                        ),
+                        other => panic!("Unknown RPC service in template: {other}"),
+                    }
+                    *count += 1;
+                }
+                for child in map.values() {
+                    walk_rpc_specs(child, count);
+                }
+            }
+            serde_json::Value::Array(arr) => {
+                for item in arr {
+                    walk_rpc_specs(item, count);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let mut rpc_count = 0usize;
+    walk_rpc_specs(&loaded.doc, &mut rpc_count);
+    assert!(
+        rpc_count >= 35,
+        "expected at least 35 declarative RPC bindings, got {rpc_count}"
+    );
+}
+
+#[test]
+fn all_yita_selections_resolve_the_same_project() {
+    crate::install();
+    let dir = crate::project_profiles::yita_dir();
+    for item in [
+        "",
+        "YITA_100P.rtcode.json",
+        "YITA_100P.rtstudio.json",
+        "YITA_100P.rtlink.json",
+        "YITA_100P.rtscope.json",
+    ] {
+        let wb = workbench::resolve_selection(&dir.join(item)).unwrap();
+        assert_eq!(wb.doc["name"], "YITA_100P");
+        assert_eq!(wb.project_path, Some(dir.join("YITA_100P.rtcode.json")));
+    }
+}
+
+#[test]
+fn only_block_kind_controls_playback_and_activity() {
+    crate::install();
+    let player = json!({"id":"custom-player","blocks":[{"kind":"sound_panel"}]});
+    let pendulum = json!({"id":"custom-pendulum","blocks":[{"kind":"gravity_panel"}]});
+    let motion = json!({"id":"custom-motion","blocks":[{"kind":"motion_command_panel"}]});
+    let scope = json!({"id":"custom-graph","blocks":[{"kind":"oscilloscope"}]});
+    let other = json!({"id":"op::sound","blocks":[{"kind":"table"}]});
+    assert_eq!(playback(&scope), Some(Playback::Scope));
+    assert!(matches!(playback(&player), Some(Playback::Application(_))));
+    assert_eq!(playback(&other), None);
+    let mut state = json!({"connected":true,"enabled":false,"sound":{"playing":true,"paused":false},
+            "gravity":{"phase":"identifying"},"workflows":[{"phase":"running"}]});
+    let live = Activity::from_link(&state);
+    assert!(
+        live.is_live(&scope)
+            && live.is_live(&player)
+            && live.is_live(&pendulum)
+            && live.is_live(&motion)
+    );
+    assert!(!live.is_live(&other));
+    state["sound"]["paused"] = json!(true);
+    state["gravity"]["phase"] = json!("idle");
+    state["workflows"][0]["phase"] = json!("committed");
+    let stopped = Activity::from_link(&state);
+    assert!(stopped.is_live(&scope));
+    assert!(!stopped.is_live(&player) && !stopped.is_live(&pendulum) && !stopped.is_live(&motion));
+    state["connected"] = json!(false);
+    state["enabled"] = json!(true);
+    let offline = Activity::from_link(&state);
+    assert!(!offline.is_live(&motion) && !offline.is_live(&scope));
+}
+
+#[test]
+fn declared_panel_wins_over_generated_result() {
+    crate::install();
+    let spec = json!({"id":"op::friction_result","title":"custom","blocks":[]});
+    let list = vec![spec.clone()];
+    assert_eq!(
+        resolve(&list, "op::friction_result").unwrap().as_ref(),
+        &spec
+    );
+    let result = resolve(&[], "op::friction_result").unwrap();
+    assert_eq!(result["blocks"][0]["kind"], "friction_result");
+    assert!(resolve(&[], "removed-panel").is_none());
+}
+
+#[test]
+fn rejects_device_profile_as_project() {
+    crate::install();
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("invalid.rtcode.json");
+    std::fs::write(&file, r#"{"name":"invalid","schema":"rtlink-profile/v1"}"#).unwrap();
+    assert!(workbench::resolve_selection(&file).is_err());
+}
+
+#[test]
+fn pdo_group_icons_are_registered_in_the_workbench() {
+    crate::install();
+    for label in ["全部", "输出轴", "电机轴", "电流电压", "温度", "状态"] {
+        assert!(crate::ui::theme::tab_icon(label).is_some(), "{label}");
+    }
+}
+
+#[test]
+fn main_scope_and_control_docks_can_close() {
+    crate::install();
+    let loaded = workbench::load_workbench(None, None, None);
+    let ws = loaded.doc["workspaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["id"] == "operate")
+        .unwrap();
+    let panels = ws["panels"].as_array().unwrap();
+    let power = &resolve(panels, "op::control").unwrap()["blocks"][0]["buttons"][0];
+    assert_eq!(power["activeWhenPath"], "$link/disableAvailable");
+    assert_eq!(power["activeLabel"], "失能");
+    assert_eq!(power["onActiveClick"]["method"], "device.disable");
+    assert_eq!(
+        resolve(panels, "op::backup").unwrap()["blocks"][0]["kind"],
+        "backup_panel"
+    );
+    assert!(resolve(panels, "op::assistant").is_none());
+    for preset in ws["presets"].as_array().unwrap() {
+        let tabs = preset["layout"]["bottom"]["root"]["panels"]
+            .as_array()
+            .unwrap();
+        assert!(tabs.iter().any(|id| id == "op::backup"));
+        assert!(!tabs.iter().any(|id| id == "op::assistant"));
+    }
+    for id in ["op::scope", "op::control", "op::backup"] {
+        assert_eq!(resolve(panels, id).unwrap()["closable"], true);
+    }
+    assert_eq!(
+        loaded.doc["topbar"]["connectButton"]["connectLabel"],
+        "连接设备"
+    );
+    assert_eq!(
+        loaded.doc["topbar"]["connectButton"]["disconnectLabel"],
+        "断开设备"
+    );
+    assert!(
+        loaded.doc["topbar"]["transport"]["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|opt| opt["value"] == "serial")
+    );
+    assert!(
+        resolve(panels, "op::control").unwrap()["blocks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|b| b["kind"] == "external_device_panel")
+    );
+    assert!(resolve(panels, "op::connection").is_none());
+    for preset in ws["presets"].as_array().unwrap() {
+        let layout = workbench::build_dock_layout_from_json(&preset["layout"]);
+        assert!(!state::layout_contains_panel(&layout, "op::connection"));
+    }
+    assert!(
+        loaded.doc["topbar"]["settingsButton"]["popover"]["blocks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|b| b["when"]["eq"] == "serial")
+    );
+}
+
+#[test]
+fn transient_observation_and_characteristic_docks_are_stripped_from_persistence() {
+    crate::install();
+    let loaded = workbench::load_workbench(None, None, None);
+    let ws = loaded.doc["workspaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["id"] == "operate")
+        .unwrap();
+    let panels = ws["panels"].as_array().unwrap();
+    let layout = workbench::build_dock_layout_from_json(&json!({
+        "left": { "size": 320, "root": { "kind": "tabs", "panels": ["op::control"] } },
+        "center": {
+            "kind": "tabs",
+            "panels": [
+                "op::scope",
+                "op::scope:2",
+                "op::scope:electrical_zero",
+                "op::scope:encoder_joint",
+                "op::friction_result",
+                "op::ripple_result",
+                "op::zero_result"
+            ]
+        },
+        "bottom": { "size": 180, "root": { "kind": "tabs", "panels": ["op::logs"] } }
+    }));
+    for cleaned in [
+        state::strip_transient_panels(&layout, Some(panels.as_slice())),
+        state::strip_transient_panels(&layout, None),
+    ] {
+        assert!(state::layout_has_panel(&cleaned, "op::scope"));
+        assert!(state::layout_has_panel(&cleaned, "op::scope:2"));
+        assert!(state::layout_has_panel(&cleaned, "op::control"));
+        assert!(state::layout_has_panel(&cleaned, "op::logs"));
+        for transient in [
+            "op::scope:electrical_zero",
+            "op::scope:encoder_joint",
+            "op::friction_result",
+            "op::ripple_result",
+            "op::zero_result",
+        ] {
+            assert!(!state::layout_has_panel(&cleaned, transient), "{transient}");
+        }
+    }
+}
+
+#[test]
+fn neo_communication_page_binds_shared_memory_cards_and_tables() {
+    crate::install();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    let proj_file = root.join("projects/NEO_75H_LD/NEO_75H_LD.rtcode.json");
+    let loaded = workbench::load_workbench(None, Some(&proj_file), None);
+    let project_path = loaded.project_path.as_ref().expect("NEO_75H_LD project");
+    let service = rtcode::service::ProjectService::new(root.into(), Some(project_path)).unwrap();
+    let code = service.build_project_state();
+    let empty = json!({});
+    let dc = crate::ui::data_bind::DataContext {
+        code: &code,
+        link_full: &empty,
+        link_fast: &empty,
+        scope: &empty,
+        ui: &empty,
+        aliases: &loaded.doc["aliases"],
+    };
+
+    let comm_page = loaded.doc["workspaces"][0]["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == "app-communication")
+        .expect("app-communication page");
+    let visible: Vec<_> = comm_page["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|b| dc.eval_when(&b["when"]))
+        .collect();
+    assert!(visible.iter().any(|b| b["title"] == "可选通信"));
+    assert!(!visible.iter().any(|b| b["title"] == "CAN-FD 通信参数"));
+
+    let kpi = visible
+        .iter()
+        .find(|b| b["kind"] == "kpi_grid")
+        .expect("shared memory kpi_grid");
+    let kpi_items = kpi["items"].as_array().unwrap();
+    assert_eq!(kpi_items.len(), 4);
+    for item in kpi_items {
+        let val = dc.resolve_ref(item["valuePath"].as_str().unwrap());
+        let caption = dc.resolve_ref(item["captionPath"].as_str().unwrap());
+        assert!(
+            !val.as_str().unwrap_or("").is_empty(),
+            "empty value: {item}"
+        );
+        assert!(
+            !caption.as_str().unwrap_or("").is_empty(),
+            "empty caption: {item}"
+        );
+    }
+
+    for title in ["共享内存配置", "共享内存地址映射", "特殊命令码"] {
+        let card = visible
+            .iter()
+            .find(|b| b["title"] == title)
+            .unwrap_or_else(|| panic!("missing visible card: {title}"));
+        if title == "共享内存配置" {
+            assert!(card["headerActions"].is_null());
+        }
+        if let Some(rt) = card["rightText"].as_str() {
+            let rendered = dc.interpolate(rt);
+            assert!(
+                !rendered.is_empty() && !rendered.contains("{{"),
+                "{rendered}"
+            );
+        }
+        let table = &card["children"][0];
+        assert_eq!(table["kind"], "data_table");
+        assert_eq!(table["projectOnly"], true);
+        let rows = dc.rows(table["rowsPath"].as_str().unwrap());
+        assert!(!rows.is_empty(), "empty rows for {title}");
+        if title == "共享内存配置" {
+            assert!(!rows.iter().any(|r| r["name"] == "微秒计时器"));
+        }
+        for col in table["columns"].as_array().unwrap() {
+            let key = col["key"].as_str().unwrap();
+            assert!(
+                rows.iter()
+                    .all(|r| !r[key].as_str().unwrap_or("").is_empty()),
+                "missing column {key} in {title}"
+            );
+        }
+    }
+}
+
+#[test]
+fn flash_card_exposes_three_partition_option_buttons() {
+    crate::install();
+    let wb_file = project_profiles::yita_dir().join("YITA_100P.rtstudio.json");
+    let loaded = workbench::load_workbench(Some(&wb_file), None, None);
+    let build_page = loaded.doc["workspaces"][0]["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == "build")
+        .expect("build page");
+    let flash_card = build_page["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["title"] == "烧录固件")
+        .expect("flash card");
+    let field = flash_card["children"][0]["children"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["valuePath"] == "$link/connection/flashOptions")
+        .expect("flashOptions field");
+    assert_eq!(field["control"], "multiselect");
+    assert_eq!(field["onChange"]["method"], "device.configure");
+    assert_eq!(field["onChange"]["params"]["flashOptions"], "$value");
+    let options: Vec<(&str, &str)> = field["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| (o["value"].as_str().unwrap(), o["label"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        options,
+        vec![
+            ("overwrite_parameters", "覆盖参数区"),
+            ("clear_calibration", "清空校准区"),
+            ("clear_logs", "清空日志区"),
+        ]
+    );
+}
+
+#[test]
+fn build_page_header_exposes_build_and_flash_actions_and_stats_headers_are_bilingual() {
+    crate::install();
+    let wb_file = project_profiles::yita_dir().join("YITA_100P.rtstudio.json");
+    let loaded = workbench::load_workbench(Some(&wb_file), None, None);
+    let build_page = loaded.doc["workspaces"][0]["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == "build")
+        .expect("build page");
+    let header_actions = build_page["headerActions"]
+        .as_array()
+        .expect("build headerActions");
+    assert_eq!(header_actions.len(), 2);
+    assert_eq!(header_actions[0]["label"], "增量编译");
+    assert_eq!(header_actions[0]["onClick"]["action"], "project_build");
+    assert_eq!(
+        header_actions[0]["disableWhenErrorsPath"],
+        "$code/validation/totalErrors"
+    );
+    assert_eq!(header_actions[1]["label"], "烧录固件");
+    assert_eq!(header_actions[1]["onClick"]["method"], "update.transfer");
+
+    let stats_panel = loaded.doc["workspaces"][1]["panels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == "op::stats")
+        .expect("stats panel");
+    let headers: Vec<&str> = stats_panel["blocks"][0]["headers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| h.as_str().unwrap())
+        .collect();
+    assert_eq!(
+        headers,
+        vec![
+            "通道 (Channel)",
+            "最新值 (Latest)",
+            "平均值 (Mean)",
+            "有效值 (RMS)",
+            "峰峰值 (Pk-Pk)",
+            "最大值 (Max)",
+            "最小值 (Min)",
+        ]
+    );
+}
+
+#[test]
+fn user_mode_hides_project_workspace_and_menus_and_exposes_settings_and_schedule_theme() {
+    crate::install();
+    let loaded = workbench::load_workbench(None, None, None);
+    let workspaces = loaded.doc["workspaces"].as_array().unwrap();
+    assert_eq!(workspaces[0]["id"], "configure");
+    assert_eq!(workspaces[0]["title"], "工程");
+    assert_eq!(workspaces[0]["developerOnly"], true);
+
+    let user_ws: Vec<&str> = workspaces
+        .iter()
+        .filter(|w| w["developerOnly"] != true)
+        .filter_map(|w| w["id"].as_str())
+        .collect();
+    assert_eq!(user_ws, vec!["operate", "test", "shelf", "assistant"]);
+
+    let (default_user_ws, _, _) = state::initial_workspace_states(&loaded.doc, None, None, None);
+    assert_eq!(default_user_ws, "operate");
+    let (blocked_req_ws, _, _) =
+        state::initial_workspace_states(&loaded.doc, Some("configure"), None, None);
+    assert_eq!(blocked_req_ws, "operate");
+    let (default_dev_ws, _, _) =
+        state::initial_workspace_states_for_mode(&loaded.doc, None, None, None, true);
+    assert_eq!(default_dev_ws, "configure");
+
+    let menus = loaded.doc["topbar"]["menus"].as_array().unwrap();
+    let user_menu_ids: Vec<&str> = menus
+        .iter()
+        .filter(|m| m["developerOnly"] != true)
+        .filter_map(|m| m["id"].as_str())
+        .collect();
+    assert_eq!(user_menu_ids, vec!["appearance", "settings", "help"]);
+    let dev_menu_ids: Vec<&str> = menus.iter().filter_map(|m| m["id"].as_str()).collect();
+    assert_eq!(
+        dev_menu_ids,
+        vec!["project", "build", "appearance", "settings", "help"]
+    );
+
+    let appearance = menus.iter().find(|m| m["id"] == "appearance").unwrap();
+    let modes: Vec<&str> = appearance["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|item| item["onClick"]["mode"].as_str())
+        .collect();
+    assert_eq!(modes, vec!["system", "schedule", "light", "dark"]);
+
+    let settings = menus.iter().find(|m| m["id"] == "settings").unwrap();
+    assert_eq!(settings["title"], "设置");
+    let user_settings_actions: Vec<&str> = settings["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| item["developerOnly"] != true)
+        .filter_map(|item| item["onClick"]["action"].as_str())
+        .collect();
+    assert_eq!(
+        user_settings_actions,
+        vec!["toggle_developer_mode", "open_tools_modal"]
+    );
+    let dev_settings_actions: Vec<&str> = settings["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|item| item["onClick"]["action"].as_str())
+        .collect();
+    assert_eq!(
+        dev_settings_actions,
+        vec![
+            "toggle_developer_mode",
+            "open_components",
+            "open_tools_modal"
+        ]
+    );
+
+    let help = menus.iter().find(|m| m["id"] == "help").unwrap();
+    let help_actions: Vec<&str> = help["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|item| item["onClick"]["action"].as_str())
+        .collect();
+    assert_eq!(help_actions, vec!["open_updates", "guide"]);
+
+    let test_ws = workspaces.iter().find(|w| w["id"] == "test").unwrap();
+    assert!(test_ws.get("dockPanels").is_none());
+}
+
+#[test]
+fn embedded_ui_fonts_decode_to_misans() {
+    for raw in [
+        include_bytes!("../assets/fonts/MiSans-Medium.woff2").as_slice(),
+        include_bytes!("../assets/fonts/MiSans-Semibold.woff2").as_slice(),
+        include_bytes!("../assets/fonts/MiSans-Bold.woff2").as_slice(),
+    ] {
+        let decoded = nsh_core::font_data(raw).expect("WOFF2 font must decode");
+        assert_eq!(&decoded[..4], b"OTTO");
+        assert_eq!(nsh_core::font_family(&decoded).unwrap(), "MiSans");
+    }
+}

@@ -1,6 +1,6 @@
 {
-  "schema": "actuator-project/v3",
-  "schemaVersion": 3,
+  "schema": "actuator-project/v1",
+  "schemaVersion": 1,
   "id": "neo_45h",
   "name": "NEO_45H",
   "revision": 1,
@@ -483,7 +483,7 @@
           "frictionSpeedRadS": 0.5
         }
       },
-      "app-params": {
+      "app-sdo": {
         "enabled": true
       },
       "app-fault": {
@@ -655,7 +655,20 @@
         }
       ]
     },
-    "faultRules": [],
+    "faultRules": [
+      {
+        "id": "fault-stall",
+        "name": "堵转",
+        "source": "app-fault",
+        "action": "none",
+        "latched": true,
+        "recovery": "command",
+        "description": "使能运行期间, 电机低速堵转且相电流持续超出执行器堵转数据允许时长, 立即执行配置的保护动作, 请排查负载卡滞后手动复位",
+        "detection": {
+          "kind": "stall"
+        }
+      }
+    ],
     "execution": {
       "bootCore": "cm7"
     },
@@ -677,7 +690,6 @@
       "calibrationOutputMaxRatio": 4,
       "calibrationCoherence": 0.5
     },
-    "activeFaultKinds": [],
     "protocol": {
       "transport": "shared_memory",
       "nodeId": 1,

@@ -1,0 +1,136 @@
+use super::*;
+
+mod connection;
+mod objects;
+mod revision;
+mod workflows;
+
+impl RtlinkDaemonState {
+    pub(super) fn build_feedback_state(&self) -> Value {
+        json!({
+            "connected": self.connected,
+            "deviceSessionId": self.device_session.as_ref().map(|s| s.id),
+            "enabled": self.is_drive_enabled(),
+            "feedbackFresh": self.connected && self.fresh_feedback(Instant::now()),
+            "feedbackSequence": self.motion_feedback.generation,
+            "txpdoValues": self.txpdo_values,
+            "statusSummary": self.compute_status_summary()
+        })
+    }
+
+    pub fn build_fast_state(&self) -> Value {
+        let mut midi = self.midi.to_fast_json();
+        midi["audio"] = self.audio.to_fast_json();
+        self.live_state(None, midi)
+    }
+
+    pub fn build_full_state(&self) -> Value {
+        let mut midi = self.midi.to_full_json();
+        midi["currentLimitA"] = json!(self.midi_current_limit_a());
+        let pcm_supported =
+            self.connected && self.has_seqlock_mailbox() && self.pcm_stream_addr().is_some();
+        let transport_supported = !self.connected || self.has_seqlock_mailbox();
+        midi["audio"] = self.audio.to_full_json(pcm_supported, transport_supported);
+        midi["startupSound"] = if !self.connected {
+            Value::Null
+        } else if !self.has_seqlock_mailbox() || sdo::address(&self.profile).is_none() {
+            json!({
+                "supported": false,
+                "stored": false,
+                "enabled": false,
+                "reason": "当前连接方式暂不支持在线写入上电音效, 请使用 J-Link 连接"
+            })
+        } else {
+            self.sdo.startup_sound.clone()
+        };
+        let mut state = self.live_state(self.probe_serials.first().copied(), midi);
+        state["modeOptions"] = json!(self.active_motion_catalog().options);
+        state["assistedControlVersion"] = json!(1);
+        state["diagnosticProfile"] = self.active_diagnostics_profile().clone();
+        if let Some(tchl) = &self.tchl_active {
+            state["tuningGroups"] = Value::Array(tchl.tuning_groups.clone());
+        }
+        state["profileName"] = json!(self.profile.name);
+        state["profilePath"] = json!(self.profile_path.as_ref().map(|p| p.display().to_string()));
+        state["deviceRoot"] = json!(self.device_root());
+        state["deviceTargetName"] = json!(self.device_target_name());
+        state["deviceProjectBound"] = json!(self.device_project_bound());
+        state["connection"] = self.connection_snapshot();
+        state["panels"] = json!(self.profile.panels);
+        state["frictionResult"] = self.sdo.friction.clone();
+        state["electricalZeroRad"] = json!(self.sdo.electrical_zero_rad);
+        state["excitation"] = json!({
+            "shape": self.excitation_shape,
+            "amplitude": self.excitation_amp,
+            "frequencyHz": self.excitation_freq_hz
+        });
+        self.add_objects(&mut state);
+        state
+    }
+
+    fn live_state(&self, detected_probe: Option<u32>, midi: Value) -> Value {
+        let effective_mode = self.motion_mode();
+        let modes = self.active_motion_catalog();
+        let (target_unit, target_max) = modes.target(effective_mode);
+        let (mode_has_vel_ff, mode_has_trq_ff) = modes.feedforward(effective_mode);
+        let effort_unit = &modes.effort_unit;
+        let effort_ff_label = if matches!(effort_unit.as_str(), "N·m" | "Nm" | "N.m") {
+            "前馈力矩"
+        } else {
+            "前馈电流"
+        };
+        let host_command_values = self.compute_host_command_values();
+        let mut state = json!({
+            "tool": "rtlink",
+            "revision": self.revision,
+            "fullRevision": self.full_state_fingerprint(),
+            "faultResetPending":self.fault_reset.is_some(),
+            "disableAvailable": self.disable_available(),
+            "actualSampleHz": if self.connected { self.actual_sample_hz } else { 0.0 },
+            "transport": self.transport,
+            "deviceKind": self.active_device_kind(),
+            "capabilities": self.device_capabilities(),
+            "deviceCapabilities": self.active_device_capabilities(),
+            "devicePanel": self.active_device_panel(),
+            "connectionSummary": self.compute_connection_summary(detected_probe),
+            "deviceSn": self.device_session.as_ref().and_then(|s| s.sn.as_deref()),
+            "sessionDir": self.scope_session_dir,
+            "recording": self.connected && self.device_session.is_some() && self.recording_error().is_none(),
+            "recordingError": self.recording_error(),
+            "effectiveMode": effective_mode,
+            "motionResetRevision": self.motion_reset_revision,
+            "jogActive": self.jog_deadline.is_some(),
+            "pdoTuningSupported": self.pdo_tuning_supported(),
+            "targetUnit": target_unit,
+            "targetMax": target_max,
+            "modeHasVelFf": mode_has_vel_ff,
+            "modeHasTrqFf": mode_has_trq_ff,
+            "effortUnit": effort_unit,
+            "effortFfLabel": effort_ff_label,
+            "velSpan": modes.velocity_span,
+            "effortSpan": modes.effort_span,
+            "rxpdoActualValues": self.rxpdo_actual_values,
+            "hostCommandValues": host_command_values,
+            "rxpdoValues": self.rxpdo_values,
+            "waveforms": {
+                "running": self.waveform_running,
+                "target": self.wave_target.to_json(),
+                "velocityFf": self.wave_vel_ff.to_json(),
+                "torqueFf": self.wave_trq_ff.to_json()
+            },
+        });
+        state["sound"] = midi;
+        state["gravity"] = self.gravity.to_json(effort_unit);
+        state["diagnostics"] = if let Some(dev) = &self.external_device {
+            dev.diagnostics_snapshot()
+        } else {
+            self.diagnostics.snapshot()
+        };
+        if let Value::Object(feedback) = self.build_feedback_state() {
+            state.as_object_mut().unwrap().extend(feedback);
+        }
+        state["workflows"] = Value::Array(self.serialize_workflows());
+        state["logs"] = Value::Array(self.logs_json.iter().rev().take(160).cloned().collect());
+        state
+    }
+}

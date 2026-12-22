@@ -1,0 +1,590 @@
+#include "byte_order.h"
+#include "checksum.h"
+#include "sdo_internal.h"
+#include "profiler.h"
+#include "event_log.h"
+#include <stdatomic.h>
+
+static unsigned sdo_find_entry(const SdoService *sdo, uint32_t id) {
+    unsigned lo = 0u, hi = sdo->count;
+    while (lo < hi) {
+        const unsigned mid = lo + (hi - lo) / 2u;
+        if (sdo->definitions[mid].id == id)
+            return mid;
+        if (sdo->definitions[mid].id < id)
+            lo = mid + 1u;
+        else
+            hi = mid;
+    }
+    return sdo->count;
+}
+
+static void
+staged_config(DriveConfig *candidate, const DriveConfig *limits, const SdoService *sdo) {
+    *candidate = *limits;
+    for (unsigned i = 0; i < sdo->count; ++i) {
+        const SdoDefinition *def = &sdo->definitions[i];
+        if (!(def->flags & SDO_FLAG_READ_ONLY) &&
+            (sdo->values[i] != def->default_value || def->id == 0x2105u))
+            sdo_config_assign(candidate, def->id, sdo->values[i]);
+    }
+}
+
+static bool scaled_input(uint32_t id) {
+    switch (id) {
+    case 0x1105u:
+    case 0x9202u:
+    case 0x3102u:
+    case 0x6108u:
+        return true;
+    default:
+        return false;
+    }
+}
+
+static bool pdo_tuned_id(uint16_t id) {
+    switch (id) {
+    case 0x4202u:
+    case 0x4203u:
+    case 0x4204u:
+    case 0x4205u:
+    case 0x420Cu:
+    case 0x4302u:
+    case 0x4303u:
+    case 0x4304u:
+    case 0x4305u:
+    case 0x4402u:
+    case 0x4403u:
+    case 0x4404u:
+    case 0x4405u:
+    case 0x4503u:
+        return true;
+    default:
+        return false;
+    }
+}
+
+static uint32_t snapshot_copy_for_save(const SdoService *sdo, uint8_t *data, bool output_axis) {
+    const SdoStore *store = &sdo->store;
+    uint32_t length = 0;
+    for (uint32_t offset = 0; offset < store->length;) {
+        const uint8_t *record = store->data + offset;
+        const uint32_t id = byte_order_read_u32_le(record);
+        const uint32_t instance = byte_order_read_u32_le(record + 4);
+        const uint32_t bytes = SDO_RECORD_HEADER + byte_order_read_u32_le(record + 12);
+        bool drop = instance == 0u && output_axis && id == 0x9601u;
+        if (!drop && instance == 0u && !sdo_calibration_value(id)) {
+            const unsigned idx = sdo_find_entry(sdo, id);
+            if (idx < sdo->count) {
+                const SdoDefinition *def = &sdo->definitions[idx];
+                if (!(def->flags & SDO_FLAG_READ_ONLY) && sdo->values[idx] == def->default_value)
+                    drop = true;
+            }
+        }
+        if (!drop) {
+            if (data)
+                memcpy(data + length, record, bytes);
+            length += bytes;
+        }
+        offset += bytes;
+    }
+    return length;
+}
+
+static bool begin_save(SdoService *sdo, bool output_axis) {
+    const uint32_t length = snapshot_copy_for_save(sdo, sdo->buffer, output_axis);
+    SdoRecordWriter writer;
+    if (!sdo_writer_open(&writer, sdo->buffer, length))
+        return false;
+    const uint64_t generation = sdo->store.generation + 1;
+    for (unsigned i = 0; i < sdo->count; ++i) {
+        const SdoDefinition *def = &sdo->definitions[i];
+        if ((def->flags & SDO_FLAG_READ_ONLY) || sdo_calibration_value(def->id))
+            continue;
+        if (sdo->values[i] == def->default_value)
+            continue;
+        const uint32_t encoded = sdo_encode(def, sdo->values[i]);
+        if (!sdo_writer_update(&writer, def->id, (uint16_t)def->type, encoded, generation))
+            return false;
+    }
+    return sdo_store_begin(&sdo->store, writer.data, writer.size);
+}
+
+static uint32_t
+snapshot_copy_without_startup_sound(const SdoService *sdo, uint8_t *data, bool output_axis) {
+    return sdo_snapshot_copy_filtered(sdo, data, output_axis, true);
+}
+
+uint32_t sdo_startup_sound_free_bytes(const SdoService *sdo, bool output_axis) {
+    if (!sdo)
+        return 0u;
+    const uint32_t used = snapshot_copy_without_startup_sound(sdo, NULL, output_axis);
+    if (SDO_DATA_MAX <= used + SDO_RECORD_HEADER)
+        return 0u;
+    const uint32_t avail = SDO_DATA_MAX - used - SDO_RECORD_HEADER;
+    return avail > STARTUP_SOUND_MAX_BYTES ? STARTUP_SOUND_MAX_BYTES : avail;
+}
+
+static bool begin_startup_sound_save(SdoService *sdo,
+                                     bool output_axis,
+                                     const uint8_t *blob,
+                                     uint32_t blob_len) {
+    sdo->startup_sound_error_cause = 0u;
+    sdo->startup_sound_error_needed = blob_len;
+    if (SDO_DATA_MAX < STARTUP_SOUND_MAX_BYTES + 256u) {
+        sdo->startup_sound_error_cause = 1u;
+        return false;
+    }
+    uint32_t length = snapshot_copy_without_startup_sound(sdo, sdo->buffer, output_axis);
+    const uint64_t generation = sdo->store.generation + 1u;
+    if (blob && blob_len > 0u) {
+        if (blob_len > SDO_DATA_MAX - SDO_RECORD_HEADER ||
+            length + SDO_RECORD_HEADER + blob_len > SDO_DATA_MAX ||
+            !sdo_record_set(sdo->buffer,
+                            &length,
+                            STARTUP_SOUND_RECORD_ID,
+                            0u,
+                            STARTUP_SOUND_RECORD_TYPE,
+                            blob,
+                            blob_len,
+                            generation)) {
+            sdo->startup_sound_error_cause = 1u;
+            return false;
+        }
+    }
+    if (!sdo_store_begin(&sdo->store, sdo->buffer, length)) {
+        sdo->startup_sound_error_cause = 2u;
+        return false;
+    }
+    return true;
+}
+
+static uint32_t config_fnv32(const void *data, size_t size) {
+    const uint8_t *p = data;
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < size; ++i)
+        h = (h ^ p[i]) * 16777619u;
+    return h;
+}
+
+void sdo_service(SdoService *sdo,
+                 DriveState *drive,
+                 const DriveConfig *limits,
+                 volatile SdoMailbox *mailbox,
+                 unsigned client,
+                 uint32_t owner,
+                 uint32_t applied_revision,
+                 bool authorized,
+                 bool disabled) {
+    if (client > 1)
+        return;
+    if (client == 0)
+        sdo_backup_service(sdo, drive, disabled);
+    const uint32_t cfg_crc = checksum_crc32(&drive->config, sizeof(drive->config));
+    const uint32_t cfg_fnv = config_fnv32(&drive->config, sizeof(drive->config));
+    if (!sdo->observed_config_valid || cfg_crc != sdo->observed_config_crc ||
+        cfg_fnv != sdo->observed_config_fnv) {
+        sdo->observed_config_crc = cfg_crc;
+        sdo->observed_config_fnv = cfg_fnv;
+        sdo->observed_config_valid = true;
+        bool changed = false;
+        for (unsigned i = 0; i < sdo->count; ++i) {
+            const SdoDefinition *def = &sdo->definitions[i];
+            const float current = sdo_config_value(&drive->config, def->id);
+            if (sdo_float_bits(current) != sdo_float_bits(sdo->observed[i])) {
+                sdo->observed[i] = current;
+                if (!pdo_tuned_id(def->id)) {
+                    sdo->values[i] = current;
+                    sdo->edited[i] = sdo_float_bits(current) != sdo_float_bits(sdo->saved[i]);
+                    sdo->reset_to_default[i] = false;
+                }
+                changed = true;
+            }
+        }
+        if (changed && sdo->revision < UINT32_MAX)
+            sdo->revision++;
+    }
+    if (sdo->save_client == (int)client) {
+        const int result = sdo_store_poll(&sdo->store);
+        if (!result)
+            return;
+        const bool was_startup_sound = sdo->startup_sound_saving;
+        sdo->startup_sound_saving = false;
+        if (result > 0) {
+            if (was_startup_sound) {
+                sdo->startup_sound_error_cause = 0u;
+                sdo->startup_sound_error_needed = 0u;
+                sdo_startup_sound_load(&sdo->store, drive, false);
+            } else {
+                sdo->saved_revision = sdo->revision;
+                for (unsigned i = 0; i < sdo->count; ++i) {
+                    if (sdo_calibration_value(sdo->definitions[i].id))
+                        continue;
+                    sdo->saved[i] = sdo->values[i];
+                    sdo->edited[i] = false;
+                    sdo->reset_to_default[i] = false;
+                }
+            }
+        } else if (was_startup_sound) {
+            sdo->startup_sound_error_cause = 3u;
+        }
+        sdo->save_client = -1;
+        event_log_record_fg((uint8_t)EVENT_KIND_STORAGE_RESULT,
+                            result > 0 ? (uint8_t)EVENT_LEVEL_INFO : (uint8_t)EVENT_LEVEL_ERROR,
+                            (uint8_t)EVENT_STORE_SDO,
+                            sdo->diagnostics[1],
+                            (uint32_t)(result > 0 ? 1u : 0u) | ((uint32_t)EVENT_STORE_SDO << 8) |
+                                ((uint32_t)(was_startup_sound ? 2u : 1u) << 16),
+                            sdo->store.written_bytes);
+        sdo_respond(sdo, drive, mailbox, client, result > 0 ? SDO_OK : SDO_STORAGE_ERROR);
+        return;
+    }
+
+    if (sdo->requests[client][0] && sdo->requests[client][0] != sdo->sequence[client]) {
+        if (applied_revision != sdo->revision)
+            return;
+        sdo_respond(sdo, drive, mailbox, client, SDO_OK);
+        return;
+    }
+    uint32_t request_words[16];
+    for (unsigned i = 0; i < 16; ++i)
+        request_words[i] = mailbox->request[i];
+    atomic_thread_fence(memory_order_acquire);
+    if (!request_words[0] ||
+        (request_words[0] == sdo->sequence[client] &&
+         request_words[1] == sdo->requests[client][1]) ||
+        request_words[0] != mailbox->request[0] ||
+        checksum_crc32(request_words, 60) != request_words[15])
+        return;
+    if (request_words[8] == sdo->boot && authorized && request_words[1] == owner) {
+        const uint32_t op = request_words[2];
+        const bool needs_quiet =
+            op == SDO_OP_SAVE || op == SDO_OP_DEFAULTS || op == SDO_OP_RESTORE ||
+            op == SDO_OP_WRITE || op == SDO_OP_APPLY ||
+            (op == SDO_OP_STARTUP_SOUND && request_words[3] != STARTUP_SOUND_OP_INFO);
+        if (needs_quiet) {
+            if (drive->startup_sound.pending || drive->startup_sound.active ||
+                drive->startup_sound.capturing_offset) {
+                drive->startup_sound.pending = false;
+                drive->startup_sound.active = false;
+                drive->startup_sound.capturing_offset = false;
+                drive->startup_sound.started = false;
+                drive->startup_sound.settled = false;
+                drive->startup_sound.done = true;
+                if (!disabled) {
+                    sdo->startup_sound_cancelling = true;
+                    return;
+                }
+            }
+            if (sdo->startup_sound_cancelling) {
+                if (!disabled && !drive->command.enable && !drive->command.calibrate &&
+                    !drive->calibrating && !drive->torque.zero.active)
+                    return;
+                sdo->startup_sound_cancelling = false;
+            }
+        }
+    }
+    memcpy(sdo->requests[client], request_words, sizeof(request_words));
+    uint32_t status = SDO_OK;
+    if (request_words[8] != sdo->boot || !authorized || request_words[1] != owner)
+        status = SDO_STALE;
+    else if (request_words[2] == SDO_OP_DESCRIBE) {
+        if (request_words[3] >= sdo->count)
+            status = SDO_INVALID;
+    } else if (request_words[2] == SDO_OP_INFO) {
+    } else if (request_words[2] == SDO_OP_FRICTION) {
+        const FrictionIdentificationState *result = &drive->friction_identification;
+        const unsigned groups = drive->thermal.finished == FT_ALL ? FT_POINTS : 1u;
+        if (!limits->friction_identification_enabled ||
+            request_words[3] >= groups * ((FRICTION_SPEED_SAMPLES + 11u) / 12u))
+            status = SDO_UNSUPPORTED;
+        else if (!result->completed || result->error || result->active ||
+                 result->plateau != result->sample_count || !result->sample_count ||
+                 result->sample_count > FRICTION_SPEED_SAMPLES ||
+                 (request_words[3] % 3u) * 12u >= result->sample_count)
+            status = SDO_BUSY;
+    } else if (request_words[2] == SDO_OP_DIAGNOSTICS) {
+        const uint32_t page = request_words[3];
+        if (page <= 1u) {
+            if (sdo->diagnostics[0] != 0x31474444u)
+                status = SDO_UNSUPPORTED;
+        } else if (page >= SDO_DIAG_PAGE_PROF_BASE &&
+                   page < SDO_DIAG_PAGE_PROF_BASE + SDO_DIAG_PAGE_PROF_COUNT) {
+            if (!profiler_is_enabled())
+                status = SDO_UNSUPPORTED;
+        } else if (page == SDO_DIAG_PAGE_GW_CALIBRATION) {
+        } else if ((page >= SDO_DIAG_PAGE_ISR_LOG_BASE &&
+                    page < SDO_DIAG_PAGE_ISR_LOG_BASE + SDO_DIAG_PAGE_LOG_COUNT) ||
+                   (page >= SDO_DIAG_PAGE_FG_LOG_BASE &&
+                    page < SDO_DIAG_PAGE_FG_LOG_BASE + SDO_DIAG_PAGE_LOG_COUNT)) {
+            if (!event_log_is_enabled())
+                status = SDO_UNSUPPORTED;
+        } else if (page == SDO_DIAG_PAGE_RESET) {
+            const uint32_t mask = request_words[4];
+            if (!(mask & 3u) || ((mask & 1u) && !profiler_is_enabled()) ||
+                ((mask & 2u) && !event_log_is_enabled())) {
+                status = SDO_UNSUPPORTED;
+            } else {
+                if (mask & 1u)
+                    profiler_reset();
+                if (mask & 2u)
+                    event_log_clear();
+            }
+        } else {
+            status = SDO_UNSUPPORTED;
+        }
+    } else if (request_words[2] == SDO_OP_HISTORY || request_words[2] == SDO_OP_HISTORY_READ) {
+        if (sdo_saving(sdo))
+            status = SDO_BUSY;
+    } else if (request_words[2] == SDO_OP_STARTUP_SOUND) {
+        const uint32_t subop = request_words[3];
+        if (SDO_DATA_MAX < STARTUP_SOUND_MAX_BYTES + 256u) {
+            status = SDO_UNSUPPORTED;
+        } else if (subop == STARTUP_SOUND_OP_INFO) {
+            if (sdo_saving(sdo))
+                status = SDO_BUSY;
+        } else if (subop == STARTUP_SOUND_OP_PREVIEW) {
+            if (request_words[4] == 0u) {
+                drive->startup_sound.pending = false;
+                drive->startup_sound.active = false;
+                drive->startup_sound.capturing_offset = false;
+                drive->startup_sound.done = true;
+            } else if (sdo_saving(sdo) || drive->calibrating || drive->torque.zero.active ||
+                       !disabled) {
+                status = SDO_BUSY;
+            } else if (!drive->startup_sound.data.stored ||
+                       drive->startup_sound.data.note_count == 0u) {
+                status = SDO_INVALID;
+            } else {
+                drive->startup_sound.pending = true;
+                drive->startup_sound.active = false;
+                drive->startup_sound.capturing_offset = false;
+                drive->startup_sound.done = false;
+                drive->startup_sound.started = false;
+                drive->startup_sound.settled = false;
+                drive->startup_sound.wait_start_us = 0;
+                drive->startup_sound.elapsed_us = 0;
+                drive->startup_sound.release_elapsed_us = 0;
+            }
+        } else if (sdo_saving(sdo) || drive->calibrating || drive->torque.zero.active ||
+                   !disabled) {
+            status = SDO_BUSY;
+        } else if (!sdo->store.available) {
+            status = SDO_UNSUPPORTED;
+        } else if (sdo->store.readonly) {
+            status = SDO_READONLY;
+        } else if (subop == STARTUP_SOUND_OP_STAGE) {
+            const uint32_t offset = request_words[4];
+            const uint32_t chunk_len = request_words[5];
+            const uint32_t chunk_crc = request_words[6];
+            uint32_t chunk_words[44];
+            for (unsigned i = 0; i < 44; ++i)
+                chunk_words[i] = mailbox->reserved[i];
+            atomic_thread_fence(memory_order_acquire);
+            if (chunk_len == 0u || chunk_len > sizeof(chunk_words) ||
+                offset > STARTUP_SOUND_MAX_BYTES || chunk_len > STARTUP_SOUND_MAX_BYTES - offset ||
+                checksum_crc32(chunk_words, chunk_len) != chunk_crc) {
+                status = SDO_INVALID;
+            } else {
+                if (offset == 0u)
+                    sdo->startup_sound_staged_len = 0u;
+                memcpy(sdo->startup_sound_staging + offset, chunk_words, chunk_len);
+                if (offset + chunk_len > sdo->startup_sound_staged_len)
+                    sdo->startup_sound_staged_len = offset + chunk_len;
+            }
+        } else if (subop == STARTUP_SOUND_OP_COMMIT) {
+            const uint32_t total_len = request_words[4];
+            const uint32_t blob_crc = request_words[5];
+            StartupSoundData check;
+            if (total_len < STARTUP_SOUND_HEADER_BYTES || total_len > STARTUP_SOUND_MAX_BYTES ||
+                total_len > sdo->startup_sound_staged_len ||
+                checksum_crc32(sdo->startup_sound_staging, total_len) != blob_crc ||
+                !startup_sound_parse(sdo->startup_sound_staging, total_len, blob_crc, &check)) {
+                status = SDO_INVALID;
+            } else if (!begin_startup_sound_save(sdo,
+                                                 drive->config.position_output_axis,
+                                                 sdo->startup_sound_staging,
+                                                 total_len)) {
+                status = SDO_STORAGE_ERROR;
+            } else {
+                sdo->startup_sound_saving = true;
+                sdo->save_client = (int)client;
+                return;
+            }
+        } else if (subop == STARTUP_SOUND_OP_SET_ENABLED) {
+            const uint8_t *record =
+                sdo_record(sdo->store.data, sdo->store.length, STARTUP_SOUND_RECORD_ID, 0u);
+            if (!record || byte_order_read_u32_le(record + 8) != STARTUP_SOUND_RECORD_TYPE) {
+                status = SDO_INVALID;
+            } else {
+                const uint32_t bytes = byte_order_read_u32_le(record + 12);
+                StartupSoundData check;
+                if (bytes < STARTUP_SOUND_HEADER_BYTES || bytes > STARTUP_SOUND_MAX_BYTES) {
+                    status = SDO_INVALID;
+                } else {
+                    memcpy(sdo->startup_sound_staging, record + SDO_RECORD_HEADER, bytes);
+                    if (request_words[4] != 0u)
+                        sdo->startup_sound_staging[5] |= STARTUP_SOUND_FLAG_ENABLED;
+                    else
+                        sdo->startup_sound_staging[5] &= (uint8_t)~STARTUP_SOUND_FLAG_ENABLED;
+                    const uint32_t crc = checksum_crc32(sdo->startup_sound_staging, bytes);
+                    if (!startup_sound_parse(sdo->startup_sound_staging, bytes, crc, &check)) {
+                        status = SDO_INVALID;
+                    } else if (!begin_startup_sound_save(sdo,
+                                                         drive->config.position_output_axis,
+                                                         sdo->startup_sound_staging,
+                                                         bytes)) {
+                        status = SDO_STORAGE_ERROR;
+                    } else {
+                        sdo->startup_sound_saving = true;
+                        sdo->save_client = (int)client;
+                        return;
+                    }
+                }
+            }
+        } else if (subop == STARTUP_SOUND_OP_CLEAR) {
+            sdo->startup_sound_staged_len = 0u;
+            if (!begin_startup_sound_save(sdo, drive->config.position_output_axis, NULL, 0u)) {
+                status = SDO_STORAGE_ERROR;
+            } else {
+                sdo->startup_sound_saving = true;
+                sdo->save_client = (int)client;
+                return;
+            }
+        } else {
+            status = SDO_INVALID;
+        }
+    } else if (sdo_saving(sdo) || drive->calibrating || drive->torque.zero.active)
+        status = SDO_BUSY;
+    else if (request_words[7] != sdo->revision || sdo->revision == UINT32_MAX)
+        status = SDO_CONFLICT;
+    else if (request_words[2] == SDO_OP_SAVE) {
+        if (!disabled)
+            status = SDO_BUSY;
+        else if (!sdo->store.available)
+            status = SDO_UNSUPPORTED;
+        else if (sdo->store.readonly)
+            status = SDO_READONLY;
+        else if (!begin_save(sdo, drive->config.position_output_axis))
+            status = SDO_STORAGE_ERROR;
+        else {
+            sdo->save_client = (int)client;
+            return;
+        }
+    } else if (request_words[2] == SDO_OP_APPLY || request_words[2] == SDO_OP_WRITE ||
+               request_words[2] == SDO_OP_TUNE || request_words[2] == SDO_OP_DEFAULTS ||
+               request_words[2] == SDO_OP_RESTORE) {
+        const uint32_t op = request_words[2];
+        const bool live = op == SDO_OP_TUNE;
+        const bool reset = op == SDO_OP_DEFAULTS || op == SDO_OP_RESTORE;
+        static DriveConfig candidate;
+        static DriveConfig runtime;
+        runtime = drive->config;
+        bool apply_runtime = false;
+        uint32_t batch[44];
+        uint8_t selected[SDO_MAX_ENTRIES] = {0};
+        if (reset) {
+            candidate = *limits;
+            if (!disabled)
+                status = SDO_BUSY;
+            for (unsigned i = 0; i < sdo->count && status == SDO_OK; ++i) {
+                const SdoDefinition *def = &sdo->definitions[i];
+                if (def->flags & SDO_FLAG_READ_ONLY)
+                    continue;
+                const bool calibrated = (def->flags & SDO_FLAG_CALIBRATION) != 0;
+                const float v = calibrated             ? sdo->values[i]
+                                : op == SDO_OP_RESTORE ? sdo->saved[i]
+                                                       : def->default_value;
+                if (v != def->default_value || def->id == 0x2105u)
+                    sdo_config_assign(&candidate, def->id, v);
+                if (!calibrated && !(def->flags & SDO_FLAG_REBOOT)) {
+                    sdo_config_assign(&runtime, def->id, v);
+                    apply_runtime = true;
+                }
+                selected[i] = !calibrated;
+            }
+        } else {
+            const uint32_t count = op == SDO_OP_APPLY ? request_words[3] : 1u;
+            if (live)
+                candidate = drive->config;
+            else
+                staged_config(&candidate, limits, sdo);
+            if (op == SDO_OP_APPLY) {
+                for (unsigned i = 0; i < 44; ++i)
+                    batch[i] = mailbox->reserved[i];
+                atomic_thread_fence(memory_order_acquire);
+                if (!count || count > 11 || count > sdo->count ||
+                    checksum_crc32(batch, count * 16) != request_words[4])
+                    status = SDO_INVALID;
+            } else {
+                memcpy(batch, request_words + 3, 4 * sizeof(uint32_t));
+            }
+            for (unsigned n = 0; n < count && status == SDO_OK; ++n) {
+                const uint32_t *item = batch + n * 4;
+                const unsigned i = sdo_find_entry(sdo, item[0]);
+                if (i == sdo->count || item[1] != 0 || selected[i]) {
+                    status = SDO_INVALID;
+                    break;
+                }
+                const SdoDefinition *def = &sdo->definitions[i];
+                const float v = sdo_decode(def, item[3]);
+                if ((def->flags & (SDO_FLAG_CALIBRATION | SDO_FLAG_READ_ONLY)) ||
+                    (live && (def->flags & SDO_FLAG_REBOOT)))
+                    status = SDO_READONLY;
+                else if (item[2] != def->type || !sdo_value_valid(def, v))
+                    status = SDO_INVALID;
+                else if ((def->flags & SDO_FLAG_DISABLED) && !disabled)
+                    status = SDO_BUSY;
+                else {
+                    selected[i] = (uint8_t)(n + 1u);
+                    sdo_config_assign(&candidate, def->id, v);
+                    if (!(def->flags & SDO_FLAG_REBOOT)) {
+                        sdo_config_assign(&runtime, def->id, v);
+                        apply_runtime = true;
+                    }
+                }
+            }
+        }
+        if (status == SDO_OK &&
+            (!sdo_config_valid(&candidate) || (apply_runtime && !sdo_config_valid(&runtime))))
+            status = SDO_INVALID;
+        if (status == SDO_OK) {
+            if (apply_runtime)
+                sdo_config_apply(drive, &runtime);
+            for (unsigned i = 0; i < sdo->count; ++i) {
+                const SdoDefinition *def = &sdo->definitions[i];
+                if (apply_runtime)
+                    sdo->observed[i] = sdo_config_value(&drive->config, def->id);
+                if (live)
+                    continue;
+                if (def->flags & SDO_FLAG_READ_ONLY) {
+                    if (apply_runtime)
+                        sdo->values[i] = sdo->observed[i];
+                    continue;
+                }
+                if (!(def->flags & SDO_FLAG_CALIBRATION)) {
+                    float v = sdo_config_value(&candidate, def->id);
+                    if (scaled_input(def->id)) {
+                        if (!selected[i])
+                            continue;
+                        if (reset)
+                            v = op == SDO_OP_RESTORE ? sdo->saved[i] : def->default_value;
+                        else
+                            v = sdo_decode(def, batch[4u * (selected[i] - 1u) + 3u]);
+                    }
+                    sdo->values[i] = v;
+                    if (selected[i]) {
+                        sdo->edited[i] = v != sdo->saved[i];
+                        sdo->reset_to_default[i] = op == SDO_OP_DEFAULTS;
+                        if (op != SDO_OP_RESTORE)
+                            sdo->rejected[i] = false;
+                    }
+                }
+            }
+            sdo->revision++;
+            return;
+        }
+    } else
+        status = SDO_UNSUPPORTED;
+    sdo_respond(sdo, drive, mailbox, client, status);
+}

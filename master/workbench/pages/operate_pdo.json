@@ -1,0 +1,40 @@
+{
+  "id": "op::pdo",
+  "title": "PDO",
+  "icon": "pdo",
+  "closable": true,
+  "layout": "fill",
+  "blocks": [
+    {
+      "kind": "pdo_table",
+      "tabStateKey": "pdoTab",
+      "tabs": [
+        {
+          "id": "txpdo",
+          "label": "TxPDO",
+          "entriesPath": "$link/txpdoEntries",
+          "valuesPath": "$link/txpdoValues",
+          "requireConnected": true,
+          "scopeToggle": true
+        },
+        {
+          "id": "rxpdo",
+          "label": "RxPDO",
+          "entriesPath": "$link/rxpdoEntries",
+          "valuesPath": "$link/rxpdoActualValues",
+          "requireConnected": true,
+          "scopeToggle": true
+        },
+        {
+          "id": "hostcmd",
+          "label": "下发指令",
+          "entriesPath": "$link/hostCommandEntries",
+          "valuesPath": "$link/hostCommandValues",
+          "requireConnected": false,
+          "scopeToggle": true
+        }
+      ],
+      "sampleHzPath": "$link/connection/sampleHz"
+    }
+  ]
+}

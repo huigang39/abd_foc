@@ -1,0 +1,34 @@
+{
+  "id": "op::variables",
+  "title": "变量监视",
+  "icon": "variables",
+  "closable": true,
+  "layout": "fill",
+  "blocks": [
+    {
+      "kind": "searchable_table",
+      "rowsPath": "$link/watchVariables",
+      "searchPlaceholder": "搜索变量...",
+      "columns": [
+        {
+          "key": "name",
+          "title": "变量 / 通道",
+          "width": 180,
+          "tone": "primary"
+        },
+        {
+          "key": "type",
+          "title": "类型",
+          "width": 76,
+          "tone": "accent"
+        },
+        {
+          "key": "address",
+          "title": "地址 / 绑定",
+          "flex": true,
+          "tone": "muted"
+        }
+      ]
+    }
+  ]
+}

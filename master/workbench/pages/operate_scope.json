@@ -1,0 +1,12 @@
+{
+  "id": "op::scope",
+  "title": "示波器",
+  "icon": "scope",
+  "closable": true,
+  "layout": "fill",
+  "blocks": [
+    {
+      "kind": "oscilloscope"
+    }
+  ]
+}

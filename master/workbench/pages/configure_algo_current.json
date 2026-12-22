@@ -1,0 +1,25 @@
+{
+  "id": "algo-current",
+  "title": "电流环",
+  "icon": "algo-current",
+  "maxWidth": 1080,
+  "blocks": [
+    {
+      "kind": "catalog_module",
+      "moduleId": "algo-current",
+      "groups": [
+        {
+          "title": "电流环参数",
+          "rightText": "{{$code/loopRates/currentHz:.0}} Hz",
+          "keys": [
+            "currentLoopDivider",
+            "bandwidthHz",
+            "decoupling",
+            "angleSource",
+            "angleDelayCycles"
+          ]
+        }
+      ]
+    }
+  ]
+}

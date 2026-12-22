@@ -1,0 +1,50 @@
+[package]
+name = "rtstudio"
+version = "0.0.1"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Native Shell (NSH) multi-dock workbench for robotic joint actuator modules"
+
+[dependencies]
+ring = "0.17.14"
+rt-shared = { workspace = true, features = ["sound", "updates"] }
+nsh-core.workspace = true
+nsh-base = { workspace = true, features = ["math", "editor", "highlight"] }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+tempfile = "3"
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+image = { version = "0.25", default-features = false, features = ["bmp", "png", "jpeg", "gif", "webp"] }
+similar = "2.7"
+rusqlite = { version = "0.43", features = ["bundled"] }
+flate2 = "1"
+
+[target.'cfg(windows)'.dependencies]
+nsh-platform-windows = { version = "0.9.0", default-features = false, features = ["svg"] }
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_MediaFoundation",
+    "Win32_Storage_Xps",
+    "Win32_System_Com",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+nsh-platform-macos = { version = "0.9.0", default-features = false, features = ["svg"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nsh-platform-linux = { version = "0.9.0", default-features = false, features = ["svg"] }
+
+[build-dependencies]
+embed-resource = "=3.0.12"
+
+[dev-dependencies]
+rtcode.workspace = true

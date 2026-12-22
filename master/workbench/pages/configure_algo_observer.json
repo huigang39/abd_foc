@@ -1,0 +1,50 @@
+{
+  "id": "algo-observer",
+  "title": "观测器",
+  "icon": "algo-observer",
+  "maxWidth": 1080,
+  "blocks": [
+    {
+      "kind": "card",
+      "title": "可选观测器",
+      "children": [
+        {
+          "kind": "field",
+          "control": "multiselect",
+          "label": "",
+          "valuePath": "$code/observerSelections",
+          "optionsPath": "$code/availableOptions/observer",
+          "onChange": {
+            "action": "rpc",
+            "service": "rtcode",
+            "method": "project.mutate",
+            "params": {
+              "op": "set_observer_selections",
+              "selections": "$value"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "无感控制",
+      "when": {
+        "path": "$code/observerSelections",
+        "contains": "sensorless"
+      },
+      "children": [
+        {
+          "kind": "dynamic_fields",
+          "fieldsPath": "$code/sensorlessFields"
+        }
+      ]
+    },
+    {
+      "kind": "catalog_module",
+      "moduleId": "algo-observer",
+      "hideToggle": true,
+      "onlyGrouped": true
+    }
+  ]
+}

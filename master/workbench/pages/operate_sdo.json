@@ -1,0 +1,18 @@
+{
+  "id": "op::sdo",
+  "title": "SDO",
+  "icon": "sdo",
+  "closable": true,
+  "layout": "fill",
+  "blocks": [
+    {
+      "kind": "sdo_table",
+      "navigationWorkspace": "configure",
+      "entriesPath": "$link/sdoEntries",
+      "allGroupsLabel": "全部模块",
+      "searchPlaceholder": "搜索参数名, 模块或索引...",
+      "refreshLabel": "读取",
+      "saveLabel": "写入"
+    }
+  ]
+}

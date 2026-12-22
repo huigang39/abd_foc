@@ -60,7 +60,7 @@ jobs:
           elif input_ver:
               version = input_ver
           else:
-              data = tomllib.loads(Path("applications/workbench/Cargo.toml").read_text(encoding="utf-8"))
+              data = tomllib.loads(Path("master/m1_rtstudio/Cargo.toml").read_text(encoding="utf-8"))
               version = data["package"]["version"]
 
           if not re.fullmatch(r"\d+\.\d+\.\d+(-[a-zA-Z0-9.-]+)?", version):
@@ -162,7 +162,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          ./scripts/packaging/package_public.ps1 `
+          ./master/packaging/package_public.ps1 `
             -Version "${{ needs.meta.outputs.version }}" `
             -SigningKey "$env:SIGNING_KEY_FILE" `
             -Iscc "$env:ISCC" `
@@ -227,8 +227,8 @@ jobs:
       - name: Build, test, and package macOS release
         shell: bash
         run: |
-          chmod +x ./scripts/packaging/package_macos.sh
-          ./scripts/packaging/package_macos.sh \
+          chmod +x ./master/packaging/package_macos.sh
+          ./master/packaging/package_macos.sh \
             --version "${{ needs.meta.outputs.version }}" \
             --arch arm64 \
             --components-manifest target/ci-components/components.json \
@@ -306,8 +306,8 @@ jobs:
       - name: Build, test, and package Linux release
         shell: bash
         run: |
-          chmod +x ./scripts/packaging/package_linux.sh
-          ./scripts/packaging/package_linux.sh \
+          chmod +x ./master/packaging/package_linux.sh
+          ./master/packaging/package_linux.sh \
             --version "${{ needs.meta.outputs.version }}" \
             --arch x64 \
             --components-manifest target/ci-components/components.json \

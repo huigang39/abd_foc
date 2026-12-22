@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "id": "stm32h7",
+  "name": "STM32H7",
+  "backend": "stm32h7",
+  "mcuPrefixes": [
+    "STM32H7"
+  ],
+  "controlCore": "cm7",
+  "communicationCore": "cm4",
+  "sourceFeature": "stm32h745-neo",
+  "singleCore": false,
+  "bootloader": {
+    "cores": [
+      {
+        "id": "cm7",
+        "code": 1
+      },
+      {
+        "id": "cm4",
+        "code": 2
+      }
+    ],
+    "programBytes": {
+      "internal-flash-1": 32,
+      "internal-flash-2": 32
+    },
+    "entry": {
+      "kind": "option_bytes",
+      "alignment": 65536
+    }
+  },
+  "capabilities": [
+    "ethercat",
+    "encoder",
+    "sdoStorage",
+    "calibrationBackup"
+  ],
+  "debug": {
+    "device": "STM32H745II",
+    "liveSwdCore": "Cortex-M7",
+    "interface": "swd",
+    "mailbox": 939524352,
+    "sdoMailbox": 939526144,
+    "imageAddress": 134217728,
+    "uidAddress": 535947264,
+    "uidBytes": 12,
+    "identityAddress": 537001920
+  },
+  "compilerTarget": "arm-none-eabi",
+  "memoryPolicy": {
+    "cache": {
+      "cm7": {
+        "instructionCache": "enabled",
+        "dataCache": "enabled"
+      }
+    }
+  }
+}

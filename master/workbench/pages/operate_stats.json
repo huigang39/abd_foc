@@ -1,0 +1,23 @@
+{
+  "id": "op::stats",
+  "title": "统计",
+  "icon": "stats",
+  "closable": true,
+  "placement": "bottom",
+  "layout": "fill",
+  "blocks": [
+    {
+      "kind": "stats_table",
+      "rowsPath": "$scope/statsRows",
+      "headers": [
+        "通道 (Channel)",
+        "最新值 (Latest)",
+        "平均值 (Mean)",
+        "有效值 (RMS)",
+        "峰峰值 (Pk-Pk)",
+        "最大值 (Max)",
+        "最小值 (Min)"
+      ]
+    }
+  ]
+}

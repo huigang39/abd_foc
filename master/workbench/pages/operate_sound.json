@@ -1,0 +1,12 @@
+{
+  "id": "op::sound",
+  "title": "电机发声",
+  "icon": "music",
+  "closable": true,
+  "layout": "fill",
+  "blocks": [
+    {
+      "kind": "sound_panel"
+    }
+  ]
+}

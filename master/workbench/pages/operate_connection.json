@@ -1,0 +1,658 @@
+{
+  "id": "connection_settings",
+  "title": "连接设置",
+  "icon": "connection",
+  "blocks": [
+    {
+      "kind": "card",
+      "title": "J-Link 连接设置",
+      "when": {
+        "path": "$link/transport",
+        "eq": "jlink"
+      },
+      "headerActions": [
+        {
+          "label": "变量监视",
+          "icon": "variables",
+          "tone": "outline",
+          "onClick": {
+            "action": "open_panel",
+            "workspace": "operate",
+            "panel": "op::variables"
+          }
+        },
+        {
+          "label": "刷新调试器",
+          "icon": "refresh",
+          "tone": "outline",
+          "onClick": {
+            "action": "rpc",
+            "service": "rtlink",
+            "method": "device.discover",
+            "params": {
+              "kind": "probes"
+            },
+            "toast": "调试器列表已刷新"
+          }
+        }
+      ],
+      "children": [
+        {
+          "kind": "param_table",
+          "children": [
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "调试器",
+              "valuePath": "$link/connection/jlinkProbe",
+              "optionsPath": "$link/connection/probes",
+              "maxWidth": 230,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "device.configure",
+                "params": {
+                  "jlinkProbe": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "text",
+              "label": "目标芯片",
+              "valuePath": "$link/connection/jlinkDevice",
+              "onChange": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "device.configure",
+                "params": {
+                  "jlinkDevice": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "调试接口",
+              "valuePath": "$link/connection/jlinkInterface",
+              "maxWidth": 160,
+              "options": [
+                {
+                  "value": "swd",
+                  "label": "SWD"
+                },
+                {
+                  "value": "jtag",
+                  "label": "JTAG"
+                }
+              ],
+              "onChange": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "device.configure",
+                "params": {
+                  "jlinkInterface": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "采样模式",
+              "valuePath": "$link/connection/jlinkMode",
+              "maxWidth": 200,
+              "options": [
+                {
+                  "value": "dmr",
+                  "label": "DMR"
+                },
+                {
+                  "value": "hss",
+                  "label": "HSS"
+                },
+                {
+                  "value": "rtt",
+                  "label": "RTT"
+                },
+                {
+                  "value": "rtt-plus",
+                  "label": "RTT-Plus"
+                }
+              ],
+              "onChange": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "device.configure",
+                "params": {
+                  "jlinkMode": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "slider_number",
+              "label": "调试速度",
+              "valuePath": "$link/connection/jlinkSpeedKhz",
+              "unit": "kHz",
+              "min": 100,
+              "max": 50000,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "device.configure",
+                "params": {
+                  "jlinkSpeedKhz": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "slider_number",
+              "label": "采样频率",
+              "valuePath": "$link/connection/sampleHz",
+              "unit": "Hz",
+              "min": 10,
+              "max": 50000,
+              "defaultMax": 30000,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "device.configure",
+                "params": {
+                  "sampleHz": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "text",
+              "label": "符号文件",
+              "valuePath": "$link/connection/elfPath",
+              "trailingAction": {
+                "label": "浏览...",
+                "icon": "folder",
+                "onClick": {
+                  "action": "pick_path",
+                  "kind": "file",
+                  "title": "选择固件 ELF 文件",
+                  "extensions": [
+                    "elf",
+                    "axf"
+                  ],
+                  "then": {
+                    "action": "rpc",
+                    "service": "rtlink",
+                    "method": "device.configure",
+                    "params": {
+                      "elfPath": "$picked"
+                    }
+                  }
+                }
+              },
+              "onChange": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "device.configure",
+                "params": {
+                  "elfPath": "$value"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "EtherCAT 连接设置",
+      "when": {
+        "path": "$link/transport",
+        "eq": "ethercat"
+      },
+      "headerActions": [
+        {
+          "label": "刷新网卡",
+          "icon": "refresh",
+          "tone": "outline",
+          "onClick": {
+            "action": "rpc",
+            "service": "rtlink",
+            "method": "device.discover",
+            "params": {
+              "kind": "adapters"
+            },
+            "toast": "网卡列表已刷新"
+          }
+        }
+      ],
+      "children": [
+        {
+          "kind": "param_table",
+          "children": [
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "有线网卡",
+              "valuePath": "$link/connection/ethercatNic",
+              "optionsPath": "$link/connection/adapters",
+              "maxWidth": 280,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "device.configure",
+                "params": {
+                  "ethercatNic": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "从站设备",
+              "valuePath": "$link/connection/ethercatSlave",
+              "optionsPath": "$link/connection/slaves",
+              "maxWidth": 280,
+              "trailingAction": {
+                "label": "扫描",
+                "icon": "refresh",
+                "onClick": {
+                  "action": "rpc",
+                  "service": "rtlink",
+                  "method": "device.discover",
+                  "params": {
+                    "kind": "slaves"
+                  },
+                  "toast": "已完成 EtherCAT 从站扫描"
+                }
+              },
+              "onChange": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "device.configure",
+                "params": {
+                  "ethercatSlave": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "slider_number",
+              "label": "周期频率",
+              "valuePath": "$link/connection/sampleHz",
+              "unit": "Hz",
+              "min": 10,
+              "max": 10000,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "device.configure",
+                "params": {
+                  "sampleHz": "$value"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "CAN-FD 连接设置",
+      "when": {
+        "path": "$link/transport",
+        "eq": "canfd"
+      },
+      "headerActions": [
+        {
+          "label": "刷新适配器",
+          "icon": "refresh",
+          "tone": "outline",
+          "onClick": {
+            "action": "rpc",
+            "service": "rtlink",
+            "method": "device.discover",
+            "params": {
+              "kind": "canfd"
+            },
+            "toast": "CAN-FD 适配器已刷新"
+          }
+        }
+      ],
+      "children": [
+        {
+          "kind": "param_table",
+          "children": [
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "适配器通道",
+              "valuePath": "$link/connection/canfdAdapter",
+              "optionsPath": "$link/connection/canfdAdapters",
+              "maxWidth": 280,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "device.configure",
+                "params": {
+                  "canfdAdapter": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "从站节点",
+              "valuePath": "$link/connection/canfdNodeId",
+              "optionsPath": "$link/connection/canfdNodes",
+              "maxWidth": 280,
+              "trailingAction": {
+                "label": "扫描",
+                "icon": "refresh",
+                "onClick": {
+                  "action": "rpc",
+                  "service": "rtlink",
+                  "method": "device.discover",
+                  "params": {
+                    "kind": "canfd_nodes"
+                  },
+                  "toast": "已完成 CAN-FD 总线节点扫描"
+                }
+              },
+              "onChange": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "device.configure",
+                "params": {
+                  "canfdNodeId": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "仲裁段速率",
+              "valuePath": "$link/connection/canfdNominalBitrate",
+              "maxWidth": 180,
+              "options": [
+                {
+                  "value": 1000000,
+                  "label": "1 Mbps"
+                },
+                {
+                  "value": 500000,
+                  "label": "500 kbps"
+                }
+              ],
+              "onChange": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "device.configure",
+                "params": {
+                  "canfdNominalBitrate": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "数据段速率",
+              "valuePath": "$link/connection/canfdDataBitrate",
+              "maxWidth": 180,
+              "options": [
+                {
+                  "value": 1000000,
+                  "label": "1 Mbps"
+                },
+                {
+                  "value": 2000000,
+                  "label": "2 Mbps"
+                },
+                {
+                  "value": 4000000,
+                  "label": "4 Mbps"
+                },
+                {
+                  "value": 5000000,
+                  "label": "5 Mbps"
+                }
+              ],
+              "onChange": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "device.configure",
+                "params": {
+                  "canfdDataBitrate": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "boolean",
+              "label": "内置终端电阻",
+              "valuePath": "$link/connection/canfdTermination",
+              "onChange": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "device.configure",
+                "params": {
+                  "canfdTermination": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "slider_number",
+              "label": "采样频率",
+              "valuePath": "$link/connection/sampleHz",
+              "unit": "Hz",
+              "min": 10,
+              "max": 2000,
+              "defaultMax": 1000,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "device.configure",
+                "params": {
+                  "sampleHz": "$value"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "Serial 连接设置",
+      "when": {
+        "path": "$link/transport",
+        "eq": "serial"
+      },
+      "headerActions": [
+        {
+          "label": "刷新串口",
+          "icon": "refresh",
+          "tone": "outline",
+          "onClick": {
+            "action": "rpc",
+            "service": "rtlink",
+            "method": "device.discover",
+            "params": {
+              "kind": "serial"
+            },
+            "toast": "串口列表已刷新"
+          }
+        }
+      ],
+      "children": [
+        {
+          "kind": "param_table",
+          "children": [
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "设备型号",
+              "valuePath": "$link/connection/serialDevice",
+              "optionsPath": "$link/connection/serialDevices",
+              "maxWidth": 280,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "device.configure",
+                "params": {
+                  "serialDevice": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "串口号",
+              "placeholder": "未检测到可用串口",
+              "valuePath": "$link/connection/serialPort",
+              "optionsPath": "$link/connection/serialPorts",
+              "maxWidth": 280,
+              "trailingAction": {
+                "label": "刷新",
+                "icon": "refresh",
+                "onClick": {
+                  "action": "rpc",
+                  "service": "rtlink",
+                  "method": "device.discover",
+                  "params": {
+                    "kind": "serial"
+                  },
+                  "toast": "串口列表已刷新"
+                }
+              },
+              "onChange": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "device.configure",
+                "params": {
+                  "serialPort": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "number",
+              "label": "波特率",
+              "valuePath": "$link/connection/serialBaudRate",
+              "unit": "bps",
+              "min": 300,
+              "max": 5000000,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "device.configure",
+                "params": {
+                  "serialBaudRate": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "when": {
+                "path": "$link/connection/serialHasAddress",
+                "eq": true
+              },
+              "control": "number",
+              "label": "设备地址",
+              "valuePath": "$link/connection/serialAddress",
+              "min": 1,
+              "max": 247,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "device.configure",
+                "params": {
+                  "serialAddress": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "数据位",
+              "valuePath": "$link/connection/serialDataBits",
+              "maxWidth": 160,
+              "options": [
+                {
+                  "value": 8,
+                  "label": "8 位"
+                },
+                {
+                  "value": 7,
+                  "label": "7 位"
+                }
+              ],
+              "onChange": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "device.configure",
+                "params": {
+                  "serialDataBits": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "校验位",
+              "valuePath": "$link/connection/serialParity",
+              "maxWidth": 180,
+              "options": [
+                {
+                  "value": "none",
+                  "label": "无 (None)"
+                },
+                {
+                  "value": "even",
+                  "label": "偶校验 (Even)"
+                },
+                {
+                  "value": "odd",
+                  "label": "奇校验 (Odd)"
+                }
+              ],
+              "onChange": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "device.configure",
+                "params": {
+                  "serialParity": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "停止位",
+              "valuePath": "$link/connection/serialStopBits",
+              "maxWidth": 160,
+              "options": [
+                {
+                  "value": 1,
+                  "label": "1 位"
+                },
+                {
+                  "value": 2,
+                  "label": "2 位"
+                }
+              ],
+              "onChange": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "device.configure",
+                "params": {
+                  "serialStopBits": "$value"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

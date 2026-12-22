@@ -3,12 +3,14 @@
 /.abd-foc/
 /ABD-FOC/
 /dist/
-*.DS_Store
 /projects/*/build/
 /projects/*/firmware/
 /projects/*/devices/
+/devices/
 /projects/*/*.rtlink.json
 /projects/*/*.rtscope.json
 /projects/*/*.rtstudio.json
+/projects/*/pages/
+*.DS_Store
 /**/__pycache__/
 *.pyc

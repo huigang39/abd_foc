@@ -1,0 +1,567 @@
+{
+  "id": "build",
+  "title": "构建",
+  "icon": "build",
+  "maxWidth": 1080,
+  "headerActions": [
+    {
+      "label": "增量编译",
+      "icon": "build",
+      "tone": "primary",
+      "disableWhenErrorsPath": "$code/validation/totalErrors",
+      "onClick": {
+        "action": "project_build"
+      }
+    },
+    {
+      "label": "烧录固件",
+      "icon": "download",
+      "tone": "primary",
+      "onClick": {
+        "action": "rpc",
+        "service": "rtlink",
+        "method": "update.transfer",
+        "params": {},
+        "toast": "固件烧录完成"
+      }
+    }
+  ],
+  "blocks": [
+    {
+      "kind": "card",
+      "title": "检查环境",
+      "headerActions": [
+        {
+          "label": "组件管理",
+          "tone": "ghost",
+          "onClick": {
+            "action": "open_components"
+          }
+        },
+        {
+          "label": "重新检查",
+          "icon": "refresh",
+          "tone": "ghost",
+          "onClick": {
+            "action": "rpc",
+            "service": "rtcode",
+            "method": "project.mutate",
+            "params": {
+              "op": "rescan_toolchains"
+            }
+          }
+        }
+      ],
+      "children": [
+        {
+          "kind": "env_checks_grid",
+          "itemsPath": "$code/buildEnv/envChecks"
+        },
+        {
+          "kind": "status_banner",
+          "textPath": "$code/buildEnv/environmentError"
+        },
+        {
+          "kind": "status_banner",
+          "when": {
+            "path": "$code/lastBuildStatus",
+            "notEmpty": true
+          },
+          "textPath": "$code/lastBuildStatus"
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "启动引导",
+      "headerControl": {
+        "kind": "segmented_tabs",
+        "variant": "choice",
+        "fill": false,
+        "compact": true,
+        "valuePath": "$code/buildEnv/bootMode",
+        "options": [
+          {
+            "value": "none",
+            "label": "禁用"
+          },
+          {
+            "value": "managed",
+            "label": "ABD 生成"
+          },
+          {
+            "value": "external",
+            "label": "外部保留"
+          }
+        ],
+        "onChange": {
+          "action": "rpc",
+          "service": "rtcode",
+          "method": "project.mutate",
+          "params": {
+            "op": "set_boot_mode",
+            "mode": "$value"
+          }
+        }
+      },
+      "children": [
+        {
+          "kind": "grid",
+          "children": [
+            {
+              "kind": "field",
+              "when": {
+                "path": "$code/buildEnv/bootMode",
+                "eq": "external"
+              },
+              "control": "text",
+              "label": "跳转地址",
+              "valuePath": "$code/buildEnv/bootJumpAddress",
+              "monospace": true,
+              "maxWidth": 240,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_boot_jump_address",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "boot_details"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "编译固件",
+      "headerBadge": {
+        "countPath": "$code/validation/totalErrors",
+        "zeroLabel": "配置检查通过",
+        "nonZeroTemplate": "{{$code/validation/totalErrors}} 项配置待修正"
+      },
+      "children": [
+        {
+          "kind": "param_table",
+          "showIndex": false,
+          "children": [
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "编译器工具链",
+              "valuePath": "$code/effectiveToolchainId",
+              "optionsPath": "$code/buildEnv/toolchainOptions",
+              "placeholder": "未检测到匹配工具链",
+              "maxWidth": 280,
+              "trailingAction": {
+                "label": "重新扫描",
+                "icon": "refresh",
+                "onClick": {
+                  "action": "rpc",
+                  "service": "rtcode",
+                  "method": "project.mutate",
+                  "params": {
+                    "op": "rescan_toolchains"
+                  }
+                }
+              },
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "/build/toolchainId",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "优化等级",
+              "valuePath": "$code/effectiveOptimization",
+              "optionsPath": "$code/buildEnv/optimizationOptions",
+              "maxWidth": 280,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "/build/optimization",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "boolean",
+              "label": "链接时优化 (LTO)",
+              "valuePath": "$code/configuration/build/lto",
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "/build/lto",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "boolean",
+              "label": "固件加密",
+              "valuePath": "$code/configuration/build/encryptFirmware",
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "/build/encryptFirmware",
+                  "value": "$value"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "kind": "action_row",
+          "buttons": [
+            {
+              "label": "增量编译",
+              "icon": "build",
+              "tone": "primary",
+              "disableWhenErrorsPath": "$code/validation/totalErrors",
+              "onClick": {
+                "action": "project_build"
+              }
+            },
+            {
+              "label": "全量编译",
+              "icon": "refresh",
+              "disableWhenErrorsPath": "$code/validation/totalErrors",
+              "onClick": {
+                "action": "project_build",
+                "full": true
+              }
+            },
+            {
+              "label": "仅生成源码",
+              "icon": "code",
+              "tone": "outline",
+              "disableWhenErrorsPath": "$code/validation/totalErrors",
+              "onClick": {
+                "action": "project_generate"
+              }
+            },
+            {
+              "label": "导出配置备份",
+              "icon": "download",
+              "tone": "outline",
+              "disableWhenErrorsPath": "$code/validation/totalErrors",
+              "onClick": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "export_bundle"
+                },
+                "toast": "已导出配置备份"
+              }
+            },
+            {
+              "label": "重新检查",
+              "icon": "refresh",
+              "tone": "outline",
+              "onClick": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "recheck"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "RAM 占用",
+      "startColumn": true,
+      "children": [
+        {
+          "kind": "usage_meters",
+          "itemsPath": "$code/flashPlan/ramRegions",
+          "emptyText": "待编译"
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "Flash 占用",
+      "headerActions": [
+        {
+          "label": "编辑分区",
+          "icon": "sliders",
+          "tone": "ghost",
+          "activeWhenPath": "$ui/edit_flash",
+          "activeLabel": "收起",
+          "activeIcon": "check",
+          "onClick": {
+            "action": "toggle_ui",
+            "key": "edit_flash"
+          }
+        }
+      ],
+      "children": [
+        {
+          "kind": "flash_partitions"
+        },
+        {
+          "kind": "data_table",
+          "when": {
+            "path": "$ui/edit_flash",
+            "eq": true
+          },
+          "rowsPath": "$code/flashPlan/rows",
+          "minWidth": 552,
+          "columns": [
+            {
+              "key": "title",
+              "title": "分区",
+              "width": 76,
+              "tone": "primary"
+            },
+            {
+              "key": "startSector",
+              "title": "起始扇区",
+              "width": 156,
+              "control": "select",
+              "optionsPath": "$code/flashPlan/sectorOptions",
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_flash_start",
+                  "region": "{{$row/region}}",
+                  "sector": "$value"
+                }
+              }
+            },
+            {
+              "key": "endSector",
+              "title": "结束扇区",
+              "width": 156,
+              "control": "select",
+              "optionsPath": "$code/flashPlan/sectorOptions",
+              "rangeStartKey": "startSector",
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_flash_end",
+                  "region": "{{$row/region}}",
+                  "sector": "$value"
+                }
+              }
+            },
+            {
+              "key": "allocatedText",
+              "title": "容量",
+              "width": 74,
+              "tone": "muted"
+            },
+            {
+              "key": "addressText",
+              "title": "基址",
+              "flex": true,
+              "tone": "muted"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "烧录固件",
+      "children": [
+        {
+          "kind": "param_table",
+          "showIndex": false,
+          "children": [
+            {
+              "kind": "field",
+              "control": "button",
+              "label": "固件文件",
+              "rangeText": ".hex / .bin / .elf",
+              "valuePath": "$link/connection/firmwareFile",
+              "buttonLabel": "选择固件...",
+              "buttonIcon": "folder",
+              "tone": "outline",
+              "onClick": {
+                "action": "pick_path",
+                "kind": "file",
+                "title": "选择待烧录固件镜像",
+                "extensions": [
+                  "hex",
+                  "bin",
+                  "elf",
+                  "axf"
+                ],
+                "then": {
+                  "action": "rpc",
+                  "service": "rtlink",
+                  "method": "device.configure",
+                  "params": {
+                    "firmwareFile": "$picked"
+                  }
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "调试器",
+              "valuePath": "$link/connection/jlinkProbe",
+              "optionsPath": "$link/connection/probes",
+              "maxWidth": 220,
+              "trailingAction": {
+                "label": "刷新",
+                "icon": "refresh",
+                "onClick": {
+                  "action": "rpc",
+                  "service": "rtlink",
+                  "method": "device.discover",
+                  "params": {
+                    "kind": "probes"
+                  }
+                }
+              },
+              "onChange": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "device.configure",
+                "params": {
+                  "jlinkProbe": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "text",
+              "label": "目标芯片",
+              "valuePath": "$link/connection/jlinkDevice",
+              "onChange": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "device.configure",
+                "params": {
+                  "jlinkDevice": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "调试接口",
+              "valuePath": "$link/connection/jlinkInterface",
+              "maxWidth": 150,
+              "options": [
+                {
+                  "value": "swd",
+                  "label": "SWD"
+                },
+                {
+                  "value": "jtag",
+                  "label": "JTAG"
+                }
+              ],
+              "onChange": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "device.configure",
+                "params": {
+                  "jlinkInterface": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "slider_number",
+              "label": "调试速度",
+              "valuePath": "$link/connection/jlinkSpeedKhz",
+              "unit": "kHz",
+              "min": 100,
+              "max": 50000,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "device.configure",
+                "params": {
+                  "jlinkSpeedKhz": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "multiselect",
+              "label": "烧录选项",
+              "valuePath": "$link/connection/flashOptions",
+              "options": [
+                {
+                  "value": "overwrite_parameters",
+                  "label": "覆盖参数区"
+                },
+                {
+                  "value": "clear_calibration",
+                  "label": "清空校准区"
+                },
+                {
+                  "value": "clear_logs",
+                  "label": "清空日志区"
+                }
+              ],
+              "onChange": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "device.configure",
+                "params": {
+                  "flashOptions": "$value"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "kind": "action_row",
+          "buttons": [
+            {
+              "label": "烧录固件",
+              "icon": "download",
+              "tone": "primary",
+              "onClick": {
+                "action": "rpc",
+                "service": "rtlink",
+                "method": "update.transfer",
+                "params": {},
+                "toast": "固件烧录完成"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

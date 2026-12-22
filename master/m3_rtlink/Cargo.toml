@@ -1,0 +1,54 @@
+[package]
+name = "rtlink"
+version = "0.0.1"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/huigang39/abd_foc"
+description = "Universal embedded MCU and bus debugger: raw RAM/Flash read/write, unified SDO/PDO data model across J-Link (DMR/HSS/RTT/RTT-Plus) and EtherCAT, Desktop GUI streaming, and interactive TUI"
+keywords = ["jlink", "ethercat", "embedded", "debug", "cli"]
+categories = ["command-line-utilities", "embedded", "hardware-support"]
+publish = false
+
+[features]
+default = ["workbench"]
+workbench = ["rt-shared/updates"]
+
+[dependencies]
+rt-shared = { workspace = true, features = ["tui", "sound"] }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+roxmltree = "0.20"
+rusqlite = { version = "0.43", features = ["bundled"] }
+flate2 = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+crc32fast = "1"
+sha2 = "0.10"
+libloading = "0.8"
+object = { version = "0.37", default-features = false, features = ["read", "compression"] }
+gimli = { version = "0.34", default-features = false, features = ["read", "std"] }
+ratatui.workspace = true
+crossterm.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Devices_Communication",
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Registry",
+] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[build-dependencies]
+cc = "1"
+serde_json = "1"
+
+[dev-dependencies]
+rtscope.workspace = true
+rtcode.workspace = true
+tempfile = "3"

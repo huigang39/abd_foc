@@ -1,0 +1,392 @@
+use super::*;
+
+pub fn page_header_bar() -> View {
+    view()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .content_center()
+        .justify_between()
+        .w_full()
+        .min_h(px(40.0))
+        .px_3p5()
+        .py_1()
+        .gap_2()
+        .flex_shrink_0()
+        .bg(pal::card_bg())
+        .border_b_1()
+        .border_color(pal::BORDER)
+}
+
+pub fn page_header_title(icon: &str, title: impl Into<String>) -> AnyElement {
+    view()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .flex_shrink_0()
+        .child(icon_svg(icon, 15.0).text_color(pal::TEXT_PRIMARY))
+        .child(
+            text(title.into())
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(pal::TEXT_PRIMARY),
+        )
+        .into_element()
+}
+
+pub fn kpi_tile(
+    label: impl Into<String>,
+    value: impl Into<String>,
+    unit: impl Into<String>,
+    sub: Option<String>,
+) -> AnyElement {
+    let lbl = label.into();
+    let val = value.into();
+    let u = unit.into();
+    let sub = sub.filter(|s| !s.is_empty());
+    view()
+        .flex()
+        .flex_col()
+        .justify_between()
+        .flex_1()
+        .min_w(px(140.0))
+        .px_3()
+        .py_2()
+        .rounded(px(10.0))
+        .bg(pal::card_bg())
+        .border_1()
+        .border_color(pal::BORDER)
+        .overflow_hidden()
+        .gap_1()
+        .child(
+            text(lbl)
+                .min_w(px(0.0))
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(pal::TEXT_MUTED),
+        )
+        .child(
+            view()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_baseline()
+                .min_w(px(0.0))
+                .w_full()
+                .gap_1()
+                .child(
+                    text(val)
+                        .min_w(px(0.0))
+                        .app_class("tabular-nums")
+                        .text_sm()
+                        .line_height(px(18.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(pal::TEXT_PRIMARY),
+                )
+                .when(!u.is_empty(), |s| {
+                    s.child(
+                        text(u)
+                            .text_xs()
+                            .line_height(px(18.0))
+                            .text_color(pal::TEXT_FAINT),
+                    )
+                }),
+        )
+        .when_some(sub, |card, note| {
+            card.child(
+                text(note)
+                    .min_w(px(0.0))
+                    .text_xs()
+                    .line_height(px(16.0))
+                    .text_color(pal::TEXT_MUTED),
+            )
+        })
+        .into_element()
+}
+
+pub fn section_card(
+    title: impl Into<String>,
+    subtitle: impl Into<String>,
+    header_right: Option<AnyElement>,
+    body: AnyElement,
+) -> AnyElement {
+    section_card_stateful(title, subtitle, header_right, body, true)
+}
+
+pub fn section_card_stateful(
+    title: impl Into<String>,
+    _subtitle: impl Into<String>,
+    header_right: Option<AnyElement>,
+    body: AnyElement,
+    card_enabled: bool,
+) -> AnyElement {
+    let t = title.into();
+    section_card_reactive(move || t.clone(), header_right, body, move || card_enabled)
+}
+
+pub fn section_card_reactive(
+    title: impl Fn() -> String + Clone + 'static,
+    header_right: Option<AnyElement>,
+    body: AnyElement,
+    card_enabled: impl Fn() -> bool + Clone + 'static,
+) -> AnyElement {
+    section_card_with_toc(title, None, None, header_right, body, card_enabled)
+}
+
+pub fn section_card_with_toc(
+    title: impl Fn() -> String + Clone + 'static,
+    toc_group: Option<String>,
+    toc_title_override: Option<String>,
+    header_right: Option<AnyElement>,
+    body: AnyElement,
+    card_enabled: impl Fn() -> bool + Clone + 'static,
+) -> AnyElement {
+    let initial_title = title();
+    let mut highlight = None;
+
+    let en_bg = card_enabled.clone();
+    let en_bd = card_enabled.clone();
+    let en_hdr_bg = card_enabled.clone();
+    let en_txt = card_enabled.clone();
+    let en_body_op = card_enabled.clone();
+    let en_body_pe = card_enabled;
+
+    let mut card = view()
+        .app_class("shadow-2xs transition duration-150 ease-out")
+        .flex()
+        .flex_col()
+        .w_full()
+        .rounded(px(12.0))
+        .bg(move || {
+            if en_bg() {
+                pal::card_bg()
+            } else {
+                pal::MUTED_BG
+            }
+        })
+        .border_1()
+        .overflow_hidden();
+
+    let toc_group = toc_group.filter(|s| !s.trim().is_empty());
+    let toc_title_override = toc_title_override.filter(|s| !s.trim().is_empty());
+    if (!initial_title.trim().is_empty() || toc_title_override.is_some())
+        && let Some(reg) = use_context::<PageTocRegistry>()
+    {
+        let entry_id = reg.alloc_id();
+        highlight = Some(reg.highlight(entry_id));
+        let blk_ord = reg.block_order;
+        let depth = if toc_group.is_some() { 1 } else { 0 };
+        let card_ref = element_ref();
+        let toc_title = title.clone();
+        let reg_layout = reg.clone();
+        let reg_clean = reg;
+        cleanup(move || {
+            reg_clean.unregister(entry_id);
+        });
+        card = card.element_ref(&card_ref).on_layout(
+            move |_: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
+                let label = toc_title_override.clone().unwrap_or_else(&toc_title);
+                reg_layout.register_entry(
+                    entry_id,
+                    blk_ord,
+                    0,
+                    depth,
+                    toc_group.clone(),
+                    label,
+                    card_ref,
+                );
+            },
+        );
+    }
+
+    card = card.border_color(move || {
+        let border = if en_bd() {
+            pal::control_border()
+        } else {
+            pal::BORDER
+        };
+        highlight.map_or(border, |h| h.tint(border, pal::primary_border(), 1.))
+    });
+
+    if !initial_title.is_empty() || header_right.is_some() {
+        let mut hdr = view()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .px_3p5()
+            .py_2()
+            .bg(move || {
+                let background = if en_hdr_bg() {
+                    pal::card_bg()
+                } else {
+                    pal::MUTED_BG
+                };
+                highlight.map_or(background, |h| h.tint(background, pal::primary(), 0.42))
+            })
+            .border_b_1()
+            .border_color(pal::BORDER);
+        if !initial_title.is_empty() {
+            hdr = hdr.child(
+                text(title)
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(move || {
+                        if en_txt() {
+                            pal::TEXT_PRIMARY
+                        } else {
+                            pal::TEXT_MUTED
+                        }
+                    }),
+            );
+        } else {
+            hdr = hdr.child(view());
+        }
+        if let Some(r) = header_right {
+            hdr = hdr.child(r);
+        }
+        card = card.child(hdr);
+    }
+
+    let body_wrap = view()
+        .app_class("transition-opacity duration-150 ease-out")
+        .flex()
+        .flex_col()
+        .w_full()
+        .p_3()
+        .gap_2p5()
+        .opacity(move || if en_body_op() { 1.0_f32 } else { 0.46_f32 })
+        .pointer_events(move || {
+            if en_body_pe() {
+                PointerEvents::Auto
+            } else {
+                PointerEvents::None
+            }
+        })
+        .child(body);
+
+    card.child(body_wrap).into_element()
+}
+
+pub fn field_cell(
+    label: impl Into<String>,
+    _hint: impl Into<String>,
+    error: Option<String>,
+    control: AnyElement,
+) -> AnyElement {
+    let lbl = label.into();
+
+    let mut col = view().flex().flex_col().gap_1().min_w(px(170.0)).flex_1();
+    if !lbl.is_empty() {
+        col = col.child(
+            text(lbl)
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(pal::TEXT_SECONDARY),
+        );
+    }
+    col = col.child(control);
+    if let Some(err) = error.filter(|s| !s.is_empty()) {
+        col = col.child(text(err).text_xs().text_color(pal::DANGER));
+    }
+    col.into_element()
+}
+
+pub fn empty_state(icon: &str, title: impl Into<String>) -> AnyElement {
+    empty_state_inner(icon, title.into(), None)
+}
+
+pub fn empty_state_with_hint(
+    icon: &str,
+    title: impl Into<String>,
+    hint: impl Into<String>,
+) -> AnyElement {
+    empty_state_inner(icon, title.into(), Some(hint.into()))
+}
+
+fn empty_state_inner(icon: &str, title: String, hint: Option<String>) -> AnyElement {
+    let hint = hint.filter(|s| !s.is_empty());
+    view()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .size_full()
+        .min_w(px(0.0))
+        .min_h(px(0.0))
+        .items_center()
+        .justify_center()
+        .px_4()
+        .py_8()
+        .gap_2()
+        .child(icon_svg(icon, 24.0).text_color(pal::TEXT_FAINT))
+        .child(
+            text(title)
+                .text_sm()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(pal::TEXT_SECONDARY),
+        )
+        .when_some(hint, |v, detail| {
+            v.child(text(detail).text_xs().text_color(pal::TEXT_FAINT))
+        })
+        .into_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root};
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct EmptyStateDemoProps {}
+
+    #[test]
+    fn empty_state_centers_horizontally_and_vertically_inside_dynamic_pane() {
+        #[component]
+        fn EmptyStateDemo(_props: EmptyStateDemoProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+            view()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .size_full()
+                .child(dynamic(move || {
+                    empty_state("shelf", "当前工作区未发现关节模组型号")
+                }))
+        }
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(1000.0), px(600.0)));
+        core.mount_root(&Root::new::<EmptyStateDemo>(EmptyStateDemoProps::default));
+        let commit = core.commit().unwrap();
+        let mut measured = Vec::new();
+        for item in &commit.items {
+            if let MountItem::Create { id, .. } = item
+                && let Some(bounds) = core.measure(*id)
+            {
+                measured.push((
+                    *id,
+                    bounds.page.x.0,
+                    bounds.page.y.0,
+                    bounds.frame.size.width.0,
+                    bounds.frame.size.height.0,
+                ));
+            }
+        }
+        let leaf_centers: Vec<(f32, f32)> = measured
+            .iter()
+            .filter(|(_, _, _, w, h)| *w > 1.0 && *w < 900.0 && *h > 1.0 && *h < 500.0)
+            .map(|(_, x, y, w, h)| (x + w * 0.5, y + h * 0.5))
+            .collect();
+        assert!(!leaf_centers.is_empty(), "measured: {measured:?}");
+        for (cx, cy) in &leaf_centers {
+            assert!(
+                (*cx - 500.0).abs() < 4.0,
+                "expected horizontal center ~500, got {cx}; measured={measured:?}"
+            );
+            assert!(
+                (*cy - 300.0).abs() < 40.0,
+                "expected vertical center ~300, got {cy}; measured={measured:?}"
+            );
+        }
+    }
+}

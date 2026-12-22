@@ -1,0 +1,6008 @@
+{
+  "catalog": [
+    {
+      "items": [
+        {
+          "field": "$act/motor/resistanceOhm",
+          "index": "1101",
+          "profile": "actuator.resistanceOhm"
+        },
+        {
+          "field": "$act/motor/inductanceDH",
+          "index": "1102",
+          "profile": "actuator.inductanceDH"
+        },
+        {
+          "field": "$act/motor/inductanceQH",
+          "index": "1103",
+          "profile": "actuator.inductanceQH"
+        },
+        {
+          "field": "$act/motor/fluxWb",
+          "index": "1104",
+          "profile": "actuator.fluxWb"
+        },
+        {
+          "field": "$act/motor/inertiaKgM2",
+          "index": "1105",
+          "profile": "actuator.inertiaKgM2"
+        },
+        {
+          "field": "$act/motor/maxCurrentA",
+          "index": "1106",
+          "profile": "actuator.maxCurrentA"
+        },
+        {
+          "field": "$act/motor/polePairs",
+          "index": "1107",
+          "profile": "actuator.polePairs"
+        },
+        {
+          "field": "$act/motor/ratedCurrentA",
+          "index": "1108",
+          "profile": "actuator.ratedCurrentA"
+        },
+        {
+          "field": "$act/motor/ratedSpeedRpm",
+          "index": "1109",
+          "profile": "actuator.ratedSpeedRpm"
+        },
+        {
+          "field": "$act/motor/maxSpeedRpm",
+          "index": "110A",
+          "profile": "actuator.maxSpeedRpm"
+        },
+        {
+          "field": "$act/motor/ntcModel",
+          "index": "110B"
+        }
+      ],
+      "page": "actuator",
+      "title": "电机参数"
+    },
+    {
+      "items": [
+        {
+          "field": "$code/configuration/instances/hw-drivers/parameters/torqueSensorGain",
+          "index": "1201",
+          "profile": "hw-drivers.torqueSensorGain"
+        },
+        {
+          "index": "1202"
+        },
+        {
+          "field": "$code/configuration/instances/hw-drivers/parameters/torqueSensorResidualMode",
+          "index": "1203"
+        }
+      ],
+      "page": "actuator",
+      "title": "力矩传感器"
+    },
+    {
+      "displayPage": "app-calibration",
+      "items": [
+        {
+          "field": "$sdo/sdo.1204",
+          "index": "1204"
+        },
+        {
+          "field": "$sdo/sdo.1205",
+          "index": "1205"
+        }
+      ],
+      "page": "actuator",
+      "title": "力矩传感器零位校准"
+    },
+    {
+      "items": [
+        {
+          "field": "$code/configuration/instances/hw-drivers/parameters/torqueSensorResidualNoiseNm",
+          "index": "1206"
+        },
+        {
+          "field": "$code/driverDevices/torqueDeviceId",
+          "index": "1207"
+        },
+        {
+          "field": "$code/driverDevices/torqueBitrate",
+          "index": "1208"
+        }
+      ],
+      "page": "actuator",
+      "title": "力矩传感器"
+    },
+    {
+      "items": [
+        {
+          "field": "$act/reducer/ratio",
+          "index": "1301",
+          "profile": "actuator.reducerRatio"
+        },
+        {
+          "field": "$code/project/actuator/reducer/ratedOutputTorqueNm",
+          "index": "1302",
+          "profile": "actuator.ratedOutputTorqueNm"
+        },
+        {
+          "field": "$code/project/actuator/reducer/maxOutputTorqueNm",
+          "index": "1303",
+          "profile": "actuator.maxOutputTorqueNm"
+        }
+      ],
+      "page": "actuator",
+      "title": "减速器参数"
+    },
+    {
+      "items": [
+        {
+          "field": "$code/driverDevices/encoderDeviceId",
+          "index": "1401"
+        },
+        {
+          "field": "$code/driverDevices/encoderBitrate",
+          "index": "1402"
+        }
+      ],
+      "page": "actuator",
+      "title": "编码器"
+    },
+    {
+      "items": [
+        {
+          "field": "$code/project/board/power/maxCurrentA",
+          "index": "2101",
+          "profile": "board.maxCurrentA"
+        },
+        {
+          "index": "2102"
+        },
+        {
+          "field": "$code/project/board/power/shuntResistanceOhm",
+          "index": "2103",
+          "profile": "board.shuntResistanceOhm"
+        },
+        {
+          "field": "$code/project/board/power/currentAmplifierGain",
+          "index": "2104",
+          "profile": "board.currentAmplifierGain"
+        },
+        {
+          "field": "$code/project/board/power/phaseCurrentScaleA",
+          "index": "2105",
+          "profile": "board.phaseCurrentScaleA"
+        },
+        {
+          "field": "$code/project/board/power/adcBits",
+          "index": "2106",
+          "profile": "board.adcBits"
+        },
+        {
+          "field": "$pin/current/0",
+          "index": "2107"
+        },
+        {
+          "field": "$pin/current/1",
+          "index": "2108"
+        },
+        {
+          "field": "$pin/current/2",
+          "index": "2109"
+        },
+        {
+          "field": "$code/currentSamplingExtras/offsetDurationMs",
+          "index": "210A",
+          "profile": "board.adcOffsetDurationMs"
+        },
+        {
+          "field": "$code/project/board/power/ratedCurrentA",
+          "index": "210B"
+        },
+        {
+          "field": "$code/currentSamplingExtras/captureOnEnable",
+          "index": "210C"
+        },
+        {
+          "field": "$code/currentSamplingExtras/pwmEnabled",
+          "index": "210D"
+        },
+        {
+          "field": "$code/currentSamplingExtras/pwmDutyPercent",
+          "index": "210E"
+        }
+      ],
+      "page": "board",
+      "title": "电流采样"
+    },
+    {
+      "items": [
+        {
+          "field": "$code/boardNtcModel",
+          "index": "2201"
+        },
+        {
+          "field": "$pin/temperature/0",
+          "index": "2202"
+        },
+        {
+          "field": "$pin/temperature/1",
+          "index": "2203"
+        }
+      ],
+      "page": "board",
+      "title": "温度采样"
+    },
+    {
+      "items": [
+        {
+          "field": "$code/project/board/power/busVoltageV",
+          "index": "2301",
+          "profile": "board.busVoltageV"
+        },
+        {
+          "field": "$code/project/board/power/busVoltageScaleV",
+          "index": "2302",
+          "profile": "board.busVoltageScale"
+        },
+        {
+          "field": "$code/project/board/power/terminalVoltageScaleV",
+          "index": "2303",
+          "profile": "board.terminalVoltageScale"
+        },
+        {
+          "field": "$pin/voltage/bus",
+          "index": "2304"
+        },
+        {
+          "field": "$pin/voltage/u",
+          "index": "2305"
+        },
+        {
+          "field": "$pin/voltage/v",
+          "index": "2306"
+        },
+        {
+          "field": "$pin/voltage/w",
+          "index": "2307"
+        }
+      ],
+      "page": "board",
+      "title": "电压采样"
+    },
+    {
+      "items": [
+        {
+          "field": "$code/project/board/power/pwmHz",
+          "index": "2401",
+          "profile": "board.pwmHz"
+        },
+        {
+          "field": "$code/project/board/power/deadtimeNs",
+          "index": "2402",
+          "profile": "board.deadtimeNs"
+        },
+        {
+          "field": "$code/pwmTimer",
+          "index": "2403"
+        },
+        {
+          "field": "$pin/pwm/0",
+          "index": "2404"
+        },
+        {
+          "field": "$pin/pwm/1",
+          "index": "2405"
+        },
+        {
+          "field": "$pin/pwm/2",
+          "index": "2406"
+        },
+        {
+          "field": "$pin/pwm/3",
+          "index": "2407"
+        },
+        {
+          "field": "$pin/pwm/4",
+          "index": "2408"
+        },
+        {
+          "field": "$pin/pwm/5",
+          "index": "2409"
+        }
+      ],
+      "page": "board",
+      "title": "PWM"
+    },
+    {
+      "items": [
+        {
+          "field": "$code/driverDevices/gateDeviceId",
+          "index": "2501"
+        },
+        {
+          "field": "$code/configuration/instances/hw-drivers/parameters/gateDriverEnablePin",
+          "index": "2502"
+        },
+        {
+          "field": "$code/configuration/instances/hw-drivers/parameters/gateDriverEnableLevel",
+          "index": "2503"
+        },
+        {
+          "field": "$code/driverDevices/gateInterfaceValue",
+          "index": "2504"
+        },
+        {
+          "field": "$pin/gate/SCK",
+          "index": "2505"
+        },
+        {
+          "field": "$pin/gate/NSS",
+          "index": "2506"
+        },
+        {
+          "field": "$pin/gate/MOSI",
+          "index": "2507"
+        },
+        {
+          "field": "$pin/gate/MISO",
+          "index": "2508"
+        }
+      ],
+      "page": "board",
+      "title": "栅极驱动器"
+    },
+    {
+      "items": [
+        {
+          "field": "$code/driverDevices/encoderInterfaceValue",
+          "index": "2601"
+        },
+        {
+          "field": "$pin/encoder/TX",
+          "index": "2602"
+        },
+        {
+          "field": "$pin/encoder/RX",
+          "index": "2603"
+        },
+        {
+          "field": "$pin/encoder/DE",
+          "index": "2604"
+        }
+      ],
+      "page": "board",
+      "title": "编码器"
+    },
+    {
+      "items": [
+        {
+          "field": "$code/driverDevices/torqueInterfaceValue",
+          "index": "2701"
+        },
+        {
+          "field": "$pin/torque/TX",
+          "index": "2702"
+        },
+        {
+          "field": "$pin/torque/RX",
+          "index": "2703"
+        },
+        {
+          "field": "$pin/torque/DE",
+          "index": "2704"
+        }
+      ],
+      "page": "board",
+      "title": "力矩传感器"
+    },
+    {
+      "items": [
+        {
+          "field": "currentLoopDivider",
+          "index": "3101"
+        },
+        {
+          "field": "bandwidthHz",
+          "index": "3102"
+        },
+        {
+          "field": "decoupling",
+          "index": "3103"
+        },
+        {
+          "field": "angleSource",
+          "index": "3104"
+        },
+        {
+          "field": "angleDelayCycles",
+          "index": "3105"
+        }
+      ],
+      "page": "algo-current",
+      "title": "电流环"
+    },
+    {
+      "items": [
+        {
+          "field": "speedFeedbackMethod",
+          "index": "4101"
+        },
+        {
+          "field": "speedFeedbackBandwidthHz",
+          "index": "4102"
+        },
+        {
+          "field": "speedFeedbackFilterHz",
+          "index": "4103"
+        }
+      ],
+      "page": "app-control",
+      "title": "速度源"
+    },
+    {
+      "items": [
+        {
+          "field": "torqueDivider",
+          "index": "4201"
+        },
+        {
+          "field": "torqueKt",
+          "index": "4202"
+        },
+        {
+          "field": "torqueKs",
+          "index": "4203"
+        },
+        {
+          "field": "torqueKv",
+          "index": "4204"
+        },
+        {
+          "field": "torqueLimitNm",
+          "index": "4205"
+        },
+        {
+          "field": "torqueSlewNmS",
+          "index": "4206"
+        },
+        {
+          "field": "torqueReferenceCutoffHz",
+          "index": "4207"
+        },
+        {
+          "field": "torqueMeasurementCutoffHz",
+          "index": "4208"
+        },
+        {
+          "field": "torqueRateCutoffHz",
+          "index": "4209"
+        },
+        {
+          "field": "torqueVelocityCutoffHz",
+          "index": "420A"
+        },
+        {
+          "field": "torqueOutputVelocityCutoffHz",
+          "index": "420B"
+        },
+        {
+          "field": "torqueClosedLoop",
+          "index": "420C"
+        }
+      ],
+      "page": "app-control",
+      "title": "力矩环"
+    },
+    {
+      "items": [
+        {
+          "field": "pdDivider",
+          "index": "4301"
+        },
+        {
+          "field": "pdKp",
+          "index": "4302"
+        },
+        {
+          "field": "pdKd",
+          "index": "4303"
+        },
+        {
+          "field": "pdKp",
+          "index": "4304"
+        },
+        {
+          "field": "pdKd",
+          "index": "4305"
+        }
+      ],
+      "page": "app-control",
+      "title": "PD 环"
+    },
+    {
+      "items": [
+        {
+          "field": "speedDivider",
+          "index": "4401"
+        },
+        {
+          "field": "speedKp",
+          "index": "4402"
+        },
+        {
+          "field": "speedKi",
+          "index": "4403"
+        },
+        {
+          "field": "speedKp",
+          "index": "4404"
+        },
+        {
+          "field": "speedKi",
+          "index": "4405"
+        }
+      ],
+      "page": "app-control",
+      "title": "速度环"
+    },
+    {
+      "items": [
+        {
+          "field": "positionFullClosedLoop",
+          "index": "4501"
+        },
+        {
+          "field": "positionDivider",
+          "index": "4502"
+        },
+        {
+          "field": "positionKp",
+          "index": "4503"
+        }
+      ],
+      "page": "app-control",
+      "title": "位置环"
+    },
+    {
+      "items": [
+        {
+          "field": "ifCurrentA",
+          "index": "4601"
+        },
+        {
+          "field": "vfVoltsPerHz",
+          "index": "4602"
+        },
+        {
+          "field": "vfBoostV",
+          "index": "4603"
+        },
+        {
+          "field": "openLoopAccelerationRadS2",
+          "index": "4604"
+        }
+      ],
+      "page": "app-control",
+      "title": "开环调试"
+    },
+    {
+      "items": [
+        {
+          "field": "method",
+          "index": "5101"
+        },
+        {
+          "field": "dutyMax",
+          "index": "5102"
+        }
+      ],
+      "page": "algo-modulation",
+      "title": "调制器"
+    },
+    {
+      "items": [
+        {
+          "field": "sensorlessObserver",
+          "index": "6101"
+        },
+        {
+          "field": "sensorlessStartup",
+          "index": "6102"
+        },
+        {
+          "field": "smo.gain",
+          "index": "6103",
+          "profile": "algo-observer.sensorless.smoGain"
+        },
+        {
+          "field": "smo.pllBandwidthHz",
+          "index": "6104",
+          "profile": "algo-observer.sensorless.smoPllBandwidthHz"
+        },
+        {
+          "field": "flux.pllBandwidthHz",
+          "index": "6105",
+          "profile": "algo-observer.sensorless.fluxPllBandwidthHz"
+        },
+        {
+          "field": "startupCurrentA",
+          "index": "6106",
+          "profile": "algo-observer.sensorless.startupCurrentA"
+        },
+        {
+          "field": "handoffElectricalHz",
+          "index": "6107",
+          "profile": "algo-observer.sensorless.handoffElectricalHz"
+        },
+        {
+          "field": "startupAccelerationHzS",
+          "index": "6108",
+          "profile": "algo-observer.sensorless.startupAccelerationHzS"
+        },
+        {
+          "field": "handoffTimeMs",
+          "index": "6109",
+          "profile": "algo-observer.sensorless.handoffTimeMs"
+        },
+        {
+          "field": "hfiFrequencyHz",
+          "index": "610A",
+          "profile": "algo-observer.sensorless.hfiFrequencyHz"
+        },
+        {
+          "field": "hfiVoltageV",
+          "index": "610B",
+          "profile": "algo-observer.sensorless.hfiVoltageV"
+        },
+        {
+          "field": "hfiPolarityCurrentA",
+          "index": "610C",
+          "profile": "algo-observer.sensorless.hfiPolarityCurrentA"
+        }
+      ],
+      "page": "algo-observer",
+      "title": "无感控制"
+    },
+    {
+      "items": [
+        {
+          "field": "torque_dob.cutoffHz",
+          "index": "6201"
+        },
+        {
+          "field": "torque_dob.gain",
+          "index": "6202"
+        },
+        {
+          "field": "torque_dob.limitNm",
+          "index": "6203"
+        },
+        {
+          "field": "torque_dob.slewNmS",
+          "index": "6204"
+        }
+      ],
+      "page": "algo-observer",
+      "title": "负载力矩扰动观测器"
+    },
+    {
+      "items": [
+        {
+          "field": "load_torque_low_pass.cutoffHz",
+          "index": "7101"
+        }
+      ],
+      "page": "algo-filter",
+      "title": "负载力矩低通滤波器"
+    },
+    {
+      "items": [
+        {
+          "field": "load_torque_motor_speed_notch.multiplier1",
+          "index": "7201"
+        },
+        {
+          "field": "load_torque_motor_speed_notch.multiplier2",
+          "index": "7202"
+        },
+        {
+          "field": "load_torque_motor_speed_notch.multiplier3",
+          "index": "7203"
+        },
+        {
+          "field": "load_torque_motor_speed_notch.multiplier4",
+          "index": "7204"
+        },
+        {
+          "field": "load_torque_motor_speed_notch.multiplier5",
+          "index": "7205"
+        },
+        {
+          "field": "load_torque_motor_speed_notch.multiplier6",
+          "index": "7206"
+        },
+        {
+          "field": "load_torque_motor_speed_notch.multiplier7",
+          "index": "7207"
+        },
+        {
+          "field": "load_torque_motor_speed_notch.multiplier8",
+          "index": "7208"
+        },
+        {
+          "field": "load_torque_motor_speed_notch.q",
+          "index": "7209"
+        }
+      ],
+      "page": "algo-filter",
+      "title": "负载力矩动态陷波器"
+    },
+    {
+      "items": [
+        {
+          "field": "temperature_low_pass.motorCutoffHz",
+          "index": "7301"
+        },
+        {
+          "field": "temperature_low_pass.boardCutoffHz",
+          "index": "7302"
+        }
+      ],
+      "page": "algo-filter",
+      "title": "温度低通滤波器"
+    },
+    {
+      "items": [
+        {
+          "field": "torque_harmonic.gain",
+          "index": "8101"
+        },
+        {
+          "field": "torque_harmonic.limitNm",
+          "index": "8102"
+        },
+        {
+          "index": "8103"
+        },
+        {
+          "index": "8104"
+        },
+        {
+          "index": "8105"
+        },
+        {
+          "index": "8106"
+        },
+        {
+          "index": "8107"
+        },
+        {
+          "index": "8108"
+        },
+        {
+          "index": "8109"
+        },
+        {
+          "index": "810A"
+        },
+        {
+          "index": "810B"
+        },
+        {
+          "index": "810C"
+        },
+        {
+          "index": "810D"
+        },
+        {
+          "index": "810E"
+        },
+        {
+          "index": "810F"
+        }
+      ],
+      "page": "algo-compensator",
+      "title": "负载力矩倍频补偿"
+    },
+    {
+      "items": [
+        {
+          "field": "friction.gain",
+          "index": "8201"
+        },
+        {
+          "field": "friction.limitA",
+          "index": "8202"
+        },
+        {
+          "index": "8203"
+        },
+        {
+          "index": "8204"
+        },
+        {
+          "index": "8205"
+        },
+        {
+          "index": "8206"
+        },
+        {
+          "index": "8207"
+        },
+        {
+          "index": "8208"
+        },
+        {
+          "index": "8209"
+        },
+        {
+          "index": "820A"
+        },
+        {
+          "index": "820B"
+        }
+      ],
+      "page": "algo-compensator",
+      "title": "摩擦补偿"
+    },
+    {
+      "items": [
+        {
+          "field": "vibration_damping.gain",
+          "index": "8301"
+        },
+        {
+          "field": "vibration_damping.rateGain",
+          "index": "8302"
+        },
+        {
+          "field": "vibration_damping.velocityGain",
+          "index": "8303"
+        },
+        {
+          "field": "vibration_damping.highpassHz",
+          "index": "8304"
+        },
+        {
+          "field": "vibration_damping.lowpassHz",
+          "index": "8305"
+        },
+        {
+          "field": "vibration_damping.limitNm",
+          "index": "8306"
+        }
+      ],
+      "page": "algo-compensator",
+      "title": "振动抑制"
+    },
+    {
+      "items": [
+        {
+          "field": "nonlinearSource",
+          "index": "9101"
+        },
+        {
+          "field": "nonlinearCurrentA",
+          "index": "9102"
+        },
+        {
+          "field": "nonlinearSpeedRadS",
+          "index": "9103"
+        }
+      ],
+      "page": "app-calibration",
+      "title": "编码器校准"
+    },
+    {
+      "items": [
+        {
+          "field": "electricalZeroCurrentA",
+          "index": "9201"
+        },
+        {
+          "index": "9202"
+        }
+      ],
+      "page": "app-calibration",
+      "title": "电角度零位校准"
+    },
+    {
+      "items": [
+        {
+          "field": "frictionModel",
+          "index": "9301"
+        },
+        {
+          "field": "frictionCurrentA",
+          "index": "9302"
+        },
+        {
+          "field": "frictionSpeedRadS",
+          "index": "9303"
+        },
+        {
+          "index": "9304"
+        },
+        {
+          "index": "9305"
+        },
+        {
+          "index": "9306"
+        },
+        {
+          "index": "9307"
+        }
+      ],
+      "page": "app-calibration",
+      "title": "摩擦辨识"
+    },
+    {
+      "items": [
+        {
+          "field": "rippleCurrentA",
+          "index": "9401"
+        },
+        {
+          "field": "rippleSpeedRadS",
+          "index": "9402"
+        },
+        {
+          "index": "9403"
+        },
+        {
+          "index": "9404"
+        }
+      ],
+      "page": "app-calibration",
+      "title": "负载力矩倍频辨识"
+    },
+    {
+      "items": [
+        {
+          "index": "9501"
+        },
+        {
+          "index": "9502"
+        }
+      ],
+      "page": "app-calibration",
+      "title": "力矩传感器零位校准"
+    },
+    {
+      "items": [
+        {
+          "index": "9601"
+        },
+        {
+          "index": "9602"
+        }
+      ],
+      "page": "app-calibration",
+      "title": "输出轴零位"
+    },
+    {
+      "items": [
+        {
+          "field": "$sched/communication/priority",
+          "index": "A101"
+        },
+        {
+          "field": "$sched/diagnostics/priority",
+          "index": "A102"
+        },
+        {
+          "field": "$sched/calibration/priority",
+          "index": "A103"
+        },
+        {
+          "field": "$sched/control/priority",
+          "index": "A104"
+        },
+        {
+          "field": "$sched/sound/priority",
+          "index": "A105"
+        },
+        {
+          "field": "$sched/temperature/priority",
+          "index": "A106"
+        }
+      ],
+      "page": "app-scheduler",
+      "title": "调度任务优先级"
+    },
+    {
+      "items": [
+        {
+          "field": "$sched/communication/frequencyHz",
+          "index": "A201",
+          "profile": "app-scheduler.taskCommunicationHz"
+        },
+        {
+          "field": "$sched/diagnostics/frequencyHz",
+          "index": "A202",
+          "profile": "app-scheduler.taskDiagnosticsHz"
+        },
+        {
+          "field": "$sched/calibration/frequencyHz",
+          "index": "A203",
+          "profile": "app-scheduler.taskCalibrationHz"
+        },
+        {
+          "field": "$sched/control/frequencyHz",
+          "index": "A204",
+          "profile": "app-scheduler.taskControlHz"
+        },
+        {
+          "field": "$sched/sound/frequencyHz",
+          "index": "A205",
+          "profile": "app-scheduler.taskSoundHz"
+        },
+        {
+          "field": "$sched/temperature/frequencyHz",
+          "index": "A206",
+          "profile": "app-scheduler.taskTemperatureHz"
+        }
+      ],
+      "page": "app-scheduler",
+      "title": "调度任务频率"
+    },
+    {
+      "items": [
+        {
+          "field": "profilingEnabled",
+          "index": "A301"
+        },
+        {
+          "field": "eventLogEnabled",
+          "index": "A302"
+        }
+      ],
+      "page": "app-scheduler",
+      "title": "调度器"
+    },
+    {
+      "items": [
+        {
+          "field": "stateMachine",
+          "index": "B101"
+        },
+        {
+          "field": "cia402DefaultMode",
+          "index": "B102"
+        },
+        {
+          "field": "profileShape",
+          "index": "B103"
+        },
+        {
+          "field": "profileSmoothingTimeMs",
+          "index": "B104"
+        },
+        {
+          "field": "profileAccelerationRadS2",
+          "index": "B105"
+        },
+        {
+          "field": "profileDecelerationRadS2",
+          "index": "B106"
+        },
+        {
+          "field": "profileTorqueSlopeNmS",
+          "index": "B107"
+        },
+        {
+          "field": "profilePositionWindowRad",
+          "index": "B108"
+        },
+        {
+          "field": "profileVelocityWindowRadS",
+          "index": "B109"
+        },
+        {
+          "field": "profileTorqueWindowNm",
+          "index": "B10A"
+        },
+        {
+          "field": "profileTargetTimeMs",
+          "index": "B10B"
+        },
+        {
+          "field": "homingMethod",
+          "index": "B10C"
+        },
+        {
+          "field": "homeOffsetRad",
+          "index": "B10D"
+        },
+        {
+          "field": "profileVelocityRadS",
+          "index": "B10E"
+        }
+      ],
+      "page": "app-state",
+      "title": "状态机"
+    },
+    {
+      "items": [
+        {
+          "field": "$code/canfdConfig/nodeId",
+          "index": "C101"
+        },
+        {
+          "field": "$code/canfdConfig/nominalBitrate",
+          "index": "C102"
+        },
+        {
+          "field": "$code/canfdConfig/dataBitrate",
+          "index": "C103"
+        }
+      ],
+      "page": "app-communication",
+      "title": "CAN-FD"
+    },
+    {
+      "items": [
+        {
+          "field": "bus_undervoltage.thresholdV",
+          "index": "D101"
+        }
+      ],
+      "page": "app-fault",
+      "title": "母线欠压"
+    },
+    {
+      "items": [
+        {
+          "field": "bus_overvoltage.thresholdV",
+          "index": "D102"
+        }
+      ],
+      "page": "app-fault",
+      "title": "母线过压"
+    },
+    {
+      "items": [
+        {
+          "field": "motor_overtemperature.warningC",
+          "index": "D201"
+        },
+        {
+          "field": "motor_overtemperature.tripC",
+          "index": "D202"
+        },
+        {
+          "field": "motor_overtemperature.recoveryC",
+          "index": "D203"
+        }
+      ],
+      "page": "app-fault",
+      "title": "电机过温"
+    },
+    {
+      "items": [
+        {
+          "field": "inverter_overtemperature.warningC",
+          "index": "D204"
+        },
+        {
+          "field": "inverter_overtemperature.tripC",
+          "index": "D205"
+        },
+        {
+          "field": "inverter_overtemperature.recoveryC",
+          "index": "D206"
+        }
+      ],
+      "page": "app-fault",
+      "title": "驱动板过温"
+    },
+    {
+      "items": [
+        {
+          "field": "phase_loss.durationMs",
+          "index": "D301"
+        },
+        {
+          "field": "phase_loss.phaseMinWindowMs",
+          "index": "D302"
+        },
+        {
+          "field": "phase_loss.phaseMaxWindowMs",
+          "index": "D303"
+        },
+        {
+          "field": "phase_loss.phaseMinSamples",
+          "index": "D304"
+        },
+        {
+          "field": "phase_loss.phaseTurns",
+          "index": "D305"
+        },
+        {
+          "field": "phase_loss.phaseCurrentRms",
+          "index": "D306"
+        },
+        {
+          "field": "phase_loss.phaseEnergyRatio",
+          "index": "D307"
+        },
+        {
+          "field": "phase_loss.phaseEnergyFloor",
+          "index": "D308"
+        },
+        {
+          "field": "phase_loss.phaseCoverage",
+          "index": "D309"
+        }
+      ],
+      "page": "app-fault",
+      "title": "缺相保护"
+    },
+    {
+      "items": [
+        {
+          "field": "overspeed.maxSpeedRadS",
+          "index": "D401"
+        },
+        {
+          "field": "overspeed.durationMs",
+          "index": "D402"
+        }
+      ],
+      "page": "app-fault",
+      "title": "超速"
+    },
+    {
+      "items": [
+        {
+          "field": "control_oscillation.amplitudeA",
+          "index": "D403"
+        },
+        {
+          "field": "control_oscillation.minCycles",
+          "index": "D404"
+        },
+        {
+          "field": "control_oscillation.windowMs",
+          "index": "D405"
+        }
+      ],
+      "page": "app-fault",
+      "title": "振荡"
+    },
+    {
+      "items": [
+        {
+          "field": "command.timeoutMs",
+          "index": "D406"
+        }
+      ],
+      "page": "app-fault",
+      "title": "指令超时或无效"
+    },
+    {
+      "items": [
+        {
+          "field": "encoder_timeout.motorTimeoutMs",
+          "index": "D501"
+        },
+        {
+          "field": "encoder_timeout.outputTimeoutMs",
+          "index": "D502"
+        }
+      ],
+      "page": "app-fault",
+      "title": "编码器通信超时"
+    },
+    {
+      "items": [
+        {
+          "field": "encoder_checksum.failureDurationMs",
+          "index": "D503"
+        }
+      ],
+      "page": "app-fault",
+      "title": "编码器数据校验失败"
+    },
+    {
+      "items": [
+        {
+          "field": "torque_timeout.timeoutMs",
+          "index": "D504"
+        }
+      ],
+      "page": "app-fault",
+      "title": "力矩传感器通信超时"
+    },
+    {
+      "items": [
+        {
+          "field": "torque_checksum.failureDurationMs",
+          "index": "D505"
+        }
+      ],
+      "page": "app-fault",
+      "title": "力矩传感器数据校验失败"
+    },
+    {
+      "items": [
+        {
+          "field": "phase_current_offset.adcOffsetTolerancePercent",
+          "index": "D601"
+        }
+      ],
+      "page": "app-fault",
+      "title": "零偏保护"
+    },
+    {
+      "items": [
+        {
+          "field": "adc.adcRailPercent",
+          "index": "D602"
+        }
+      ],
+      "page": "app-fault",
+      "title": "ADC 采样"
+    },
+    {
+      "items": [
+        {
+          "field": "timing.marginPercent",
+          "index": "D603"
+        },
+        {
+          "field": "timing.controlIrqIntervalLimitPercent",
+          "index": "D604"
+        }
+      ],
+      "page": "app-fault",
+      "title": "时序保护"
+    },
+    {
+      "items": [
+        {
+          "field": "calibration_0308.sensorLockMs",
+          "index": "D701"
+        },
+        {
+          "field": "calibration_0308.sensorTimeoutMs",
+          "index": "D702"
+        },
+        {
+          "field": "calibration_0308.sensorAngleRad",
+          "index": "D703"
+        },
+        {
+          "field": "calibration_0308.sensorSpeedRatio",
+          "index": "D704"
+        },
+        {
+          "field": "calibration_0308.sensorSpeedFloor",
+          "index": "D705"
+        },
+        {
+          "field": "calibration_0308.encoderLockS",
+          "index": "D706"
+        },
+        {
+          "field": "calibration_0308.encoderLockRad",
+          "index": "D707"
+        },
+        {
+          "field": "calibration_0308.encoderLockRatio",
+          "index": "D708"
+        },
+        {
+          "field": "calibration_0309.sensorLostMs",
+          "index": "D709"
+        },
+        {
+          "field": "calibration_0309.encoderOverspeedFactor",
+          "index": "D70A"
+        },
+        {
+          "field": "calibration_030c.hfiContrast",
+          "index": "D70B"
+        },
+        {
+          "field": "calibration_030c.hfiSignal",
+          "index": "D70C"
+        },
+        {
+          "field": "calibration_030c.hfiLockMs",
+          "index": "D70D"
+        },
+        {
+          "field": "calibration_030c.hfiTimeoutMs",
+          "index": "D70E"
+        }
+      ],
+      "page": "app-fault",
+      "title": "无感控制"
+    },
+    {
+      "items": [
+        {
+          "field": "calibration_0408.encoderQueryMs",
+          "index": "D801"
+        },
+        {
+          "field": "calibration_0409.encoderTxMs",
+          "index": "D802"
+        },
+        {
+          "field": "calibration_040d.encoderSingleS",
+          "index": "D803"
+        },
+        {
+          "field": "calibration_040d.encoderBothS",
+          "index": "D804"
+        }
+      ],
+      "page": "app-fault",
+      "title": "编码器校准"
+    },
+    {
+      "items": [
+        {
+          "field": "calibration_travel.angleMinTravel",
+          "index": "D901"
+        },
+        {
+          "field": "calibration_angle.calibrationRepeatDeg",
+          "index": "D902"
+        },
+        {
+          "field": "calibration_angle.calibrationReverseDeg",
+          "index": "D903"
+        },
+        {
+          "field": "calibration_output.outputMinTravel",
+          "index": "D904"
+        },
+        {
+          "field": "calibration_output.calibrationOutputMinRatio",
+          "index": "D905"
+        },
+        {
+          "field": "calibration_output.calibrationOutputMaxRatio",
+          "index": "D906"
+        },
+        {
+          "field": "calibration_coherence.calibrationCoherence",
+          "index": "D907"
+        },
+        {
+          "field": "calibration_0413.angleWaitMs",
+          "index": "D908"
+        }
+      ],
+      "page": "app-fault",
+      "title": "电角度零位校准"
+    },
+    {
+      "items": [
+        {
+          "field": "calibration_0601.frictionReadyMs",
+          "index": "DA01"
+        },
+        {
+          "field": "calibration_0601.frictionIdleSpeed",
+          "index": "DA02"
+        },
+        {
+          "field": "calibration_0601.frictionIdleCurrent",
+          "index": "DA03"
+        },
+        {
+          "field": "calibration_0602.frictionTimeS",
+          "index": "DA04"
+        },
+        {
+          "field": "calibration_0602.frictionStepMs",
+          "index": "DA05"
+        },
+        {
+          "field": "calibration_0602.frictionReleaseMs",
+          "index": "DA06"
+        },
+        {
+          "field": "calibration_0602.frictionIdleMs",
+          "index": "DA07"
+        },
+        {
+          "field": "calibration_0603.frictionSpeedFactor",
+          "index": "DA08"
+        },
+        {
+          "field": "calibration_0603.frictionSpeedMargin",
+          "index": "DA09"
+        },
+        {
+          "field": "calibration_0603.frictionStallMs",
+          "index": "DA0A"
+        },
+        {
+          "field": "calibration_0603.frictionStallSpeed",
+          "index": "DA0B"
+        },
+        {
+          "field": "calibration_0603.frictionTopupMax",
+          "index": "DA0C"
+        },
+        {
+          "field": "calibration_0604.frictionFeedbackMs",
+          "index": "DA0D"
+        },
+        {
+          "field": "calibration_0605.frictionSettleMs",
+          "index": "DA0E"
+        },
+        {
+          "field": "calibration_0605.frictionSampleMs",
+          "index": "DA0F"
+        },
+        {
+          "field": "calibration_0605.frictionMinSamples",
+          "index": "DA10"
+        },
+        {
+          "field": "calibration_0605.frictionSpeedTolerance",
+          "index": "DA11"
+        },
+        {
+          "field": "calibration_0605.frictionDeviationFactor",
+          "index": "DA12"
+        },
+        {
+          "field": "calibration_0605.frictionAdjustS",
+          "index": "DA13"
+        },
+        {
+          "field": "calibration_0606.frictionPeakFactor",
+          "index": "DA14"
+        },
+        {
+          "field": "calibration_0607.frictionResidualA",
+          "index": "DA15"
+        },
+        {
+          "field": "calibration_0608.frictionRampS",
+          "index": "DA16"
+        },
+        {
+          "field": "calibration_0608.frictionStartRad",
+          "index": "DA17"
+        },
+        {
+          "field": "calibration_0608.frictionStartSpeed",
+          "index": "DA18"
+        },
+        {
+          "field": "calibration_0609.frictionSpread",
+          "index": "DA19"
+        },
+        {
+          "field": "calibration_0609.frictionSpreadFactor",
+          "index": "DA1A"
+        },
+        {
+          "field": "calibration_060a.frictionHeatS",
+          "index": "DA1B"
+        },
+        {
+          "field": "calibration_060a.frictionOverC",
+          "index": "DA1C"
+        },
+        {
+          "field": "calibration_060d.frictionSoakS",
+          "index": "DA1D"
+        },
+        {
+          "field": "calibration_060d.frictionSoakMinS",
+          "index": "DA1E"
+        },
+        {
+          "field": "calibration_060d.frictionStableS",
+          "index": "DA1F"
+        },
+        {
+          "field": "calibration_060d.frictionSoakRate",
+          "index": "DA20"
+        },
+        {
+          "field": "calibration_060e.frictionBandC",
+          "index": "DA21"
+        }
+      ],
+      "page": "app-fault",
+      "title": "摩擦辨识"
+    },
+    {
+      "items": [
+        {
+          "field": "calibration_050c.rippleReadyMs",
+          "index": "DB01"
+        },
+        {
+          "field": "calibration_050c.rippleDataMs",
+          "index": "DB02"
+        },
+        {
+          "field": "calibration_050d.rippleStepMs",
+          "index": "DB03"
+        },
+        {
+          "field": "calibration_050e.rippleTimeS",
+          "index": "DB04"
+        },
+        {
+          "field": "calibration_050e.rippleSettleMs",
+          "index": "DB05"
+        },
+        {
+          "field": "calibration_050e.rippleMeanRatio",
+          "index": "DB06"
+        },
+        {
+          "field": "calibration_050e.rippleSpeedRatio",
+          "index": "DB07"
+        },
+        {
+          "field": "calibration_050f.rippleMaxFactor",
+          "index": "DB08"
+        },
+        {
+          "field": "calibration_050f.rippleMinLimit",
+          "index": "DB09"
+        },
+        {
+          "field": "calibration_0510.rippleBinSamples",
+          "index": "DB0A"
+        },
+        {
+          "field": "calibration_0510.rippleStepTurns",
+          "index": "DB0B"
+        },
+        {
+          "field": "calibration_0511.rippleResidualNm",
+          "index": "DB0C"
+        },
+        {
+          "field": "calibration_0511.rippleAmplitude",
+          "index": "DB0D"
+        }
+      ],
+      "page": "app-fault",
+      "title": "负载力矩倍频辨识"
+    },
+    {
+      "items": [
+        {
+          "field": "calibration_0501.zeroSpeed",
+          "index": "DC01"
+        },
+        {
+          "field": "calibration_0501.zeroSpeedPeak",
+          "index": "DC02"
+        },
+        {
+          "field": "calibration_0503.zeroTimeoutS",
+          "index": "DC03"
+        },
+        {
+          "field": "calibration_0503.zeroStepMs",
+          "index": "DC04"
+        },
+        {
+          "field": "calibration_0503.zeroSettleMs",
+          "index": "DC05"
+        },
+        {
+          "field": "calibration_0504.zeroTolerance",
+          "index": "DC06"
+        },
+        {
+          "field": "calibration_0505.zeroFrameMs",
+          "index": "DC07"
+        },
+        {
+          "field": "calibration_0506.zeroStd",
+          "index": "DC08"
+        },
+        {
+          "field": "calibration_0507.zeroDrift",
+          "index": "DC09"
+        },
+        {
+          "field": "calibration_0508.zeroGap",
+          "index": "DC0A"
+        },
+        {
+          "field": "calibration_0509.zeroRepeat",
+          "index": "DC0B"
+        },
+        {
+          "field": "calibration_0509.zeroDirection",
+          "index": "DC0C"
+        },
+        {
+          "field": "calibration_050a.zeroCurrent",
+          "index": "DC0D"
+        },
+        {
+          "field": "calibration_050a.zeroCurrentPeak",
+          "index": "DC0E"
+        },
+        {
+          "field": "calibration_050b.zeroRecoil",
+          "index": "DC0F"
+        }
+      ],
+      "page": "app-fault",
+      "title": "力矩传感器零位校准"
+    }
+  ],
+  "representativeProjects": {
+    "NEO_75H_LD": {
+      "sdo": [
+        {
+          "id": "actuator.resistanceOhm",
+          "index": "0x1101",
+          "key": "actuator.resistanceOhm",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "actuator.inductanceDH",
+          "index": "0x1102",
+          "key": "actuator.inductanceDH",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "actuator.inductanceQH",
+          "index": "0x1103",
+          "key": "actuator.inductanceQH",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "actuator.fluxWb",
+          "index": "0x1104",
+          "key": "actuator.fluxWb",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "actuator.inertiaKgM2",
+          "index": "0x1105",
+          "key": "actuator.inertiaKgM2",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "actuator.maxCurrentA",
+          "index": "0x1106",
+          "key": "actuator.maxCurrentA",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "actuator.polePairs",
+          "index": "0x1107",
+          "key": "actuator.polePairs",
+          "max": null,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": true
+        },
+        {
+          "id": "actuator.ratedCurrentA",
+          "index": "0x1108",
+          "key": "actuator.ratedCurrentA",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "actuator.ratedSpeedRpm",
+          "index": "0x1109",
+          "key": "actuator.ratedSpeedRpm",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "actuator.maxSpeedRpm",
+          "index": "0x110A",
+          "key": "actuator.maxSpeedRpm",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "sdo.110B",
+          "index": "0x110B",
+          "key": "sdo.110B",
+          "max": 4.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "hw-drivers.torqueSensorGain",
+          "index": "0x1201",
+          "key": "torqueSensorGain",
+          "max": 1000.0,
+          "min": -1000.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "sdo.1203",
+          "index": "0x1203",
+          "key": "sdo.1203",
+          "max": 2,
+          "min": 0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.1204",
+          "index": "0x1204",
+          "key": "sdo.1204",
+          "max": 1000000.0,
+          "min": -1000000.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "sdo.1205",
+          "index": "0x1205",
+          "key": "sdo.1205",
+          "max": 1000000.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "sdo.1206",
+          "index": "0x1206",
+          "key": "sdo.1206",
+          "max": 0.1,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "sdo.1207",
+          "index": "0x1207",
+          "key": "sdo.1207",
+          "max": 4.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.1208",
+          "index": "0x1208",
+          "key": "sdo.1208",
+          "max": 6250000.0,
+          "min": 9600.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "actuator.reducerRatio",
+          "index": "0x1301",
+          "key": "actuator.reducerRatio",
+          "max": null,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "actuator.ratedOutputTorqueNm",
+          "index": "0x1302",
+          "key": "actuator.ratedOutputTorqueNm",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "actuator.maxOutputTorqueNm",
+          "index": "0x1303",
+          "key": "actuator.maxOutputTorqueNm",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "sdo.1401",
+          "index": "0x1401",
+          "key": "sdo.1401",
+          "max": 2.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.1402",
+          "index": "0x1402",
+          "key": "sdo.1402",
+          "max": 6250000.0,
+          "min": 9600.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "board.maxCurrentA",
+          "index": "0x2101",
+          "key": "board.maxCurrentA",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "board.shuntResistanceOhm",
+          "index": "0x2103",
+          "key": "board.shuntResistanceOhm",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "board.currentAmplifierGain",
+          "index": "0x2104",
+          "key": "board.currentAmplifierGain",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "board.phaseCurrentScaleA",
+          "index": "0x2105",
+          "key": "board.phaseCurrentScaleA",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "board.adcBits",
+          "index": "0x2106",
+          "key": "board.adcBits",
+          "max": null,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": true
+        },
+        {
+          "id": "sdo.2107",
+          "index": "0x2107",
+          "key": "sdo.2107",
+          "max": 5007.0,
+          "min": 16.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2108",
+          "index": "0x2108",
+          "key": "sdo.2108",
+          "max": 5007.0,
+          "min": 16.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2109",
+          "index": "0x2109",
+          "key": "sdo.2109",
+          "max": 5007.0,
+          "min": 16.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "board.adcOffsetDurationMs",
+          "index": "0x210A",
+          "key": "board.adcOffsetDurationMs",
+          "max": 3276.8,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "sdo.210B",
+          "index": "0x210B",
+          "key": "sdo.210B",
+          "max": 100000.0,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "sdo.210C",
+          "index": "0x210C",
+          "key": "sdo.210C",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "u8",
+          "writable": false
+        },
+        {
+          "id": "sdo.210D",
+          "index": "0x210D",
+          "key": "sdo.210D",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "u8",
+          "writable": false
+        },
+        {
+          "id": "sdo.210E",
+          "index": "0x210E",
+          "key": "sdo.210E",
+          "max": 100.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2201",
+          "index": "0x2201",
+          "key": "sdo.2201",
+          "max": 4.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2202",
+          "index": "0x2202",
+          "key": "sdo.2202",
+          "max": 5007.0,
+          "min": 16.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2203",
+          "index": "0x2203",
+          "key": "sdo.2203",
+          "max": 5007.0,
+          "min": 16.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "board.busVoltageV",
+          "index": "0x2301",
+          "key": "board.busVoltageV",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "board.busVoltageScale",
+          "index": "0x2302",
+          "key": "board.busVoltageScale",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "board.terminalVoltageScale",
+          "index": "0x2303",
+          "key": "board.terminalVoltageScale",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "sdo.2304",
+          "index": "0x2304",
+          "key": "sdo.2304",
+          "max": 5007.0,
+          "min": 16.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2305",
+          "index": "0x2305",
+          "key": "sdo.2305",
+          "max": 5007.0,
+          "min": 16.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2306",
+          "index": "0x2306",
+          "key": "sdo.2306",
+          "max": 5007.0,
+          "min": 16.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2307",
+          "index": "0x2307",
+          "key": "sdo.2307",
+          "max": 5007.0,
+          "min": 16.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "board.pwmHz",
+          "index": "0x2401",
+          "key": "board.pwmHz",
+          "max": null,
+          "min": 1000.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "board.deadtimeNs",
+          "index": "0x2402",
+          "key": "board.deadtimeNs",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "sdo.2403",
+          "index": "0x2403",
+          "key": "sdo.2403",
+          "max": 8.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2404",
+          "index": "0x2404",
+          "key": "sdo.2404",
+          "max": 143.0,
+          "min": 16.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2405",
+          "index": "0x2405",
+          "key": "sdo.2405",
+          "max": 143.0,
+          "min": 16.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2406",
+          "index": "0x2406",
+          "key": "sdo.2406",
+          "max": 143.0,
+          "min": 16.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2407",
+          "index": "0x2407",
+          "key": "sdo.2407",
+          "max": 143.0,
+          "min": 16.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2408",
+          "index": "0x2408",
+          "key": "sdo.2408",
+          "max": 143.0,
+          "min": 16.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2409",
+          "index": "0x2409",
+          "key": "sdo.2409",
+          "max": 143.0,
+          "min": 16.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2501",
+          "index": "0x2501",
+          "key": "sdo.2501",
+          "max": 1.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2502",
+          "index": "0x2502",
+          "key": "sdo.2502",
+          "max": 143.0,
+          "min": 16.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2503",
+          "index": "0x2503",
+          "key": "sdo.2503",
+          "max": 1.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2504",
+          "index": "0x2504",
+          "key": "sdo.2504",
+          "max": 2.0,
+          "min": 2.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2505",
+          "index": "0x2505",
+          "key": "sdo.2505",
+          "max": 143.0,
+          "min": 16.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2506",
+          "index": "0x2506",
+          "key": "sdo.2506",
+          "max": 143.0,
+          "min": 16.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2507",
+          "index": "0x2507",
+          "key": "sdo.2507",
+          "max": 143.0,
+          "min": 16.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2508",
+          "index": "0x2508",
+          "key": "sdo.2508",
+          "max": 143.0,
+          "min": 16.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2601",
+          "index": "0x2601",
+          "key": "sdo.2601",
+          "max": 2.0,
+          "min": 2.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2602",
+          "index": "0x2602",
+          "key": "sdo.2602",
+          "max": 143.0,
+          "min": 16.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2603",
+          "index": "0x2603",
+          "key": "sdo.2603",
+          "max": 143.0,
+          "min": 16.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2604",
+          "index": "0x2604",
+          "key": "sdo.2604",
+          "max": 143.0,
+          "min": 16.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2701",
+          "index": "0x2701",
+          "key": "sdo.2701",
+          "max": 3.0,
+          "min": 3.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2702",
+          "index": "0x2702",
+          "key": "sdo.2702",
+          "max": 143.0,
+          "min": 16.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2703",
+          "index": "0x2703",
+          "key": "sdo.2703",
+          "max": 143.0,
+          "min": 16.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.2704",
+          "index": "0x2704",
+          "key": "sdo.2704",
+          "max": 143.0,
+          "min": 16.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "algo-current.currentLoopDivider",
+          "index": "0x3101",
+          "key": "algo-current.currentLoopDivider",
+          "max": 65536.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "algo-current.bandwidthHz",
+          "index": "0x3102",
+          "key": "bandwidthHz",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-current.decoupling",
+          "index": "0x3103",
+          "key": "decoupling",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "u8",
+          "writable": true
+        },
+        {
+          "id": "algo-current.angleSource",
+          "index": "0x3104",
+          "key": "angleSource",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": true
+        },
+        {
+          "id": "algo-current.angleDelayCycles",
+          "index": "0x3105",
+          "key": "angleDelayCycles",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-control.speedFeedbackMethod",
+          "index": "0x4101",
+          "key": "app-control.speedFeedbackMethod",
+          "max": 1.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "app-control.speedFeedbackBandwidthHz",
+          "index": "0x4102",
+          "key": "app-control.speedFeedbackBandwidthHz",
+          "max": 500.0,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-control.torqueDivider",
+          "index": "0x4201",
+          "key": "torqueDivider",
+          "max": 65535.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-control.torqueKt",
+          "index": "0x4202",
+          "key": "app-control.torqueKt",
+          "max": 1000.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-control.torqueKs",
+          "index": "0x4203",
+          "key": "app-control.torqueKs",
+          "max": 100.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-control.torqueKv",
+          "index": "0x4204",
+          "key": "app-control.torqueKv",
+          "max": 1000.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-control.torqueLimitNm",
+          "index": "0x4205",
+          "key": "app-control.torqueLimitNm",
+          "max": 1000000.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-control.torqueSlewNmS",
+          "index": "0x4206",
+          "key": "app-control.torqueSlewNmS",
+          "max": 1000.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-control.torqueReferenceCutoffHz",
+          "index": "0x4207",
+          "key": "app-control.torqueReferenceCutoffHz",
+          "max": 200.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-control.torqueMeasurementCutoffHz",
+          "index": "0x4208",
+          "key": "app-control.torqueMeasurementCutoffHz",
+          "max": 450.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-control.torqueRateCutoffHz",
+          "index": "0x4209",
+          "key": "app-control.torqueRateCutoffHz",
+          "max": 450.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-control.torqueVelocityCutoffHz",
+          "index": "0x420A",
+          "key": "app-control.torqueVelocityCutoffHz",
+          "max": 200.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-control.torqueOutputVelocityCutoffHz",
+          "index": "0x420B",
+          "key": "app-control.torqueOutputVelocityCutoffHz",
+          "max": 200.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-control.torqueClosedLoop",
+          "index": "0x420C",
+          "key": "app-control.torqueClosedLoop",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "u8",
+          "writable": false
+        },
+        {
+          "id": "app-control.pdDivider",
+          "index": "0x4301",
+          "key": "pdDivider",
+          "max": 65535.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-control.pdKp",
+          "index": "0x4304",
+          "key": "pdKp",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-control.pdKd",
+          "index": "0x4305",
+          "key": "pdKd",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-control.speedDivider",
+          "index": "0x4401",
+          "key": "speedDivider",
+          "max": 65535.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-control.speedKp",
+          "index": "0x4404",
+          "key": "speedKp",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-control.speedKi",
+          "index": "0x4405",
+          "key": "speedKi",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-control.positionFullClosedLoop",
+          "index": "0x4501",
+          "key": "positionFullClosedLoop",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "u8",
+          "writable": true
+        },
+        {
+          "id": "app-control.positionDivider",
+          "index": "0x4502",
+          "key": "positionDivider",
+          "max": 65535.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-control.positionKp",
+          "index": "0x4503",
+          "key": "positionKp",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-modulation.method",
+          "index": "0x5101",
+          "key": "method",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "algo-modulation.dutyMax",
+          "index": "0x5102",
+          "key": "dutyMax",
+          "max": 1.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-observer.sensorlessObserver",
+          "index": "0x6101",
+          "key": "algo-observer.sensorlessObserver",
+          "max": 2.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "algo-observer.sensorlessStartup",
+          "index": "0x6102",
+          "key": "algo-observer.sensorlessStartup",
+          "max": 1.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "algo-observer.sensorless.smoGain",
+          "index": "0x6103",
+          "key": "smoGain",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-observer.sensorless.smoPllBandwidthHz",
+          "index": "0x6104",
+          "key": "smoPllBandwidthHz",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-observer.sensorless.fluxPllBandwidthHz",
+          "index": "0x6105",
+          "key": "fluxPllBandwidthHz",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-observer.sensorless.startupCurrentA",
+          "index": "0x6106",
+          "key": "algo-observer.sensorless.startupCurrentA",
+          "max": 62.435999999999986,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "algo-observer.sensorless.handoffElectricalHz",
+          "index": "0x6107",
+          "key": "handoffElectricalHz",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-observer.sensorless.startupAccelerationHzS",
+          "index": "0x6108",
+          "key": "startupAccelerationHzS",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-observer.sensorless.handoffTimeMs",
+          "index": "0x6109",
+          "key": "handoffTimeMs",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-observer.sensorless.hfiFrequencyHz",
+          "index": "0x610A",
+          "key": "hfiFrequencyHz",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-observer.sensorless.hfiVoltageV",
+          "index": "0x610B",
+          "key": "hfiVoltageV",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-observer.sensorless.hfiPolarityCurrentA",
+          "index": "0x610C",
+          "key": "hfiPolarityCurrentA",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-observer.torque_dob.cutoffHz",
+          "index": "0x6201",
+          "key": "cutoffHz",
+          "max": null,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-observer.torque_dob.gain",
+          "index": "0x6202",
+          "key": "gain",
+          "max": 1.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-observer.torque_dob.limitNm",
+          "index": "0x6203",
+          "key": "limitNm",
+          "max": null,
+          "min": 1e-06,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-observer.torque_dob.slewNmS",
+          "index": "0x6204",
+          "key": "slewNmS",
+          "max": 1000.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-filter.load_torque_low_pass.cutoffHz",
+          "index": "0x7101",
+          "key": "cutoffHz",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-filter.load_torque_motor_speed_notch.multiplier1",
+          "index": "0x7201",
+          "key": "multiplier1",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-filter.load_torque_motor_speed_notch.multiplier2",
+          "index": "0x7202",
+          "key": "multiplier2",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-filter.load_torque_motor_speed_notch.multiplier3",
+          "index": "0x7203",
+          "key": "multiplier3",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-filter.load_torque_motor_speed_notch.multiplier4",
+          "index": "0x7204",
+          "key": "multiplier4",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-filter.load_torque_motor_speed_notch.multiplier5",
+          "index": "0x7205",
+          "key": "multiplier5",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-filter.load_torque_motor_speed_notch.multiplier6",
+          "index": "0x7206",
+          "key": "algo-filter.load_torque_motor_speed_notch.multiplier6",
+          "max": 1000.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "algo-filter.load_torque_motor_speed_notch.multiplier7",
+          "index": "0x7207",
+          "key": "algo-filter.load_torque_motor_speed_notch.multiplier7",
+          "max": 1000.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "algo-filter.load_torque_motor_speed_notch.multiplier8",
+          "index": "0x7208",
+          "key": "algo-filter.load_torque_motor_speed_notch.multiplier8",
+          "max": 1000.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "algo-filter.load_torque_motor_speed_notch.q",
+          "index": "0x7209",
+          "key": "q",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-filter.temperature_low_pass.motorCutoffHz",
+          "index": "0x7301",
+          "key": "motorCutoffHz",
+          "max": null,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-filter.temperature_low_pass.boardCutoffHz",
+          "index": "0x7302",
+          "key": "boardCutoffHz",
+          "max": null,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-compensator.torque_harmonic.gain",
+          "index": "0x8101",
+          "key": "gain",
+          "max": 100.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-compensator.torque_harmonic.limitNm",
+          "index": "0x8102",
+          "key": "limitNm",
+          "max": 1000000.0,
+          "min": 1e-06,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-compensator.friction.gain",
+          "index": "0x8201",
+          "key": "gain",
+          "max": 100.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-compensator.friction.limitA",
+          "index": "0x8202",
+          "key": "limitA",
+          "max": 1000000.0,
+          "min": 1e-06,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "sdo.820A",
+          "index": "0x820A",
+          "key": "sdo.820A",
+          "max": 1000000.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "sdo.820B",
+          "index": "0x820B",
+          "key": "sdo.820B",
+          "max": 1000000.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "algo-compensator.vibration_damping.gain",
+          "index": "0x8301",
+          "key": "gain",
+          "max": 10.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-compensator.vibration_damping.rateGain",
+          "index": "0x8302",
+          "key": "rateGain",
+          "max": 0.05,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-compensator.vibration_damping.velocityGain",
+          "index": "0x8303",
+          "key": "velocityGain",
+          "max": 200.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-compensator.vibration_damping.highpassHz",
+          "index": "0x8304",
+          "key": "highpassHz",
+          "max": 20.0,
+          "min": 0.1,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-compensator.vibration_damping.lowpassHz",
+          "index": "0x8305",
+          "key": "lowpassHz",
+          "max": 200.0,
+          "min": 5.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-compensator.vibration_damping.limitNm",
+          "index": "0x8306",
+          "key": "limitNm",
+          "max": 30.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-calibration.nonlinearSource",
+          "index": "0x9101",
+          "key": "app-calibration.nonlinearSource",
+          "max": 1.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "app-calibration.nonlinearCurrentA",
+          "index": "0x9102",
+          "key": "nonlinearCurrentA",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-calibration.nonlinearSpeedRadS",
+          "index": "0x9103",
+          "key": "nonlinearSpeedRadS",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-calibration.electricalZeroCurrentA",
+          "index": "0x9201",
+          "key": "electricalZeroCurrentA",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "sdo.9202",
+          "index": "0x9202",
+          "key": "sdo.9202",
+          "max": 1.8479956785822311,
+          "min": 0.0006159985595274104,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-calibration.frictionModel",
+          "index": "0x9301",
+          "key": "frictionModel",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": true
+        },
+        {
+          "id": "app-calibration.frictionCurrentA",
+          "index": "0x9302",
+          "key": "frictionCurrentA",
+          "max": null,
+          "min": 0.01,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-calibration.frictionSpeedRadS",
+          "index": "0x9303",
+          "key": "frictionSpeedRadS",
+          "max": null,
+          "min": 0.02,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "sdo.9304",
+          "index": "0x9304",
+          "key": "sdo.9304",
+          "max": 200.0,
+          "min": 0.01,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "sdo.9305",
+          "index": "0x9305",
+          "key": "sdo.9305",
+          "max": 200.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "sdo.9306",
+          "index": "0x9306",
+          "key": "sdo.9306",
+          "max": 22.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "sdo.9307",
+          "index": "0x9307",
+          "key": "sdo.9307",
+          "max": 0.45,
+          "min": 0.04,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-calibration.rippleCurrentA",
+          "index": "0x9401",
+          "key": "rippleCurrentA",
+          "max": null,
+          "min": 0.01,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-calibration.rippleSpeedRadS",
+          "index": "0x9402",
+          "key": "rippleSpeedRadS",
+          "max": null,
+          "min": 0.01,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "sdo.9403",
+          "index": "0x9403",
+          "key": "sdo.9403",
+          "max": 200.0,
+          "min": 0.01,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "sdo.9404",
+          "index": "0x9404",
+          "key": "sdo.9404",
+          "max": 200.0,
+          "min": 0.01,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "sdo.9501",
+          "index": "0x9501",
+          "key": "sdo.9501",
+          "max": 200.0,
+          "min": 0.01,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "sdo.9502",
+          "index": "0x9502",
+          "key": "sdo.9502",
+          "max": 200.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "sdo.A101",
+          "index": "0xA101",
+          "key": "sdo.A101",
+          "max": 15.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.A102",
+          "index": "0xA102",
+          "key": "sdo.A102",
+          "max": 15.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.A103",
+          "index": "0xA103",
+          "key": "sdo.A103",
+          "max": 15.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.A104",
+          "index": "0xA104",
+          "key": "sdo.A104",
+          "max": 15.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.A105",
+          "index": "0xA105",
+          "key": "sdo.A105",
+          "max": 15.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.A106",
+          "index": "0xA106",
+          "key": "sdo.A106",
+          "max": 15.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.taskCommunicationHz",
+          "index": "0xA201",
+          "key": "taskCommunicationHz",
+          "max": 50000.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.taskDiagnosticsHz",
+          "index": "0xA202",
+          "key": "taskDiagnosticsHz",
+          "max": 50000.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.taskCalibrationHz",
+          "index": "0xA203",
+          "key": "taskCalibrationHz",
+          "max": 50000.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.taskControlHz",
+          "index": "0xA204",
+          "key": "taskControlHz",
+          "max": 50000.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.taskSoundHz",
+          "index": "0xA205",
+          "key": "taskSoundHz",
+          "max": 2000.0,
+          "min": 100.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.taskTemperatureHz",
+          "index": "0xA206",
+          "key": "taskTemperatureHz",
+          "max": 1000.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.profilingEnabled",
+          "index": "0xA301",
+          "key": "profilingEnabled",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "u8",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.eventLogEnabled",
+          "index": "0xA302",
+          "key": "eventLogEnabled",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "u8",
+          "writable": false
+        },
+        {
+          "id": "app-state.stateMachine",
+          "index": "0xB101",
+          "key": "stateMachine",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "app-state.cia402DefaultMode",
+          "index": "0xB102",
+          "key": "cia402DefaultMode",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": true
+        },
+        {
+          "id": "app-state.profileShape",
+          "index": "0xB103",
+          "key": "profileShape",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "app-state.profileAccelerationRadS2",
+          "index": "0xB105",
+          "key": "profileAccelerationRadS2",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-state.profileDecelerationRadS2",
+          "index": "0xB106",
+          "key": "profileDecelerationRadS2",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-state.profileTorqueSlopeNmS",
+          "index": "0xB107",
+          "key": "profileTorqueSlopeNmS",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-state.profilePositionWindowRad",
+          "index": "0xB108",
+          "key": "profilePositionWindowRad",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-state.profileVelocityWindowRadS",
+          "index": "0xB109",
+          "key": "profileVelocityWindowRadS",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-state.profileTorqueWindowNm",
+          "index": "0xB10A",
+          "key": "profileTorqueWindowNm",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-state.profileTargetTimeMs",
+          "index": "0xB10B",
+          "key": "profileTargetTimeMs",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-state.homingMethod",
+          "index": "0xB10C",
+          "key": "homingMethod",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": true
+        },
+        {
+          "id": "app-state.homeOffsetRad",
+          "index": "0xB10D",
+          "key": "homeOffsetRad",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-state.profileVelocityRadS",
+          "index": "0xB10E",
+          "key": "profileVelocityRadS",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-fault.bus_undervoltage.thresholdV",
+          "index": "0xD101",
+          "key": "app-fault.bus_undervoltage.thresholdV",
+          "max": 60.0,
+          "min": 24.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.bus_overvoltage.thresholdV",
+          "index": "0xD102",
+          "key": "app-fault.bus_overvoltage.thresholdV",
+          "max": 60.0,
+          "min": 24.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.motor_overtemperature.warningC",
+          "index": "0xD201",
+          "key": "app-fault.motor_overtemperature.warningC",
+          "max": 120.0,
+          "min": -50.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.motor_overtemperature.tripC",
+          "index": "0xD202",
+          "key": "app-fault.motor_overtemperature.tripC",
+          "max": 120.0,
+          "min": -50.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.motor_overtemperature.recoveryC",
+          "index": "0xD203",
+          "key": "app-fault.motor_overtemperature.recoveryC",
+          "max": 120.0,
+          "min": -50.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.inverter_overtemperature.warningC",
+          "index": "0xD204",
+          "key": "app-fault.inverter_overtemperature.warningC",
+          "max": 105.0,
+          "min": -50.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.inverter_overtemperature.tripC",
+          "index": "0xD205",
+          "key": "app-fault.inverter_overtemperature.tripC",
+          "max": 105.0,
+          "min": -50.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.inverter_overtemperature.recoveryC",
+          "index": "0xD206",
+          "key": "app-fault.inverter_overtemperature.recoveryC",
+          "max": 105.0,
+          "min": -50.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.phase_loss.durationMs",
+          "index": "0xD301",
+          "key": "app-fault.phase_loss.durationMs",
+          "max": 10000.0,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.phase_loss.phaseMinWindowMs",
+          "index": "0xD302",
+          "key": "app-fault.phase_loss.phaseMinWindowMs",
+          "max": 100.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.phase_loss.phaseMaxWindowMs",
+          "index": "0xD303",
+          "key": "app-fault.phase_loss.phaseMaxWindowMs",
+          "max": 10000.0,
+          "min": 100.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.phase_loss.phaseMinSamples",
+          "index": "0xD304",
+          "key": "app-fault.phase_loss.phaseMinSamples",
+          "max": 4096.0,
+          "min": 8.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.phase_loss.phaseTurns",
+          "index": "0xD305",
+          "key": "app-fault.phase_loss.phaseTurns",
+          "max": 8.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.phase_loss.phaseCurrentRms",
+          "index": "0xD306",
+          "key": "app-fault.phase_loss.phaseCurrentRms",
+          "max": 50.0,
+          "min": 0.01,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.phase_loss.phaseEnergyRatio",
+          "index": "0xD307",
+          "key": "app-fault.phase_loss.phaseEnergyRatio",
+          "max": 0.5,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.phase_loss.phaseEnergyFloor",
+          "index": "0xD308",
+          "key": "app-fault.phase_loss.phaseEnergyFloor",
+          "max": 10.0,
+          "min": 1e-06,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.phase_loss.phaseCoverage",
+          "index": "0xD309",
+          "key": "app-fault.phase_loss.phaseCoverage",
+          "max": 1.0,
+          "min": 0.5,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.overspeed.maxSpeedRadS",
+          "index": "0xD401",
+          "key": "app-fault.overspeed.maxSpeedRadS",
+          "max": 10000.0,
+          "min": 0.1,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.overspeed.durationMs",
+          "index": "0xD402",
+          "key": "app-fault.overspeed.durationMs",
+          "max": 10000.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.control_oscillation.amplitudeA",
+          "index": "0xD403",
+          "key": "app-fault.control_oscillation.amplitudeA",
+          "max": 62.435999999999986,
+          "min": 0.1,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.control_oscillation.minCycles",
+          "index": "0xD404",
+          "key": "app-fault.control_oscillation.minCycles",
+          "max": 32.0,
+          "min": 2.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.control_oscillation.windowMs",
+          "index": "0xD405",
+          "key": "app-fault.control_oscillation.windowMs",
+          "max": 10000.0,
+          "min": 20.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.command.timeoutMs",
+          "index": "0xD406",
+          "key": "app-fault.command.timeoutMs",
+          "max": 2147483.5,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.encoder_timeout.motorTimeoutMs",
+          "index": "0xD501",
+          "key": "app-fault.encoder_timeout.motorTimeoutMs",
+          "max": 2147483.5,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.encoder_timeout.outputTimeoutMs",
+          "index": "0xD502",
+          "key": "app-fault.encoder_timeout.outputTimeoutMs",
+          "max": 2147483.5,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.encoder_checksum.failureDurationMs",
+          "index": "0xD503",
+          "key": "app-fault.encoder_checksum.failureDurationMs",
+          "max": 2147483.5,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.torque_timeout.timeoutMs",
+          "index": "0xD504",
+          "key": "app-fault.torque_timeout.timeoutMs",
+          "max": 2147483.5,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.torque_checksum.failureDurationMs",
+          "index": "0xD505",
+          "key": "app-fault.torque_checksum.failureDurationMs",
+          "max": 2147483.5,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.phase_current_offset.adcOffsetTolerancePercent",
+          "index": "0xD601",
+          "key": "app-fault.phase_current_offset.adcOffsetTolerancePercent",
+          "max": 49.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.adc.adcRailPercent",
+          "index": "0xD602",
+          "key": "app-fault.adc.adcRailPercent",
+          "max": 10.0,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.timing.marginPercent",
+          "index": "0xD603",
+          "key": "app-fault.timing.marginPercent",
+          "max": 90.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.timing.controlIrqIntervalLimitPercent",
+          "index": "0xD604",
+          "key": "app-fault.timing.controlIrqIntervalLimitPercent",
+          "max": 200.0,
+          "min": 100.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0308.sensorLockMs",
+          "index": "0xD701",
+          "key": "app-fault.calibration_0308.sensorLockMs",
+          "max": 3000.0,
+          "min": 50.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0308.sensorTimeoutMs",
+          "index": "0xD702",
+          "key": "app-fault.calibration_0308.sensorTimeoutMs",
+          "max": 30000.0,
+          "min": 1000.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0308.sensorAngleRad",
+          "index": "0xD703",
+          "key": "app-fault.calibration_0308.sensorAngleRad",
+          "max": 1.57,
+          "min": 0.01,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0308.sensorSpeedRatio",
+          "index": "0xD704",
+          "key": "app-fault.calibration_0308.sensorSpeedRatio",
+          "max": 0.5,
+          "min": 0.01,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0308.sensorSpeedFloor",
+          "index": "0xD705",
+          "key": "app-fault.calibration_0308.sensorSpeedFloor",
+          "max": 50.0,
+          "min": 0.1,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0308.encoderLockS",
+          "index": "0xD706",
+          "key": "app-fault.calibration_0308.encoderLockS",
+          "max": 60.0,
+          "min": 0.1,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0308.encoderLockRad",
+          "index": "0xD707",
+          "key": "app-fault.calibration_0308.encoderLockRad",
+          "max": 1.57,
+          "min": 0.01,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0308.encoderLockRatio",
+          "index": "0xD708",
+          "key": "app-fault.calibration_0308.encoderLockRatio",
+          "max": 0.5,
+          "min": 0.01,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0309.sensorLostMs",
+          "index": "0xD709",
+          "key": "app-fault.calibration_0309.sensorLostMs",
+          "max": 100.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0309.encoderOverspeedFactor",
+          "index": "0xD70A",
+          "key": "app-fault.calibration_0309.encoderOverspeedFactor",
+          "max": 2.0,
+          "min": 1.01,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_030c.hfiContrast",
+          "index": "0xD70B",
+          "key": "app-fault.calibration_030c.hfiContrast",
+          "max": 0.5,
+          "min": 0.02,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_030c.hfiSignal",
+          "index": "0xD70C",
+          "key": "app-fault.calibration_030c.hfiSignal",
+          "max": 1.0,
+          "min": 0.0001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_030c.hfiLockMs",
+          "index": "0xD70D",
+          "key": "app-fault.calibration_030c.hfiLockMs",
+          "max": 1000.0,
+          "min": 50.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_030c.hfiTimeoutMs",
+          "index": "0xD70E",
+          "key": "app-fault.calibration_030c.hfiTimeoutMs",
+          "max": 10000.0,
+          "min": 1000.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0408.encoderQueryMs",
+          "index": "0xD801",
+          "key": "app-fault.calibration_0408.encoderQueryMs",
+          "max": 5000.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0409.encoderTxMs",
+          "index": "0xD802",
+          "key": "app-fault.calibration_0409.encoderTxMs",
+          "max": 1000.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_040d.encoderSingleS",
+          "index": "0xD803",
+          "key": "app-fault.calibration_040d.encoderSingleS",
+          "max": 1800.0,
+          "min": 6.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_040d.encoderBothS",
+          "index": "0xD804",
+          "key": "app-fault.calibration_040d.encoderBothS",
+          "max": 1800.0,
+          "min": 6.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_travel.angleMinTravel",
+          "index": "0xD901",
+          "key": "app-fault.calibration_travel.angleMinTravel",
+          "max": 3.0,
+          "min": 1e-06,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_angle.calibrationRepeatDeg",
+          "index": "0xD902",
+          "key": "app-fault.calibration_angle.calibrationRepeatDeg",
+          "max": 90.0,
+          "min": 0.1,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_angle.calibrationReverseDeg",
+          "index": "0xD903",
+          "key": "app-fault.calibration_angle.calibrationReverseDeg",
+          "max": 180.0,
+          "min": 0.1,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_output.outputMinTravel",
+          "index": "0xD904",
+          "key": "app-fault.calibration_output.outputMinTravel",
+          "max": 0.1,
+          "min": 1e-06,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_output.calibrationOutputMinRatio",
+          "index": "0xD905",
+          "key": "app-fault.calibration_output.calibrationOutputMinRatio",
+          "max": 1.0,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_output.calibrationOutputMaxRatio",
+          "index": "0xD906",
+          "key": "app-fault.calibration_output.calibrationOutputMaxRatio",
+          "max": 10.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_coherence.calibrationCoherence",
+          "index": "0xD907",
+          "key": "app-fault.calibration_coherence.calibrationCoherence",
+          "max": 1.0,
+          "min": 0.1,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0413.angleWaitMs",
+          "index": "0xD908",
+          "key": "app-fault.calibration_0413.angleWaitMs",
+          "max": 100.0,
+          "min": 0.1,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0601.frictionReadyMs",
+          "index": "0xDA01",
+          "key": "app-fault.calibration_0601.frictionReadyMs",
+          "max": 10000.0,
+          "min": 10.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0601.frictionIdleSpeed",
+          "index": "0xDA02",
+          "key": "app-fault.calibration_0601.frictionIdleSpeed",
+          "max": 0.02,
+          "min": 0.0001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0601.frictionIdleCurrent",
+          "index": "0xDA03",
+          "key": "app-fault.calibration_0601.frictionIdleCurrent",
+          "max": 0.1,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0602.frictionTimeS",
+          "index": "0xDA04",
+          "key": "app-fault.calibration_0602.frictionTimeS",
+          "max": 2000.0,
+          "min": 10.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0602.frictionStepMs",
+          "index": "0xDA05",
+          "key": "app-fault.calibration_0602.frictionStepMs",
+          "max": 20.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0602.frictionReleaseMs",
+          "index": "0xDA06",
+          "key": "app-fault.calibration_0602.frictionReleaseMs",
+          "max": 10000.0,
+          "min": 10.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0602.frictionIdleMs",
+          "index": "0xDA07",
+          "key": "app-fault.calibration_0602.frictionIdleMs",
+          "max": 120000.0,
+          "min": 500.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0603.frictionSpeedFactor",
+          "index": "0xDA08",
+          "key": "app-fault.calibration_0603.frictionSpeedFactor",
+          "max": 1.5,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0603.frictionSpeedMargin",
+          "index": "0xDA09",
+          "key": "app-fault.calibration_0603.frictionSpeedMargin",
+          "max": 0.02,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0603.frictionStallMs",
+          "index": "0xDA0A",
+          "key": "app-fault.calibration_0603.frictionStallMs",
+          "max": 1500.0,
+          "min": 100.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0603.frictionStallSpeed",
+          "index": "0xDA0B",
+          "key": "app-fault.calibration_0603.frictionStallSpeed",
+          "max": 0.2,
+          "min": 0.01,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0603.frictionTopupMax",
+          "index": "0xDA0C",
+          "key": "app-fault.calibration_0603.frictionTopupMax",
+          "max": 0.77,
+          "min": 0.1,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0604.frictionFeedbackMs",
+          "index": "0xDA0D",
+          "key": "app-fault.calibration_0604.frictionFeedbackMs",
+          "max": 20.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0605.frictionSettleMs",
+          "index": "0xDA0E",
+          "key": "app-fault.calibration_0605.frictionSettleMs",
+          "max": 10000.0,
+          "min": 100.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0605.frictionSampleMs",
+          "index": "0xDA0F",
+          "key": "app-fault.calibration_0605.frictionSampleMs",
+          "max": 10000.0,
+          "min": 500.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0605.frictionMinSamples",
+          "index": "0xDA10",
+          "key": "app-fault.calibration_0605.frictionMinSamples",
+          "max": 10000.0,
+          "min": 10.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0605.frictionSpeedTolerance",
+          "index": "0xDA11",
+          "key": "app-fault.calibration_0605.frictionSpeedTolerance",
+          "max": 0.5,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0605.frictionDeviationFactor",
+          "index": "0xDA12",
+          "key": "app-fault.calibration_0605.frictionDeviationFactor",
+          "max": 5.0,
+          "min": 0.1,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0605.frictionAdjustS",
+          "index": "0xDA13",
+          "key": "app-fault.calibration_0605.frictionAdjustS",
+          "max": 120.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0606.frictionPeakFactor",
+          "index": "0xDA14",
+          "key": "app-fault.calibration_0606.frictionPeakFactor",
+          "max": 10.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0607.frictionResidualA",
+          "index": "0xDA15",
+          "key": "app-fault.calibration_0607.frictionResidualA",
+          "max": 5.0,
+          "min": 0.0001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0608.frictionRampS",
+          "index": "0xDA16",
+          "key": "app-fault.calibration_0608.frictionRampS",
+          "max": 12.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0608.frictionStartRad",
+          "index": "0xDA17",
+          "key": "app-fault.calibration_0608.frictionStartRad",
+          "max": 0.01,
+          "min": 1e-05,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0608.frictionStartSpeed",
+          "index": "0xDA18",
+          "key": "app-fault.calibration_0608.frictionStartSpeed",
+          "max": 0.02,
+          "min": 0.0001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0609.frictionSpread",
+          "index": "0xDA19",
+          "key": "app-fault.calibration_0609.frictionSpread",
+          "max": 1.0,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0609.frictionSpreadFactor",
+          "index": "0xDA1A",
+          "key": "app-fault.calibration_0609.frictionSpreadFactor",
+          "max": 5.0,
+          "min": 0.1,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_060a.frictionHeatS",
+          "index": "0xDA1B",
+          "key": "app-fault.calibration_060a.frictionHeatS",
+          "max": 1800.0,
+          "min": 30.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_060a.frictionOverC",
+          "index": "0xDA1C",
+          "key": "app-fault.calibration_060a.frictionOverC",
+          "max": 8.0,
+          "min": 0.5,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_060d.frictionSoakS",
+          "index": "0xDA1D",
+          "key": "app-fault.calibration_060d.frictionSoakS",
+          "max": 600.0,
+          "min": 21.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_060d.frictionSoakMinS",
+          "index": "0xDA1E",
+          "key": "app-fault.calibration_060d.frictionSoakMinS",
+          "max": 300.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_060d.frictionStableS",
+          "index": "0xDA1F",
+          "key": "app-fault.calibration_060d.frictionStableS",
+          "max": 60.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_060d.frictionSoakRate",
+          "index": "0xDA20",
+          "key": "app-fault.calibration_060d.frictionSoakRate",
+          "max": 0.2,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_060e.frictionBandC",
+          "index": "0xDA21",
+          "key": "app-fault.calibration_060e.frictionBandC",
+          "max": 10.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_050c.rippleReadyMs",
+          "index": "0xDB01",
+          "key": "app-fault.calibration_050c.rippleReadyMs",
+          "max": 10000.0,
+          "min": 10.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_050c.rippleDataMs",
+          "index": "0xDB02",
+          "key": "app-fault.calibration_050c.rippleDataMs",
+          "max": 5.0,
+          "min": 0.1,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_050d.rippleStepMs",
+          "index": "0xDB03",
+          "key": "app-fault.calibration_050d.rippleStepMs",
+          "max": 20.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_050e.rippleTimeS",
+          "index": "0xDB04",
+          "key": "app-fault.calibration_050e.rippleTimeS",
+          "max": 1999.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_050e.rippleSettleMs",
+          "index": "0xDB05",
+          "key": "app-fault.calibration_050e.rippleSettleMs",
+          "max": 10000.0,
+          "min": 100.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_050e.rippleMeanRatio",
+          "index": "0xDB06",
+          "key": "app-fault.calibration_050e.rippleMeanRatio",
+          "max": 0.5,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_050e.rippleSpeedRatio",
+          "index": "0xDB07",
+          "key": "app-fault.calibration_050e.rippleSpeedRatio",
+          "max": 0.5,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_050f.rippleMaxFactor",
+          "index": "0xDB08",
+          "key": "app-fault.calibration_050f.rippleMaxFactor",
+          "max": 2.5,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_050f.rippleMinLimit",
+          "index": "0xDB09",
+          "key": "app-fault.calibration_050f.rippleMinLimit",
+          "max": 0.2,
+          "min": 0.01,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0510.rippleBinSamples",
+          "index": "0xDB0A",
+          "key": "app-fault.calibration_0510.rippleBinSamples",
+          "max": 100.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0510.rippleStepTurns",
+          "index": "0xDB0B",
+          "key": "app-fault.calibration_0510.rippleStepTurns",
+          "max": 0.45,
+          "min": 0.01,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0511.rippleResidualNm",
+          "index": "0xDB0C",
+          "key": "app-fault.calibration_0511.rippleResidualNm",
+          "max": 10.0,
+          "min": 0.0001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0511.rippleAmplitude",
+          "index": "0xDB0D",
+          "key": "app-fault.calibration_0511.rippleAmplitude",
+          "max": 1.0,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0501.zeroSpeed",
+          "index": "0xDC01",
+          "key": "app-fault.calibration_0501.zeroSpeed",
+          "max": 0.1,
+          "min": 1e-06,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0501.zeroSpeedPeak",
+          "index": "0xDC02",
+          "key": "app-fault.calibration_0501.zeroSpeedPeak",
+          "max": 10.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0503.zeroTimeoutS",
+          "index": "0xDC03",
+          "key": "app-fault.calibration_0503.zeroTimeoutS",
+          "max": 2000.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0503.zeroStepMs",
+          "index": "0xDC04",
+          "key": "app-fault.calibration_0503.zeroStepMs",
+          "max": 20.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0503.zeroSettleMs",
+          "index": "0xDC05",
+          "key": "app-fault.calibration_0503.zeroSettleMs",
+          "max": 60000.0,
+          "min": 100.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0504.zeroTolerance",
+          "index": "0xDC06",
+          "key": "app-fault.calibration_0504.zeroTolerance",
+          "max": 0.024,
+          "min": 1e-06,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0505.zeroFrameMs",
+          "index": "0xDC07",
+          "key": "app-fault.calibration_0505.zeroFrameMs",
+          "max": 20.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0506.zeroStd",
+          "index": "0xDC08",
+          "key": "app-fault.calibration_0506.zeroStd",
+          "max": 1.0,
+          "min": 1e-06,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0507.zeroDrift",
+          "index": "0xDC09",
+          "key": "app-fault.calibration_0507.zeroDrift",
+          "max": 1.0,
+          "min": 1e-06,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0508.zeroGap",
+          "index": "0xDC0A",
+          "key": "app-fault.calibration_0508.zeroGap",
+          "max": 10.0,
+          "min": 1e-06,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0509.zeroRepeat",
+          "index": "0xDC0B",
+          "key": "app-fault.calibration_0509.zeroRepeat",
+          "max": 1.0,
+          "min": 1e-06,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0509.zeroDirection",
+          "index": "0xDC0C",
+          "key": "app-fault.calibration_0509.zeroDirection",
+          "max": 1.0,
+          "min": 1e-06,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_050a.zeroCurrent",
+          "index": "0xDC0D",
+          "key": "app-fault.calibration_050a.zeroCurrent",
+          "max": 0.05,
+          "min": 0.0001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_050a.zeroCurrentPeak",
+          "index": "0xDC0E",
+          "key": "app-fault.calibration_050a.zeroCurrentPeak",
+          "max": 3.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_050b.zeroRecoil",
+          "index": "0xDC0F",
+          "key": "app-fault.calibration_050b.zeroRecoil",
+          "max": 0.5,
+          "min": 0.01,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        }
+      ],
+      "sdoMailboxAddress": "0x38007800"
+    },
+    "YITA_100P": {
+      "sdo": [
+        {
+          "id": "actuator.resistanceOhm",
+          "index": "0x1101",
+          "key": "actuator.resistanceOhm",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "actuator.inductanceDH",
+          "index": "0x1102",
+          "key": "actuator.inductanceDH",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "actuator.inductanceQH",
+          "index": "0x1103",
+          "key": "actuator.inductanceQH",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "actuator.fluxWb",
+          "index": "0x1104",
+          "key": "actuator.fluxWb",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "actuator.inertiaKgM2",
+          "index": "0x1105",
+          "key": "actuator.inertiaKgM2",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "actuator.maxCurrentA",
+          "index": "0x1106",
+          "key": "actuator.maxCurrentA",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "actuator.polePairs",
+          "index": "0x1107",
+          "key": "actuator.polePairs",
+          "max": null,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": true
+        },
+        {
+          "id": "actuator.ratedCurrentA",
+          "index": "0x1108",
+          "key": "actuator.ratedCurrentA",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "actuator.ratedSpeedRpm",
+          "index": "0x1109",
+          "key": "actuator.ratedSpeedRpm",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "actuator.maxSpeedRpm",
+          "index": "0x110A",
+          "key": "actuator.maxSpeedRpm",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "actuator.reducerRatio",
+          "index": "0x1301",
+          "key": "actuator.reducerRatio",
+          "max": null,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "actuator.ratedOutputTorqueNm",
+          "index": "0x1302",
+          "key": "actuator.ratedOutputTorqueNm",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "actuator.maxOutputTorqueNm",
+          "index": "0x1303",
+          "key": "actuator.maxOutputTorqueNm",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "sdo.1401",
+          "index": "0x1401",
+          "key": "sdo.1401",
+          "max": 2.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "board.maxCurrentA",
+          "index": "0x2101",
+          "key": "board.maxCurrentA",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "board.shuntResistanceOhm",
+          "index": "0x2103",
+          "key": "board.shuntResistanceOhm",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "board.currentAmplifierGain",
+          "index": "0x2104",
+          "key": "board.currentAmplifierGain",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "board.phaseCurrentScaleA",
+          "index": "0x2105",
+          "key": "board.phaseCurrentScaleA",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "board.adcBits",
+          "index": "0x2106",
+          "key": "board.adcBits",
+          "max": null,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": true
+        },
+        {
+          "id": "board.adcOffsetDurationMs",
+          "index": "0x210A",
+          "key": "board.adcOffsetDurationMs",
+          "max": 3276.8,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "sdo.210B",
+          "index": "0x210B",
+          "key": "sdo.210B",
+          "max": 100000.0,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "sdo.210C",
+          "index": "0x210C",
+          "key": "sdo.210C",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "u8",
+          "writable": false
+        },
+        {
+          "id": "sdo.210D",
+          "index": "0x210D",
+          "key": "sdo.210D",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "u8",
+          "writable": false
+        },
+        {
+          "id": "sdo.210E",
+          "index": "0x210E",
+          "key": "sdo.210E",
+          "max": 100.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "board.busVoltageV",
+          "index": "0x2301",
+          "key": "board.busVoltageV",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "board.busVoltageScale",
+          "index": "0x2302",
+          "key": "board.busVoltageScale",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "board.pwmHz",
+          "index": "0x2401",
+          "key": "board.pwmHz",
+          "max": null,
+          "min": 1000.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "board.deadtimeNs",
+          "index": "0x2402",
+          "key": "board.deadtimeNs",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-current.currentLoopDivider",
+          "index": "0x3101",
+          "key": "algo-current.currentLoopDivider",
+          "max": 65536.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "algo-current.bandwidthHz",
+          "index": "0x3102",
+          "key": "bandwidthHz",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-current.decoupling",
+          "index": "0x3103",
+          "key": "decoupling",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "u8",
+          "writable": true
+        },
+        {
+          "id": "algo-current.angleSource",
+          "index": "0x3104",
+          "key": "angleSource",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": true
+        },
+        {
+          "id": "algo-current.angleDelayCycles",
+          "index": "0x3105",
+          "key": "angleDelayCycles",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-control.speedFeedbackMethod",
+          "index": "0x4101",
+          "key": "app-control.speedFeedbackMethod",
+          "max": 1.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "app-control.speedFeedbackBandwidthHz",
+          "index": "0x4102",
+          "key": "app-control.speedFeedbackBandwidthHz",
+          "max": 2000.0,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-control.pdDivider",
+          "index": "0x4301",
+          "key": "pdDivider",
+          "max": 65535.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-control.pdKp",
+          "index": "0x4302",
+          "key": "pdKp",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-control.pdKd",
+          "index": "0x4303",
+          "key": "pdKd",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-control.speedDivider",
+          "index": "0x4401",
+          "key": "speedDivider",
+          "max": 65535.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-control.speedKp",
+          "index": "0x4402",
+          "key": "speedKp",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-control.speedKi",
+          "index": "0x4403",
+          "key": "speedKi",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-control.positionFullClosedLoop",
+          "index": "0x4501",
+          "key": "positionFullClosedLoop",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "u8",
+          "writable": true
+        },
+        {
+          "id": "app-control.positionDivider",
+          "index": "0x4502",
+          "key": "positionDivider",
+          "max": 65535.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-control.positionKp",
+          "index": "0x4503",
+          "key": "positionKp",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-modulation.method",
+          "index": "0x5101",
+          "key": "method",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "algo-modulation.dutyMax",
+          "index": "0x5102",
+          "key": "dutyMax",
+          "max": 1.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-filter.temperature_low_pass.motorCutoffHz",
+          "index": "0x7301",
+          "key": "motorCutoffHz",
+          "max": null,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-filter.temperature_low_pass.boardCutoffHz",
+          "index": "0x7302",
+          "key": "boardCutoffHz",
+          "max": null,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-calibration.nonlinearSource",
+          "index": "0x9101",
+          "key": "app-calibration.nonlinearSource",
+          "max": 0.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "app-calibration.nonlinearCurrentA",
+          "index": "0x9102",
+          "key": "nonlinearCurrentA",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-calibration.nonlinearSpeedRadS",
+          "index": "0x9103",
+          "key": "nonlinearSpeedRadS",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-calibration.electricalZeroCurrentA",
+          "index": "0x9201",
+          "key": "electricalZeroCurrentA",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "sdo.9202",
+          "index": "0x9202",
+          "key": "sdo.9202",
+          "max": 3.0387492248248216,
+          "min": 0.0010129164082749405,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "sdo.A101",
+          "index": "0xA101",
+          "key": "sdo.A101",
+          "max": 15.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.A102",
+          "index": "0xA102",
+          "key": "sdo.A102",
+          "max": 15.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.A103",
+          "index": "0xA103",
+          "key": "sdo.A103",
+          "max": 15.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.A104",
+          "index": "0xA104",
+          "key": "sdo.A104",
+          "max": 15.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.A105",
+          "index": "0xA105",
+          "key": "sdo.A105",
+          "max": 15.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.A106",
+          "index": "0xA106",
+          "key": "sdo.A106",
+          "max": 15.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.taskCommunicationHz",
+          "index": "0xA201",
+          "key": "taskCommunicationHz",
+          "max": 50000.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.taskDiagnosticsHz",
+          "index": "0xA202",
+          "key": "taskDiagnosticsHz",
+          "max": 50000.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.taskCalibrationHz",
+          "index": "0xA203",
+          "key": "taskCalibrationHz",
+          "max": 50000.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.taskControlHz",
+          "index": "0xA204",
+          "key": "taskControlHz",
+          "max": 50000.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.taskSoundHz",
+          "index": "0xA205",
+          "key": "taskSoundHz",
+          "max": 2000.0,
+          "min": 100.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.taskTemperatureHz",
+          "index": "0xA206",
+          "key": "taskTemperatureHz",
+          "max": 1000.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.profilingEnabled",
+          "index": "0xA301",
+          "key": "profilingEnabled",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "u8",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.eventLogEnabled",
+          "index": "0xA302",
+          "key": "eventLogEnabled",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "u8",
+          "writable": false
+        },
+        {
+          "id": "app-state.stateMachine",
+          "index": "0xB101",
+          "key": "stateMachine",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "app-state.cia402DefaultMode",
+          "index": "0xB102",
+          "key": "cia402DefaultMode",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": true
+        },
+        {
+          "id": "app-state.profileShape",
+          "index": "0xB103",
+          "key": "profileShape",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "app-state.profileAccelerationRadS2",
+          "index": "0xB105",
+          "key": "profileAccelerationRadS2",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-state.profileDecelerationRadS2",
+          "index": "0xB106",
+          "key": "profileDecelerationRadS2",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-state.profileTorqueSlopeNmS",
+          "index": "0xB107",
+          "key": "profileTorqueSlopeNmS",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-state.profilePositionWindowRad",
+          "index": "0xB108",
+          "key": "profilePositionWindowRad",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-state.profileVelocityWindowRadS",
+          "index": "0xB109",
+          "key": "profileVelocityWindowRadS",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-state.profileTorqueWindowNm",
+          "index": "0xB10A",
+          "key": "profileTorqueWindowNm",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-state.profileTargetTimeMs",
+          "index": "0xB10B",
+          "key": "profileTargetTimeMs",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-state.profileVelocityRadS",
+          "index": "0xB10E",
+          "key": "profileVelocityRadS",
+          "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "sdo.C101",
+          "index": "0xC101",
+          "key": "sdo.C101",
+          "max": 31.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.C102",
+          "index": "0xC102",
+          "key": "sdo.C102",
+          "max": 1000000.0,
+          "min": 500000.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.C103",
+          "index": "0xC103",
+          "key": "sdo.C103",
+          "max": 5000000.0,
+          "min": 1000000.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.bus_undervoltage.thresholdV",
+          "index": "0xD101",
+          "key": "app-fault.bus_undervoltage.thresholdV",
+          "max": 60.0,
+          "min": 18.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.bus_overvoltage.thresholdV",
+          "index": "0xD102",
+          "key": "app-fault.bus_overvoltage.thresholdV",
+          "max": 60.0,
+          "min": 18.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.motor_overtemperature.warningC",
+          "index": "0xD201",
+          "key": "app-fault.motor_overtemperature.warningC",
+          "max": 105.0,
+          "min": -50.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.motor_overtemperature.tripC",
+          "index": "0xD202",
+          "key": "app-fault.motor_overtemperature.tripC",
+          "max": 105.0,
+          "min": -50.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.motor_overtemperature.recoveryC",
+          "index": "0xD203",
+          "key": "app-fault.motor_overtemperature.recoveryC",
+          "max": 105.0,
+          "min": -50.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.inverter_overtemperature.warningC",
+          "index": "0xD204",
+          "key": "app-fault.inverter_overtemperature.warningC",
+          "max": 105.0,
+          "min": -50.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.inverter_overtemperature.tripC",
+          "index": "0xD205",
+          "key": "app-fault.inverter_overtemperature.tripC",
+          "max": 105.0,
+          "min": -50.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.inverter_overtemperature.recoveryC",
+          "index": "0xD206",
+          "key": "app-fault.inverter_overtemperature.recoveryC",
+          "max": 105.0,
+          "min": -50.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.phase_loss.durationMs",
+          "index": "0xD301",
+          "key": "app-fault.phase_loss.durationMs",
+          "max": 10000.0,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.phase_loss.phaseMinWindowMs",
+          "index": "0xD302",
+          "key": "app-fault.phase_loss.phaseMinWindowMs",
+          "max": 100.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.phase_loss.phaseMaxWindowMs",
+          "index": "0xD303",
+          "key": "app-fault.phase_loss.phaseMaxWindowMs",
+          "max": 10000.0,
+          "min": 100.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.phase_loss.phaseMinSamples",
+          "index": "0xD304",
+          "key": "app-fault.phase_loss.phaseMinSamples",
+          "max": 4096.0,
+          "min": 8.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.phase_loss.phaseTurns",
+          "index": "0xD305",
+          "key": "app-fault.phase_loss.phaseTurns",
+          "max": 8.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.phase_loss.phaseCurrentRms",
+          "index": "0xD306",
+          "key": "app-fault.phase_loss.phaseCurrentRms",
+          "max": 50.0,
+          "min": 0.01,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.phase_loss.phaseEnergyRatio",
+          "index": "0xD307",
+          "key": "app-fault.phase_loss.phaseEnergyRatio",
+          "max": 0.5,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.phase_loss.phaseEnergyFloor",
+          "index": "0xD308",
+          "key": "app-fault.phase_loss.phaseEnergyFloor",
+          "max": 10.0,
+          "min": 1e-06,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.phase_loss.phaseCoverage",
+          "index": "0xD309",
+          "key": "app-fault.phase_loss.phaseCoverage",
+          "max": 1.0,
+          "min": 0.5,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.overspeed.maxSpeedRadS",
+          "index": "0xD401",
+          "key": "app-fault.overspeed.maxSpeedRadS",
+          "max": 10000.0,
+          "min": 0.1,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.overspeed.durationMs",
+          "index": "0xD402",
+          "key": "app-fault.overspeed.durationMs",
+          "max": 10000.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.control_oscillation.amplitudeA",
+          "index": "0xD403",
+          "key": "app-fault.control_oscillation.amplitudeA",
+          "max": 78.045,
+          "min": 0.1,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.control_oscillation.minCycles",
+          "index": "0xD404",
+          "key": "app-fault.control_oscillation.minCycles",
+          "max": 32.0,
+          "min": 2.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.control_oscillation.windowMs",
+          "index": "0xD405",
+          "key": "app-fault.control_oscillation.windowMs",
+          "max": 10000.0,
+          "min": 20.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.command.timeoutMs",
+          "index": "0xD406",
+          "key": "app-fault.command.timeoutMs",
+          "max": 2147483.5,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.phase_current_offset.adcOffsetTolerancePercent",
+          "index": "0xD601",
+          "key": "app-fault.phase_current_offset.adcOffsetTolerancePercent",
+          "max": 49.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.adc.adcRailPercent",
+          "index": "0xD602",
+          "key": "app-fault.adc.adcRailPercent",
+          "max": 10.0,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.timing.marginPercent",
+          "index": "0xD603",
+          "key": "app-fault.timing.marginPercent",
+          "max": 90.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.timing.controlIrqIntervalLimitPercent",
+          "index": "0xD604",
+          "key": "app-fault.timing.controlIrqIntervalLimitPercent",
+          "max": 200.0,
+          "min": 100.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0408.encoderQueryMs",
+          "index": "0xD801",
+          "key": "app-fault.calibration_0408.encoderQueryMs",
+          "max": 5000.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0409.encoderTxMs",
+          "index": "0xD802",
+          "key": "app-fault.calibration_0409.encoderTxMs",
+          "max": 1000.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_040d.encoderSingleS",
+          "index": "0xD803",
+          "key": "app-fault.calibration_040d.encoderSingleS",
+          "max": 1800.0,
+          "min": 6.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_040d.encoderBothS",
+          "index": "0xD804",
+          "key": "app-fault.calibration_040d.encoderBothS",
+          "max": 1800.0,
+          "min": 6.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_travel.angleMinTravel",
+          "index": "0xD901",
+          "key": "app-fault.calibration_travel.angleMinTravel",
+          "max": 3.0,
+          "min": 1e-06,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_angle.calibrationRepeatDeg",
+          "index": "0xD902",
+          "key": "app-fault.calibration_angle.calibrationRepeatDeg",
+          "max": 90.0,
+          "min": 0.1,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_angle.calibrationReverseDeg",
+          "index": "0xD903",
+          "key": "app-fault.calibration_angle.calibrationReverseDeg",
+          "max": 180.0,
+          "min": 0.1,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_output.outputMinTravel",
+          "index": "0xD904",
+          "key": "app-fault.calibration_output.outputMinTravel",
+          "max": 0.1,
+          "min": 1e-06,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_output.calibrationOutputMinRatio",
+          "index": "0xD905",
+          "key": "app-fault.calibration_output.calibrationOutputMinRatio",
+          "max": 1.0,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_output.calibrationOutputMaxRatio",
+          "index": "0xD906",
+          "key": "app-fault.calibration_output.calibrationOutputMaxRatio",
+          "max": 10.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_coherence.calibrationCoherence",
+          "index": "0xD907",
+          "key": "app-fault.calibration_coherence.calibrationCoherence",
+          "max": 1.0,
+          "min": 0.1,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0413.angleWaitMs",
+          "index": "0xD908",
+          "key": "app-fault.calibration_0413.angleWaitMs",
+          "max": 100.0,
+          "min": 0.1,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        }
+      ],
+      "sdoMailboxAddress": "0xF0200200"
+    }
+  },
+  "schemaVersion": 1
+}

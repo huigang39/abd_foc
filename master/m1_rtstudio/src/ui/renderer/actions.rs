@@ -1,0 +1,163 @@
+use super::*;
+
+pub(super) fn render_button_spec(ctx: &StudioCtx, spec: &Value) -> AnyElement {
+    if let Some(cond) = spec.get("when").filter(|v| v.is_object()).cloned() {
+        let mut stripped = spec.clone();
+        if let Some(obj) = stripped.as_object_mut() {
+            obj.remove("when");
+        }
+        let needs_fast = cond["path"].as_str().is_some_and(path_needs_fast_link);
+        let c_vis = ctx.clone();
+        let is_visible = computed(move || {
+            with_tracked_data(&c_vis, needs_fast, false, |dc| dc.eval_when(&cond))
+        });
+        let c = ctx.clone();
+        return dynamic(move || {
+            if is_visible.get() {
+                render_button_spec(&c, &stripped)
+            } else {
+                view().into_element()
+            }
+        })
+        .into_element();
+    }
+    let button = render_button_spec_opts(ctx, spec, false, false);
+    let action = &spec["onClick"];
+    if action["action"] == "open_panel"
+        && let Some(panel) = action["panel"].as_str()
+        && let Some(anchor) = ctx.guide.anchor(&format!("open:{panel}"))
+    {
+        return view()
+            .flex_shrink_0()
+            .element_ref(&anchor)
+            .child(button)
+            .into_element();
+    }
+    button
+}
+
+pub(super) fn render_button_spec_opts(
+    ctx: &StudioCtx,
+    spec: &Value,
+    flex_fill: bool,
+    compact_pad: bool,
+) -> AnyElement {
+    let raw_lbl = spec["label"].as_str().unwrap_or("").to_owned();
+    let icon = spec["icon"].as_str();
+    let base_tone = parse_btn_tone(spec["tone"].as_str());
+    let tone_path = spec["tonePath"].as_str().map(str::to_owned);
+    let active_when_path = spec["activeWhenPath"].as_str().map(str::to_owned);
+    let on_active_click = spec.get("onActiveClick").cloned();
+    let active_lbl = spec["activeLabel"].as_str().map(str::to_owned);
+    let active_icon = spec["activeIcon"].as_str().map(str::to_owned);
+    let active_tone = spec["activeTone"].as_str().map(|s| parse_btn_tone(Some(s)));
+    let on_click = spec["onClick"].clone();
+    let err_disable_path = spec["disableWhenErrorsPath"].as_str().map(str::to_owned);
+    let dis_when = spec.get("disabledWhen").filter(|v| !v.is_null()).cloned();
+
+    let job_method = match on_click["action"].as_str() {
+        Some("project_build") => Some("project.build"),
+        Some("project_generate") => Some("project.generate"),
+        Some("rpc") if on_click["method"] == "update.transfer" => Some("update.transfer"),
+        _ => None,
+    };
+    if job_method.is_some()
+        || err_disable_path.is_some()
+        || dis_when.is_some()
+        || tone_path.is_some()
+        || active_when_path.is_some()
+    {
+        let c_memo = ctx.clone();
+        let track_fast = tone_path.as_deref().is_some_and(path_needs_fast_link)
+            || active_when_path
+                .as_deref()
+                .is_some_and(path_needs_fast_link)
+            || dis_when
+                .as_ref()
+                .and_then(|d| d["path"].as_str())
+                .is_some_and(path_needs_fast_link);
+        let btn_state_memo = computed(move || {
+            with_tracked_data(&c_memo, track_fast, false, |dc| {
+                let err_dis = err_disable_path
+                    .as_deref()
+                    .is_some_and(|ep| dc.resolve(ep).as_u64().unwrap_or(0) > 0);
+                let cond_dis = dis_when.as_ref().is_some_and(|cond| dc.eval_when(cond));
+                let disabled = err_dis || cond_dis;
+                let dt = tone_path
+                    .as_deref()
+                    .and_then(|tp| dc.resolve(tp).as_str().map(str::to_owned))
+                    .map(|s| parse_btn_tone(Some(&s)))
+                    .unwrap_or(base_tone);
+                let act = active_when_path
+                    .as_deref()
+                    .is_some_and(|ap| dc.resolve(ap).as_bool() == Some(true));
+                (disabled, dt, act)
+            })
+        });
+        let c = ctx.clone();
+        let ic = icon.map(str::to_owned);
+        return dynamic(move || {
+            let (is_disabled, dyn_tone, is_active) = btn_state_memo.get();
+            let job = job_method.and_then(|_| c.active_job.get());
+            let running = job_method
+                .is_some_and(|method| c.job_progress.get().is_some_and(|p| p.method == method));
+            let eff_lbl = if running && job_method != Some("project.build") {
+                job.clone().unwrap_or_else(|| raw_lbl.clone())
+            } else if is_active {
+                active_lbl.clone().unwrap_or_else(|| raw_lbl.clone())
+            } else {
+                raw_lbl.clone()
+            };
+            let eff_ic = if is_active {
+                active_icon.as_deref().or(ic.as_deref())
+            } else {
+                ic.as_deref()
+            };
+            let eff_tone = if is_active {
+                active_tone.unwrap_or(dyn_tone)
+            } else {
+                dyn_tone
+            };
+            let c_act = c.clone();
+            let act_cp = if is_active {
+                on_active_click.as_ref().unwrap_or(&on_click)
+            } else {
+                &on_click
+            }
+            .clone();
+            action_btn_flex(
+                eff_lbl,
+                eff_ic,
+                eff_tone,
+                is_disabled || job.is_some(),
+                flex_fill,
+                compact_pad,
+                move || c_act.execute_action(&act_cp, Value::Null, None),
+            )
+        })
+        .into_element();
+    }
+
+    let c = ctx.clone();
+    action_btn_flex(
+        raw_lbl,
+        icon,
+        base_tone,
+        false,
+        flex_fill,
+        compact_pad,
+        move || {
+            c.execute_action(&on_click, Value::Null, None);
+        },
+    )
+}
+
+pub(super) fn render_action_row_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
+    let mut row = view().flex().flex_row().flex_wrap().items_center().gap_2();
+    if let Some(btns) = block["buttons"].as_array() {
+        for b in btns {
+            row = row.child(render_button_spec(ctx, b));
+        }
+    }
+    row.into_element()
+}

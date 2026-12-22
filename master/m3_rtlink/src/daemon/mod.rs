@@ -1,0 +1,1204 @@
+mod archive;
+mod audio_stream;
+mod canfd;
+mod diagnostics;
+mod ethercat_pdo;
+mod ethercat_tchl;
+mod external_device;
+mod fault_reset;
+mod flash_progress;
+mod hardware;
+mod mailbox;
+mod mailbox_hss;
+mod mic_capture;
+mod motion;
+mod programming;
+mod records;
+pub use records::{recording_history, recordings};
+mod rpc;
+mod snapshot;
+mod telemetry;
+mod virtual_device;
+mod workflow;
+pub(crate) use diagnostics::poll_complete_once;
+use motion::step_cia402_enable;
+pub use rpc::handle_rpc_request;
+pub(crate) use virtual_device::VirtualActuator;
+mod server;
+pub use server::{run_daemon, run_daemon_with_options};
+#[cfg(test)]
+mod tests;
+
+mod scope_stream;
+mod sdo;
+use crate::{
+    DebugInterface, TransportKind, ethercat,
+    jlink::{ffi::Jlink, list_probes, symbols, tuning},
+    profile::{DeviceProfile, MailboxProtocolSpec, ObjectEntry, ObjectIo, parse_hex_or_u32},
+    session::share,
+};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    fs,
+    io::{BufReader, Write},
+    net::{SocketAddr, TcpListener, TcpStream},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    thread,
+    time::{Duration, Instant},
+};
+
+const ELECTRICAL_OFFSET_SLOT: usize = rt_shared::drive_error::DEFAULT_ELECTRICAL_OFFSET_SLOT;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkflowPhase {
+    Idle,
+    Running {
+        started: Instant,
+        progress_tenths: u16,
+        feedback_seen: bool,
+        prior_error: u16,
+    },
+    PendingConfirm,
+    Committed,
+}
+
+pub use motion::waveform::ParametricWaveChannel;
+pub use records::log::LogEntry;
+use records::log::format_local_wall_clock;
+
+pub struct RtlinkDaemonState {
+    pub revision: u64,
+    pub started: Instant,
+    pub profile: DeviceProfile,
+    motion_catalog: motion::catalog::Catalog,
+    pub profile_path: Option<PathBuf>,
+    pub transport: String,
+    pub(super) transport_user_set: bool,
+    pub connected: bool,
+    probe_serials: Vec<u32>,
+    live_jlink: Option<Jlink>,
+    live_ethercat: Option<ethercat_pdo::LiveEthercatSession>,
+    shared_jlink: Option<share::ActiveSessionInfo>,
+    virtual_device: Option<Arc<virtual_device::VirtualActuator>>,
+    network_adapters: Vec<Value>,
+    pub jlink_probe: String,
+    pub jlink_device: String,
+    pub jlink_interface: String,
+    pub jlink_mode: String,
+    pub jlink_speed_khz: u32,
+    jlink_speed_user_set: bool,
+    pub elf_path: String,
+    pub firmware_file: String,
+    pub flash_overwrite_parameters: bool,
+    pub flash_clear_calibration: bool,
+    pub flash_clear_logs: bool,
+    pub ethercat_nic: String,
+    pub ethercat_slave: u16,
+    pub ethercat_pdo_profile: String,
+    pub ethercat_pdo_active: bool,
+    pub ethercat_has_rx_tuning: bool,
+    pub ethercat_has_tx_echo: bool,
+    pub ethercat_session_claimed: bool,
+    pub ethercat_claim_started: Option<Instant>,
+    pub ethercat_claim_cycles: u16,
+    pub ethercat_claim_warned: bool,
+    pub ethercat_fsaneo_cal_flags: Option<u8>,
+    pub ethercat_pdo_unsupported: bool,
+    pub ethercat_last_cmd: [u8; ethercat_pdo::ETHERCAT_RX_BYTES],
+    pub(in crate::daemon) tchl_active: Option<ethercat_tchl::TchlRuntimeState>,
+    pub(in crate::daemon) external_device: Option<Box<dyn external_device::ExternalDevice>>,
+    pub(in crate::daemon) external_diagnostic_profile: Option<Value>,
+    pub(in crate::daemon) serial_settings: external_device::ExternalDeviceSettings,
+    pub(in crate::daemon) serial_ports: Vec<Value>,
+    pub scanned_slaves: Vec<Value>,
+    pub canfd_adapter: String,
+    pub canfd_adapters: Vec<Value>,
+    pub canfd_node_id: u8,
+    pub canfd_nodes: Vec<Value>,
+    pub canfd_nominal_bps: u32,
+    pub canfd_data_bps: u32,
+    pub canfd_termination: bool,
+    pub canfd_scan_requested: bool,
+    pub canfd_last_stream_hz: f64,
+    pub canfd_last_hw_us: Option<u32>,
+    pub canfd_time_acc_s: f64,
+    profile_revision: u64,
+    pub canfd_diag_slice: u8,
+    pub configured_sample_hz: f64,
+    pub actual_sample_hz: f64,
+    pub sample_window_count: u32,
+    pub sample_window_started: Instant,
+    pub sdo_values: BTreeMap<String, Value>,
+    pub txpdo_values: BTreeMap<String, f64>,
+    pub rxpdo_actual_values: BTreeMap<String, f64>,
+    pub rxpdo_values: BTreeMap<String, Value>,
+    pub excitation_shape: String,
+    pub excitation_amp: f64,
+    pub excitation_freq_hz: f64,
+    pub waveform_running: bool,
+    pub(super) host_capabilities: Option<u32>,
+    pub(super) host_features: Option<u8>,
+    motion_reset_revision: u64,
+    jog_deadline: Option<Instant>,
+    pp_hold: motion::PositionEdge,
+    pub waveform_started: Instant,
+    pub wave_target: ParametricWaveChannel,
+    pub wave_vel_ff: ParametricWaveChannel,
+    pub wave_trq_ff: ParametricWaveChannel,
+    pub gravity: rt_shared::gravity::GravityRuntime,
+    gravity_link: motion::gravity::GravityLink,
+    motion_feedback: motion::MotionFeedback,
+    pub midi: rt_shared::sound::MidiRuntime,
+    pub audio: audio_stream::AudioStreamHost,
+    pub midi_preview_auto_disable: bool,
+    pub pending_sound_frame: Option<[f32; 5]>,
+    pub sound_frame_dirty: bool,
+    pub last_sound_step_at: Instant,
+    pub pending_tuning_mask: u32,
+    pub pending_tuning_values: [f32; motion::tuning::SLOT_COUNT],
+    pub workflow_states: BTreeMap<String, WorkflowPhase>,
+    pub workflow_active_variant: BTreeMap<String, String>,
+    pub workflow_scatter: BTreeMap<String, Vec<[f64; 2]>>,
+    archive: archive::Archive,
+    device_session: Option<records::DeviceSession>,
+    scope_session_dir: Option<PathBuf>,
+    last_recording_error: Option<String>,
+    last_device_faults: (
+        rt_shared::drive_error::FaultWords,
+        rt_shared::drive_error::FaultWords,
+        u16,
+    ),
+    last_gw_cal_seq: Option<u32>,
+    gw_cal_armed: bool,
+    pub elf_symbols: Vec<(String, u32, String)>,
+    pub elf_pcm_stream_addr: Option<u32>,
+    pub logs: VecDeque<LogEntry>,
+    pub(in crate::daemon) logs_json: VecDeque<Value>,
+    pub scope_port: Option<u16>,
+    scope_checked: Option<Instant>,
+    pub last_hw_error_at: Option<Instant>,
+    sdo: sdo::Client,
+    diagnostics: diagnostics::DeviceDiagnostics,
+    pub mbox_commit: u32,
+    pub mbox_sequence: u32,
+    last_mbox_feedback: Option<(u32, Instant)>,
+    mbox_storage_busy: bool,
+    mbox_header: [u8; 12],
+    mbox_header_valid: bool,
+    mbox_request_cache: [u8; 88],
+    mbox_request_valid: bool,
+    mbox_request_refreshed_at: Option<Instant>,
+    last_mbox_statusword: u16,
+    last_mbox_accepted_commit: u32,
+    last_mbox_param_seq: u32,
+    last_scope_t_s: f64,
+    hss_session: Option<mailbox_hss::HssMailboxSession>,
+    dmr_fast_session: Option<mailbox_hss::DmrFastSession>,
+    hss_retry_after: Option<Instant>,
+    hss_failures: u32,
+    scope_preferred_channels: Vec<String>,
+    pub mbox_release_requested: bool,
+    pub reboot_requested: bool,
+    fault_reset: Option<fault_reset::Pending>,
+    pub pending_flag_pulses: VecDeque<u8>,
+    pub pending_ctrl_pulses: VecDeque<u16>,
+    pub last_pulse_step_at: Option<Instant>,
+    pub last_cmd_write_at: Option<Instant>,
+    pub last_cmd_signature: u64,
+    pub last_diag_poll_at: Option<Instant>,
+    scope_layout: telemetry::batch::Layout,
+    scope_channel_version: u64,
+    scope_batch_seq: u64,
+    pending_scope_rows: telemetry::batch::Rows,
+    pending_scope_rpcs: VecDeque<(&'static str, Value)>,
+}
+
+impl RtlinkDaemonState {
+    pub(in crate::daemon) fn active_motion_catalog(&self) -> &motion::catalog::Catalog {
+        self.tchl_active
+            .as_ref()
+            .map_or(&self.motion_catalog, |t| &t.motion_catalog)
+    }
+
+    pub(in crate::daemon) fn active_diagnostics_profile(&self) -> &Value {
+        if let Some(profile) = &self.external_diagnostic_profile {
+            return profile;
+        }
+        self.tchl_active
+            .as_ref()
+            .map_or(&self.profile.diagnostics, |t| &t.diagnostic_profile)
+    }
+
+    pub(in crate::daemon) fn active_device_kind(&self) -> &'static str {
+        if let Some(dev) = &self.external_device {
+            dev.descriptor().category
+        } else if self.transport == "serial" {
+            external_device::descriptor(&self.serial_settings.device_id)
+                .map_or("sensor", |d| d.category)
+        } else {
+            "joint"
+        }
+    }
+
+    pub(in crate::daemon) fn device_capabilities(
+        &self,
+    ) -> rt_shared::contracts::DeviceCapabilities {
+        if let Some(dev) = &self.external_device {
+            external_device::device_capabilities(dev.descriptor())
+        } else if self.transport == "serial" {
+            let desc = external_device::descriptor(&self.serial_settings.device_id)
+                .unwrap_or(&external_device::CATALOG[0]);
+            external_device::device_capabilities(desc)
+        } else if self.tchl_active.is_some() {
+            external_device::tchl_device_capabilities()
+        } else {
+            self.profile
+                .capabilities
+                .clone()
+                .unwrap_or_else(external_device::joint_device_capabilities)
+        }
+    }
+
+    pub(in crate::daemon) fn active_device_capabilities(&self) -> Value {
+        if let Some(dev) = &self.external_device {
+            external_device::capabilities_json(dev.descriptor())
+        } else if self.transport == "serial" {
+            external_device::preview_for(&self.serial_settings).capabilities
+        } else if self.tchl_active.is_some() {
+            external_device::tchl_capabilities_json()
+        } else {
+            external_device::joint_capabilities_json(&self.device_capabilities())
+        }
+    }
+
+    pub(in crate::daemon) fn active_device_panel(&self) -> Value {
+        if let Some(dev) = &self.external_device {
+            dev.panel_snapshot(self.actual_sample_hz)
+        } else if self.transport == "serial" {
+            external_device::preview_for(&self.serial_settings).panel
+        } else {
+            Value::Null
+        }
+    }
+
+    pub(in crate::daemon) fn sync_scope_profile(&mut self) {
+        if let Some(dev) = &self.external_device {
+            let prof = dev.scope_profile();
+            self.send_to_rtscope(
+                "scope.configure",
+                json!({ "action": "apply_profile", "profile": prof }),
+            );
+        } else if self.transport == "serial" {
+            let prof = external_device::preview_for(&self.serial_settings).scope_profile;
+            self.send_to_rtscope(
+                "scope.configure",
+                json!({ "action": "apply_profile", "profile": prof }),
+            );
+        } else if let (Some(base), Some(comp)) =
+            (&self.profile.base_dir, &self.profile.companion_scope)
+        {
+            let comp_path = base.join(comp);
+            if comp_path.is_file() {
+                self.send_to_rtscope(
+                    "scope.configure",
+                    json!({ "action": "load_profile", "path": comp_path.display().to_string() }),
+                );
+            }
+        }
+    }
+
+    pub fn refresh_serial_ports(&mut self) -> usize {
+        let list = crate::serial::list_ports();
+        let count = list.len();
+        self.serial_ports = list
+            .iter()
+            .map(crate::serial::SerialPortInfo::to_option_json)
+            .collect();
+        if (self.serial_settings.port.is_empty()
+            || !list
+                .iter()
+                .any(|p| p.port.eq_ignore_ascii_case(&self.serial_settings.port)))
+            && let Some(first) = list.first()
+        {
+            self.serial_settings.port = first.port.clone();
+        }
+        count
+    }
+
+    pub(in crate::daemon) fn fault_slot(&self, id: &str, fallback: usize) -> usize {
+        rt_shared::drive_error::fault_slot(self.active_diagnostics_profile(), id, fallback)
+    }
+
+    pub(in crate::daemon) fn electrical_offset_slot(&self) -> usize {
+        self.fault_slot("encoder_electrical_offset", ELECTRICAL_OFFSET_SLOT)
+    }
+
+    pub(in crate::daemon) fn txpdo_fault_words(&self) -> rt_shared::drive_error::FaultWords {
+        let mut out = [0u32; rt_shared::drive_error::FAULT_WORD_COUNT];
+        for (i, id) in rt_shared::drive_error::FAULT_WORD_SIGNAL_IDS
+            .iter()
+            .enumerate()
+        {
+            out[i] = self
+                .txpdo_values
+                .get(*id)
+                .copied()
+                .filter(|v| v.is_finite())
+                .map_or(0, |v| v as u32);
+        }
+        out
+    }
+
+    pub(in crate::daemon) fn effective_fault_and_warning_masks(
+        &self,
+    ) -> (
+        rt_shared::drive_error::FaultWords,
+        rt_shared::drive_error::FaultWords,
+    ) {
+        if !self.connected {
+            return (
+                [0; rt_shared::drive_error::FAULT_WORD_COUNT],
+                [0; rt_shared::drive_error::FAULT_WORD_COUNT],
+            );
+        }
+        let sw = self
+            .txpdo_values
+            .get("statusword")
+            .copied()
+            .filter(|v| v.is_finite())
+            .map(|v| v as u16);
+        let sw_fault_free = sw.is_some_and(|w| (w & 0x0008) == 0);
+        let error_code = self
+            .txpdo_values
+            .get("error_code")
+            .copied()
+            .filter(|v| v.is_finite())
+            .map_or(0, |v| v as u16);
+        let (diag_faults, mut warnings) = self.diagnostics.active_masks();
+        let mut faults = [0u32; rt_shared::drive_error::FAULT_WORD_COUNT];
+        for (i, id) in rt_shared::drive_error::FAULT_WORD_SIGNAL_IDS
+            .iter()
+            .enumerate()
+        {
+            if let Some(val) = self
+                .txpdo_values
+                .get(*id)
+                .copied()
+                .filter(|v| v.is_finite())
+            {
+                faults[i] = val as u32;
+            } else if !sw_fault_free {
+                faults[i] = diag_faults[i];
+            }
+        }
+        if let Some(reset) = &self.fault_reset
+            && !rt_shared::drive_error::words_any(&faults)
+            && error_code == 0
+            && sw.is_none_or(|w| (w & 0x0088) == 0)
+        {
+            warnings = self
+                .diagnostics
+                .active_masks_after(reset.started_generation)
+                .1;
+        }
+        (faults, warnings)
+    }
+
+    pub(in crate::daemon) fn update_fault_words_txpdo(
+        &mut self,
+        words: &rt_shared::drive_error::FaultWords,
+    ) {
+        for (i, id) in rt_shared::drive_error::FAULT_WORD_SIGNAL_IDS
+            .iter()
+            .enumerate()
+        {
+            mailbox::update_value(&mut self.txpdo_values, id, f64::from(words[i]));
+        }
+    }
+
+    pub fn new(profile_path: Option<&Path>, scope_port: Option<u16>) -> Self {
+        let mut state = Self::initialize(profile_path, scope_port);
+        HardwareOptions::detect().apply(&mut state);
+        state
+    }
+    fn initialize(profile_path: Option<&Path>, scope_port: Option<u16>) -> Self {
+        let mut s = Self {
+            revision: 1,
+            started: Instant::now(),
+            profile: DeviceProfile {
+                name: "未加载设备描述包".into(),
+                ..DeviceProfile::default()
+            },
+            motion_catalog: motion::catalog::Catalog::from_profile(&DeviceProfile::default()),
+            profile_path: None,
+            transport: "jlink".into(),
+            transport_user_set: false,
+            connected: false,
+            probe_serials: Vec::new(),
+            live_jlink: None,
+            live_ethercat: None,
+            shared_jlink: None,
+            virtual_device: None,
+            network_adapters: Vec::new(),
+            jlink_probe: String::new(),
+            jlink_device: String::new(),
+            jlink_interface: "swd".into(),
+            jlink_mode: "dmr".into(),
+            jlink_speed_khz: 4000,
+            jlink_speed_user_set: false,
+            elf_path: String::new(),
+            firmware_file: String::new(),
+            flash_overwrite_parameters: true,
+            flash_clear_calibration: false,
+            flash_clear_logs: false,
+            ethercat_nic: String::new(),
+            ethercat_slave: 0,
+            ethercat_pdo_profile: "auto".into(),
+            ethercat_pdo_active: false,
+            ethercat_has_rx_tuning: false,
+            ethercat_has_tx_echo: false,
+            ethercat_session_claimed: false,
+            ethercat_claim_started: None,
+            ethercat_claim_cycles: 0,
+            ethercat_claim_warned: false,
+            ethercat_fsaneo_cal_flags: None,
+            ethercat_pdo_unsupported: false,
+            ethercat_last_cmd: [0u8; ethercat_pdo::ETHERCAT_RX_BYTES],
+            tchl_active: None,
+            external_device: None,
+            external_diagnostic_profile: None,
+            serial_settings: external_device::ExternalDeviceSettings::default(),
+            serial_ports: Vec::new(),
+            scanned_slaves: Vec::new(),
+            canfd_adapter: String::new(),
+            canfd_adapters: Vec::new(),
+            canfd_node_id: 1,
+            canfd_nodes: vec![
+                json!({ "value": 1, "label": "节点 #1 · CAN-FD 从站", "note": "默认" }),
+            ],
+            canfd_nominal_bps: 1_000_000,
+            canfd_data_bps: 4_000_000,
+            canfd_termination: true,
+            canfd_scan_requested: false,
+            canfd_last_stream_hz: 0.0,
+            canfd_last_hw_us: None,
+            canfd_time_acc_s: 0.0,
+            profile_revision: 0,
+            canfd_diag_slice: 0,
+            configured_sample_hz: 1000.0,
+            actual_sample_hz: 0.0,
+            sample_window_count: 0,
+            sample_window_started: Instant::now(),
+            sdo_values: BTreeMap::new(),
+            txpdo_values: BTreeMap::new(),
+            rxpdo_actual_values: BTreeMap::new(),
+            rxpdo_values: BTreeMap::new(),
+            excitation_shape: "none".into(),
+            excitation_amp: 2.0,
+            excitation_freq_hz: 1.0,
+            waveform_running: false,
+            host_capabilities: None,
+            host_features: None,
+            motion_reset_revision: 0,
+            jog_deadline: None,
+            pp_hold: Default::default(),
+            waveform_started: Instant::now(),
+            wave_target: ParametricWaveChannel {
+                shape: "sine".into(),
+                amplitude: 1.0,
+                ..ParametricWaveChannel::default()
+            },
+            wave_vel_ff: ParametricWaveChannel::default(),
+            wave_trq_ff: ParametricWaveChannel::default(),
+            gravity: rt_shared::gravity::GravityRuntime::default(),
+            gravity_link: motion::gravity::GravityLink::default(),
+            motion_feedback: motion::MotionFeedback::default(),
+            midi: rt_shared::sound::MidiRuntime::default(),
+            audio: audio_stream::AudioStreamHost::default(),
+            midi_preview_auto_disable: false,
+            pending_sound_frame: None,
+            sound_frame_dirty: false,
+            last_sound_step_at: Instant::now(),
+            pending_tuning_mask: 0,
+            pending_tuning_values: [0.0; motion::tuning::SLOT_COUNT],
+            workflow_states: BTreeMap::new(),
+            workflow_active_variant: BTreeMap::new(),
+            workflow_scatter: BTreeMap::new(),
+            archive: archive::Archive::default(),
+            device_session: None,
+            scope_session_dir: None,
+            last_recording_error: None,
+            last_device_faults: (
+                [0; rt_shared::drive_error::FAULT_WORD_COUNT],
+                [0; rt_shared::drive_error::FAULT_WORD_COUNT],
+                0,
+            ),
+            last_gw_cal_seq: None,
+            gw_cal_armed: false,
+            elf_symbols: Vec::new(),
+            elf_pcm_stream_addr: None,
+            logs: VecDeque::with_capacity(256),
+            logs_json: VecDeque::with_capacity(256),
+            scope_port,
+            scope_checked: None,
+            last_hw_error_at: None,
+            sdo: sdo::Client::default(),
+            diagnostics: diagnostics::DeviceDiagnostics::default(),
+            mbox_commit: 0,
+            mbox_sequence: 0,
+            last_mbox_feedback: None,
+            mbox_storage_busy: false,
+            mbox_header: [0u8; 12],
+            mbox_header_valid: false,
+            mbox_request_cache: [0u8; 88],
+            mbox_request_valid: false,
+            mbox_request_refreshed_at: None,
+            last_mbox_statusword: 0,
+            last_mbox_accepted_commit: 0,
+            last_mbox_param_seq: 0,
+            last_scope_t_s: 0.0,
+            hss_session: None,
+            dmr_fast_session: None,
+            hss_retry_after: None,
+            hss_failures: 0,
+            scope_preferred_channels: Vec::new(),
+            mbox_release_requested: false,
+            reboot_requested: false,
+            fault_reset: None,
+            pending_flag_pulses: VecDeque::new(),
+            pending_ctrl_pulses: VecDeque::new(),
+            last_pulse_step_at: None,
+            last_cmd_write_at: None,
+            last_cmd_signature: 0,
+            last_diag_poll_at: None,
+            scope_layout: Default::default(),
+            scope_channel_version: 0,
+            scope_batch_seq: 0,
+            pending_scope_rows: Default::default(),
+            pending_scope_rpcs: VecDeque::new(),
+        };
+
+        if let Some(p) = profile_path
+            && let Err(e) = s.load_profile_file(p)
+        {
+            s.push_log("warn", "rtlink", format!("加载设备描述包失败: {e}"));
+        }
+        s.push_log("info", "rtlink", "rtlink 通信服务已就绪");
+        s
+    }
+
+    pub fn load_profile_file(&mut self, path: &Path) -> Result<(), String> {
+        let prof = DeviceProfile::load_from_path(path)?;
+        self.apply_profile(prof, Some(path.to_path_buf()));
+        Ok(())
+    }
+
+    pub fn apply_profile(&mut self, raw_prof: DeviceProfile, path: Option<PathBuf>) {
+        let mut prof = raw_prof.normalized();
+        if prof.base_dir.is_none() {
+            prof.base_dir = path
+                .as_ref()
+                .and_then(|p| p.parent().map(Path::to_path_buf));
+        }
+
+        if !self.connected
+            && let Some(t) = &prof.connection.transport
+        {
+            let keep_user_transport = self.transport_user_set
+                && match self.transport.as_str() {
+                    "ethercat" => prof.connection.supports_ethercat,
+                    "canfd" => prof.connection.supports_canfd,
+                    "virtual" | "jlink" | "serial" => true,
+                    _ => false,
+                };
+            if !keep_user_transport {
+                self.transport = t.clone();
+                self.transport_user_set = false;
+            }
+        }
+        if let Some(dev) = &prof.connection.device
+            && !dev.trim().is_empty()
+        {
+            self.jlink_device = dev.clone();
+        }
+        if let Some(iface) = prof.connection.interface {
+            self.jlink_interface = match iface {
+                DebugInterface::Swd => "swd".into(),
+                DebugInterface::Jtag => "jtag".into(),
+            };
+        }
+        if let Some(spd) = prof.connection.speed_khz {
+            self.jlink_speed_khz = spd;
+            self.jlink_speed_user_set = false;
+        }
+        if let Some(ref m) = prof.pdo.mode {
+            let norm = match m.to_ascii_lowercase().as_str() {
+                "hss" => "hss",
+                "rtt" => "rtt",
+                "rtt-plus" | "rtt_plus" => "rtt-plus",
+                _ => "dmr",
+            };
+            self.jlink_mode = norm.to_owned();
+        }
+        if let Some(hz) = prof.pdo.default_hz.filter(|h| *h > 0.0) {
+            self.configured_sample_hz = hz;
+        }
+        if let Some(ref cfd) = prof.connection.canfd {
+            self.canfd_node_id = cfd.node_id.clamp(1, 31);
+            self.canfd_nominal_bps = cfd.nominal_bitrate;
+            self.canfd_data_bps = cfd.data_bitrate;
+            self.canfd_termination = cfd.termination;
+            if !self
+                .canfd_nodes
+                .iter()
+                .any(|n| n["value"].as_u64() == Some(u64::from(self.canfd_node_id)))
+            {
+                self.canfd_nodes.push(json!({
+                    "value": self.canfd_node_id,
+                    "label": format!("节点 #{} · CAN-FD 从站", self.canfd_node_id),
+                    "note": "配置节点"
+                }));
+            }
+        }
+        self.firmware_file.clear();
+        if let Some(img) = prof
+            .firmware_image
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+        {
+            let resolved = prof
+                .base_dir
+                .as_ref()
+                .map(|b| b.join(img))
+                .unwrap_or_else(|| PathBuf::from(img));
+            if resolved.is_file() {
+                self.firmware_file = resolved
+                    .display()
+                    .to_string()
+                    .trim_start_matches(r"\\?\")
+                    .to_owned();
+            }
+        }
+        if let Some(elf) = &prof.connection.elf {
+            let resolved = prof
+                .base_dir
+                .as_ref()
+                .map(|b| b.join(elf))
+                .unwrap_or_else(|| PathBuf::from(elf));
+            self.elf_path = resolved
+                .display()
+                .to_string()
+                .trim_start_matches(r"\\?\")
+                .to_owned();
+            if resolved.is_file() {
+                self.reload_elf_symbols(&resolved);
+            }
+            if self.firmware_file.is_empty()
+                && let Some(build_dir) = resolved.parent()
+            {
+                for cand in [
+                    rt_shared::project::SLAVE_BIN_FILE,
+                    "foc.hex",
+                    "firmware.hex",
+                    "rv32.bin",
+                    "firmware.bin",
+                ] {
+                    let fw_cand = build_dir.join(cand);
+                    if fw_cand.is_file() {
+                        self.firmware_file = fw_cand
+                            .display()
+                            .to_string()
+                            .trim_start_matches(r"\\?\")
+                            .to_owned();
+                        break;
+                    }
+                }
+            }
+        }
+
+        let changed_project = normalized_project_dir(self.profile.base_dir.as_deref())
+            != normalized_project_dir(prof.base_dir.as_deref())
+            || self.profile.name != prof.name;
+        let same_live_target = self.connected
+            && !changed_project
+            && self.profile.mailbox_base_address() == prof.mailbox_base_address()
+            && sdo::address(&self.profile).is_some()
+            && sdo::address(&self.profile) == sdo::address(&prof);
+
+        if !same_live_target {
+            self.sdo_values.clear();
+        }
+        for entry in &prof.sdo {
+            let init_val = entry.default_value.clone().unwrap_or_else(|| json!(0.0));
+            if same_live_target {
+                self.sdo_values
+                    .entry(entry.key().to_owned())
+                    .or_insert(init_val);
+            } else {
+                self.sdo_values.insert(entry.key().to_owned(), init_val);
+            }
+        }
+
+        if !same_live_target {
+            self.txpdo_values.clear();
+        }
+        for entry in &prof.pdo.txpdo {
+            let init = entry.default_value.as_ref().and_then(as_f64).unwrap_or(0.0);
+            if same_live_target {
+                self.txpdo_values
+                    .entry(entry.key().to_owned())
+                    .or_insert(init);
+            } else {
+                self.txpdo_values.insert(entry.key().to_owned(), init);
+            }
+        }
+
+        if !same_live_target {
+            self.rxpdo_actual_values.clear();
+        }
+        for entry in &prof.pdo.rxpdo {
+            let init = entry.default_value.as_ref().and_then(as_f64).unwrap_or(0.0);
+            if same_live_target {
+                self.rxpdo_actual_values
+                    .entry(entry.key().to_owned())
+                    .or_insert(init);
+            } else {
+                self.rxpdo_actual_values
+                    .insert(entry.key().to_owned(), init);
+            }
+        }
+
+        if !same_live_target {
+            self.rxpdo_values.clear();
+        }
+        for entry in &prof.pdo.rxpdo {
+            let init = entry.default_value.clone().unwrap_or_else(|| json!(0));
+            if same_live_target {
+                self.rxpdo_values
+                    .entry(entry.key().to_owned())
+                    .or_insert(init);
+            } else {
+                self.rxpdo_values.insert(entry.key().to_owned(), init);
+            }
+        }
+        for entry in &prof.pdo.host_commands {
+            let init = entry.default_value.clone().unwrap_or_else(|| json!(0));
+            self.rxpdo_values
+                .entry(entry.key().to_owned())
+                .or_insert(init);
+        }
+
+        if self.transport != "serial"
+            && let (Some(base), Some(comp)) = (&prof.base_dir, &prof.companion_scope)
+        {
+            let comp_path = base.join(comp);
+            if comp_path.is_file() {
+                self.send_to_rtscope(
+                    "scope.configure",
+                    json!({ "action": "load_profile", "path": comp_path.display().to_string() }),
+                );
+            }
+        }
+
+        let name = prof.name.clone();
+        self.motion_catalog = motion::catalog::Catalog::from_profile(&prof);
+        self.profile = prof;
+        self.profile_revision = self.profile_revision.wrapping_add(1);
+        self.profile_path = path;
+        if changed_project {
+            self.scope_session_dir = None;
+            if let Some(previous) = self.device_session.take()
+                && self.connected
+            {
+                match self.begin_records(&json!(previous.sn)) {
+                    Ok(()) => self.mark_connected(),
+                    Err(e) => {
+                        self.last_recording_error = Some(e.clone());
+                        self.push_log("error", "record", e);
+                    }
+                }
+            }
+        }
+        let effort_span = self.motion_catalog.effort_span;
+        self.gravity.max_effort = effort_span.clamp(0.5, 200.0);
+        self.reset_motion_session();
+        self.waveform_running = false;
+        self.midi.stop();
+        self.audio.stop();
+        self.workflow_states.clear();
+        self.workflow_active_variant.clear();
+        self.workflow_scatter.clear();
+        self.archive.cancel();
+        if !same_live_target {
+            self.diagnostics.reset();
+            self.last_gw_cal_seq = None;
+            self.gw_cal_armed = false;
+            self.sdo.reset_with_reason("设备配置已切换, 请重新读取参数");
+            self.finish_fault_reset(Err("设备配置已切换".into()));
+        }
+        self.pending_flag_pulses.clear();
+        self.pending_ctrl_pulses.clear();
+        self.pending_tuning_mask = 0;
+        self.pending_tuning_values = [0.0; motion::tuning::SLOT_COUNT];
+        self.sync_tuning_pdo_from_sdo();
+        self.last_cmd_write_at = None;
+        self.last_cmd_signature = 0;
+        self.last_diag_poll_at = None;
+        self.scope_layout = Default::default();
+        self.pending_scope_rows.clear();
+        self.revision += 1;
+        self.push_log("info", "profile", format!("已加载设备描述包: {name}"));
+    }
+
+    pub(super) fn pcm_stream_addr(&self) -> Option<u32> {
+        self.sdo
+            .startup_sound
+            .get("pcmStreamAddr")
+            .and_then(Value::as_u64)
+            .map(|v| v as u32)
+            .filter(|&a| a != 0)
+            .or(self.elf_pcm_stream_addr)
+    }
+
+    fn reload_elf_symbols(&mut self, path: &Path) {
+        if let Ok(table) = symbols::load(path) {
+            self.elf_pcm_stream_addr = table
+                .variables
+                .iter()
+                .find(|v| v.name == "sound_pcm_stream.magic")
+                .map(|v| v.address);
+            self.elf_symbols = table
+                .variables
+                .into_iter()
+                .take(600)
+                .map(|v| (v.name.clone(), v.address, v.scalar.label().to_owned()))
+                .collect();
+            self.push_log(
+                "info",
+                "elf",
+                format!(
+                    "从 {} 解析到 {} 个全局符号",
+                    path.display(),
+                    self.elf_symbols.len()
+                ),
+            );
+            self.revision += 1;
+        }
+    }
+
+    pub fn push_log(
+        &mut self,
+        level: impl Into<String>,
+        source: impl Into<String>,
+        message: impl Into<String>,
+    ) {
+        if self.logs.len() >= 250 {
+            self.logs.pop_front();
+            self.logs_json.pop_front();
+        }
+        let (date, timestamp) = format_local_wall_clock();
+        let message = message.into();
+        let entry = LogEntry {
+            time_s: self.started.elapsed().as_secs_f64(),
+            date,
+            timestamp,
+            level: level.into(),
+            source: source.into(),
+            message: rt_shared::diagnostics::log_message(&message),
+        };
+        if let Some(session) = &self.device_session {
+            session.record(&entry);
+        }
+        self.logs_json.push_back(json!(&entry));
+        self.logs.push_back(entry);
+    }
+
+    pub fn clear_logs(&mut self) {
+        self.logs.clear();
+        self.logs_json.clear();
+    }
+
+    fn current_transport_kind(&self) -> TransportKind {
+        match self.transport.as_str() {
+            "ethercat" => TransportKind::Ethercat,
+            "canfd" => TransportKind::CanFd,
+            "serial" => TransportKind::Serial,
+            _ => TransportKind::Jlink,
+        }
+    }
+
+    fn current_debug_interface(&self) -> DebugInterface {
+        if self.jlink_interface.eq_ignore_ascii_case("jtag") {
+            DebugInterface::Jtag
+        } else {
+            DebugInterface::Swd
+        }
+    }
+
+    fn try_open_hardware_io(&self, entries: &[&ObjectEntry]) -> Result<ObjectIo, String> {
+        let probe_opt = (self.jlink_probe != "auto")
+            .then(|| self.jlink_probe.parse::<u32>().ok())
+            .flatten();
+        let dev_opt = (!self.jlink_device.trim().is_empty()).then(|| self.jlink_device.clone());
+        let elf_opt = (!self.elf_path.trim().is_empty()).then(|| PathBuf::from(&self.elf_path));
+        let nic_opt = (!self.ethercat_nic.trim().is_empty()).then(|| self.ethercat_nic.clone());
+        ObjectIo::open(
+            Some(&self.profile),
+            Some(self.current_transport_kind()),
+            probe_opt,
+            dev_opt,
+            self.current_debug_interface(),
+            self.jlink_speed_khz,
+            elf_opt,
+            nic_opt,
+            self.ethercat_slave,
+            entries,
+        )
+    }
+
+    fn has_seqlock_mailbox(&self) -> bool {
+        matches!(self.transport.as_str(), "jlink" | "virtual")
+            && self
+                .profile
+                .connection
+                .mailbox
+                .as_ref()
+                .is_some_and(|m| m.protocol == "seqlock-v1")
+            && self.profile.mailbox_base_address().is_some()
+    }
+
+    pub(super) fn ensure_virtual_device(
+        &mut self,
+    ) -> Result<Arc<virtual_device::VirtualActuator>, String> {
+        let mbox_base = self.profile.mailbox_base_address().unwrap_or(0x2000_0000);
+        let params_base = sdo::address(&self.profile).unwrap_or(0x2000_0200);
+        if let Some(existing) = &self.virtual_device {
+            existing.reconfigure(mbox_base, params_base);
+            return Ok(Arc::clone(existing));
+        }
+        let dev = Arc::new(virtual_device::VirtualActuator::new(mbox_base, params_base));
+        self.virtual_device = Some(Arc::clone(&dev));
+        Ok(dev)
+    }
+
+    fn has_canfd_pdo(&self) -> bool {
+        self.transport == "canfd" && self.profile.connection.canfd.is_some()
+    }
+
+    pub(super) fn should_skip_background_profile(
+        &self,
+        raw_prof: &DeviceProfile,
+        path: Option<&Path>,
+    ) -> bool {
+        let incoming_dir = raw_prof
+            .base_dir
+            .as_deref()
+            .or_else(|| path.and_then(Path::parent));
+        let current_dir = self.profile.base_dir.as_deref();
+        if current_dir.is_some()
+            && normalized_project_dir(current_dir) != normalized_project_dir(incoming_dir)
+        {
+            return true;
+        }
+        if self.connected
+            && (self.has_active_or_pending_workflow()
+                || self.is_drive_enabled()
+                || self.jog_deadline.is_some()
+                || self.waveform_running
+                || self.gravity_running()
+                || self.midi.playing
+                || self.audio.playing
+                || self.fault_reset.is_some())
+        {
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn auto_select_ethercat_nic(&mut self) -> bool {
+        if !self.ethercat_nic.trim().is_empty() {
+            return false;
+        }
+        let Some(id) = single_ethercat_adapter(&self.network_adapters) else {
+            return false;
+        };
+        self.ethercat_nic = id.to_owned();
+        true
+    }
+
+    pub(super) fn has_ethercat_pdo(&self) -> bool {
+        self.transport == "ethercat"
+            && !self.ethercat_nic.trim().is_empty()
+            && !self.ethercat_pdo_unsupported
+    }
+
+    pub fn refresh_canfd_adapters(&mut self) -> usize {
+        let list = crate::canfd::list_adapters();
+        let count = list.len();
+        self.canfd_adapters = list
+            .iter()
+            .map(crate::canfd::CanFdAdapterInfo::to_option_json)
+            .collect();
+        if (self.canfd_adapter.is_empty() || !list.iter().any(|a| a.id == self.canfd_adapter))
+            && let Some(first) = list.first()
+        {
+            self.canfd_adapter = first.id.clone();
+        }
+        count
+    }
+
+    pub fn scan_canfd_bus_disconnected(&mut self) -> Result<usize, String> {
+        if self.canfd_adapter.trim().is_empty() {
+            self.refresh_canfd_adapters();
+        }
+        if self.canfd_adapter.trim().is_empty() {
+            return Err("未检测到可用的 CAN-FD 适配器, 请检查 USB 连接".into());
+        }
+        let spec = self.profile.connection.canfd.clone().unwrap_or_default();
+        let mut ch = crate::canfd::ZlgCanFdChannel::open(
+            &self.canfd_adapter,
+            self.canfd_nominal_bps,
+            self.canfd_data_bps,
+            self.canfd_termination,
+        )?;
+        let nodes = ch.scan_online_nodes(spec.sdo_req_cob_base, spec.sdo_resp_cob_base);
+        let count = nodes.len();
+        if !nodes.is_empty() {
+            self.canfd_nodes = nodes
+                .iter()
+                .map(crate::canfd::CanFdScannedNode::to_option_json)
+                .collect();
+            if !nodes.iter().any(|n| n.node_id == self.canfd_node_id)
+                && let Some(first) = nodes.first()
+            {
+                self.canfd_node_id = first.node_id;
+            }
+        }
+        self.push_log(
+            "info",
+            "canfd",
+            format!(
+                "CAN-FD 总线扫描完成 ({} @ {} / {} Mbps): 发现 {count} 个在线节点",
+                ch.info.label,
+                self.canfd_nominal_bps / 1_000_000,
+                self.canfd_data_bps / 1_000_000
+            ),
+        );
+        Ok(count)
+    }
+}
+fn as_f64(v: &Value) -> Option<f64> {
+    v.as_f64()
+        .or_else(|| v.as_str().and_then(|s| s.trim().parse::<f64>().ok()))
+        .filter(|n| n.is_finite())
+}
+
+pub fn daemon_discovery_file() -> PathBuf {
+    let dir = std::env::temp_dir().join("rtlink").join("sessions");
+    let _ = fs::create_dir_all(&dir);
+    dir.join("rtlink-daemon.json")
+}
+
+struct HardwareOptions {
+    probes: Vec<u32>,
+    network: Vec<Value>,
+    canfd: Vec<Value>,
+    serial: Vec<Value>,
+}
+
+impl HardwareOptions {
+    fn network_list() -> Vec<Value> {
+        ethercat::adapters()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|nic| {
+                let label = nic.display_name();
+                let note = match nic.link_up {
+                    Some(true) => "已连接",
+                    Some(false) => "未连接",
+                    None => "",
+                };
+                json!({
+                    "value": nic.name,
+                    "label": label,
+                    "note": note,
+                    "hideNoteInTrigger": true
+                })
+            })
+            .collect()
+    }
+    fn detect() -> Self {
+        Self {
+            probes: list_probes(),
+            network: Self::network_list(),
+            canfd: crate::canfd::list_adapters()
+                .iter()
+                .map(crate::canfd::CanFdAdapterInfo::to_option_json)
+                .collect(),
+            serial: crate::serial::list_ports()
+                .iter()
+                .map(crate::serial::SerialPortInfo::to_option_json)
+                .collect(),
+        }
+    }
+    fn apply(self, state: &mut RtlinkDaemonState) {
+        if state.probe_serials.is_empty() {
+            if state.jlink_probe.is_empty()
+                && let Some(first) = self.probes.first()
+            {
+                state.jlink_probe = first.to_string();
+            }
+            state.probe_serials = self.probes;
+        }
+        if state.canfd_adapters.is_empty() {
+            if state.canfd_adapter.is_empty()
+                && let Some(id) = self.canfd.first().and_then(|v| v["value"].as_str())
+            {
+                state.canfd_adapter = id.to_owned();
+            }
+            state.canfd_adapters = self.canfd;
+        }
+        if state.network_adapters.is_empty() {
+            state.network_adapters = self.network;
+            state.auto_select_ethercat_nic();
+        }
+        if state.serial_ports.is_empty() {
+            if state.serial_settings.port.is_empty()
+                && let Some(port) = self.serial.first().and_then(|v| v["value"].as_str())
+            {
+                state.serial_settings.port = port.to_owned();
+            }
+            state.serial_ports = self.serial;
+        }
+    }
+}
+
+pub(super) fn single_ethercat_adapter(adapters: &[Value]) -> Option<&str> {
+    if adapters.len() == 1 {
+        adapters[0]["value"]
+            .as_str()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+    } else {
+        None
+    }
+}
+
+fn normalized_project_dir(path: Option<&Path>) -> Option<String> {
+    let path = path?;
+    let resolved = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let raw = resolved.display().to_string();
+    let trimmed = raw
+        .trim_start_matches(r"\\?\")
+        .trim_end_matches(['\\', '/']);
+    #[cfg(windows)]
+    {
+        Some(trimmed.replace('/', "\\").to_ascii_lowercase())
+    }
+    #[cfg(not(windows))]
+    {
+        Some(trimmed.to_owned())
+    }
+}

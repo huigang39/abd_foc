@@ -1,0 +1,174 @@
+{
+  "id": "overview",
+  "title": "概览",
+  "icon": "overview",
+  "maxWidth": 1080,
+  "blocks": [
+    {
+      "kind": "card",
+      "title": "工程信息",
+      "headerActions": [
+        {
+          "label": "新建工程",
+          "icon": "folder",
+          "tone": "ghost",
+          "onClick": {
+            "action": "project_new"
+          }
+        },
+        {
+          "label": "打开工程",
+          "icon": "folder",
+          "tone": "ghost",
+          "onClick": {
+            "action": "project_open"
+          }
+        }
+      ],
+      "children": [
+        {
+          "kind": "stack",
+          "children": [
+            {
+              "kind": "field",
+              "inline": true,
+              "control": "select",
+              "projectPicker": true,
+              "label": "本地工程",
+              "placeholder": "选择工程",
+              "valuePath": "$code/projectName",
+              "optionsPath": "$code/presets/workspaceProjects",
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "open_workspace_project",
+                  "stem": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "inline": true,
+              "control": "text",
+              "label": "工程名称",
+              "valuePath": "$code/projectName",
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "/name",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "button",
+              "label": "执行器",
+              "inline": true,
+              "buttonLabel": "{{$code/project/actuator/name}}",
+              "icon": "actuator",
+              "tone": "outline",
+              "onClick": {
+                "action": "navigate",
+                "workspace": "configure",
+                "page": "actuator"
+              }
+            },
+            {
+              "kind": "field",
+              "control": "button",
+              "label": "驱动板",
+              "inline": true,
+              "buttonLabel": "{{$code/project/board/name}}",
+              "icon": "board",
+              "tone": "outline",
+              "onClick": {
+                "action": "navigate",
+                "workspace": "configure",
+                "page": "board"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "配置流程",
+      "children": [
+        {
+          "kind": "nav_matrix",
+          "columns": [
+            {
+              "title": "硬件",
+              "items": [
+                {
+                  "title": "执行器",
+                  "icon": "actuator",
+                  "page": "actuator"
+                },
+                {
+                  "title": "驱动板",
+                  "icon": "board",
+                  "page": "board"
+                }
+              ]
+            },
+            {
+              "title": "控制",
+              "items": [
+                {
+                  "title": "算法",
+                  "icon": "algo-current",
+                  "page": "algo-current"
+                },
+                {
+                  "title": "应用",
+                  "icon": "app-scheduler",
+                  "page": "app-scheduler"
+                }
+              ]
+            },
+            {
+              "title": "交付",
+              "items": [
+                {
+                  "title": "编译与烧录",
+                  "icon": "build",
+                  "page": "build"
+                },
+                {
+                  "title": "运行调试",
+                  "icon": "operate",
+                  "workspace": "operate",
+                  "page": "overview"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "配置检查",
+      "headerBadge": {
+        "countPath": "$code/validation/totalErrors",
+        "hideWhenZero": true,
+        "nonZeroTemplate": "{{$code/validation/totalErrors}} 项待修正"
+      },
+      "children": [
+        {
+          "kind": "validation_list",
+          "issuesPath": "$code/validation/issues",
+          "passedText": "检查通过"
+        }
+      ]
+    }
+  ]
+}

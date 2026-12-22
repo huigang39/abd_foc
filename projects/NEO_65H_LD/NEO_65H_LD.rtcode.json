@@ -1,6 +1,6 @@
 {
-  "schema": "actuator-project/v3",
-  "schemaVersion": 3,
+  "schema": "actuator-project/v1",
+  "schemaVersion": 1,
   "id": "neo_65h_ld",
   "name": "NEO_65H_LD",
   "revision": 1,
@@ -602,7 +602,7 @@
           "rippleSpeedRadS": 0.08726646259971647
         }
       },
-      "app-params": {
+      "app-sdo": {
         "enabled": true,
         "parameters": {
           "zeroing": [
@@ -699,7 +699,7 @@
               "type": "load_torque_motor_speed_notch",
               "name": "$i18n:reference.catalog.children.alg-filter.4.template.name",
               "compiled": true,
-              "enabled": false,
+              "enabled": true,
               "routing": {},
               "parameters": {
                 "multiplier1": 2,
@@ -910,10 +910,8 @@
     "faultRules": [
       {
         "id": "fault-overcurrent",
-        "code": 8976,
         "name": "过流",
         "source": "app-fault",
-        "severity": "critical",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -924,10 +922,8 @@
       },
       {
         "id": "fault-overvoltage-bus_undervoltage",
-        "code": 12832,
         "name": "母线欠压",
         "source": "app-fault",
-        "severity": "critical",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -939,10 +935,8 @@
       },
       {
         "id": "fault-overvoltage-bus_overvoltage",
-        "code": 12816,
         "name": "母线过压",
         "source": "app-fault",
-        "severity": "critical",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -954,10 +948,8 @@
       },
       {
         "id": "fault-electrical-offset",
-        "code": 28962,
         "name": "电角度偏置",
         "source": "app-fault",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -968,10 +960,8 @@
       },
       {
         "id": "fault-current-offset",
-        "code": 8720,
         "name": "相电流偏置错误",
         "source": "app-fault",
-        "severity": "error",
         "action": "stop",
         "latched": false,
         "recovery": "automatic",
@@ -982,10 +972,8 @@
       },
       {
         "id": "motor_overtemperature-1",
-        "code": 17168,
         "name": "MOTOR_OVERTEMPERATURE",
         "source": "hw-peripherals",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -999,10 +987,8 @@
       },
       {
         "id": "fault-inverter_overtemperature",
-        "code": 16912,
         "name": "INVERTER_OVERTEMPERATURE",
         "source": "hw-peripherals",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1015,26 +1001,22 @@
         }
       },
       {
-        "id": "fault-foc-interrupt-timeout",
-        "code": 24835,
+        "id": "fault-timing",
         "name": "FOC_INTERRUPT_TIMEOUT",
         "source": "app-scheduler",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
         "description": "",
         "detection": {
-          "kind": "foc_interrupt_timeout",
+          "kind": "timing",
           "marginPercent": 20
         }
       },
       {
         "id": "fault-encoder_timeout",
-        "code": 29441,
         "name": "ENCODER_TIMEOUT",
         "source": "hw-drivers",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1047,10 +1029,8 @@
       },
       {
         "id": "fault-encoder_checksum",
-        "code": 29442,
         "name": "ENCODER_CHECKSUM",
         "source": "hw-drivers",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1062,10 +1042,8 @@
       },
       {
         "id": "fault-gate-driver",
-        "code": 21520,
         "name": "GATE_DRIVER",
         "source": "hw-drivers",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1076,10 +1054,8 @@
       },
       {
         "id": "fault-overspeed",
-        "code": 33793,
-        "name": "超速保护",
+        "name": "超速",
         "source": "app-fault",
-        "severity": "critical",
         "action": "brake",
         "latched": true,
         "recovery": "command",
@@ -1092,10 +1068,8 @@
       },
       {
         "id": "fault-control-oscillation",
-        "code": 34321,
-        "name": "振荡保护",
+        "name": "振荡",
         "source": "app-fault",
-        "severity": "critical",
         "action": "brake",
         "latched": true,
         "recovery": "command",
@@ -1108,165 +1082,153 @@
         }
       },
       {
-        "id": "fault-calibration_ff81",
+        "id": "fault-stall",
+        "name": "堵转",
+        "source": "app-fault",
+        "action": "none",
+        "latched": true,
+        "recovery": "command",
+        "description": "使能运行期间, 电机低速堵转且相电流持续超出执行器堵转数据允许时长, 立即执行配置的保护动作, 请排查负载卡滞后手动复位",
+        "detection": {
+          "kind": "stall"
+        }
+      },
+      {
+        "id": "fault-calibration_0501",
         "name": "标零前未停稳",
-        "code": 65409,
         "source": "app-calibration",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
         "description": "标零开始前执行器尚未停稳",
         "detection": {
-          "kind": "calibration_ff81"
+          "kind": "calibration_0501"
         }
       },
       {
-        "id": "fault-calibration_ff82",
+        "id": "fault-calibration_0502",
         "name": "标零启动条件不满足",
-        "code": 65410,
         "source": "app-calibration",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
         "description": "标零启动条件不满足，请检查配置、传感器反馈和零电流状态",
         "detection": {
-          "kind": "calibration_ff82"
+          "kind": "calibration_0502"
         }
       },
       {
-        "id": "fault-calibration_ff83",
+        "id": "fault-calibration_0503",
         "name": "运动或采样超时",
-        "code": 65411,
         "source": "app-calibration",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
         "description": "运动或采样超时",
         "detection": {
-          "kind": "calibration_ff83"
+          "kind": "calibration_0503"
         }
       },
       {
-        "id": "fault-calibration_ff84",
+        "id": "fault-calibration_0504",
         "name": "未稳定回到标零位置",
-        "code": 65412,
         "source": "app-calibration",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
         "description": "未稳定回到标零采样位置",
         "detection": {
-          "kind": "calibration_ff84"
+          "kind": "calibration_0504"
         }
       },
       {
-        "id": "fault-calibration_ff85",
+        "id": "fault-calibration_0505",
         "name": "编码器或力矩反馈无效",
-        "code": 65413,
         "source": "app-calibration",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
         "description": "编码器或力矩传感器反馈无效",
         "detection": {
-          "kind": "calibration_ff85"
+          "kind": "calibration_0505"
         }
       },
       {
-        "id": "fault-calibration_ff86",
+        "id": "fault-calibration_0506",
         "name": "力矩采样波动过大",
-        "code": 65414,
         "source": "app-calibration",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
         "description": "力矩采样波动过大",
         "detection": {
-          "kind": "calibration_ff86"
+          "kind": "calibration_0506"
         }
       },
       {
-        "id": "fault-calibration_ff87",
+        "id": "fault-calibration_0507",
         "name": "力矩采样持续漂移",
-        "code": 65415,
         "source": "app-calibration",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
         "description": "力矩采样持续漂移",
         "detection": {
-          "kind": "calibration_ff87"
+          "kind": "calibration_0507"
         }
       },
       {
-        "id": "fault-calibration_ff88",
+        "id": "fault-calibration_0508",
         "name": "正反向力矩差值过大",
-        "code": 65416,
         "source": "app-calibration",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
         "description": "正反方向的力矩差值过大",
         "detection": {
-          "kind": "calibration_ff88"
+          "kind": "calibration_0508"
         }
       },
       {
-        "id": "fault-calibration_ff89",
+        "id": "fault-calibration_0509",
         "name": "多次标零结果不一致",
-        "code": 65417,
         "source": "app-calibration",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
         "description": "多次标零结果不一致",
         "detection": {
-          "kind": "calibration_ff89"
+          "kind": "calibration_0509"
         }
       },
       {
-        "id": "fault-calibration_ff8a",
+        "id": "fault-calibration_050a",
         "name": "采样未停稳或电流未归零",
-        "code": 65418,
         "source": "app-calibration",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
         "description": "采样时未保持静止，或 PWM 与电流未归零",
         "detection": {
-          "kind": "calibration_ff8a"
+          "kind": "calibration_050a"
         }
       },
       {
-        "id": "fault-calibration_ff8b",
+        "id": "fault-calibration_050b",
         "name": "回弹或零点重复性超限",
-        "code": 65419,
         "source": "app-calibration",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
         "description": "断电后回弹超出轴承滞回模型的有效范围，或修正后零点重复性不足",
         "detection": {
-          "kind": "calibration_ff8b"
+          "kind": "calibration_050b"
         }
       },
       {
         "id": "fault-torque_timeout",
-        "code": 29457,
         "name": "TORQUE_TIMEOUT",
         "source": "hw-drivers",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1278,10 +1240,8 @@
       },
       {
         "id": "fault-torque_checksum",
-        "code": 29458,
         "name": "TORQUE_CHECKSUM",
         "source": "hw-drivers",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1292,73 +1252,63 @@
         }
       },
       {
-        "id": "fault-calibration_6201",
+        "id": "fault-calibration_0308",
         "name": "无感控制锁定超时",
-        "code": 25089,
         "source": "app-fault",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
         "description": "无感控制锁定超时，未能在规定时间内稳定锁定",
         "detection": {
-          "kind": "calibration_6201"
+          "kind": "calibration_0308"
         }
       },
       {
-        "id": "fault-calibration_6202",
+        "id": "fault-calibration_0309",
         "name": "无感控制失锁或转速超差",
-        "code": 25090,
         "source": "app-fault",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
         "description": "无感控制失锁或转速超差",
         "detection": {
-          "kind": "calibration_6202"
+          "kind": "calibration_0309"
         }
       },
       {
-        "id": "fault-calibration_6203",
+        "id": "fault-calibration_030a",
         "name": "无感控制配置无效",
-        "code": 25091,
         "source": "app-fault",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
         "description": "无感控制配置无效，启动参数或高频注入参数未通过检查",
         "detection": {
-          "kind": "calibration_6203"
+          "kind": "calibration_030a"
         }
       },
       {
-        "id": "fault-calibration_6204",
+        "id": "fault-calibration_030b",
         "name": "无感控制输入无效",
-        "code": 25092,
         "source": "app-fault",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
         "description": "无感控制输入无效，控制周期、目标转速、电流指令或高频注入电流采样无效",
         "detection": {
-          "kind": "calibration_6204"
+          "kind": "calibration_030b"
         }
       },
       {
-        "id": "fault-calibration_6205",
+        "id": "fault-calibration_030c",
         "name": "高频注入极性辨识失败",
-        "code": 25093,
         "source": "app-fault",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
         "description": "无感控制高频注入极性辨识失败，正反向有效样本不足或电流响应对比度过低",
         "detection": {
-          "kind": "calibration_6205"
+          "kind": "calibration_030c"
         }
       }
     ],
@@ -1385,39 +1335,6 @@
       "calibrationOutputMaxRatio": 4,
       "calibrationCoherence": 0.5
     },
-    "activeFaultKinds": [
-      "phase_current",
-      "bus_undervoltage",
-      "bus_overvoltage",
-      "encoder_electrical_offset",
-      "phase_current_offset",
-      "motor_overtemperature",
-      "inverter_overtemperature",
-      "foc_interrupt_timeout",
-      "encoder_timeout",
-      "encoder_checksum",
-      "gate_driver",
-      "overspeed",
-      "control_oscillation",
-      "calibration_ff81",
-      "calibration_ff82",
-      "calibration_ff83",
-      "calibration_ff84",
-      "calibration_ff85",
-      "calibration_ff86",
-      "calibration_ff87",
-      "calibration_ff88",
-      "calibration_ff89",
-      "calibration_ff8a",
-      "calibration_ff8b",
-      "torque_timeout",
-      "torque_checksum",
-      "calibration_6201",
-      "calibration_6202",
-      "calibration_6203",
-      "calibration_6204",
-      "calibration_6205"
-    ],
     "protocol": {
       "transport": "shared_memory",
       "nodeId": 1,

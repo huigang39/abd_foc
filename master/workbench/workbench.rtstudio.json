@@ -1,0 +1,954 @@
+{
+  "schema": "rtstudio-workbench/v1",
+  "schemaVersion": 1,
+  "name": "abd-foc",
+  "title": "ABD-FOC",
+  "pages": [
+    {
+      "id": "overview",
+      "workspace": "configure",
+      "title": "概览",
+      "file": "pages/configure_overview.json"
+    },
+    {
+      "id": "actuator",
+      "workspace": "configure",
+      "title": "执行器",
+      "file": "pages/configure_actuator.json"
+    },
+    {
+      "id": "board",
+      "workspace": "configure",
+      "title": "驱动板",
+      "file": "pages/configure_board.json"
+    },
+    {
+      "id": "algo-current",
+      "workspace": "configure",
+      "title": "电流环",
+      "file": "pages/configure_algo_current.json"
+    },
+    {
+      "id": "algo-modulation",
+      "workspace": "configure",
+      "title": "调制器",
+      "file": "pages/configure_algo_modulation.json"
+    },
+    {
+      "id": "algo-observer",
+      "workspace": "configure",
+      "title": "观测器",
+      "file": "pages/configure_algo_observer.json"
+    },
+    {
+      "id": "algo-compensator",
+      "workspace": "configure",
+      "title": "补偿器",
+      "file": "pages/configure_algo_compensator.json"
+    },
+    {
+      "id": "algo-filter",
+      "workspace": "configure",
+      "title": "滤波器",
+      "file": "pages/configure_algo_filter.json"
+    },
+    {
+      "id": "app-scheduler",
+      "workspace": "configure",
+      "title": "调度器",
+      "file": "pages/configure_app_scheduler.json"
+    },
+    {
+      "id": "app-state",
+      "workspace": "configure",
+      "title": "状态机",
+      "file": "pages/configure_app_state.json"
+    },
+    {
+      "id": "app-control",
+      "workspace": "configure",
+      "title": "控制环",
+      "file": "pages/configure_app_control.json"
+    },
+    {
+      "id": "app-communication",
+      "workspace": "configure",
+      "title": "通信",
+      "file": "pages/configure_app_communication.json"
+    },
+    {
+      "id": "app-calibration",
+      "workspace": "configure",
+      "title": "校准",
+      "file": "pages/configure_app_calibration.json"
+    },
+    {
+      "id": "app-fault",
+      "workspace": "configure",
+      "title": "故障",
+      "file": "pages/configure_app_fault.json"
+    },
+    {
+      "id": "build",
+      "workspace": "configure",
+      "title": "构建",
+      "file": "pages/configure_build.json"
+    },
+    {
+      "id": "op::control",
+      "workspace": "operate",
+      "title": "控制",
+      "file": "pages/operate_control.json"
+    },
+    {
+      "id": "op::pdo",
+      "workspace": "operate",
+      "title": "PDO",
+      "file": "pages/operate_pdo.json"
+    },
+    {
+      "id": "op::scope",
+      "workspace": "operate",
+      "title": "示波器",
+      "file": "pages/operate_scope.json"
+    },
+    {
+      "id": "op::sdo",
+      "workspace": "operate",
+      "title": "SDO",
+      "file": "pages/operate_sdo.json"
+    },
+    {
+      "id": "op::gravity",
+      "workspace": "operate",
+      "title": "重力补偿",
+      "file": "pages/operate_gravity.json"
+    },
+    {
+      "id": "op::sound",
+      "workspace": "operate",
+      "title": "电机发声",
+      "file": "pages/operate_sound.json"
+    },
+    {
+      "id": "op::variables",
+      "workspace": "operate",
+      "title": "变量监视",
+      "file": "pages/operate_variables.json"
+    },
+    {
+      "id": "op::backup",
+      "workspace": "operate",
+      "title": "备份",
+      "file": "pages/operate_backup.json"
+    },
+    {
+      "id": "op::logs",
+      "workspace": "operate",
+      "title": "日志",
+      "file": "pages/operate_logs.json"
+    },
+    {
+      "id": "op::stats",
+      "workspace": "operate",
+      "title": "统计",
+      "file": "pages/operate_stats.json"
+    },
+    {
+      "id": "test",
+      "workspace": "test",
+      "title": "测试",
+      "file": "pages/test.json"
+    },
+    {
+      "id": "shelf",
+      "workspace": "shelf",
+      "title": "货架",
+      "file": "pages/shelf.json"
+    },
+    {
+      "id": "assistant",
+      "workspace": "assistant",
+      "title": "AI 助手",
+      "file": "pages/assistant.json"
+    }
+  ],
+  "window": {
+    "title": "ABD-FOC",
+    "width": 1380,
+    "height": 860,
+    "minWidth": 1020,
+    "minHeight": 660
+  },
+  "aliases": {
+    "$act": "$code/configuration/catalog/actuators/{$code/activeActuatorIndex}",
+    "$drv": "$code/configuration/catalog/drivers/{$code/activeDriverIndex}",
+    "$actPtr": "/catalog/actuators/{$code/activeActuatorIndex}",
+    "$drvPtr": "/catalog/drivers/{$code/activeDriverIndex}"
+  },
+  "uiState": {
+    "controlTab": "motion",
+    "motionInputMode": "manual",
+    "pdoTab": "txpdo",
+    "targetDraft": 0.0
+  },
+  "guide": [
+    {
+      "target": "workspace:configure",
+      "title": "打开工程",
+      "action": "点击左侧的齿轮",
+      "hint": "从这里检查硬件, 算法和构建设置. 整个指引可以离线完成.",
+      "icon": "settings",
+      "page": "overview"
+    },
+    {
+      "target": "page:overview",
+      "title": "认识当前工程",
+      "action": "点击\"概览\"",
+      "hint": "先看工程名称和目标芯片. 以后换工程, 可以从顶部\"工程\"菜单打开.",
+      "icon": "overview",
+      "page": "overview"
+    },
+    {
+      "target": "page:actuator",
+      "title": "核对执行器",
+      "action": "点击\"执行器\"",
+      "hint": "这里可以选择与实物对应的模板, 核对电机, 减速器和传感器.",
+      "icon": "actuator",
+      "page": "actuator"
+    },
+    {
+      "target": "toc:电机参数",
+      "title": "用目录快速定位",
+      "action": "点击右侧\"电机参数\"",
+      "hint": "目录会把页面滚到对应卡片. 核对极对数, 额定电流和峰值电流.",
+      "icon": "actuator",
+      "page": "actuator"
+    },
+    {
+      "target": "page:board",
+      "title": "找到驱动板配置",
+      "action": "点击\"驱动板\"",
+      "hint": "同一系列的驱动板也可能采用不同的栅极驱动器或引脚定义, 请先核对预设模板.",
+      "icon": "board",
+      "page": "board"
+    },
+    {
+      "target": "toc:时钟",
+      "title": "查看时钟与计时器",
+      "action": "点击右侧\"时钟\"",
+      "hint": "主频下方是微秒计时器. 这里先了解位置, 无需修改.",
+      "icon": "clock",
+      "page": "board"
+    },
+    {
+      "target": "page:build",
+      "title": "检查构建环境",
+      "action": "点击\"构建\"",
+      "hint": "先看顶部的环境检查. 源码库或平台 SDK 缺失时, 可以从\"组件管理\"导入.",
+      "icon": "build",
+      "page": "build"
+    },
+    {
+      "target": "toc:编译固件",
+      "title": "找到编译入口",
+      "action": "点击右侧目录\"编译固件\"",
+      "hint": "这次只定位到卡片. 正式编译前, 请先核对启动引导和跳转地址.",
+      "icon": "build",
+      "page": "build"
+    },
+    {
+      "target": "settings",
+      "title": "打开连接设置",
+      "action": "点击顶部\"连接设置\"",
+      "hint": "查看 J-Link, EtherCAT, CAN-FD 或 Serial 的连接选项. 这一步不会连接设备.",
+      "icon": "settings",
+      "popover": "connection"
+    },
+    {
+      "target": "tab:op::sdo",
+      "title": "查看设备参数",
+      "action": "点击\"SDO\"标签",
+      "hint": "离线时可以预览工程参数. 连接设备后才能读取设备里的实际值.",
+      "icon": "sdo",
+      "panel": "op::sdo"
+    },
+    {
+      "target": "sdo:执行器",
+      "title": "区分两类参数",
+      "action": "点击 SDO 左侧\"执行器\"",
+      "hint": "带索引的参数可直接按权限在线读写; 无索引的工程配置需重新编译并烧录后生效.",
+      "icon": "actuator",
+      "panel": "op::sdo"
+    },
+    {
+      "target": "tab:op::pdo",
+      "title": "认识实时数据",
+      "action": "点击\"PDO\"标签",
+      "hint": "TxPDO 显示设备反馈, RxPDO 显示接收的指令. 可以为示波器挑选通道.",
+      "icon": "pdo",
+      "panel": "op::pdo"
+    },
+    {
+      "target": "tab:op::scope",
+      "title": "找到示波器",
+      "action": "点击\"示波器\"标签",
+      "hint": "连接后, 已选通道的曲线会出现在这里. 未连接时曲线区为空.",
+      "icon": "scope",
+      "panel": "op::scope"
+    }
+  ],
+  "topbar": {
+    "projectLabel": "{{$code/projectName}}",
+    "dirtyPath": "$code/dirty",
+    "workspaceProjectsPath": "$code/presets/workspaceProjects",
+    "menus": [
+      {
+        "id": "project",
+        "title": "工程",
+        "developerOnly": true,
+        "includeWorkspaceProjects": true,
+        "items": [
+          {
+            "label": "新建工程",
+            "onClick": {
+              "action": "project_new"
+            }
+          },
+          {
+            "label": "打开工程...",
+            "shortcut": "⌘O",
+            "onClick": {
+              "action": "project_open"
+            }
+          },
+          {
+            "separator": true
+          },
+          {
+            "label": "保存工程",
+            "shortcut": "⌘S",
+            "onClick": {
+              "action": "project_save"
+            }
+          }
+        ]
+      },
+      {
+        "id": "build",
+        "title": "构建",
+        "developerOnly": true,
+        "items": [
+          {
+            "label": "重新检查",
+            "onClick": {
+              "action": "rpc",
+              "service": "rtcode",
+              "method": "project.mutate",
+              "params": {
+                "op": "recheck"
+              },
+              "toast": "已完成工程配置检查"
+            }
+          },
+          {
+            "label": "导出配置备份",
+            "onClick": {
+              "action": "rpc",
+              "service": "rtcode",
+              "method": "project.mutate",
+              "params": {
+                "op": "export_bundle"
+              },
+              "toast": "已导出配置备份"
+            }
+          },
+          {
+            "separator": true
+          },
+          {
+            "label": "仅生成源码",
+            "onClick": {
+              "action": "project_generate"
+            }
+          },
+          {
+            "label": "增量编译",
+            "onClick": {
+              "action": "project_build"
+            }
+          },
+          {
+            "label": "全量编译",
+            "onClick": {
+              "action": "project_build",
+              "full": true
+            }
+          },
+          {
+            "label": "烧录固件",
+            "onClick": {
+              "action": "navigate",
+              "workspace": "configure",
+              "page": "build"
+            }
+          }
+        ]
+      },
+      {
+        "id": "appearance",
+        "title": "外观",
+        "items": [
+          {
+            "heading": "主题"
+          },
+          {
+            "label": "跟随系统",
+            "onClick": {
+              "action": "set_appearance",
+              "mode": "system"
+            }
+          },
+          {
+            "label": "跟随时间",
+            "shortcut": "07:00-19:00",
+            "onClick": {
+              "action": "set_appearance",
+              "mode": "schedule"
+            }
+          },
+          {
+            "label": "浅色",
+            "onClick": {
+              "action": "set_appearance",
+              "mode": "light"
+            }
+          },
+          {
+            "label": "深色",
+            "onClick": {
+              "action": "set_appearance",
+              "mode": "dark"
+            }
+          }
+        ]
+      },
+      {
+        "id": "settings",
+        "title": "设置",
+        "items": [
+          {
+            "heading": "工作模式"
+          },
+          {
+            "label": "开发者模式",
+            "onClick": {
+              "action": "toggle_developer_mode"
+            }
+          },
+          {
+            "separator": true
+          },
+          {
+            "label": "组件管理...",
+            "developerOnly": true,
+            "onClick": {
+              "action": "open_components"
+            }
+          },
+          {
+            "label": "服务设置...",
+            "onClick": {
+              "action": "open_tools_modal"
+            }
+          }
+        ]
+      },
+      {
+        "id": "help",
+        "title": "帮助",
+        "items": [
+          {
+            "heading": "ABD-FOC"
+          },
+          {
+            "separator": true
+          },
+          {
+            "label": "软件更新...",
+            "onClick": {
+              "action": "open_updates"
+            }
+          },
+          {
+            "label": "新手指引",
+            "onClick": {
+              "action": "guide",
+              "step": "start"
+            }
+          }
+        ]
+      }
+    ],
+    "transport": {
+      "valuePath": "$link/transport",
+      "options": [
+        {
+          "value": "jlink",
+          "label": "J-Link"
+        },
+        {
+          "value": "ethercat",
+          "label": "EtherCAT"
+        },
+        {
+          "value": "canfd",
+          "label": "CAN-FD"
+        },
+        {
+          "value": "serial",
+          "label": "Serial"
+        }
+      ],
+      "onChange": {
+        "action": "rpc",
+        "service": "rtlink",
+        "method": "device.configure",
+        "params": {
+          "transport": "$value"
+        }
+      }
+    },
+    "connectButton": {
+      "connectedPath": "$link/connected",
+      "connectLabel": "连接设备",
+      "disconnectLabel": "断开设备",
+      "onClick": {
+        "action": "rpc",
+        "service": "rtlink",
+        "method": "device.toggle",
+        "params": {}
+      }
+    },
+    "settingsButton": {
+      "label": "连接设置",
+      "icon": "settings",
+      "popover": {
+        "file": "pages/operate_connection.json"
+      }
+    }
+  },
+  "statusBar": {
+    "projectNamePath": "$code/projectName",
+    "mcuPath": "$code/project/board/mcu",
+    "dirtyPath": "$code/dirty",
+    "errorsPath": "$code/validation/totalErrors",
+    "warningsPath": "$code/validation/totalWarnings",
+    "runtimeStatusPath": "$link/statusSummary",
+    "connectionSummaryPath": "$link/connectionSummary"
+  },
+  "workspaces": [
+    {
+      "id": "configure",
+      "title": "工程",
+      "icon": "configure",
+      "kind": "sidebar_pages",
+      "developerOnly": true,
+      "sidebarTitle": "",
+      "sidebarWidth": 308,
+      "defaultPage": "overview",
+      "errorCountPath": "$code/validation/totalErrors",
+      "headerActions": [
+        {
+          "label": "增量编译",
+          "icon": "build",
+          "tone": "primary",
+          "disableWhenErrorsPath": "$code/validation/totalErrors",
+          "onClick": {
+            "action": "project_build"
+          }
+        },
+        {
+          "label": "烧录固件",
+          "icon": "download",
+          "tone": "primary",
+          "disabledWhen": {
+            "path": "$link/deviceCapabilities/canUpdateTransfer",
+            "eq": false
+          },
+          "onClick": {
+            "action": "rpc",
+            "service": "rtlink",
+            "method": "update.transfer",
+            "params": {},
+            "toast": "固件烧录完成"
+          }
+        }
+      ],
+      "groups": [
+        {
+          "title": "",
+          "items": [
+            {
+              "id": "overview",
+              "title": "概览",
+              "icon": "overview",
+              "errorPath": "$code/validation/pageCounts/overview"
+            },
+            {
+              "id": "build",
+              "title": "构建",
+              "icon": "build",
+              "errorPath": "$code/validation/pageCounts/build"
+            }
+          ]
+        },
+        {
+          "title": "硬件",
+          "items": [
+            {
+              "id": "actuator",
+              "title": "执行器",
+              "icon": "actuator",
+              "errorPath": "$code/validation/pageCounts/actuator"
+            },
+            {
+              "id": "board",
+              "title": "驱动板",
+              "icon": "board",
+              "errorPath": "$code/validation/pageCounts/board"
+            }
+          ]
+        },
+        {
+          "title": "算法",
+          "items": [
+            {
+              "id": "algo-current",
+              "title": "电流环",
+              "icon": "algo-current",
+              "errorPath": "$code/validation/pageCounts/algo-current"
+            },
+            {
+              "id": "app-control",
+              "title": "控制环",
+              "icon": "app-control",
+              "errorPath": "$code/validation/pageCounts/app-control"
+            },
+            {
+              "id": "algo-modulation",
+              "title": "调制器",
+              "icon": "algo-modulation",
+              "errorPath": "$code/validation/pageCounts/algo-modulation"
+            },
+            {
+              "id": "algo-observer",
+              "title": "观测器",
+              "icon": "algo-observer",
+              "errorPath": "$code/validation/pageCounts/algo-observer"
+            },
+            {
+              "id": "algo-compensator",
+              "title": "补偿器",
+              "icon": "algo-compensator",
+              "errorPath": "$code/validation/pageCounts/algo-compensator"
+            },
+            {
+              "id": "algo-filter",
+              "title": "滤波器",
+              "icon": "algo-filter",
+              "errorPath": "$code/validation/pageCounts/algo-filter"
+            },
+            {
+              "id": "app-calibration",
+              "title": "校准",
+              "icon": "app-calibration",
+              "errorPath": "$code/validation/pageCounts/app-calibration"
+            }
+          ]
+        },
+        {
+          "title": "应用",
+          "items": [
+            {
+              "id": "app-scheduler",
+              "title": "调度器",
+              "icon": "app-scheduler",
+              "errorPath": "$code/validation/pageCounts/app-scheduler"
+            },
+            {
+              "id": "app-state",
+              "title": "状态机",
+              "icon": "app-state",
+              "errorPath": "$code/validation/pageCounts/app-state"
+            },
+            {
+              "id": "app-communication",
+              "title": "通信",
+              "icon": "app-communication",
+              "errorPath": "$code/validation/pageCounts/app-communication"
+            },
+            {
+              "id": "app-fault",
+              "title": "故障",
+              "icon": "app-fault",
+              "errorPath": "$code/validation/pageCounts/app-fault"
+            }
+          ]
+        }
+      ],
+      "pages": [
+        {
+          "id": "overview",
+          "file": "pages/configure_overview.json"
+        },
+        {
+          "id": "actuator",
+          "file": "pages/configure_actuator.json"
+        },
+        {
+          "id": "board",
+          "file": "pages/configure_board.json"
+        },
+        {
+          "id": "algo-current",
+          "file": "pages/configure_algo_current.json"
+        },
+        {
+          "id": "algo-modulation",
+          "file": "pages/configure_algo_modulation.json"
+        },
+        {
+          "id": "algo-observer",
+          "file": "pages/configure_algo_observer.json"
+        },
+        {
+          "id": "algo-compensator",
+          "file": "pages/configure_algo_compensator.json"
+        },
+        {
+          "id": "algo-filter",
+          "file": "pages/configure_algo_filter.json"
+        },
+        {
+          "id": "app-scheduler",
+          "file": "pages/configure_app_scheduler.json"
+        },
+        {
+          "id": "app-state",
+          "file": "pages/configure_app_state.json"
+        },
+        {
+          "id": "app-control",
+          "file": "pages/configure_app_control.json"
+        },
+        {
+          "id": "app-communication",
+          "file": "pages/configure_app_communication.json"
+        },
+        {
+          "id": "app-calibration",
+          "file": "pages/configure_app_calibration.json"
+        },
+        {
+          "id": "app-fault",
+          "file": "pages/configure_app_fault.json"
+        },
+        {
+          "id": "build",
+          "file": "pages/configure_build.json"
+        }
+      ]
+    },
+    {
+      "id": "operate",
+      "title": "运行",
+      "icon": "operate",
+      "kind": "dock_area",
+      "activeDotPath": "$link/connected",
+      "defaultPreset": "standard",
+      "presets": [
+        {
+          "id": "standard",
+          "title": "恢复默认布局",
+          "layout": {
+            "left": {
+              "size": 288,
+              "root": {
+                "kind": "v_split",
+                "children": [
+                  {
+                    "size": 420,
+                    "node": {
+                      "kind": "tabs",
+                      "panels": [
+                        "op::control"
+                      ]
+                    }
+                  },
+                  {
+                    "size": 348,
+                    "node": {
+                      "kind": "tabs",
+                      "panels": [
+                        "op::pdo"
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            "center": {
+              "kind": "tabs",
+              "panels": [
+                "op::scope",
+                "op::sdo",
+                "op::gravity",
+                "op::sound",
+                "op::variables"
+              ]
+            },
+            "bottom": {
+              "size": 156,
+              "root": {
+                "kind": "tabs",
+                "panels": [
+                  "op::logs",
+                  "op::stats",
+                  "op::backup"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": "dual_tuning",
+          "title": "示波器 + SDO 同屏",
+          "showInMenu": false,
+          "layout": {
+            "left": {
+              "size": 292,
+              "root": {
+                "kind": "tabs",
+                "panels": [
+                  "op::control",
+                  "op::pdo"
+                ]
+              }
+            },
+            "center": {
+              "kind": "h_split",
+              "children": [
+                {
+                  "size": 540,
+                  "node": {
+                    "kind": "tabs",
+                    "panels": [
+                      "op::scope"
+                    ]
+                  }
+                },
+                {
+                  "size": 540,
+                  "node": {
+                    "kind": "tabs",
+                    "panels": [
+                      "op::sdo",
+                      "op::gravity",
+                      "op::sound",
+                      "op::variables"
+                    ]
+                  }
+                }
+              ]
+            },
+            "bottom": {
+              "size": 168,
+              "root": {
+                "kind": "tabs",
+                "panels": [
+                  "op::logs",
+                  "op::stats",
+                  "op::backup"
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "panels": [
+        {
+          "id": "op::control",
+          "file": "pages/operate_control.json"
+        },
+        {
+          "id": "op::pdo",
+          "file": "pages/operate_pdo.json"
+        },
+        {
+          "id": "op::scope",
+          "file": "pages/operate_scope.json"
+        },
+        {
+          "id": "op::sdo",
+          "file": "pages/operate_sdo.json"
+        },
+        {
+          "id": "op::gravity",
+          "file": "pages/operate_gravity.json"
+        },
+        {
+          "id": "op::sound",
+          "file": "pages/operate_sound.json"
+        },
+        {
+          "id": "op::variables",
+          "file": "pages/operate_variables.json"
+        },
+        {
+          "id": "op::backup",
+          "file": "pages/operate_backup.json"
+        },
+        {
+          "id": "op::logs",
+          "file": "pages/operate_logs.json"
+        },
+        {
+          "id": "op::stats",
+          "file": "pages/operate_stats.json"
+        }
+      ]
+    },
+    {
+      "id": "test",
+      "title": "测试",
+      "icon": "clipboard-check",
+      "kind": "single_page",
+      "liveTelemetry": true,
+      "persistLayout": false,
+      "customDockHost": true,
+      "defaultDockPlacement": "right",
+      "block": {
+        "file": "pages/test.json"
+      }
+    },
+    {
+      "id": "shelf",
+      "title": "货架",
+      "icon": "shelf",
+      "kind": "single_page",
+      "block": {
+        "file": "pages/shelf.json"
+      }
+    },
+    {
+      "id": "assistant",
+      "title": "AI 助手",
+      "icon": "sparkles",
+      "kind": "single_page",
+      "block": {
+        "file": "pages/assistant.json"
+      }
+    }
+  ]
+}

@@ -1,0 +1,358 @@
+#ifndef RUNTIME_DETECTION_LIMITS_H
+#define RUNTIME_DETECTION_LIMITS_H
+
+#include <stdint.h>
+
+typedef struct DetectionLimits {
+    uint32_t phase_min_window_us;
+    uint32_t phase_max_window_us;
+    uint32_t phase_min_samples;
+    uint32_t phase_turns;
+    double phase_current_rms_squared;
+    double phase_energy_ratio;
+    double phase_energy_floor;
+    double phase_coverage;
+    float sensor_angle_rad;
+    float sensor_speed_ratio;
+    float sensor_speed_floor;
+    float encoder_lock_s;
+    float encoder_lock_rad;
+    float encoder_lock_ratio;
+    uint32_t sensor_lost_us;
+    float encoder_overspeed_factor;
+    uint32_t encoder_query_us;
+    uint32_t encoder_tx_us;
+    uint32_t encoder_single_us;
+    uint32_t encoder_both_us;
+    float angle_min_travel;
+    float output_min_travel;
+    uint32_t angle_wait_us;
+    uint32_t friction_ready_us;
+    float friction_idle_speed;
+    float friction_idle_current;
+    uint32_t friction_step_us;
+    uint32_t friction_release_us;
+    uint32_t friction_idle_us;
+    float friction_speed_factor;
+    float friction_speed_margin;
+    uint32_t friction_stall_us;
+    float friction_stall_speed;
+    float friction_topup_max;
+    uint32_t friction_feedback_us;
+    uint32_t friction_min_samples;
+    float friction_speed_tolerance;
+    float friction_deviation_factor;
+    uint32_t friction_adjust_us;
+    float friction_peak_factor;
+    uint32_t friction_ramp_us;
+    double friction_start_rad;
+    float friction_start_speed;
+    float friction_spread;
+    float friction_spread_factor;
+    uint32_t friction_heat_us;
+    float friction_over_c;
+    uint32_t friction_soak_us;
+    uint32_t friction_soak_min_us;
+    uint32_t friction_stable_us;
+    float friction_soak_rate;
+    float friction_band_c;
+    uint32_t ripple_ready_us;
+    uint32_t ripple_data_us;
+    uint32_t ripple_step_us;
+    float ripple_mean_ratio;
+    float ripple_speed_ratio;
+    float ripple_max_factor;
+    float ripple_min_limit;
+    uint32_t ripple_bin_samples;
+    double ripple_step_turns;
+    double ripple_amplitude;
+    float zero_speed_peak;
+    uint32_t zero_step_us;
+    uint32_t zero_frame_us;
+    float zero_current_peak;
+    float zero_recoil;
+} DetectionLimits;
+
+extern DetectionLimits runtime_detection_limits;
+
+static inline DetectionLimits detection_limits_defaults(void) {
+    return (DetectionLimits){
+        .phase_min_window_us = PHASE_MIN_WINDOW_US,
+        .phase_max_window_us = PHASE_MAX_WINDOW_US,
+        .phase_min_samples = PHASE_MIN_SAMPLES,
+        .phase_turns = PHASE_TURNS,
+        .phase_current_rms_squared = PHASE_CURRENT_RMS_SQUARED,
+        .phase_energy_ratio = PHASE_ENERGY_RATIO,
+        .phase_energy_floor = PHASE_ENERGY_FLOOR,
+        .phase_coverage = PHASE_COVERAGE,
+        .sensor_angle_rad = SENSOR_ANGLE_RAD,
+        .sensor_speed_ratio = SENSOR_SPEED_RATIO,
+        .sensor_speed_floor = SENSOR_SPEED_FLOOR,
+        .encoder_lock_s = ENCODER_LOCK_S,
+        .encoder_lock_rad = ENCODER_LOCK_RAD,
+        .encoder_lock_ratio = ENCODER_LOCK_RATIO,
+        .sensor_lost_us = SENSOR_LOST_US,
+        .encoder_overspeed_factor = ENCODER_OVERSPEED_FACTOR,
+        .encoder_query_us = ENCODER_QUERY_US,
+        .encoder_tx_us = ENCODER_TX_US,
+        .encoder_single_us = ENCODER_SINGLE_US,
+        .encoder_both_us = ENCODER_BOTH_US,
+        .angle_min_travel = ANGLE_MIN_TRAVEL,
+        .output_min_travel = OUTPUT_MIN_TRAVEL,
+        .angle_wait_us = ANGLE_WAIT_US,
+        .friction_ready_us = FRICTION_READY_US,
+        .friction_idle_speed = FRICTION_IDLE_SPEED,
+        .friction_idle_current = FRICTION_IDLE_CURRENT,
+        .friction_step_us = FRICTION_STEP_US,
+        .friction_release_us = FRICTION_RELEASE_US,
+        .friction_idle_us = FRICTION_IDLE_US,
+        .friction_speed_factor = FRICTION_SPEED_FACTOR,
+        .friction_speed_margin = FRICTION_SPEED_MARGIN,
+        .friction_stall_us = FRICTION_STALL_US,
+        .friction_stall_speed = FRICTION_STALL_SPEED,
+        .friction_topup_max = FRICTION_TOPUP_MAX,
+        .friction_feedback_us = FRICTION_FEEDBACK_US,
+        .friction_min_samples = FRICTION_MIN_SAMPLES,
+        .friction_speed_tolerance = FRICTION_SPEED_TOLERANCE,
+        .friction_deviation_factor = FRICTION_DEVIATION_FACTOR,
+        .friction_adjust_us = FRICTION_ADJUST_US,
+        .friction_peak_factor = FRICTION_PEAK_FACTOR,
+        .friction_ramp_us = FRICTION_RAMP_US,
+        .friction_start_rad = FRICTION_START_RAD,
+        .friction_start_speed = FRICTION_START_SPEED,
+        .friction_spread = FRICTION_SPREAD,
+        .friction_spread_factor = FRICTION_SPREAD_FACTOR,
+        .friction_heat_us = FRICTION_HEAT_US,
+        .friction_over_c = FRICTION_OVER_C,
+        .friction_soak_us = FRICTION_SOAK_US,
+        .friction_soak_min_us = FRICTION_SOAK_MIN_US,
+        .friction_stable_us = FRICTION_STABLE_US,
+        .friction_soak_rate = FRICTION_SOAK_RATE,
+        .friction_band_c = FRICTION_BAND_C,
+        .ripple_ready_us = RIPPLE_READY_US,
+        .ripple_data_us = RIPPLE_DATA_US,
+        .ripple_step_us = RIPPLE_STEP_US,
+        .ripple_mean_ratio = RIPPLE_MEAN_RATIO,
+        .ripple_speed_ratio = RIPPLE_SPEED_RATIO,
+        .ripple_max_factor = RIPPLE_MAX_FACTOR,
+        .ripple_min_limit = RIPPLE_MIN_LIMIT,
+        .ripple_bin_samples = RIPPLE_BIN_SAMPLES,
+        .ripple_step_turns = RIPPLE_STEP_TURNS,
+        .ripple_amplitude = RIPPLE_AMPLITUDE,
+        .zero_speed_peak = ZERO_SPEED_PEAK,
+        .zero_step_us = ZERO_STEP_US,
+        .zero_frame_us = ZERO_FRAME_US,
+        .zero_current_peak = ZERO_CURRENT_PEAK,
+        .zero_recoil = ZERO_RECOIL,
+    };
+}
+
+#ifdef DETECTION_LIMITS_DEFINE_STORAGE
+DetectionLimits runtime_detection_limits = {
+    .phase_min_window_us = PHASE_MIN_WINDOW_US,
+    .phase_max_window_us = PHASE_MAX_WINDOW_US,
+    .phase_min_samples = PHASE_MIN_SAMPLES,
+    .phase_turns = PHASE_TURNS,
+    .phase_current_rms_squared = PHASE_CURRENT_RMS_SQUARED,
+    .phase_energy_ratio = PHASE_ENERGY_RATIO,
+    .phase_energy_floor = PHASE_ENERGY_FLOOR,
+    .phase_coverage = PHASE_COVERAGE,
+    .sensor_angle_rad = SENSOR_ANGLE_RAD,
+    .sensor_speed_ratio = SENSOR_SPEED_RATIO,
+    .sensor_speed_floor = SENSOR_SPEED_FLOOR,
+    .encoder_lock_s = ENCODER_LOCK_S,
+    .encoder_lock_rad = ENCODER_LOCK_RAD,
+    .encoder_lock_ratio = ENCODER_LOCK_RATIO,
+    .sensor_lost_us = SENSOR_LOST_US,
+    .encoder_overspeed_factor = ENCODER_OVERSPEED_FACTOR,
+    .encoder_query_us = ENCODER_QUERY_US,
+    .encoder_tx_us = ENCODER_TX_US,
+    .encoder_single_us = ENCODER_SINGLE_US,
+    .encoder_both_us = ENCODER_BOTH_US,
+    .angle_min_travel = ANGLE_MIN_TRAVEL,
+    .output_min_travel = OUTPUT_MIN_TRAVEL,
+    .angle_wait_us = ANGLE_WAIT_US,
+    .friction_ready_us = FRICTION_READY_US,
+    .friction_idle_speed = FRICTION_IDLE_SPEED,
+    .friction_idle_current = FRICTION_IDLE_CURRENT,
+    .friction_step_us = FRICTION_STEP_US,
+    .friction_release_us = FRICTION_RELEASE_US,
+    .friction_idle_us = FRICTION_IDLE_US,
+    .friction_speed_factor = FRICTION_SPEED_FACTOR,
+    .friction_speed_margin = FRICTION_SPEED_MARGIN,
+    .friction_stall_us = FRICTION_STALL_US,
+    .friction_stall_speed = FRICTION_STALL_SPEED,
+    .friction_topup_max = FRICTION_TOPUP_MAX,
+    .friction_feedback_us = FRICTION_FEEDBACK_US,
+    .friction_min_samples = FRICTION_MIN_SAMPLES,
+    .friction_speed_tolerance = FRICTION_SPEED_TOLERANCE,
+    .friction_deviation_factor = FRICTION_DEVIATION_FACTOR,
+    .friction_adjust_us = FRICTION_ADJUST_US,
+    .friction_peak_factor = FRICTION_PEAK_FACTOR,
+    .friction_ramp_us = FRICTION_RAMP_US,
+    .friction_start_rad = FRICTION_START_RAD,
+    .friction_start_speed = FRICTION_START_SPEED,
+    .friction_spread = FRICTION_SPREAD,
+    .friction_spread_factor = FRICTION_SPREAD_FACTOR,
+    .friction_heat_us = FRICTION_HEAT_US,
+    .friction_over_c = FRICTION_OVER_C,
+    .friction_soak_us = FRICTION_SOAK_US,
+    .friction_soak_min_us = FRICTION_SOAK_MIN_US,
+    .friction_stable_us = FRICTION_STABLE_US,
+    .friction_soak_rate = FRICTION_SOAK_RATE,
+    .friction_band_c = FRICTION_BAND_C,
+    .ripple_ready_us = RIPPLE_READY_US,
+    .ripple_data_us = RIPPLE_DATA_US,
+    .ripple_step_us = RIPPLE_STEP_US,
+    .ripple_mean_ratio = RIPPLE_MEAN_RATIO,
+    .ripple_speed_ratio = RIPPLE_SPEED_RATIO,
+    .ripple_max_factor = RIPPLE_MAX_FACTOR,
+    .ripple_min_limit = RIPPLE_MIN_LIMIT,
+    .ripple_bin_samples = RIPPLE_BIN_SAMPLES,
+    .ripple_step_turns = RIPPLE_STEP_TURNS,
+    .ripple_amplitude = RIPPLE_AMPLITUDE,
+    .zero_speed_peak = ZERO_SPEED_PEAK,
+    .zero_step_us = ZERO_STEP_US,
+    .zero_frame_us = ZERO_FRAME_US,
+    .zero_current_peak = ZERO_CURRENT_PEAK,
+    .zero_recoil = ZERO_RECOIL,
+};
+#endif
+
+#undef PHASE_MIN_WINDOW_US
+#undef PHASE_MAX_WINDOW_US
+#undef PHASE_MIN_SAMPLES
+#undef PHASE_TURNS
+#undef PHASE_CURRENT_RMS_SQUARED
+#undef PHASE_ENERGY_RATIO
+#undef PHASE_ENERGY_FLOOR
+#undef PHASE_COVERAGE
+#undef SENSOR_ANGLE_RAD
+#undef SENSOR_SPEED_RATIO
+#undef SENSOR_SPEED_FLOOR
+#undef ENCODER_LOCK_S
+#undef ENCODER_LOCK_RAD
+#undef ENCODER_LOCK_RATIO
+#undef SENSOR_LOST_US
+#undef ENCODER_OVERSPEED_FACTOR
+#undef ENCODER_QUERY_US
+#undef ENCODER_TX_US
+#undef ENCODER_SINGLE_US
+#undef ENCODER_BOTH_US
+#undef ANGLE_MIN_TRAVEL
+#undef OUTPUT_MIN_TRAVEL
+#undef ANGLE_WAIT_US
+#undef FRICTION_READY_US
+#undef FRICTION_IDLE_SPEED
+#undef FRICTION_IDLE_CURRENT
+#undef FRICTION_STEP_US
+#undef FRICTION_RELEASE_US
+#undef FRICTION_IDLE_US
+#undef FRICTION_SPEED_FACTOR
+#undef FRICTION_SPEED_MARGIN
+#undef FRICTION_STALL_US
+#undef FRICTION_STALL_SPEED
+#undef FRICTION_TOPUP_MAX
+#undef FRICTION_FEEDBACK_US
+#undef FRICTION_MIN_SAMPLES
+#undef FRICTION_SPEED_TOLERANCE
+#undef FRICTION_DEVIATION_FACTOR
+#undef FRICTION_ADJUST_US
+#undef FRICTION_PEAK_FACTOR
+#undef FRICTION_RAMP_US
+#undef FRICTION_START_RAD
+#undef FRICTION_START_SPEED
+#undef FRICTION_SPREAD
+#undef FRICTION_SPREAD_FACTOR
+#undef FRICTION_HEAT_US
+#undef FRICTION_OVER_C
+#undef FRICTION_SOAK_US
+#undef FRICTION_SOAK_MIN_US
+#undef FRICTION_STABLE_US
+#undef FRICTION_SOAK_RATE
+#undef FRICTION_BAND_C
+#undef RIPPLE_READY_US
+#undef RIPPLE_DATA_US
+#undef RIPPLE_STEP_US
+#undef RIPPLE_MEAN_RATIO
+#undef RIPPLE_SPEED_RATIO
+#undef RIPPLE_MAX_FACTOR
+#undef RIPPLE_MIN_LIMIT
+#undef RIPPLE_BIN_SAMPLES
+#undef RIPPLE_STEP_TURNS
+#undef RIPPLE_AMPLITUDE
+#undef ZERO_SPEED_PEAK
+#undef ZERO_STEP_US
+#undef ZERO_FRAME_US
+#undef ZERO_CURRENT_PEAK
+#undef ZERO_RECOIL
+
+#define PHASE_MIN_WINDOW_US (runtime_detection_limits.phase_min_window_us)
+#define PHASE_MAX_WINDOW_US (runtime_detection_limits.phase_max_window_us)
+#define PHASE_MIN_SAMPLES (runtime_detection_limits.phase_min_samples)
+#define PHASE_TURNS (runtime_detection_limits.phase_turns)
+#define PHASE_CURRENT_RMS_SQUARED (runtime_detection_limits.phase_current_rms_squared)
+#define PHASE_ENERGY_RATIO (runtime_detection_limits.phase_energy_ratio)
+#define PHASE_ENERGY_FLOOR (runtime_detection_limits.phase_energy_floor)
+#define PHASE_COVERAGE (runtime_detection_limits.phase_coverage)
+#define SENSOR_ANGLE_RAD (runtime_detection_limits.sensor_angle_rad)
+#define SENSOR_SPEED_RATIO (runtime_detection_limits.sensor_speed_ratio)
+#define SENSOR_SPEED_FLOOR (runtime_detection_limits.sensor_speed_floor)
+#define ENCODER_LOCK_S (runtime_detection_limits.encoder_lock_s)
+#define ENCODER_LOCK_RAD (runtime_detection_limits.encoder_lock_rad)
+#define ENCODER_LOCK_RATIO (runtime_detection_limits.encoder_lock_ratio)
+#define SENSOR_LOST_US (runtime_detection_limits.sensor_lost_us)
+#define ENCODER_OVERSPEED_FACTOR (runtime_detection_limits.encoder_overspeed_factor)
+#define ENCODER_QUERY_US (runtime_detection_limits.encoder_query_us)
+#define ENCODER_TX_US (runtime_detection_limits.encoder_tx_us)
+#define ENCODER_SINGLE_US (runtime_detection_limits.encoder_single_us)
+#define ENCODER_BOTH_US (runtime_detection_limits.encoder_both_us)
+#define ANGLE_MIN_TRAVEL (runtime_detection_limits.angle_min_travel)
+#define OUTPUT_MIN_TRAVEL (runtime_detection_limits.output_min_travel)
+#define ANGLE_WAIT_US (runtime_detection_limits.angle_wait_us)
+#define FRICTION_READY_US (runtime_detection_limits.friction_ready_us)
+#define FRICTION_IDLE_SPEED (runtime_detection_limits.friction_idle_speed)
+#define FRICTION_IDLE_CURRENT (runtime_detection_limits.friction_idle_current)
+#define FRICTION_STEP_US (runtime_detection_limits.friction_step_us)
+#define FRICTION_RELEASE_US (runtime_detection_limits.friction_release_us)
+#define FRICTION_IDLE_US (runtime_detection_limits.friction_idle_us)
+#define FRICTION_SPEED_FACTOR (runtime_detection_limits.friction_speed_factor)
+#define FRICTION_SPEED_MARGIN (runtime_detection_limits.friction_speed_margin)
+#define FRICTION_STALL_US (runtime_detection_limits.friction_stall_us)
+#define FRICTION_STALL_SPEED (runtime_detection_limits.friction_stall_speed)
+#define FRICTION_TOPUP_MAX (runtime_detection_limits.friction_topup_max)
+#define FRICTION_FEEDBACK_US (runtime_detection_limits.friction_feedback_us)
+#define FRICTION_MIN_SAMPLES (runtime_detection_limits.friction_min_samples)
+#define FRICTION_SPEED_TOLERANCE (runtime_detection_limits.friction_speed_tolerance)
+#define FRICTION_DEVIATION_FACTOR (runtime_detection_limits.friction_deviation_factor)
+#define FRICTION_ADJUST_US (runtime_detection_limits.friction_adjust_us)
+#define FRICTION_PEAK_FACTOR (runtime_detection_limits.friction_peak_factor)
+#define FRICTION_RAMP_US (runtime_detection_limits.friction_ramp_us)
+#define FRICTION_START_RAD (runtime_detection_limits.friction_start_rad)
+#define FRICTION_START_SPEED (runtime_detection_limits.friction_start_speed)
+#define FRICTION_SPREAD (runtime_detection_limits.friction_spread)
+#define FRICTION_SPREAD_FACTOR (runtime_detection_limits.friction_spread_factor)
+#define FRICTION_HEAT_US (runtime_detection_limits.friction_heat_us)
+#define FRICTION_OVER_C (runtime_detection_limits.friction_over_c)
+#define FRICTION_SOAK_US (runtime_detection_limits.friction_soak_us)
+#define FRICTION_SOAK_MIN_US (runtime_detection_limits.friction_soak_min_us)
+#define FRICTION_STABLE_US (runtime_detection_limits.friction_stable_us)
+#define FRICTION_SOAK_RATE (runtime_detection_limits.friction_soak_rate)
+#define FRICTION_BAND_C (runtime_detection_limits.friction_band_c)
+#define RIPPLE_READY_US (runtime_detection_limits.ripple_ready_us)
+#define RIPPLE_DATA_US (runtime_detection_limits.ripple_data_us)
+#define RIPPLE_STEP_US (runtime_detection_limits.ripple_step_us)
+#define RIPPLE_MEAN_RATIO (runtime_detection_limits.ripple_mean_ratio)
+#define RIPPLE_SPEED_RATIO (runtime_detection_limits.ripple_speed_ratio)
+#define RIPPLE_MAX_FACTOR (runtime_detection_limits.ripple_max_factor)
+#define RIPPLE_MIN_LIMIT (runtime_detection_limits.ripple_min_limit)
+#define RIPPLE_BIN_SAMPLES (runtime_detection_limits.ripple_bin_samples)
+#define RIPPLE_STEP_TURNS (runtime_detection_limits.ripple_step_turns)
+#define RIPPLE_AMPLITUDE (runtime_detection_limits.ripple_amplitude)
+#define ZERO_SPEED_PEAK (runtime_detection_limits.zero_speed_peak)
+#define ZERO_STEP_US (runtime_detection_limits.zero_step_us)
+#define ZERO_FRAME_US (runtime_detection_limits.zero_frame_us)
+#define ZERO_CURRENT_PEAK (runtime_detection_limits.zero_current_peak)
+#define ZERO_RECOIL (runtime_detection_limits.zero_recoil)
+
+#endif

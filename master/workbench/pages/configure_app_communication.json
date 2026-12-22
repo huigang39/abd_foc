@@ -1,0 +1,291 @@
+{
+  "id": "app-communication",
+  "title": "通信",
+  "icon": "app-communication",
+  "maxWidth": 1080,
+  "blocks": [
+    {
+      "kind": "card",
+      "title": "可选通信",
+      "children": [
+        {
+          "kind": "field",
+          "control": "multiselect",
+          "label": "",
+          "valuePath": "$code/communicationSelection",
+          "optionsPath": "$code/availableOptions/communication",
+          "onChange": {
+            "action": "rpc",
+            "service": "rtcode",
+            "method": "project.mutate",
+            "params": {
+              "op": "set_communication_selection",
+              "buses": "$value"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "CAN-FD 通信参数",
+      "when": {
+        "path": "$code/communicationSelection",
+        "contains": "canfd"
+      },
+      "children": [
+        {
+          "kind": "param_table",
+          "children": [
+            {
+              "kind": "field",
+              "control": "number",
+              "label": "节点 ID",
+              "valuePath": "$code/canfdConfig/nodeId",
+              "min": 1,
+              "max": 31,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_canfd_config",
+                  "nodeId": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "仲裁段速率",
+              "valuePath": "$code/canfdConfig/nominalBitrate",
+              "maxWidth": 180,
+              "options": [
+                {
+                  "value": 1000000,
+                  "label": "1 Mbps"
+                },
+                {
+                  "value": 500000,
+                  "label": "500 kbps"
+                }
+              ],
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_canfd_config",
+                  "nominalBitrate": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "数据段速率",
+              "valuePath": "$code/canfdConfig/dataBitrate",
+              "maxWidth": 180,
+              "options": [
+                {
+                  "value": 1000000,
+                  "label": "1 Mbps"
+                },
+                {
+                  "value": 2000000,
+                  "label": "2 Mbps"
+                },
+                {
+                  "value": 4000000,
+                  "label": "4 Mbps"
+                },
+                {
+                  "value": 5000000,
+                  "label": "5 Mbps"
+                }
+              ],
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_canfd_config",
+                  "dataBitrate": "$value"
+                }
+              }
+            },
+            {
+              "kind": "dynamic_fields",
+              "fieldsPath": "$code/pinFields",
+              "group": "canfd"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "kpi_grid",
+      "when": {
+        "path": "$code/communicationSelection",
+        "contains": "shared_memory"
+      },
+      "items": [
+        {
+          "label": "共享内存基址",
+          "valuePath": "$code/sharedMemory/baseAddress",
+          "captionPath": "$code/sharedMemory/regionSummary"
+        },
+        {
+          "label": "协议标识",
+          "valuePath": "$code/sharedMemory/protocolMagic",
+          "captionPath": "$code/sharedMemory/protocolTag"
+        },
+        {
+          "label": "核间分工",
+          "valuePath": "$code/sharedMemory/coreTopology",
+          "captionPath": "$code/sharedMemory/coreSummary"
+        },
+        {
+          "label": "轮询 / 超时",
+          "valuePath": "$code/sharedMemory/pollRateText",
+          "captionPath": "$code/sharedMemory/timeoutSummary"
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "共享内存配置",
+      "when": {
+        "path": "$code/communicationSelection",
+        "contains": "shared_memory"
+      },
+      "children": [
+        {
+          "kind": "data_table",
+          "projectOnly": true,
+          "rowsPath": "$code/sharedMemory/configRows",
+          "minWidth": 720,
+          "columns": [
+            {
+              "key": "name",
+              "title": "配置项",
+              "width": 124,
+              "tone": "primary"
+            },
+            {
+              "key": "value",
+              "title": "当前生效值",
+              "width": 248,
+              "tone": "accent",
+              "monospace": true
+            },
+            {
+              "key": "detail",
+              "title": "说明",
+              "flex": true,
+              "tone": "muted"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "共享内存地址映射",
+      "rightText": "{{$code/sharedMemory/addressRangeText}}",
+      "when": {
+        "path": "$code/communicationSelection",
+        "contains": "shared_memory"
+      },
+      "children": [
+        {
+          "kind": "data_table",
+          "projectOnly": true,
+          "rowsPath": "$code/sharedMemory/memoryMapRows",
+          "groupBy": "group",
+          "minWidth": 760,
+          "columns": [
+            {
+              "key": "offset",
+              "title": "偏移",
+              "width": 126,
+              "tone": "accent",
+              "monospace": true
+            },
+            {
+              "key": "address",
+              "title": "物理地址",
+              "width": 104,
+              "tone": "muted",
+              "monospace": true
+            },
+            {
+              "key": "name",
+              "title": "字段",
+              "width": 156,
+              "tone": "primary"
+            },
+            {
+              "key": "dataType",
+              "title": "类型 / 长度",
+              "width": 118,
+              "tone": "accent",
+              "monospace": true
+            },
+            {
+              "key": "description",
+              "title": "说明",
+              "flex": true,
+              "tone": "muted"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "特殊命令码",
+      "rightText": "偏移 0x1080 · u8",
+      "when": {
+        "path": "$code/communicationSelection",
+        "contains": "shared_memory"
+      },
+      "children": [
+        {
+          "kind": "data_table",
+          "projectOnly": true,
+          "rowsPath": "$code/sharedMemory/specialCommandRows",
+          "minWidth": 720,
+          "columns": [
+            {
+              "key": "code",
+              "title": "命令码",
+              "width": 68,
+              "tone": "accent",
+              "monospace": true
+            },
+            {
+              "key": "flags",
+              "title": "内部标志",
+              "width": 84,
+              "tone": "muted",
+              "monospace": true
+            },
+            {
+              "key": "name",
+              "title": "操作",
+              "width": 164,
+              "tone": "primary"
+            },
+            {
+              "key": "description",
+              "title": "说明",
+              "flex": true,
+              "tone": "muted"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

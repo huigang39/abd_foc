@@ -1,0 +1,616 @@
+{
+  "id": "actuator",
+  "title": "执行器",
+  "icon": "actuator",
+  "maxWidth": 1080,
+  "blocks": [
+    {
+      "kind": "card",
+      "title": "执行器选型",
+      "children": [
+        {
+          "kind": "param_table",
+          "children": [
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "预设模板",
+              "valuePath": "$act/id",
+              "optionsPath": "$code/presets/actuators",
+              "maxWidth": 280,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "apply_actuator_preset",
+                  "presetId": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "text",
+              "label": "名称",
+              "valuePath": "$act/name",
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "{{$actPtr}}/name",
+                  "value": "$value"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "kpi_grid",
+      "items": [
+        {
+          "label": "额定/峰值转速",
+          "prefix": "额定",
+          "formula": "{{$act/motor/ratedSpeedRpm}} / max(1, {{$act/reducer/ratio}})",
+          "subPrefix": "峰值",
+          "subFormula": "{{$act/motor/maxSpeedRpm}} / max(1, {{$act/reducer/ratio}})",
+          "decimals": 1,
+          "unit": "rpm"
+        },
+        {
+          "label": "额定/峰值力矩",
+          "prefix": "额定",
+          "valuePath": "$code/project/actuator/reducer/ratedOutputTorqueNm",
+          "subPrefix": "峰值",
+          "subValuePath": "$code/project/actuator/reducer/maxOutputTorqueNm",
+          "decimals": 1,
+          "unit": "N·m"
+        },
+        {
+          "label": "额定/峰值电流",
+          "prefix": "额定",
+          "valuePath": "$act/motor/ratedCurrentA",
+          "subPrefix": "峰值",
+          "subValuePath": "$act/motor/maxCurrentA",
+          "decimals": 1,
+          "unit": "A"
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "电机参数",
+      "children": [
+        {
+          "kind": "param_table",
+          "children": [
+            {
+              "kind": "field",
+              "control": "number",
+              "label": "极对数",
+              "valuePath": "$act/motor/polePairs",
+              "unit": "对",
+              "min": 1,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "{{$actPtr}}/motor/polePairs",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "number",
+              "label": "相电阻",
+              "valuePath": "$act/motor/resistanceOhm",
+              "unit": "Ω",
+              "min": 0,
+              "exclusiveMin": true,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "{{$actPtr}}/motor/resistanceOhm",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "number",
+              "label": "d 轴电感 Ld",
+              "valuePath": "$act/motor/inductanceDH",
+              "unit": "H",
+              "min": 0,
+              "exclusiveMin": true,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "{{$actPtr}}/motor/inductanceDH",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "number",
+              "label": "q 轴电感 Lq",
+              "valuePath": "$act/motor/inductanceQH",
+              "unit": "H",
+              "min": 0,
+              "exclusiveMin": true,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "{{$actPtr}}/motor/inductanceQH",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "number",
+              "label": "永磁磁链",
+              "valuePath": "$act/motor/fluxWb",
+              "unit": "Wb",
+              "min": 0,
+              "exclusiveMin": true,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "{{$actPtr}}/motor/fluxWb",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "number",
+              "label": "转子转动惯量",
+              "valuePath": "$act/motor/inertiaKgM2",
+              "unit": "kg·m²",
+              "min": 0,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "{{$actPtr}}/motor/inertiaKgM2",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "number",
+              "label": "额定电流",
+              "valuePath": "$act/motor/ratedCurrentA",
+              "unit": "A",
+              "min": 0,
+              "exclusiveMin": true,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "{{$actPtr}}/motor/ratedCurrentA",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "number",
+              "label": "峰值电流",
+              "valuePath": "$act/motor/maxCurrentA",
+              "unit": "A",
+              "min": 0,
+              "exclusiveMin": true,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "{{$actPtr}}/motor/maxCurrentA",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "number",
+              "label": "额定转速",
+              "valuePath": "$act/motor/ratedSpeedRpm",
+              "unit": "rpm",
+              "min": 0,
+              "exclusiveMin": true,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "{{$actPtr}}/motor/ratedSpeedRpm",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "number",
+              "label": "峰值转速",
+              "valuePath": "$act/motor/maxSpeedRpm",
+              "unit": "rpm",
+              "min": 0,
+              "exclusiveMin": true,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "{{$actPtr}}/motor/maxSpeedRpm",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "NTC 型号",
+              "valuePath": "$act/motor/ntcModel",
+              "sdoProjectLabel": "NTC 型号",
+              "sdoEditOffline": true,
+              "maxWidth": 220,
+              "options": [
+                {
+                  "value": "B3900_100K",
+                  "label": "100kΩ B3900"
+                },
+                {
+                  "value": "NCP15XV103J03RC",
+                  "label": "NCP15XV103J03RC"
+                },
+                {
+                  "value": "PT5_25E2",
+                  "label": "PT5-25E2"
+                },
+                {
+                  "value": "CA_NTC24C018",
+                  "label": "CA-NTC24C018"
+                }
+              ],
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "{{$actPtr}}/motor/ntcModel",
+                  "value": "$value"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "电流—力矩数据",
+      "children": [
+        {
+          "kind": "actuator_torque_table"
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "减速器参数",
+      "startColumn": true,
+      "children": [
+        {
+          "kind": "param_table",
+          "children": [
+            {
+              "kind": "field",
+              "control": "number",
+              "label": "减速比",
+              "valuePath": "$act/reducer/ratio",
+              "unit": ":1",
+              "min": 1,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "{{$actPtr}}/reducer/ratio",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "number",
+              "label": "额定输出力矩",
+              "valuePath": "$code/project/actuator/reducer/ratedOutputTorqueNm",
+              "unit": "N·m",
+              "min": 0,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "{{$actPtr}}/reducer/ratedOutputTorqueNm",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "number",
+              "label": "峰值输出力矩",
+              "valuePath": "$code/project/actuator/reducer/maxOutputTorqueNm",
+              "unit": "N·m",
+              "min": 0,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "{{$actPtr}}/reducer/maxOutputTorqueNm",
+                  "value": "$value"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "可选传感器",
+      "children": [
+        {
+          "kind": "field",
+          "control": "multiselect",
+          "label": "",
+          "valuePath": "$code/actuatorSensors",
+          "options": [
+            {
+              "value": "encoder",
+              "label": "编码器"
+            },
+            {
+              "value": "torque",
+              "label": "力矩传感器"
+            }
+          ],
+          "onChange": {
+            "action": "rpc",
+            "service": "rtcode",
+            "method": "project.mutate",
+            "params": {
+              "op": "set_actuator_sensors",
+              "sensors": "$value"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "编码器",
+      "when": {
+        "path": "$code/actuatorSensors",
+        "contains": "encoder"
+      },
+      "children": [
+        {
+          "kind": "param_table",
+          "children": [
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "型号",
+              "valuePath": "$code/driverDevices/encoderDeviceId",
+              "sdoProjectLabel": "编码器型号",
+              "optionsPath": "$code/driverDevices/encoderOptions",
+              "maxWidth": 260,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "apply_driver_device",
+                  "role": "encoder",
+                  "deviceId": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "when": {
+                "path": "$code/driverDevices/hasEncoderBitrate",
+                "eq": true
+              },
+              "control": "number",
+              "label": "波特率",
+              "valuePath": "$code/driverDevices/encoderBitrate",
+              "sdoProjectLabel": "编码器波特率",
+              "unit": "bps",
+              "min": 9600,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_encoder_bitrate",
+                  "bitrate": "$value"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "力矩传感器",
+      "when": {
+        "path": "$code/actuatorSensors",
+        "contains": "torque"
+      },
+      "children": [
+        {
+          "kind": "param_table",
+          "children": [
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "型号",
+              "valuePath": "$code/driverDevices/torqueDeviceId",
+              "sdoProjectLabel": "力矩传感器型号",
+              "optionsPath": "$code/driverDevices/torqueOptions",
+              "maxWidth": 260,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "apply_driver_device",
+                  "role": "torque",
+                  "deviceId": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "when": {
+                "path": "$code/driverDevices/hasTorqueBitrate",
+                "eq": true
+              },
+              "control": "number",
+              "label": "波特率",
+              "valuePath": "$code/driverDevices/torqueBitrate",
+              "sdoProjectLabel": "力矩传感器波特率",
+              "unit": "bps",
+              "min": 9600,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_torque_bitrate",
+                  "bitrate": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "number",
+              "label": "增益系数",
+              "valuePath": "$code/configuration/instances/hw-drivers/parameters/torqueSensorGain",
+              "min": -1000,
+              "max": 1000,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "/instances/hw-drivers/parameters/torqueSensorGain",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "requiresSdo": true,
+              "control": "select",
+              "label": "上报补偿",
+              "valuePath": "$code/configuration/instances/hw-drivers/parameters/torqueSensorResidualMode",
+              "options": [
+                {
+                  "value": 0,
+                  "label": "关闭"
+                },
+                {
+                  "value": 1,
+                  "label": "残余力矩记忆"
+                },
+                {
+                  "value": 2,
+                  "label": "动态滞回"
+                }
+              ],
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "/instances/hw-drivers/parameters/torqueSensorResidualMode",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "requiresSdo": true,
+              "control": "number",
+              "label": "上报零点噪声带",
+              "valuePath": "$code/configuration/instances/hw-drivers/parameters/torqueSensorResidualNoiseNm",
+              "unit": "N·m",
+              "min": 0,
+              "max": 0.1,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "/instances/hw-drivers/parameters/torqueSensorResidualNoiseNm",
+                  "value": "$value"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "堵转数据",
+      "children": [
+        {
+          "kind": "actuator_stall_table"
+        }
+      ]
+    }
+  ]
+}

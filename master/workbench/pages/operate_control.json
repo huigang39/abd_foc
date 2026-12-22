@@ -1,0 +1,229 @@
+{
+  "id": "op::control",
+  "title": "控制",
+  "icon": "control",
+  "closable": true,
+  "layout": "scroll",
+  "blocks": [
+    {
+      "kind": "status_control_box",
+      "when": {
+        "path": "$link/deviceCapabilities/isJoint",
+        "ne": false
+      },
+      "title": "",
+      "buttons": [
+        {
+          "label": "使能",
+          "icon": "power-off",
+          "tone": "primary",
+          "disabledWhen": {
+            "path": "$link/connected",
+            "ne": true
+          },
+          "activeWhenPath": "$link/disableAvailable",
+          "onActiveClick": {
+            "action": "rpc",
+            "service": "rtlink",
+            "method": "device.disable",
+            "params": {}
+          },
+          "activeLabel": "失能",
+          "activeIcon": "power-off",
+          "activeTone": "danger",
+          "onClick": {
+            "action": "rpc",
+            "service": "rtlink",
+            "method": "device.enable",
+            "params": {}
+          }
+        },
+        {
+          "label": "重启",
+          "icon": "refresh",
+          "tone": "outline",
+          "disabledWhen": {
+            "path": "$link/connected",
+            "ne": true
+          },
+          "onClick": {
+            "action": "rpc",
+            "service": "rtlink",
+            "method": "device.reboot",
+            "params": {},
+            "toast": "已发送重启指令"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "segmented_tabs",
+      "when": {
+        "path": "$link/deviceCapabilities/isJoint",
+        "ne": false
+      },
+      "variant": "underline",
+      "valuePath": "$ui/controlTab",
+      "options": [
+        {
+          "value": "motion",
+          "label": "运动"
+        },
+        {
+          "value": "calibration",
+          "label": "校准"
+        },
+        {
+          "value": "status",
+          "label": "状态"
+        }
+      ],
+      "onChange": {
+        "action": "set_ui",
+        "key": "controlTab",
+        "value": "$value"
+      }
+    },
+    {
+      "kind": "motion_command_panel",
+      "switches": [
+        {
+          "key": "sdo.420C",
+          "fallbackKey": "tchl.3C01",
+          "label": "力矩闭环",
+          "testId": "motion-torque-loop",
+          "tooltip": "通过 SDO 切换力矩闭环 (0x42C0)."
+        },
+        {
+          "key": "sdo.3104",
+          "onValue": 2,
+          "offValue": 1,
+          "label": "无感",
+          "testId": "motion-sensorless",
+          "tooltip": "通过 SDO 切换电角度源为无感 (0x3128 = 无感 / 有感). 强拖启动支持 CSV/PV, 高频注入支持闭环模式."
+        }
+      ],
+      "tuning": [
+        {
+          "label": "位置环",
+          "modes": [
+            1,
+            8
+          ],
+          "keys": [
+            "sdo.4503"
+          ],
+          "anchors": {
+            "sdo.4503": 50
+          }
+        },
+        {
+          "label": "速度环",
+          "modes": [
+            1,
+            8,
+            3,
+            9
+          ],
+          "keys": [
+            "sdo.4402",
+            "sdo.4403",
+            "sdo.4404",
+            "sdo.4405"
+          ],
+          "anchors": {
+            "sdo.4403": 20,
+            "sdo.4405": 20
+          }
+        },
+        {
+          "label": "PD 环",
+          "modes": [
+            -128
+          ],
+          "keys": [
+            "sdo.4302",
+            "sdo.4303",
+            "sdo.4304",
+            "sdo.4305"
+          ],
+          "anchors": {
+            "sdo.4302": 50,
+            "sdo.4304": 50
+          }
+        },
+        {
+          "label": "力矩环",
+          "modes": [
+            1,
+            8,
+            3,
+            9,
+            -128,
+            4,
+            10
+          ],
+          "enableKey": "sdo.420C",
+          "keys": [
+            "sdo.4202",
+            "sdo.4203",
+            "sdo.4204"
+          ],
+          "anchors": {
+            "sdo.4203": 0.01
+          }
+        }
+      ],
+      "when": {
+        "all": [
+          {
+            "path": "$link/deviceCapabilities/isJoint",
+            "ne": false
+          },
+          {
+            "path": "$ui/controlTab",
+            "eq": "motion"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "workflow_list",
+      "when": {
+        "all": [
+          {
+            "path": "$link/deviceCapabilities/isJoint",
+            "ne": false
+          },
+          {
+            "path": "$ui/controlTab",
+            "eq": "calibration"
+          }
+        ]
+      },
+      "workflowsPath": "$link/workflows"
+    },
+    {
+      "kind": "device_status",
+      "when": {
+        "all": [
+          {
+            "path": "$link/deviceCapabilities/isJoint",
+            "ne": false
+          },
+          {
+            "path": "$ui/controlTab",
+            "eq": "status"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "external_device_panel",
+      "when": {
+        "path": "$link/deviceCapabilities/isJoint",
+        "eq": false
+      }
+    }
+  ]
+}

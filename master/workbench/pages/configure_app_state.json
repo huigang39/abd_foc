@@ -1,0 +1,12 @@
+{
+  "id": "app-state",
+  "title": "状态机",
+  "icon": "app-state",
+  "maxWidth": 1080,
+  "blocks": [
+    {
+      "kind": "catalog_module",
+      "moduleId": "app-state"
+    }
+  ]
+}

@@ -1,0 +1,707 @@
+{
+  "id": "board",
+  "title": "驱动板",
+  "icon": "board",
+  "maxWidth": 1080,
+  "blocks": [
+    {
+      "kind": "card",
+      "title": "驱动板选型",
+      "children": [
+        {
+          "kind": "param_table",
+          "children": [
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "预设模板",
+              "valuePath": "$code/boardPresetId",
+              "projectOnly": true,
+              "optionsPath": "$code/presets/boards",
+              "maxWidth": 250,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "apply_board_preset",
+                  "presetId": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "text",
+              "label": "名称",
+              "valuePath": "$drv/name",
+              "projectOnly": true,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "{{$drvPtr}}/name",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "MCU 型号",
+              "valuePath": "$code/configuration/target/mcu",
+              "projectOnly": true,
+              "optionsPath": "$code/presets/mcus",
+              "maxWidth": 220,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_mcu",
+                  "mcu": "$value"
+                }
+              }
+            },
+            {
+              "kind": "dynamic_fields",
+              "fieldsPath": "$code/pinFields",
+              "group": "board"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "kpi_grid",
+      "items": [
+        {
+          "label": "额定/峰值电流",
+          "prefix": "额定",
+          "valuePath": "$code/project/board/power/ratedCurrentA",
+          "subPrefix": "峰值",
+          "subValuePath": "$code/project/board/power/maxCurrentA",
+          "decimals": 1,
+          "unit": "A"
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "时钟",
+      "projectOnly": true,
+      "children": [
+        {
+          "kind": "dynamic_fields",
+          "fieldsPath": "$code/clockFields",
+          "projectOnly": true
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "电流采样",
+      "children": [
+        {
+          "kind": "param_table",
+          "children": [
+            {
+              "kind": "field",
+              "control": "number",
+              "label": "额定电流",
+              "valuePath": "$code/project/board/power/ratedCurrentA",
+              "unit": "A",
+              "min": 0,
+              "exclusiveMin": true,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "{{$drvPtr}}/ratedCurrentA",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "number",
+              "label": "峰值电流",
+              "valuePath": "$code/project/board/power/maxCurrentA",
+              "unit": "A",
+              "min": 0,
+              "exclusiveMin": true,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "{{$drvPtr}}/maxCurrentA",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "number",
+              "label": "采样电阻",
+              "valuePath": "$code/project/board/power/shuntResistanceOhm",
+              "unit": "Ω",
+              "min": 0,
+              "exclusiveMin": true,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "{{$drvPtr}}/shuntResistanceOhm",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "number",
+              "label": "电流运放增益",
+              "valuePath": "$code/project/board/power/currentAmplifierGain",
+              "unit": "倍",
+              "min": 0,
+              "exclusiveMin": true,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "{{$drvPtr}}/currentAmplifierGain",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "number",
+              "label": "相电流满量程",
+              "valuePath": "$code/project/board/power/phaseCurrentScaleA",
+              "unit": "A",
+              "min": 0,
+              "exclusiveMin": true,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "{{$drvPtr}}/phaseCurrentScale",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "number",
+              "label": "ADC 有效位数",
+              "valuePath": "$code/project/board/power/adcBits",
+              "unit": "bit",
+              "min": 1,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "{{$drvPtr}}/adcBits",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "dynamic_fields",
+              "fieldsPath": "$code/pinFields",
+              "group": "current"
+            },
+            {
+              "kind": "field",
+              "control": "boolean",
+              "label": "每次使能前采集零偏",
+              "valuePath": "$code/currentSamplingExtras/captureOnEnable",
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_current_offset_cal",
+                  "captureOnEnable": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "when": {
+                "path": "$code/currentSamplingExtras/captureOnEnable",
+                "eq": true
+              },
+              "control": "number",
+              "label": "零偏采样时长",
+              "valuePath": "$code/currentSamplingExtras/offsetDurationMs",
+              "unit": "ms",
+              "min": 0.1,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_current_offset_cal",
+                  "offsetDurationMs": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "when": {
+                "path": "$code/currentSamplingExtras/captureOnEnable",
+                "eq": true
+              },
+              "control": "boolean",
+              "label": "采集时开启 PWM",
+              "valuePath": "$code/currentSamplingExtras/pwmEnabled",
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_current_offset_cal",
+                  "pwmEnabled": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "when": {
+                "path": "$code/currentSamplingExtras/pwmEnabled",
+                "eq": true
+              },
+              "control": "number",
+              "label": "PWM 占空比",
+              "valuePath": "$code/currentSamplingExtras/pwmDutyPercent",
+              "unit": "%",
+              "min": 0,
+              "max": 100,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_current_offset_cal",
+                  "pwmDutyPercent": "$value"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "电压采样",
+      "startColumn": true,
+      "children": [
+        {
+          "kind": "param_table",
+          "children": [
+            {
+              "kind": "field",
+              "control": "number",
+              "label": "母线标称电压",
+              "valuePath": "$code/project/board/power/busVoltageV",
+              "unit": "V",
+              "min": 0,
+              "exclusiveMin": true,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "{{$drvPtr}}/busVoltageV",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "number",
+              "label": "母线电压转换系数",
+              "valuePath": "$code/project/board/power/busVoltageScaleV",
+              "unit": "V/V",
+              "min": 0,
+              "exclusiveMin": true,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "{{$drvPtr}}/busVoltageScale",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "number",
+              "label": "端电压转换系数",
+              "valuePath": "$code/project/board/power/terminalVoltageScaleV",
+              "unit": "V/V",
+              "min": 0,
+              "exclusiveMin": true,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "{{$drvPtr}}/terminalVoltageScale",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "dynamic_fields",
+              "fieldsPath": "$code/pinFields",
+              "group": "voltage"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "温度采样",
+      "children": [
+        {
+          "kind": "param_table",
+          "children": [
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "驱动板 NTC 型号",
+              "valuePath": "$code/boardNtcModel",
+              "sdoEditOffline": true,
+              "maxWidth": 220,
+              "options": [
+                {
+                  "value": "NCP15XV103J03RC",
+                  "label": "NCP15XV103J03RC"
+                },
+                {
+                  "value": "B3900_100K",
+                  "label": "100kΩ B3900"
+                },
+                {
+                  "value": "PT5_25E2",
+                  "label": "PT5-25E2"
+                },
+                {
+                  "value": "CA_NTC24C018",
+                  "label": "CA-NTC24C018"
+                }
+              ],
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_board_ntc",
+                  "ntcModel": "$value"
+                }
+              }
+            },
+            {
+              "kind": "dynamic_fields",
+              "fieldsPath": "$code/pinFields",
+              "group": "temperature"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "PWM",
+      "children": [
+        {
+          "kind": "param_table",
+          "children": [
+            {
+              "kind": "field",
+              "control": "number",
+              "label": "PWM 载波频率",
+              "valuePath": "$code/project/board/power/pwmHz",
+              "unit": "Hz",
+              "min": 1000,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "{{$drvPtr}}/pwmHz",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "number",
+              "label": "死区时间",
+              "valuePath": "$code/project/board/power/deadtimeNs",
+              "unit": "ns",
+              "min": 0,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "{{$drvPtr}}/deadtimeNs",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "定时器",
+              "when": {
+                "path": "$code/pwmTimer",
+                "ne": ""
+              },
+              "valuePath": "$code/pwmTimer",
+              "sdoEditOffline": true,
+              "options": [
+                {
+                  "value": "HRTIM1",
+                  "label": "HRTIM1"
+                },
+                {
+                  "value": "TIM1",
+                  "label": "TIM1"
+                },
+                {
+                  "value": "TIM8",
+                  "label": "TIM8"
+                }
+              ],
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pwm_timer",
+                  "timer": "$value"
+                }
+              }
+            },
+            {
+              "kind": "dynamic_fields",
+              "fieldsPath": "$code/pinFields",
+              "group": "pwm"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "栅极驱动器",
+      "children": [
+        {
+          "kind": "param_table",
+          "children": [
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "驱动方案",
+              "valuePath": "$code/driverDevices/gateDeviceId",
+              "sdoEditOffline": true,
+              "optionsPath": "$code/driverDevices/gateOptions",
+              "maxWidth": 220,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "apply_driver_device",
+                  "role": "gate",
+                  "deviceId": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "使能引脚",
+              "valuePath": "$code/configuration/instances/hw-drivers/parameters/gateDriverEnablePin",
+              "sdoEditOffline": true,
+              "optionsPath": "$code/driverDevices/gpioPinOptions",
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "/instances/hw-drivers/parameters/gateDriverEnablePin",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "有效电平",
+              "valuePath": "$code/configuration/instances/hw-drivers/parameters/gateDriverEnableLevel",
+              "sdoEditOffline": true,
+              "options": [
+                {
+                  "value": "high",
+                  "label": "高电平"
+                },
+                {
+                  "value": "low",
+                  "label": "低电平"
+                }
+              ],
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "/instances/hw-drivers/parameters/gateDriverEnableLevel",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "when": {
+                "path": "$code/driverDevices/gateDeviceId",
+                "ne": "discrete"
+              },
+              "control": "select",
+              "label": "通信接口",
+              "valuePath": "$code/driverDevices/gateInterfaceValue",
+              "sdoEditOffline": true,
+              "optionsPath": "$code/driverDevices/gateInterfaceOptions",
+              "maxWidth": 240,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "bind_sensor_interface",
+                  "role": "gate",
+                  "target": "$value"
+                }
+              }
+            },
+            {
+              "kind": "dynamic_fields",
+              "fieldsPath": "$code/pinFields",
+              "group": "gate",
+              "when": {
+                "path": "$code/driverDevices/hasGateBus",
+                "eq": true
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "编码器",
+      "rightText": "{{$code/driverDevices/encoderDeviceTitle}}",
+      "when": {
+        "path": "$code/driverDevices/hasEncoder",
+        "eq": true
+      },
+      "children": [
+        {
+          "kind": "param_table",
+          "children": [
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "通信接口",
+              "valuePath": "$code/driverDevices/encoderInterfaceValue",
+              "sdoEditOffline": true,
+              "optionsPath": "$code/driverDevices/encoderInterfaceOptions",
+              "maxWidth": 280,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "bind_sensor_interface",
+                  "role": "encoder",
+                  "target": "$value"
+                }
+              }
+            },
+            {
+              "kind": "dynamic_fields",
+              "fieldsPath": "$code/pinFields",
+              "group": "encoder"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "力矩传感器",
+      "rightText": "{{$code/driverDevices/torqueDeviceTitle}}",
+      "when": {
+        "path": "$code/driverDevices/hasTorque",
+        "eq": true
+      },
+      "children": [
+        {
+          "kind": "param_table",
+          "children": [
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "通信接口",
+              "valuePath": "$code/driverDevices/torqueInterfaceValue",
+              "sdoEditOffline": true,
+              "optionsPath": "$code/driverDevices/torqueInterfaceOptions",
+              "maxWidth": 280,
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "bind_sensor_interface",
+                  "role": "torque",
+                  "target": "$value"
+                }
+              }
+            },
+            {
+              "kind": "dynamic_fields",
+              "fieldsPath": "$code/pinFields",
+              "group": "torque"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

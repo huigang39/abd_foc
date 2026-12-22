@@ -1,0 +1,12 @@
+{
+  "id": "algo-modulation",
+  "title": "调制器",
+  "icon": "algo-modulation",
+  "maxWidth": 1080,
+  "blocks": [
+    {
+      "kind": "catalog_module",
+      "moduleId": "algo-modulation"
+    }
+  ]
+}

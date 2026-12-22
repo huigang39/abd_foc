@@ -89,7 +89,7 @@ jobs:
           if [ "${{ inputs.with_gui }}" = "true" ]; then
             EXTRA_ARGS+=(--with-gui)
           fi
-          python tests/run.py --ci --keep-going "${EXTRA_ARGS[@]}" \
+          python test/run.py --ci --keep-going "${EXTRA_ARGS[@]}" \
             --json-report "target/test-report-${{ matrix.label }}.json" \
             --md-report "target/test-report-${{ matrix.label }}.md"
 

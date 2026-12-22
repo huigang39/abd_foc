@@ -1,0 +1,12 @@
+{
+  "id": "op::gravity",
+  "title": "重力补偿",
+  "icon": "gravity",
+  "closable": true,
+  "layout": "fill",
+  "blocks": [
+    {
+      "kind": "gravity_panel"
+    }
+  ]
+}

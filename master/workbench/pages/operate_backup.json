@@ -1,0 +1,12 @@
+{
+  "id": "op::backup",
+  "title": "备份",
+  "icon": "database",
+  "closable": true,
+  "layout": "fill",
+  "blocks": [
+    {
+      "kind": "backup_panel"
+    }
+  ]
+}

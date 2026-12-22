@@ -1,0 +1,37 @@
+{
+  "id": "algo-filter",
+  "title": "滤波器",
+  "icon": "algo-filter",
+  "maxWidth": 1080,
+  "blocks": [
+    {
+      "kind": "card",
+      "title": "可选滤波器",
+      "children": [
+        {
+          "kind": "field",
+          "control": "multiselect",
+          "label": "",
+          "valuePath": "$code/compiledChildren/algo-filter",
+          "optionsPath": "$code/availableOptions/filter",
+          "onChange": {
+            "action": "rpc",
+            "service": "rtcode",
+            "method": "project.mutate",
+            "params": {
+              "op": "set_compiled_children",
+              "moduleId": "algo-filter",
+              "types": "$value"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "catalog_module",
+      "moduleId": "algo-filter",
+      "hideToggle": true,
+      "onlyGrouped": true
+    }
+  ]
+}

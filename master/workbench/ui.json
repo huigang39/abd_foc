@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "colors": {
+    "APP_BG": ["#F6F6F9", "#16191F"],
+    "DOCK_CHROME_BG": ["#F1F2F5", "#1A1D23"],
+    "SIDEBAR_BG": ["#ECEDF0", "#101319"],
+    "SIDEBAR_BORDER": ["#DEDEE1", "#24272D"],
+    "CARD_BG": ["#FFFFFF", "#1F2228"],
+    "CARD_SUBTLE": ["#F1F2F5", "#1A1D23"],
+    "FIELD_BG": ["#FFFFFF", "#16191F"],
+    "TAB_TRACK": ["#E9EAED", "#252830"],
+    "CONTROL_BORDER": ["#CACBCD", "#31343A"],
+    "PRIMARY": ["#B4E04A", "#C4EC6A"],
+    "PRIMARY_HOVER": ["#A7D53B", "#D0F280"],
+    "PRIMARY_BORDER": ["#8CBA22", "#9EC944"],
+    "PRIMARY_FG": ["#13160C", "#13160C"],
+    "BRAND_INK": ["#4A840A", "#C8F26D"],
+    "BRAND_SOFT": ["#EAF4D3", "#252E1D"],
+    "BRAND_BORDER": ["#B5D86E", "#4D6624"]
+  },
+  "layout": {
+    "sidebarWidth": 296,
+    "tocWidth": 212,
+    "columnMinWidth": 580,
+    "columnMaxWidth": 1680,
+    "gap": 10,
+    "pagePadding": 10,
+    "rowPadding": 4
+  }
+}

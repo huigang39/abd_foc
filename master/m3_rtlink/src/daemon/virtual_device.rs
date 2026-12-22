@@ -1,0 +1,1545 @@
+use super::*;
+use crc32fast::hash as crc32_ieee;
+use std::sync::Mutex;
+
+use super::diagnostics::{
+    CPU_MAGIC, DIAG_MAGIC, EVENT_LOG_MAGIC, EXT_MAGIC, PROFILER_MAGIC, SOUND_MAGIC,
+    TELEMETRY_MAGIC, TIMING_MAGIC,
+};
+
+const MBOX_MAGIC: u32 = 0x4A4C_4E4B;
+const MBOX_VERSION: u32 = 1;
+const ECHO_MAGIC: u32 = 0x3144_4D43;
+const SDO_MAILBOX_MAGIC: u32 = 0x3152_4150;
+const ELECTRICAL_ZERO_TAG: u32 = 0x314C_4541;
+const VIRTUAL_COUNTER_HZ: u32 = 100_000_000;
+const VIRTUAL_EVENT_CAP: usize = 64;
+
+#[derive(Clone, Copy, Debug)]
+struct VirtualProfileSlot {
+    domain: u8,
+    budget_us: u16,
+    base_ticks: u32,
+    calls: u32,
+    latest_ticks: u32,
+    min_ticks: u32,
+    max_ticks: u32,
+    total_ticks: u64,
+    overruns: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct VirtualEventRow {
+    sequence: u32,
+    timestamp_us: u32,
+    meta: u32,
+    code: u32,
+    detail: u32,
+}
+
+#[derive(Default)]
+struct VirtualEventRing {
+    entries: VecDeque<VirtualEventRow>,
+    dropped: u32,
+    sequence: u32,
+}
+
+impl VirtualEventRing {
+    #[allow(clippy::too_many_arguments)]
+    fn push(
+        &mut self,
+        domain: u8,
+        kind: u8,
+        level: u8,
+        sub: u8,
+        ts_us: u32,
+        code: u32,
+        detail: u32,
+    ) {
+        self.sequence = self.sequence.wrapping_add(1).max(1);
+        let meta = u32::from(kind)
+            | (u32::from(domain) << 8)
+            | (u32::from(level) << 16)
+            | (u32::from(sub) << 24);
+        if self.entries.len() >= VIRTUAL_EVENT_CAP {
+            self.entries.pop_front();
+            self.dropped = self.dropped.saturating_add(1);
+        }
+        self.entries.push_back(VirtualEventRow {
+            sequence: self.sequence,
+            timestamp_us: ts_us,
+            meta,
+            code,
+            detail,
+        });
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.dropped = 0;
+        self.sequence = 0;
+    }
+}
+
+const OP_DESCRIBE: u32 = 1;
+const OP_WRITE: u32 = 2;
+const OP_SAVE: u32 = 3;
+const OP_DEFAULTS: u32 = 5;
+const OP_INFO: u32 = 6;
+const OP_DIAGNOSTICS: u32 = 8;
+const OP_FRICTION: u32 = 11;
+const OP_TUNE: u32 = 12;
+const OP_STARTUP_SOUND: u32 = 13;
+
+const CAP_ALL: u32 = 0x4300_0000
+    | (1 << 0)
+    | (1 << 1)
+    | (1 << 2)
+    | (1 << 3)
+    | (1 << 4)
+    | (1 << 5)
+    | (1 << 6)
+    | (1 << 7)
+    | (1 << 8)
+    | (1 << 9)
+    | (1 << 10)
+    | (1 << 11)
+    | (1 << 12)
+    | (1 << 13)
+    | (1 << 23);
+
+#[derive(Clone, Debug)]
+struct VirtualSdo {
+    id: u32,
+    name: &'static str,
+    group: &'static str,
+    unit: &'static str,
+    kind: u32,
+    flags: u32,
+    min: f32,
+    max: f32,
+    default: f32,
+    saved: f32,
+    value: f32,
+    active: f32,
+}
+
+impl VirtualSdo {
+    #[allow(clippy::too_many_arguments)]
+    fn f32(
+        id: u32,
+        group: &'static str,
+        name: &'static str,
+        unit: &'static str,
+        flags: u32,
+        min: f32,
+        max: f32,
+        default: f32,
+    ) -> Self {
+        Self {
+            id,
+            name,
+            group,
+            unit,
+            kind: 1,
+            flags,
+            min,
+            max,
+            default,
+            saved: default,
+            value: default,
+            active: default,
+        }
+    }
+
+    fn flag(id: u32, group: &'static str, name: &'static str, flags: u32, default: bool) -> Self {
+        let v = if default { 1.0 } else { 0.0 };
+        Self {
+            id,
+            name,
+            group,
+            unit: "",
+            kind: 2,
+            flags,
+            min: 0.0,
+            max: 1.0,
+            default: v,
+            saved: v,
+            value: v,
+            active: v,
+        }
+    }
+
+    fn encode(&self, v: f32) -> u32 {
+        if self.kind == 2 {
+            u32::from(v != 0.0)
+        } else {
+            v.to_bits()
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ActiveCalibration {
+    ElectricalZero,
+    EncoderJoint { mask: u32 },
+    FrictionId,
+    TorqueRipple,
+    TorqueZero,
+}
+
+impl ActiveCalibration {
+    fn ready_stage(self) -> u8 {
+        match self {
+            Self::ElectricalZero => 5,
+            Self::EncoderJoint { .. } => 17,
+            Self::FrictionId => 94,
+            Self::TorqueRipple => 5,
+            Self::TorqueZero => 5,
+        }
+    }
+
+    fn completed_bit(self) -> u32 {
+        match self {
+            Self::ElectricalZero => 1,
+            Self::EncoderJoint { mask } => mask,
+            Self::FrictionId => 16,
+            Self::TorqueRipple => 32,
+            Self::TorqueZero => 8,
+        }
+    }
+
+    fn requires_confirm(self) -> bool {
+        !matches!(self, Self::EncoderJoint { .. })
+    }
+}
+
+struct VirtualActuatorInner {
+    mbox_base: u32,
+    sdo_base: u32,
+    boot: u32,
+    revision: u32,
+    saved_revision: u32,
+    mbox: [u8; 256],
+    pmbox: [u8; 512],
+
+    owner: u32,
+    accepted_commit: u32,
+    publication: u32,
+    statusword: u16,
+    mode: i8,
+    cmd_controlword: u16,
+    cmd_mode: i8,
+    cmd_target_pos: f32,
+    cmd_target_vel: f32,
+    cmd_target_trq: f32,
+    prev_flags: u8,
+    prev_reset_bit: bool,
+    last_sdo_seq: u32,
+
+    started: Instant,
+    last_step: Instant,
+    reducer_ratio: f64,
+    pole_pairs: f64,
+    motor_pos_rad: f64,
+    output_pos_rad: f64,
+    motor_vel_rad_s: f64,
+    output_vel_rad_s: f64,
+    iq_a: f64,
+    id_a: f64,
+    em_torque_nm: f64,
+    load_torque_nm: f64,
+    bus_voltage_v: f64,
+    motor_temp_c: f64,
+    inverter_temp_c: f64,
+    electrical_angle_rad: f64,
+    electrical_zero_rad: f32,
+    completed_calibrations: u32,
+
+    cal_active: Option<ActiveCalibration>,
+    cal_pending: Option<ActiveCalibration>,
+    cal_tick: u32,
+    cal_total_ticks: u32,
+    cal_progress_tenths: u16,
+    pending_confirm_stage: u8,
+
+    latched_faults: u32,
+    persistent_faults: u32,
+    error_code: u16,
+    sample_count: u64,
+    command_count: u64,
+    sdo_write_count: u64,
+    sdo_save_count: u64,
+    reboot_count: u64,
+    profiling_enabled: bool,
+    event_log_enabled: bool,
+    profile_generation: u32,
+    profile_slots: [VirtualProfileSlot; 16],
+    isr_events: VirtualEventRing,
+    fg_events: VirtualEventRing,
+    params: Vec<VirtualSdo>,
+}
+
+fn default_virtual_profile_slots() -> [VirtualProfileSlot; 16] {
+    let spec: [(u8, u16, u32); 16] = [
+        (0, 40, 140),
+        (0, 40, 210),
+        (0, 40, 190),
+        (0, 40, 110),
+        (0, 40, 260),
+        (0, 40, 130),
+        (0, 40, 120),
+        (0, 40, 1160),
+        (1, 1000, 320),
+        (1, 1000, 680),
+        (1, 1000, 450),
+        (1, 2000, 280),
+        (1, 10000, 190),
+        (1, 1000, 0),
+        (1, 1000, 520),
+        (1, 1000, 310),
+    ];
+    std::array::from_fn(|idx| {
+        let (domain, budget_us, base_ticks) = spec[idx];
+        VirtualProfileSlot {
+            domain,
+            budget_us,
+            base_ticks,
+            calls: 0,
+            latest_ticks: 0,
+            min_ticks: 0,
+            max_ticks: 0,
+            total_ticks: 0,
+            overruns: 0,
+        }
+    })
+}
+
+impl VirtualActuatorInner {
+    fn new(mbox_base: u32, sdo_base: u32) -> Self {
+        let now = Instant::now();
+        let params = vec![
+            VirtualSdo::f32(
+                0x3102,
+                "电流环",
+                "电流环带宽",
+                "Hz",
+                0,
+                100.0,
+                5000.0,
+                1200.0,
+            ),
+            VirtualSdo::flag(0x3103, "电流环", "电压前馈解耦", 0, true),
+            VirtualSdo::f32(0x3104, "电流环", "电角度源", "", 8, 0.0, 2.0, 1.0),
+            VirtualSdo::f32(0x4102, "速度源", "速度观测带宽", "Hz", 0, 5.0, 500.0, 80.0),
+            VirtualSdo::f32(0x4202, "力矩环", "力矩环 Kt", "A/(N·m)", 0, 0.01, 5.0, 0.12),
+            VirtualSdo::f32(0x4203, "力矩环", "力矩环 Ks", "", 0, 0.1, 20.0, 1.0),
+            VirtualSdo::f32(0x4204, "力矩环", "力矩环 Kv", "", 0, 0.0, 5.0, 0.05),
+            VirtualSdo::f32(0x4205, "力矩环", "力矩限幅", "N·m", 0, 0.5, 120.0, 30.0),
+            VirtualSdo::flag(0x420C, "力矩环", "力矩闭环使能", 0, false),
+            VirtualSdo::f32(0x4301, "PD 环", "PD 环分频", "", 1 | 8, 1.0, 16.0, 1.0),
+            VirtualSdo::f32(0x4302, "PD 环", "PD 环 Kp", "N·m/rad", 0, 0.0, 200.0, 10.0),
+            VirtualSdo::f32(0x4303, "PD 环", "PD 环 Kd", "N·m·s/rad", 0, 0.0, 20.0, 0.5),
+            VirtualSdo::f32(0x4401, "速度环", "速度环分频", "", 1 | 8, 1.0, 16.0, 1.0),
+            VirtualSdo::f32(0x4402, "速度环", "速度环 Kp", "A·s/rad", 0, 0.0, 100.0, 0.8),
+            VirtualSdo::f32(0x4403, "速度环", "速度环 Ki", "A/rad", 0, 0.0, 500.0, 15.0),
+            VirtualSdo::flag(0x4501, "位置环", "全闭环", 1, false),
+            VirtualSdo::f32(0x4502, "位置环", "位置环分频", "", 1 | 8, 1.0, 16.0, 1.0),
+            VirtualSdo::f32(0x4503, "位置环", "位置环 Kp", "1/s", 0, 0.0, 200.0, 20.0),
+            VirtualSdo::f32(0x6101, "无感控制", "无感观测器", "", 8, 0.0, 2.0, 1.0),
+            VirtualSdo::f32(0x6102, "无感控制", "无感零速启动", "", 8, 0.0, 1.0, 1.0),
+            VirtualSdo::f32(0x1106, "电机参数", "电机最大电流", "A", 1, 1.0, 100.0, 25.0),
+            VirtualSdo::f32(
+                0x1107,
+                "电机参数",
+                "电机极对数",
+                "",
+                1 | 8 | 32,
+                1.0,
+                64.0,
+                14.0,
+            ),
+            VirtualSdo::f32(
+                0x1204,
+                "力矩传感器",
+                "正向残余力矩",
+                "N·m",
+                2 | 4,
+                -5.0,
+                5.0,
+                0.0,
+            ),
+        ];
+        let mut inner = Self {
+            mbox_base,
+            sdo_base,
+            boot: 1,
+            revision: 1,
+            saved_revision: 1,
+            mbox: [0u8; 256],
+            pmbox: [0u8; 512],
+            owner: 0,
+            accepted_commit: 0,
+            publication: 2,
+            statusword: 0x0021,
+            mode: 9,
+            cmd_controlword: 6,
+            cmd_mode: 9,
+            cmd_target_pos: 0.0,
+            cmd_target_vel: 0.0,
+            cmd_target_trq: 0.0,
+            prev_flags: 0,
+            prev_reset_bit: false,
+            last_sdo_seq: 0,
+            started: now,
+            last_step: now,
+            reducer_ratio: 10.0,
+            pole_pairs: 14.0,
+            motor_pos_rad: 0.0,
+            output_pos_rad: 0.0,
+            motor_vel_rad_s: 0.0,
+            output_vel_rad_s: 0.0,
+            iq_a: 0.0,
+            id_a: 0.0,
+            em_torque_nm: 0.0,
+            load_torque_nm: 0.0,
+            bus_voltage_v: 48.0,
+            motor_temp_c: 32.5,
+            inverter_temp_c: 30.0,
+            electrical_angle_rad: 0.0,
+            electrical_zero_rad: 0.42,
+            completed_calibrations: 0,
+            cal_active: None,
+            cal_pending: None,
+            cal_tick: 0,
+            cal_total_ticks: 12,
+            cal_progress_tenths: 0,
+            pending_confirm_stage: 0,
+            latched_faults: 0,
+            persistent_faults: 0,
+            error_code: 0,
+            sample_count: 0,
+            command_count: 0,
+            sdo_write_count: 0,
+            sdo_save_count: 0,
+            reboot_count: 0,
+            profiling_enabled: true,
+            event_log_enabled: true,
+            profile_generation: 1,
+            profile_slots: default_virtual_profile_slots(),
+            isr_events: VirtualEventRing::default(),
+            fg_events: VirtualEventRing::default(),
+            params,
+        };
+        inner.record_fg_event(1, 0, 0, 1, inner.boot);
+        inner.init_headers();
+        inner.publish_feedback();
+        inner
+    }
+
+    fn now_us(&self) -> u32 {
+        self.started.elapsed().as_micros() as u32
+    }
+
+    fn record_fg_event(&mut self, kind: u8, level: u8, sub: u8, code: u32, detail: u32) {
+        if self.event_log_enabled {
+            let ts = self.now_us();
+            self.fg_events.push(1, kind, level, sub, ts, code, detail);
+        }
+    }
+
+    fn record_isr_event(&mut self, kind: u8, level: u8, sub: u8, code: u32, detail: u32) {
+        if self.event_log_enabled {
+            let ts = self.now_us();
+            self.isr_events.push(0, kind, level, sub, ts, code, detail);
+        }
+    }
+
+    fn reset_profiling(&mut self) {
+        self.profile_slots = default_virtual_profile_slots();
+        self.profile_generation = self.profile_generation.wrapping_add(1).max(1);
+    }
+
+    fn tick_profiling(&mut self) {
+        if !self.profiling_enabled {
+            return;
+        }
+        let jitter = (self.sample_count as u32 % 17) * 4;
+        for (idx, slot) in self.profile_slots.iter_mut().enumerate() {
+            if slot.base_ticks == 0 {
+                continue;
+            }
+            if idx >= 8 && !self.sample_count.is_multiple_of(2) {
+                continue;
+            }
+            let ticks = slot.base_ticks + (jitter + (idx as u32 * 7)) % 45;
+            if slot.calls == 0 || ticks < slot.min_ticks {
+                slot.min_ticks = ticks;
+            }
+            if ticks > slot.max_ticks {
+                slot.max_ticks = ticks;
+            }
+            slot.latest_ticks = ticks;
+            slot.total_ticks = slot.total_ticks.saturating_add(u64::from(ticks));
+            slot.calls = slot.calls.saturating_add(1);
+            let budget_ticks = u32::from(slot.budget_us) * (VIRTUAL_COUNTER_HZ / 1_000_000);
+            if budget_ticks > 0 && ticks > budget_ticks {
+                slot.overruns = slot.overruns.saturating_add(1);
+            }
+        }
+    }
+
+    fn reconfigure_addresses(&mut self, mbox_base: u32, sdo_base: u32) {
+        self.mbox_base = mbox_base;
+        self.sdo_base = sdo_base;
+        self.init_headers();
+        self.publish_feedback();
+    }
+
+    fn init_headers(&mut self) {
+        put_u32(&mut self.mbox, 0, MBOX_MAGIC);
+        put_u32(&mut self.mbox, 4, MBOX_VERSION);
+        put_u32(&mut self.mbox, 8, 256);
+
+        put_u32(&mut self.pmbox, 0, SDO_MAILBOX_MAGIC);
+        put_u32(&mut self.pmbox, 4, 1);
+        put_u32(&mut self.pmbox, 8, self.boot);
+        put_u32(&mut self.pmbox, 12, 512);
+    }
+
+    fn is_enabled(&self) -> bool {
+        (self.statusword & 0x0004) != 0 && (self.statusword & 0x0008) == 0
+    }
+
+    fn sdo_value(&self, id: u32) -> Option<f32> {
+        self.params.iter().find(|p| p.id == id).map(|p| p.active)
+    }
+
+    fn set_sdo_active(&mut self, id: u32, val: f32) {
+        if let Some(p) = self.params.iter_mut().find(|p| p.id == id) {
+            let clamped = val.clamp(p.min, p.max);
+            p.active = clamped;
+        }
+    }
+
+    fn handle_mbox_commit(&mut self) {
+        let req_commit = get_u32(&self.mbox, 12);
+        let req_session = get_u32(&self.mbox, 16);
+        let req_code = get_u32(&self.mbox, 24);
+        let req_crc = get_u32(&self.mbox, 28);
+        let expected_crc =
+            RtlinkDaemonState::seqlock_crc(&[&self.mbox[12..28], &self.mbox[32..100]]);
+        if req_crc != expected_crc || req_commit == 0 || req_commit & 1 != 0 {
+            return;
+        }
+        if req_code == 0 {
+            if self.owner == req_session {
+                let was_enabled = self.is_enabled();
+                self.owner = 0;
+                self.accepted_commit = req_commit;
+                self.cmd_controlword = 6;
+                self.statusword = if self.latched_faults != 0 {
+                    0x0008
+                } else {
+                    0x0021
+                };
+                self.record_fg_event(8, 0, 0, 1 << 8, 0);
+                if was_enabled {
+                    self.record_fg_event(
+                        7,
+                        0,
+                        0,
+                        (1 << 8) | ((self.mode as u8 as u32) << 16),
+                        u32::from(self.error_code),
+                    );
+                }
+            }
+            self.publish_feedback();
+            return;
+        }
+        if self.owner != 0 && self.owner != req_session {
+            return;
+        }
+        let prev_owner = self.owner;
+        let was_enabled = self.is_enabled();
+        self.owner = req_session;
+        if prev_owner == 0 && self.owner != 0 {
+            self.record_fg_event(8, 0, 1, 1, self.owner);
+        }
+        self.accepted_commit = req_commit;
+        self.command_count += 1;
+
+        let raw_cw = u16::from_le_bytes([self.mbox[32], self.mbox[33]]);
+        let tuning_write = (raw_cw & motion::tuning::CONTROLWORD_TUNING_WRITE) != 0;
+        let cw = raw_cw & !motion::tuning::CONTROLWORD_TUNING_WRITE;
+        let mode = self.mbox[34] as i8;
+        let flags = self.mbox[35];
+
+        self.cmd_controlword = cw;
+        self.cmd_mode = mode;
+        self.cmd_target_pos = get_f32(&self.mbox, 40);
+        self.cmd_target_vel = get_f32(&self.mbox, 44);
+        self.cmd_target_trq = get_f32(&self.mbox, 48);
+
+        if tuning_write {
+            let mask = get_u32(&self.mbox, 88);
+            for spec in &motion::tuning::SLOTS {
+                if mask & spec.bit == 0 {
+                    continue;
+                }
+                let offset = if spec.bit == motion::tuning::TUNING_TORQUE_LIMIT {
+                    92
+                } else {
+                    56 + spec.slot * 4
+                };
+                let value = get_f32(&self.mbox, offset);
+                if value.is_finite() {
+                    for key in spec.sdo_keys {
+                        if let Some(id) = key
+                            .strip_prefix("sdo.")
+                            .and_then(|v| u32::from_str_radix(v, 16).ok())
+                        {
+                            self.set_sdo_active(id, value);
+                        }
+                    }
+                }
+            }
+        }
+
+        let reset_bit = (cw & 0x0080) != 0;
+        if reset_bit && !self.prev_reset_bit {
+            let prev_faults = self.latched_faults;
+            if self.persistent_faults == 0 {
+                self.latched_faults = 0;
+                self.error_code = 0;
+                self.statusword = 0x0021;
+                if prev_faults != 0 {
+                    self.record_fg_event(2, 0, 0, 1, prev_faults);
+                    self.record_fg_event(4, 0, 0, 0, prev_faults);
+                }
+            } else {
+                self.latched_faults |= self.persistent_faults;
+                self.statusword = 0x0008;
+            }
+        }
+        self.prev_reset_bit = reset_bit;
+
+        if self.latched_faults != 0 {
+            self.statusword = 0x0008;
+        } else if self.cal_active.is_some() {
+            self.statusword = 0x0021;
+        } else {
+            self.mode = mode;
+            match cw & 0x000F {
+                0x000F => {
+                    self.statusword = match self.statusword & 0x006F {
+                        0x0021 => 0x0023,
+                        0x0023 | 0x0027 => 0x0027,
+                        _ => 0x0021,
+                    };
+                }
+                0x0007 => self.statusword = 0x0023,
+                _ => self.statusword = 0x0021,
+            }
+        }
+        let now_enabled = self.is_enabled();
+        if now_enabled != was_enabled {
+            let cur = u32::from(now_enabled);
+            let prev = u32::from(was_enabled);
+            self.record_fg_event(
+                7,
+                0,
+                cur as u8,
+                cur | (prev << 8) | ((self.mode as u8 as u32) << 16),
+                u32::from(self.error_code),
+            );
+        }
+
+        if flags != 0 && self.prev_flags == 0 {
+            self.handle_cal_flag(flags);
+        }
+        self.prev_flags = flags;
+
+        self.publish_feedback();
+    }
+
+    fn handle_cal_flag(&mut self, flag: u8) {
+        match flag {
+            132 => {}
+
+            1 => {
+                if self.latched_faults == 0 {
+                    self.cal_active = Some(ActiveCalibration::ElectricalZero);
+                    self.cal_pending = None;
+                    self.cal_tick = 0;
+                    self.cal_progress_tenths = 0;
+                    self.pending_confirm_stage = 0;
+                    self.statusword = 0x0021;
+                }
+            }
+
+            8 | 24 | 136 => {
+                if self.latched_faults == 0 {
+                    let mask = match flag {
+                        136 => 2,
+                        24 => 4,
+                        _ => 6,
+                    };
+                    self.cal_active = Some(ActiveCalibration::EncoderJoint { mask });
+                    self.cal_pending = None;
+                    self.cal_tick = 0;
+                    self.cal_progress_tenths = 0;
+                    self.pending_confirm_stage = 0;
+                    self.statusword = 0x0021;
+                }
+            }
+
+            128 | 0x90..=0x94 => {
+                if self.latched_faults == 0 {
+                    self.cal_active = Some(ActiveCalibration::FrictionId);
+                    self.cal_pending = None;
+                    self.cal_tick = 0;
+                    self.cal_progress_tenths = 0;
+                    self.pending_confirm_stage = 0;
+                    self.statusword = 0x0021;
+                }
+            }
+
+            16 | 129 => {
+                if self.latched_faults == 0 {
+                    self.cal_active = Some(ActiveCalibration::TorqueRipple);
+                    self.cal_pending = None;
+                    self.cal_tick = 0;
+                    self.cal_progress_tenths = 0;
+                    self.pending_confirm_stage = 0;
+                    self.statusword = 0x0021;
+                }
+            }
+            4 | 32 => {
+                if self.latched_faults == 0 {
+                    self.cal_active = Some(ActiveCalibration::TorqueZero);
+                    self.cal_pending = None;
+                    self.cal_tick = 0;
+                    self.cal_progress_tenths = 0;
+                    self.pending_confirm_stage = 0;
+                    self.statusword = 0x0021;
+                }
+            }
+
+            130 => {
+                if let Some(cal) = self.cal_pending.take() {
+                    self.completed_calibrations |= cal.completed_bit();
+                    if matches!(cal, ActiveCalibration::ElectricalZero) {
+                        self.electrical_zero_rad = 1.2345;
+                    }
+                    self.pending_confirm_stage = 0;
+                    self.cal_progress_tenths = 0;
+                    self.revision = self.revision.wrapping_add(1);
+                }
+            }
+
+            2 | 131 => {
+                self.cal_active = None;
+                self.cal_pending = None;
+                self.cal_tick = 0;
+                self.cal_progress_tenths = 0;
+                self.pending_confirm_stage = 0;
+            }
+            _ => {}
+        }
+    }
+
+    fn step_physics(&mut self) {
+        let now = Instant::now();
+        let dt = now
+            .duration_since(self.last_step)
+            .as_secs_f64()
+            .clamp(0.0005, 0.05);
+        self.last_step = now;
+        self.sample_count += 1;
+        self.tick_profiling();
+
+        if self.persistent_faults != 0 {
+            self.latched_faults |= self.persistent_faults;
+            self.statusword = 0x0008;
+        }
+
+        if let Some(cal) = self.cal_active {
+            self.cal_tick = self.cal_tick.saturating_add(1);
+            let total = self.cal_total_ticks.max(2);
+            let frac = (f64::from(self.cal_tick) / f64::from(total)).clamp(0.0, 1.0);
+            self.cal_progress_tenths = (frac * 1000.0).round() as u16;
+            self.id_a = 1.5;
+            self.iq_a = 0.0;
+            self.electrical_angle_rad = frac * std::f64::consts::TAU;
+            self.motor_pos_rad =
+                (self.electrical_angle_rad - f64::from(self.electrical_zero_rad)) / self.pole_pairs;
+            self.output_pos_rad = self.motor_pos_rad / self.reducer_ratio;
+            if self.cal_tick >= total {
+                self.cal_active = None;
+                self.id_a = 0.0;
+                if cal.requires_confirm() {
+                    self.cal_pending = Some(cal);
+                    self.pending_confirm_stage = cal.ready_stage();
+                } else {
+                    self.completed_calibrations |= cal.completed_bit();
+                    self.pending_confirm_stage = cal.ready_stage();
+                    self.revision = self.revision.wrapping_add(1);
+                }
+            }
+            self.publish_feedback();
+            return;
+        }
+
+        if self.is_enabled() {
+            let kt = f64::from(self.sdo_value(0x4202).unwrap_or(0.12)).max(0.01);
+            let vel_kp = f64::from(self.sdo_value(0x4402).unwrap_or(0.8)).max(0.05);
+            let pos_kp = f64::from(self.sdo_value(0x4503).unwrap_or(20.0)).max(0.5);
+            let max_i = f64::from(self.sdo_value(0x1106).unwrap_or(25.0)).max(1.0);
+
+            let desired_vel = match self.mode {
+                9 | 3 => f64::from(self.cmd_target_vel),
+
+                8 | 1 => {
+                    let err = f64::from(self.cmd_target_pos) - self.output_pos_rad;
+                    (err * pos_kp * 0.25 + f64::from(self.cmd_target_vel)).clamp(-10.0, 10.0)
+                }
+
+                10 | 4 => {
+                    let target_iq = (f64::from(self.cmd_target_trq) / (kt * self.reducer_ratio))
+                        .clamp(-max_i, max_i);
+                    self.iq_a += (target_iq - self.iq_a) * (dt * 40.0).min(1.0);
+                    self.em_torque_nm = self.iq_a * kt * self.reducer_ratio;
+                    self.load_torque_nm = self.em_torque_nm * 0.92;
+                    let accel = (self.em_torque_nm - self.output_vel_rad_s * 0.8) / 0.15;
+                    self.output_vel_rad_s = (self.output_vel_rad_s + accel * dt).clamp(-20.0, 20.0);
+                    self.output_pos_rad += self.output_vel_rad_s * dt;
+                    self.motor_vel_rad_s = self.output_vel_rad_s * self.reducer_ratio;
+                    self.motor_pos_rad = self.output_pos_rad * self.reducer_ratio;
+                    self.electrical_angle_rad = (self.motor_pos_rad * self.pole_pairs
+                        + f64::from(self.electrical_zero_rad))
+                    .rem_euclid(std::f64::consts::TAU);
+                    self.id_a = 0.0;
+                    self.publish_feedback();
+                    return;
+                }
+
+                -128 => {
+                    let pd_kp = f64::from(self.sdo_value(0x4302).unwrap_or(10.0)).max(0.1);
+                    let pd_kd = f64::from(self.sdo_value(0x4303).unwrap_or(0.5)).max(0.01);
+                    let pos_err = f64::from(self.cmd_target_pos) - self.output_pos_rad;
+                    let vel_err = f64::from(self.cmd_target_vel) - self.output_vel_rad_s;
+                    let desired_trq =
+                        pos_err * pd_kp + vel_err * pd_kd + f64::from(self.cmd_target_trq);
+                    let target_iq = (desired_trq / (kt * self.reducer_ratio)).clamp(-max_i, max_i);
+                    self.iq_a += (target_iq - self.iq_a) * (dt * 40.0).min(1.0);
+                    self.em_torque_nm = self.iq_a * kt * self.reducer_ratio;
+                    self.load_torque_nm = self.em_torque_nm * 0.92;
+                    let accel = (self.em_torque_nm - self.output_vel_rad_s * 1.2) / 0.15;
+                    self.output_vel_rad_s = (self.output_vel_rad_s + accel * dt).clamp(-20.0, 20.0);
+                    self.output_pos_rad += self.output_vel_rad_s * dt;
+                    self.motor_vel_rad_s = self.output_vel_rad_s * self.reducer_ratio;
+                    self.motor_pos_rad = self.output_pos_rad * self.reducer_ratio;
+                    self.electrical_angle_rad = (self.motor_pos_rad * self.pole_pairs
+                        + f64::from(self.electrical_zero_rad))
+                    .rem_euclid(std::f64::consts::TAU);
+                    self.id_a = 0.0;
+                    self.publish_feedback();
+                    return;
+                }
+                _ => f64::from(self.cmd_target_vel),
+            };
+
+            let alpha = (dt * 25.0).min(1.0);
+            let prev_vel = self.output_vel_rad_s;
+            self.output_vel_rad_s += (desired_vel - self.output_vel_rad_s) * alpha;
+            self.output_pos_rad += self.output_vel_rad_s * dt;
+            self.motor_vel_rad_s = self.output_vel_rad_s * self.reducer_ratio;
+            self.motor_pos_rad = self.output_pos_rad * self.reducer_ratio;
+            self.electrical_angle_rad = (self.motor_pos_rad * self.pole_pairs
+                + f64::from(self.electrical_zero_rad))
+            .rem_euclid(std::f64::consts::TAU);
+
+            let vel_err = desired_vel - prev_vel;
+            let ff_iq = f64::from(self.cmd_target_trq) / (kt * self.reducer_ratio);
+            let target_iq =
+                (vel_err * vel_kp + self.output_vel_rad_s * 0.35 + ff_iq).clamp(-max_i, max_i);
+            self.iq_a += (target_iq - self.iq_a) * (dt * 30.0).min(1.0);
+            self.id_a = 0.0;
+            self.em_torque_nm = self.iq_a * kt * self.reducer_ratio;
+            self.load_torque_nm = self.em_torque_nm * 0.92;
+
+            let target_temp = 32.5 + self.iq_a.abs() * 0.15;
+            self.motor_temp_c += (target_temp - self.motor_temp_c) * (dt * 0.5).min(1.0);
+        } else {
+            let decay = (dt * 15.0).min(1.0);
+            self.output_vel_rad_s *= 1.0 - decay;
+            self.motor_vel_rad_s = self.output_vel_rad_s * self.reducer_ratio;
+            self.iq_a *= 1.0 - decay;
+            self.id_a *= 1.0 - decay;
+            self.em_torque_nm = 0.0;
+            self.load_torque_nm = 0.0;
+        }
+
+        self.publish_feedback();
+    }
+
+    fn publish_feedback(&mut self) {
+        self.publication = self.publication.wrapping_add(2);
+        if self.publication == 0 {
+            self.publication = 2;
+        }
+        let sample_us = self.started.elapsed().as_micros() as u32;
+        let mut valid_flags: u8 = 0x01 | 0x02 | 0x04 | 0x40;
+        if self.completed_calibrations & 1 != 0 {
+            valid_flags |= 0x08;
+        }
+        if self.cal_active.is_some() {
+            valid_flags |= 16;
+        }
+
+        put_u32(&mut self.mbox, 0, MBOX_MAGIC);
+        put_u32(&mut self.mbox, 4, MBOX_VERSION);
+        put_u32(&mut self.mbox, 8, 256);
+
+        put_u32(&mut self.mbox, 100, self.publication);
+        put_u32(&mut self.mbox, 104, 1);
+        put_u32(&mut self.mbox, 108, CAP_ALL);
+        put_u32(&mut self.mbox, 112, self.accepted_commit);
+        put_u32(&mut self.mbox, 116, self.owner);
+
+        self.mbox[124..126].copy_from_slice(&self.statusword.to_le_bytes());
+        self.mbox[126] = self.mode as u8;
+        self.mbox[127] = valid_flags;
+        put_u32(&mut self.mbox, 128, self.latched_faults);
+        put_u32(&mut self.mbox, 132, self.sample_count as u32);
+        put_u32(&mut self.mbox, 136, sample_us);
+        put_f32(&mut self.mbox, 140, self.motor_pos_rad as f32);
+        put_f32(&mut self.mbox, 144, self.motor_vel_rad_s as f32);
+        put_f32(&mut self.mbox, 148, self.output_pos_rad as f32);
+        put_f32(&mut self.mbox, 152, self.output_vel_rad_s as f32);
+        put_f32(&mut self.mbox, 156, self.iq_a as f32);
+        put_f32(&mut self.mbox, 160, self.em_torque_nm as f32);
+        put_f32(&mut self.mbox, 164, self.load_torque_nm as f32);
+        put_f32(&mut self.mbox, 168, self.bus_voltage_v as f32);
+        put_f32(&mut self.mbox, 172, self.inverter_temp_c as f32);
+        put_f32(&mut self.mbox, 176, self.motor_temp_c as f32);
+
+        let cal_word =
+            u32::from(self.cal_progress_tenths) | (u32::from(self.pending_confirm_stage) << 16);
+        put_u32(&mut self.mbox, 180, cal_word);
+        put_u32(&mut self.mbox, 184, 0);
+        self.mbox[188..190].copy_from_slice(&0u16.to_le_bytes());
+        self.mbox[190..192].copy_from_slice(&self.error_code.to_le_bytes());
+        put_f32(&mut self.mbox, 212, self.electrical_angle_rad as f32);
+        put_f32(&mut self.mbox, 216, self.completed_calibrations as f32);
+        put_f32(&mut self.mbox, 220, self.id_a as f32);
+
+        put_u32(&mut self.mbox, 224, ECHO_MAGIC);
+        put_u32(&mut self.mbox, 228, self.accepted_commit);
+        put_u32(&mut self.mbox, 232, self.owner);
+        put_u32(&mut self.mbox, 236, if self.owner != 0 { 3 } else { 0 });
+        put_f32(&mut self.mbox, 240, self.cmd_target_vel);
+        put_f32(&mut self.mbox, 244, self.cmd_target_trq);
+        self.mbox[248..250].copy_from_slice(&self.cmd_controlword.to_le_bytes());
+        self.mbox[250] = self.cmd_mode as u8;
+        self.mbox[251] = 3;
+        put_u32(&mut self.mbox, 252, CAP_ALL);
+
+        let crc = RtlinkDaemonState::seqlock_crc(&[&self.mbox[104..120], &self.mbox[124..256]]);
+        put_u32(&mut self.mbox, 120, crc);
+    }
+
+    fn handle_sdo_request(&mut self) {
+        let req = &self.pmbox[16..80];
+        let seq = get_u32(req, 0);
+        if seq == 0 || seq == self.last_sdo_seq {
+            return;
+        }
+        let crc = get_u32(req, 60);
+        if crc != crc32_ieee(&req[..60]) {
+            return;
+        }
+        self.last_sdo_seq = seq;
+
+        let owner = get_u32(req, 4);
+        let op = get_u32(req, 8);
+        let arg0 = get_u32(req, 12);
+        let arg1 = get_u32(req, 16);
+        let arg2 = get_u32(req, 20);
+        let arg3 = get_u32(req, 24);
+        let expected_rev = get_u32(req, 28);
+        let expected_boot = get_u32(req, 32);
+
+        let mut resp = [0u8; 256];
+        put_u32(&mut resp, 0, seq);
+        put_u32(&mut resp, 8, self.boot);
+        put_u32(&mut resp, 20, self.params.len() as u32);
+        put_u32(&mut resp, 24, 1);
+        put_u32(&mut resp, 44 * 4, owner);
+        put_u32(&mut resp, 45 * 4, crc);
+
+        let mut status = 1u32;
+
+        let mutating = matches!(op, OP_WRITE | OP_TUNE | OP_SAVE | OP_DEFAULTS);
+        if expected_boot != self.boot {
+            status = 8;
+        } else if mutating && self.cal_active.is_some() {
+            status = 4;
+        } else if mutating && (expected_rev != self.revision || self.revision == u32::MAX) {
+            status = 5;
+        } else {
+            match op {
+                OP_INFO => {
+                    put_u32(&mut resp, 7 * 4, ELECTRICAL_ZERO_TAG);
+                    put_u32(&mut resp, 8 * 4, self.electrical_zero_rad.to_bits());
+                }
+                OP_DESCRIBE => {
+                    let idx = arg0 as usize;
+                    if let Some(p) = self.params.get(idx) {
+                        put_u32(&mut resp, 7 * 4, p.id);
+                        let live = arg1 == sdo::DESCRIBE_LIVE;
+                        if live {
+                            put_u32(&mut resp, 8 * 4, p.encode(p.active));
+                        }
+                        put_u32(&mut resp, 9 * 4, p.kind);
+                        put_u32(&mut resp, 10 * 4, p.flags | if live { 16 } else { 0 });
+                        put_u32(&mut resp, 11 * 4, p.encode(p.value));
+                        put_u32(&mut resp, 12 * 4, p.encode(p.saved));
+                        put_u32(&mut resp, 13 * 4, p.encode(p.default));
+                        put_u32(&mut resp, 14 * 4, p.min.to_bits());
+                        put_u32(&mut resp, 15 * 4, p.max.to_bits());
+                        write_cstr(&mut resp[64..96], p.group);
+                        write_cstr(&mut resp[96..160], p.name);
+                        write_cstr(&mut resp[160..176], p.unit);
+                    } else {
+                        status = 3;
+                    }
+                }
+                OP_WRITE | OP_TUNE => {
+                    let enabled = self.is_enabled();
+                    if let Some(p) = self.params.iter_mut().find(|p| p.id == arg0) {
+                        if (p.flags & 6) != 0 || (op == OP_TUNE && p.flags & 32 != 0) {
+                            status = 7;
+                        } else if arg1 != 0 || arg2 != p.kind {
+                            status = 3;
+                        } else if (p.flags & 1) != 0 && enabled {
+                            status = 4;
+                        } else {
+                            let val = if arg2 == 2 {
+                                if arg3 <= 1 { arg3 as f32 } else { f32::NAN }
+                            } else {
+                                f32::from_bits(arg3)
+                            };
+                            if !val.is_finite()
+                                || val < p.min
+                                || val > p.max
+                                || (p.flags & 8 != 0 && val.fract() != 0.)
+                            {
+                                status = 3;
+                            } else {
+                                if op == OP_TUNE {
+                                    p.active = val;
+                                } else {
+                                    p.value = val;
+                                    if (p.flags & 32) == 0 {
+                                        p.active = val;
+                                    }
+                                }
+                                self.revision = self.revision.wrapping_add(1);
+                                self.sdo_write_count += 1;
+                            }
+                        }
+                    } else {
+                        status = 3;
+                    }
+                }
+                OP_SAVE => {
+                    if self.is_enabled() {
+                        status = 4;
+                    } else {
+                        for p in &mut self.params {
+                            if (p.flags & 6) == 0 {
+                                p.saved = p.value;
+                            }
+                        }
+                        self.saved_revision = self.revision;
+                        self.sdo_save_count += 1;
+                        self.record_fg_event(9, 0, 1, 1 | (1 << 8) | (1 << 16), 512);
+                    }
+                }
+                OP_DEFAULTS => {
+                    if self.is_enabled() {
+                        status = 4;
+                    } else {
+                        for p in &mut self.params {
+                            if (p.flags & 6) == 0 {
+                                p.value = p.default;
+                                if p.flags & 32 == 0 {
+                                    p.active = p.default;
+                                }
+                            }
+                        }
+                        self.revision = self.revision.wrapping_add(1);
+                    }
+                }
+                OP_DIAGNOSTICS => match arg0 {
+                    0 => {
+                        let d = &mut resp[28..176];
+                        put_u32(d, 0, DIAG_MAGIC);
+                        put_u32(d, 4, self.now_us().max(1));
+                        put_u32(d, 8, self.latched_faults);
+                        put_u32(d, 12, 0);
+
+                        put_u32(d, 4 * 4, self.sample_count as u32);
+                        put_u32(d, 10 * 4, 3);
+
+                        put_u32(d, 12 * 4, self.sample_count as u32);
+                        put_u32(d, 18 * 4, 3);
+
+                        put_u32(d, 20 * 4, TIMING_MAGIC);
+                        put_u32(d, 21 * 4, 1200);
+                        put_u32(d, 22 * 4, 1600);
+                        put_u32(d, 23 * 4, 1800);
+                        put_u32(d, 24 * 4, 1200);
+                        put_u32(d, 25 * 4, 50);
+                        put_u32(d, 26 * 4, 4000);
+                        put_u32(d, 27 * 4, (self.sample_count as u32).max(1));
+                        put_u32(d, 28 * 4, 0);
+                        put_u32(d, 36 * 4, VIRTUAL_COUNTER_HZ);
+
+                        put_u32(d, 29 * 4, SOUND_MAGIC);
+                        put_u32(d, 30 * 4, 0.0f32.to_bits());
+                        put_u32(d, 31 * 4, 2.0f32.to_bits());
+                        put_u32(d, 32 * 4, 3.0f32.to_bits());
+                    }
+                    1 => {
+                        put_u32(&mut resp, 7 * 4, EXT_MAGIC);
+                        put_u32(&mut resp, 18 * 4, CPU_MAGIC);
+                        put_u32(&mut resp, 19 * 4, 1850);
+                        put_u32(&mut resp, 20 * 4, 28);
+                        put_u32(&mut resp, 21 * 4, 0);
+                        put_u32(&mut resp, 22 * 4, 0);
+                        put_u32(&mut resp, 23 * 4, 1000);
+                        if self.profiling_enabled || self.event_log_enabled {
+                            let flags = u32::from(self.profiling_enabled)
+                                | (u32::from(self.event_log_enabled) << 1);
+                            let prof_count = if self.profiling_enabled { 16u32 } else { 0u32 };
+                            let isr_count = (self.isr_events.entries.len() as u32) & 0xff;
+                            let fg_count = (self.fg_events.entries.len() as u32) & 0xff;
+                            put_u32(&mut resp, 24 * 4, TELEMETRY_MAGIC);
+                            put_u32(
+                                &mut resp,
+                                25 * 4,
+                                flags | (prof_count << 8) | (isr_count << 16) | (fg_count << 24),
+                            );
+                            put_u32(&mut resp, 26 * 4, VIRTUAL_COUNTER_HZ);
+                            put_u32(&mut resp, 27 * 4, self.isr_events.sequence);
+                            put_u32(&mut resp, 28 * 4, self.fg_events.sequence);
+                            put_u32(&mut resp, 29 * 4, self.isr_events.dropped);
+                            put_u32(&mut resp, 30 * 4, self.fg_events.dropped);
+                            put_u32(&mut resp, 31 * 4, self.profile_generation);
+                        }
+                    }
+                    2..=5 => {
+                        if !self.profiling_enabled {
+                            status = 2;
+                        } else {
+                            let start = ((arg0 - 2) * 4) as usize;
+                            let count = (16 - start).min(4);
+                            put_u32(&mut resp, 7 * 4, PROFILER_MAGIC);
+                            put_u32(
+                                &mut resp,
+                                8 * 4,
+                                (start as u32) | ((count as u32) << 8) | (16u32 << 16),
+                            );
+                            put_u32(&mut resp, 9 * 4, VIRTUAL_COUNTER_HZ);
+                            for i in 0..count {
+                                let idx = start + i;
+                                let slot = &self.profile_slots[idx];
+                                let base = (10 + i * 8) * 4;
+                                put_u32(
+                                    &mut resp,
+                                    base,
+                                    (idx as u32)
+                                        | (u32::from(slot.domain) << 8)
+                                        | (u32::from(slot.budget_us) << 16),
+                                );
+                                put_u32(&mut resp, base + 4, slot.calls);
+                                put_u32(&mut resp, base + 8, slot.latest_ticks);
+                                put_u32(&mut resp, base + 12, slot.min_ticks);
+                                put_u32(&mut resp, base + 16, slot.max_ticks);
+                                put_u32(&mut resp, base + 20, slot.total_ticks as u32);
+                                put_u32(&mut resp, base + 24, (slot.total_ticks >> 32) as u32);
+                                put_u32(&mut resp, base + 28, slot.overruns);
+                            }
+                        }
+                    }
+                    7..=28 => {
+                        if !self.event_log_enabled {
+                            status = 2;
+                        } else {
+                            let is_fg = arg0 >= 18;
+                            let ring = if is_fg {
+                                &self.fg_events
+                            } else {
+                                &self.isr_events
+                            };
+                            let chunk = (arg0 - if is_fg { 18 } else { 7 }) as usize;
+                            let start = chunk * 6;
+                            let total = ring.entries.len();
+                            let count = total.saturating_sub(start).min(6);
+                            put_u32(&mut resp, 7 * 4, EVENT_LOG_MAGIC);
+                            put_u32(
+                                &mut resp,
+                                8 * 4,
+                                u32::from(is_fg)
+                                    | ((count as u32) << 8)
+                                    | (((total as u32) & 0xff) << 16)
+                                    | ((VIRTUAL_EVENT_CAP as u32) << 24),
+                            );
+                            put_u32(&mut resp, 9 * 4, ring.dropped);
+                            put_u32(&mut resp, 10 * 4, ring.sequence);
+                            for i in 0..count {
+                                let row = ring.entries[start + i];
+                                let base = (11 + i * 5) * 4;
+                                put_u32(&mut resp, base, row.sequence);
+                                put_u32(&mut resp, base + 4, row.timestamp_us);
+                                put_u32(&mut resp, base + 8, row.meta);
+                                put_u32(&mut resp, base + 12, row.code);
+                                put_u32(&mut resp, base + 16, row.detail);
+                            }
+                        }
+                    }
+                    29 => {
+                        if (arg1 & 3) == 0
+                            || ((arg1 & 1) != 0 && !self.profiling_enabled)
+                            || ((arg1 & 2) != 0 && !self.event_log_enabled)
+                        {
+                            status = 2;
+                        } else {
+                            if (arg1 & 1) != 0 {
+                                self.reset_profiling();
+                            }
+                            if (arg1 & 2) != 0 {
+                                self.isr_events.clear();
+                                self.fg_events.clear();
+                            }
+                            let flags = u32::from(self.profiling_enabled)
+                                | (u32::from(self.event_log_enabled) << 1);
+                            put_u32(&mut resp, 7 * 4, TELEMETRY_MAGIC);
+                            put_u32(&mut resp, 8 * 4, flags);
+                            put_u32(&mut resp, 9 * 4, self.profile_generation);
+                        }
+                    }
+                    _ => {
+                        status = 2;
+                    }
+                },
+                OP_FRICTION | OP_STARTUP_SOUND => {
+                    status = 2;
+                }
+                _ => {
+                    status = 2;
+                }
+            }
+        }
+
+        put_u32(&mut resp, 4, status);
+        put_u32(&mut resp, 12, self.revision);
+        put_u32(&mut resp, 16, self.saved_revision);
+        let resp_crc = crc32_ieee(&resp[..252]);
+        put_u32(&mut resp, 252, resp_crc);
+        self.pmbox[80..336].copy_from_slice(&resp);
+    }
+
+    fn reboot(&mut self) {
+        self.boot = self.boot.wrapping_add(1).max(1);
+        self.reboot_count += 1;
+
+        for p in &mut self.params {
+            p.value = p.saved;
+            p.active = p.saved;
+        }
+        if let Some(pairs) = self.sdo_value(0x1107) {
+            self.pole_pairs = f64::from(pairs);
+        }
+        self.revision = self.saved_revision;
+        self.owner = 0;
+        self.accepted_commit = 0;
+        self.cmd_controlword = 6;
+        self.cmd_target_pos = 0.0;
+        self.cmd_target_vel = 0.0;
+        self.cmd_target_trq = 0.0;
+        self.output_vel_rad_s = 0.0;
+        self.motor_vel_rad_s = 0.0;
+        self.iq_a = 0.0;
+        self.id_a = 0.0;
+        self.em_torque_nm = 0.0;
+        self.load_torque_nm = 0.0;
+        self.cal_active = None;
+        self.cal_pending = None;
+        self.cal_tick = 0;
+        self.cal_progress_tenths = 0;
+        self.pending_confirm_stage = 0;
+        self.latched_faults = self.persistent_faults;
+        if self.latched_faults == 0 {
+            self.error_code = 0;
+        }
+        self.statusword = if self.latched_faults != 0 {
+            0x0008
+        } else {
+            0x0021
+        };
+        self.prev_flags = 0;
+        self.prev_reset_bit = false;
+        self.last_sdo_seq = 0;
+        self.pmbox.fill(0);
+        self.reset_profiling();
+        self.isr_events.clear();
+        self.fg_events.clear();
+        self.record_fg_event(1, 0, 0, 1, self.boot);
+        self.init_headers();
+        self.publish_feedback();
+    }
+}
+
+pub struct VirtualActuator {
+    inner: Mutex<VirtualActuatorInner>,
+}
+
+impl VirtualActuator {
+    pub fn new(mbox_base: u32, sdo_base: u32) -> Self {
+        Self {
+            inner: Mutex::new(VirtualActuatorInner::new(mbox_base, sdo_base)),
+        }
+    }
+
+    pub fn reconfigure(&self, mbox_base: u32, sdo_base: u32) {
+        if let Ok(mut g) = self.inner.lock() {
+            g.reconfigure_addresses(mbox_base, sdo_base);
+        }
+    }
+
+    pub fn step(&self) {
+        if let Ok(mut g) = self.inner.lock() {
+            g.step_physics();
+        }
+    }
+
+    pub fn reboot(&self) {
+        if let Ok(mut g) = self.inner.lock() {
+            g.reboot();
+        }
+    }
+
+    pub fn inject_fault(&self, fault_bits: u32, error_code: u16, persistent: bool) {
+        if let Ok(mut g) = self.inner.lock() {
+            g.latched_faults |= fault_bits;
+            if persistent {
+                g.persistent_faults |= fault_bits;
+            }
+            if error_code != 0 {
+                g.error_code = error_code;
+            } else if g.error_code == 0 && fault_bits != 0 {
+                g.error_code = 0x0202;
+            }
+            if g.latched_faults != 0 {
+                g.statusword = 0x0008;
+                g.cal_active = None;
+                g.iq_a = 0.0;
+                g.id_a = 0.0;
+                g.em_torque_nm = 0.0;
+                let ec = u32::from(g.error_code);
+                g.record_isr_event(11, 2, 0, fault_bits, fault_bits);
+                g.record_fg_event(3, 2, 0, ec << 16, fault_bits);
+            }
+            g.publish_feedback();
+        }
+    }
+
+    pub fn clear_condition(&self, fault_bits: Option<u32>) {
+        if let Ok(mut g) = self.inner.lock() {
+            match fault_bits {
+                Some(bits) => g.persistent_faults &= !bits,
+                None => g.persistent_faults = 0,
+            }
+            g.publish_feedback();
+        }
+    }
+
+    pub fn configure(&self, params: &Value) {
+        if let Ok(mut g) = self.inner.lock() {
+            if let Some(ticks) = params["calibrationTicks"].as_u64() {
+                g.cal_total_ticks = (ticks as u32).clamp(2, 5000);
+            }
+            if let Some(v) = params["busVoltageV"].as_f64()
+                && v.is_finite()
+            {
+                g.bus_voltage_v = v;
+            }
+            if let Some(v) = params["motorTempC"].as_f64()
+                && v.is_finite()
+            {
+                g.motor_temp_c = v;
+            }
+            if let Some(v) = params["inverterTempC"].as_f64()
+                && v.is_finite()
+            {
+                g.inverter_temp_c = v;
+            }
+            if let Some(v) = params["reducerRatio"].as_f64()
+                && v.is_finite()
+                && v > 0.0
+            {
+                g.reducer_ratio = v;
+            }
+            if let Some(v) = params["profilingEnabled"].as_bool() {
+                g.profiling_enabled = v;
+            }
+            if let Some(v) = params["eventLogEnabled"].as_bool() {
+                g.event_log_enabled = v;
+            }
+            g.publish_feedback();
+        }
+    }
+
+    pub fn snapshot(&self) -> Value {
+        let Ok(g) = self.inner.lock() else {
+            return Value::Null;
+        };
+        let params: Vec<Value> = g
+            .params
+            .iter()
+            .map(|p| {
+                json!({
+                    "id": format!("sdo.{:04X}", p.id),
+                    "name": p.name,
+                    "value": p.value,
+                    "saved": p.saved,
+                    "active": p.active,
+                    "default": p.default,
+                })
+            })
+            .collect();
+        json!({
+            "mboxBase": format!("0x{:08X}", g.mbox_base),
+            "paramsBase": format!("0x{:08X}", g.sdo_base),
+            "boot": g.boot,
+            "revision": g.revision,
+            "savedRevision": g.saved_revision,
+            "owner": g.owner,
+            "statusword": g.statusword,
+            "enabled": g.is_enabled(),
+            "mode": g.mode,
+            "sensorlessActive": g.sdo_value(0x3104).is_some_and(|v| (v - 2.0).abs() < 0.5),
+            "torqueLoopEnabled": g.sdo_value(0x420C).is_some_and(|v| v != 0.0),
+            "latchedFaults": g.latched_faults,
+            "persistentFaults": g.persistent_faults,
+            "errorCode": g.error_code,
+            "completedCalibrations": g.completed_calibrations,
+            "pendingConfirmStage": g.pending_confirm_stage,
+            "electricalZeroRad": g.electrical_zero_rad,
+            "physics": {
+                "outputPosRad": g.output_pos_rad,
+                "outputVelRadS": g.output_vel_rad_s,
+                "motorPosRad": g.motor_pos_rad,
+                "motorVelRadS": g.motor_vel_rad_s,
+                "iqA": g.iq_a,
+                "idA": g.id_a,
+                "busVoltageV": g.bus_voltage_v,
+                "motorTempC": g.motor_temp_c,
+                "inverterTempC": g.inverter_temp_c,
+            },
+            "counters": {
+                "samples": g.sample_count,
+                "commands": g.command_count,
+                "sdoWrites": g.sdo_write_count,
+                "sdoSaves": g.sdo_save_count,
+                "reboots": g.reboot_count,
+            },
+            "params": params,
+        })
+    }
+
+    pub fn read(&self, addr: u32, out: &mut [u8]) -> Result<(), String> {
+        let g = self
+            .inner
+            .lock()
+            .map_err(|_| "虚拟执行器状态锁定失败".to_owned())?;
+        if addr >= g.mbox_base
+            && addr.saturating_sub(g.mbox_base) as usize + out.len() <= g.mbox.len()
+        {
+            let off = (addr - g.mbox_base) as usize;
+            out.copy_from_slice(&g.mbox[off..off + out.len()]);
+            return Ok(());
+        }
+        if g.sdo_base != 0
+            && addr >= g.sdo_base
+            && addr.saturating_sub(g.sdo_base) as usize + out.len() <= g.pmbox.len()
+        {
+            let off = (addr - g.sdo_base) as usize;
+            out.copy_from_slice(&g.pmbox[off..off + out.len()]);
+            return Ok(());
+        }
+        Err(format!(
+            "虚拟执行器读取地址越界: 0x{addr:08X} ({} bytes)",
+            out.len()
+        ))
+    }
+
+    pub fn write(&self, addr: u32, data: &[u8]) -> Result<(), String> {
+        let mut g = self
+            .inner
+            .lock()
+            .map_err(|_| "虚拟执行器状态锁定失败".to_owned())?;
+        if addr >= g.mbox_base
+            && addr.saturating_sub(g.mbox_base) as usize + data.len() <= g.mbox.len()
+        {
+            let off = (addr - g.mbox_base) as usize;
+            g.mbox[off..off + data.len()].copy_from_slice(data);
+            if off <= 12 && off + data.len() >= 16 {
+                g.handle_mbox_commit();
+            }
+            return Ok(());
+        }
+        if g.sdo_base != 0
+            && addr >= g.sdo_base
+            && addr.saturating_sub(g.sdo_base) as usize + data.len() <= g.pmbox.len()
+        {
+            let off = (addr - g.sdo_base) as usize;
+            g.pmbox[off..off + data.len()].copy_from_slice(data);
+            if off <= 16 && off + data.len() >= 20 {
+                g.handle_sdo_request();
+            }
+            return Ok(());
+        }
+        Err(format!(
+            "虚拟执行器写入地址越界: 0x{addr:08X} ({} bytes)",
+            data.len()
+        ))
+    }
+}
+
+fn put_u32(buf: &mut [u8], off: usize, val: u32) {
+    buf[off..off + 4].copy_from_slice(&val.to_le_bytes());
+}
+
+fn put_f32(buf: &mut [u8], off: usize, val: f32) {
+    buf[off..off + 4].copy_from_slice(&val.to_le_bytes());
+}
+
+fn get_u32(buf: &[u8], off: usize) -> u32 {
+    u32::from_le_bytes(buf[off..off + 4].try_into().unwrap())
+}
+
+fn get_f32(buf: &[u8], off: usize) -> f32 {
+    f32::from_le_bytes(buf[off..off + 4].try_into().unwrap())
+}
+
+fn write_cstr(dst: &mut [u8], text: &str) {
+    dst.fill(0);
+    let bytes = text.as_bytes();
+    let n = bytes.len().min(dst.len().saturating_sub(1));
+    dst[..n].copy_from_slice(&bytes[..n]);
+}

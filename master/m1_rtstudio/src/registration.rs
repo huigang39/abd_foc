@@ -1,0 +1,112 @@
+use crate::ui::extension::{self, Axis, Diagnostics, Extension, Updates};
+use crate::{diagnostics, panels, releases};
+
+mod workbench_bundle {
+    include!(concat!(env!("OUT_DIR"), "/workbench_bundle.rs"));
+}
+
+static WORKBENCH: Extension = Extension {
+    template: workbench_bundle::WORKBENCH_JSON,
+    template_pages: workbench_bundle::WORKBENCH_PAGES,
+    template_path: "master/workbench/workbench.rtstudio.json",
+    validate_project: rt_shared::model::project::is_v1,
+    sync_operations: &["apply_actuator_preset", "apply_board_preset", "set_mcu"],
+    link_protocol: rt_shared::model::status::RTLINK_PROTOCOL_VERSION,
+    connection_prompt: Some(crate::connection::render),
+    task_prompt: Some(panels::task_prompt),
+    developer_prompt: Some(panels::developer_prompt),
+    before_exit_developer: Some(panels::before_exit_developer),
+    tab_icon,
+    icon_alias,
+    panels: panels::PANELS,
+    axes: &[
+        Axis {
+            id: "motor",
+            label: "电机轴",
+            channels: &[
+                "motor_position_rad",
+                "rx_motor_position_rad",
+                "cmd_motor_position_rad",
+            ],
+        },
+        Axis {
+            id: "output",
+            label: "输出轴",
+            channels: &[
+                "output_position_rad",
+                "rx_output_position_rad",
+                "cmd_output_position_rad",
+            ],
+        },
+    ],
+    bind: panels::bind,
+    dynamic_panel: panels::dynamic_panel,
+    snapshot: panels::snapshot,
+    custom_action: Some(panels::custom_action),
+    fast_fields: panels::FAST_FIELDS,
+    project_fast: panels::project_fast,
+    diagnostics: Some(Diagnostics {
+        decorate: diagnostics::decorate,
+        changed: diagnostics::changed,
+        build: diagnostics::build,
+    }),
+    updates: Some(Updates {
+        root_file: rt_shared::updates::ROOT_FILE,
+        installed_base: rt_shared::updates::installed_base,
+        ready: rt_shared::updates::ready,
+        modal_section: releases::modal_section,
+    }),
+    capture_target: Some(panels::capture_target),
+    on_capture_saved: Some(panels::on_capture_saved),
+};
+
+pub fn install() {
+    extension::install(&WORKBENCH);
+}
+
+fn icon_alias(value: &str) -> Option<&'static str> {
+    match value {
+        "algo-current" => Some("zap"),
+        "algo-modulation" => Some("wave"),
+        "algo-observer" => Some("eye"),
+        "algo-filter" => Some("filter"),
+        "algo-compensator" => Some("refresh"),
+        "app-scheduler" => Some("clock"),
+        "app-state" => Some("diagram"),
+        "app-control" => Some("sliders"),
+        "app-communication" => Some("link"),
+        "app-calibration" => Some("target"),
+        "app-fault" => Some("shield"),
+        "actuator" | "motor" => Some("gear"),
+        "sound" => Some("music"),
+        "gravity" => Some("scale"),
+        "test" => Some("clipboard-check"),
+        _ => None,
+    }
+}
+
+fn tab_icon(value: &str) -> Option<&'static str> {
+    match value {
+        "motion" => Some("activity"),
+        "calibration" => Some("target"),
+        "status" => Some("gauge"),
+        "输出轴" | "target" => Some("target"),
+        "电机轴" => Some("gear"),
+        "电流电压" | "torqueFf" => Some("zap"),
+        "温度" => Some("thermometer"),
+        "状态" | "velocityFf" => Some("activity"),
+        "测量" => Some("gauge"),
+        "通信" => Some("link"),
+        "采集" => Some("activity"),
+        "硬件" | "jlink" => Some("cpu"),
+        "算法" => Some("code"),
+        "应用" => Some("layout"),
+        "ethercat" => Some("topology"),
+        "canfd" => Some("link"),
+        "serial" => Some("terminal"),
+        "none" => Some("circle-x"),
+        "managed" => Some("hammer"),
+        "external" => Some("folder"),
+        _ => None,
+    }
+}

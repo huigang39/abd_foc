@@ -1,0 +1,2692 @@
+{
+  "cAbi": {
+    "ethercatProtocol": {
+      "magic": 1094861873,
+      "offsetTxCommandEcho": 100,
+      "offsetTxDiagnostics": 132,
+      "offsetTxMonitor": 320,
+      "rxBytes": 244,
+      "txBytes": 468
+    },
+    "hostMailbox": {
+      "commandEchoBytes": 32,
+      "commandEchoMagic": 826559811,
+      "feedbackBytes": 100,
+      "magic": 1246514763,
+      "mailboxBytes": 256,
+      "offsetCommandEcho": 224,
+      "offsetCommit": 12,
+      "offsetControlword": 32,
+      "offsetFeedback": 124,
+      "offsetFeedbackCrc": 120,
+      "offsetPublication": 100,
+      "offsetRequestCrc": 28,
+      "tuningControlwordBit": 4096,
+      "tuningSlotCount": 9,
+      "version": 1
+    }
+  },
+  "ethercatProtocol": {
+    "flags": {
+      "calibrate": 1,
+      "cancel": 2,
+      "dynamicPid": 4,
+      "encoderNonlinear": 8,
+      "parameters": 64,
+      "pd_gain_override": 4,
+      "zeroJoint": 16,
+      "zeroLoad": 32
+    },
+    "magic": 1094861873,
+    "productCode": 1094861873,
+    "revision": 1,
+    "rx": [
+      [
+        24640,
+        "controlword",
+        "u16"
+      ],
+      [
+        24672,
+        "mode",
+        "i8"
+      ],
+      [
+        8448,
+        "flags",
+        "u8"
+      ],
+      [
+        8449,
+        "sequence",
+        "u32"
+      ],
+      [
+        8450,
+        "position",
+        "f32"
+      ],
+      [
+        8451,
+        "velocity",
+        "f32"
+      ],
+      [
+        8452,
+        "effort",
+        "f32"
+      ],
+      [
+        8453,
+        "reserved_current",
+        "f32"
+      ],
+      [
+        8454,
+        "kp",
+        "f32"
+      ],
+      [
+        8455,
+        "kd",
+        "f32"
+      ],
+      [
+        8456,
+        "velocity_kp",
+        "f32"
+      ],
+      [
+        8457,
+        "velocity_ki",
+        "f32"
+      ],
+      [
+        8458,
+        "position_kp",
+        "f32"
+      ],
+      [
+        8459,
+        "torque_kt",
+        "f32"
+      ],
+      [
+        8460,
+        "torque_ks",
+        "f32"
+      ],
+      [
+        8461,
+        "torque_kv",
+        "f32"
+      ],
+      [
+        8462,
+        "tuning_mask",
+        "u32"
+      ],
+      [
+        8463,
+        "torque_limit",
+        "f32"
+      ],
+      [
+        8464,
+        "reserved_tuning_1",
+        "u32"
+      ],
+      [
+        9472,
+        "monitor_revision",
+        "u32",
+        "monitor.revision"
+      ],
+      [
+        9473,
+        "monitor_core",
+        "u32",
+        "monitor.core"
+      ],
+      [
+        9474,
+        "monitor_period_us",
+        "u32",
+        "monitor.period_us"
+      ],
+      [
+        9475,
+        "monitor_count",
+        "u32",
+        "monitor.count"
+      ],
+      [
+        9476,
+        "monitor_build_0",
+        "u32",
+        "monitor.build[0]"
+      ],
+      [
+        9477,
+        "monitor_build_1",
+        "u32",
+        "monitor.build[4]"
+      ],
+      [
+        9478,
+        "monitor_build_2",
+        "u32",
+        "monitor.build[8]"
+      ],
+      [
+        9479,
+        "monitor_build_3",
+        "u32",
+        "monitor.build[12]"
+      ],
+      [
+        9480,
+        "monitor_build_4",
+        "u32",
+        "monitor.build[16]"
+      ],
+      [
+        9481,
+        "monitor_build_5",
+        "u32",
+        "monitor.build[20]"
+      ],
+      [
+        9482,
+        "monitor_build_6",
+        "u32",
+        "monitor.build[24]"
+      ],
+      [
+        9483,
+        "monitor_build_7",
+        "u32",
+        "monitor.build[28]"
+      ],
+      [
+        9488,
+        "monitor_0_address",
+        "u32",
+        "monitor.slots[0].address"
+      ],
+      [
+        9489,
+        "monitor_0_size",
+        "u32",
+        "monitor.slots[0].size"
+      ],
+      [
+        9490,
+        "monitor_1_address",
+        "u32",
+        "monitor.slots[1].address"
+      ],
+      [
+        9491,
+        "monitor_1_size",
+        "u32",
+        "monitor.slots[1].size"
+      ],
+      [
+        9492,
+        "monitor_2_address",
+        "u32",
+        "monitor.slots[2].address"
+      ],
+      [
+        9493,
+        "monitor_2_size",
+        "u32",
+        "monitor.slots[2].size"
+      ],
+      [
+        9494,
+        "monitor_3_address",
+        "u32",
+        "monitor.slots[3].address"
+      ],
+      [
+        9495,
+        "monitor_3_size",
+        "u32",
+        "monitor.slots[3].size"
+      ],
+      [
+        9496,
+        "monitor_4_address",
+        "u32",
+        "monitor.slots[4].address"
+      ],
+      [
+        9497,
+        "monitor_4_size",
+        "u32",
+        "monitor.slots[4].size"
+      ],
+      [
+        9498,
+        "monitor_5_address",
+        "u32",
+        "monitor.slots[5].address"
+      ],
+      [
+        9499,
+        "monitor_5_size",
+        "u32",
+        "monitor.slots[5].size"
+      ],
+      [
+        9500,
+        "monitor_6_address",
+        "u32",
+        "monitor.slots[6].address"
+      ],
+      [
+        9501,
+        "monitor_6_size",
+        "u32",
+        "monitor.slots[6].size"
+      ],
+      [
+        9502,
+        "monitor_7_address",
+        "u32",
+        "monitor.slots[7].address"
+      ],
+      [
+        9503,
+        "monitor_7_size",
+        "u32",
+        "monitor.slots[7].size"
+      ],
+      [
+        9504,
+        "monitor_8_address",
+        "u32",
+        "monitor.slots[8].address"
+      ],
+      [
+        9505,
+        "monitor_8_size",
+        "u32",
+        "monitor.slots[8].size"
+      ],
+      [
+        9506,
+        "monitor_9_address",
+        "u32",
+        "monitor.slots[9].address"
+      ],
+      [
+        9507,
+        "monitor_9_size",
+        "u32",
+        "monitor.slots[9].size"
+      ],
+      [
+        9508,
+        "monitor_10_address",
+        "u32",
+        "monitor.slots[10].address"
+      ],
+      [
+        9509,
+        "monitor_10_size",
+        "u32",
+        "monitor.slots[10].size"
+      ],
+      [
+        9510,
+        "monitor_11_address",
+        "u32",
+        "monitor.slots[11].address"
+      ],
+      [
+        9511,
+        "monitor_11_size",
+        "u32",
+        "monitor.slots[11].size"
+      ],
+      [
+        9512,
+        "monitor_12_address",
+        "u32",
+        "monitor.slots[12].address"
+      ],
+      [
+        9513,
+        "monitor_12_size",
+        "u32",
+        "monitor.slots[12].size"
+      ],
+      [
+        9514,
+        "monitor_13_address",
+        "u32",
+        "monitor.slots[13].address"
+      ],
+      [
+        9515,
+        "monitor_13_size",
+        "u32",
+        "monitor.slots[13].size"
+      ],
+      [
+        9516,
+        "monitor_14_address",
+        "u32",
+        "monitor.slots[14].address"
+      ],
+      [
+        9517,
+        "monitor_14_size",
+        "u32",
+        "monitor.slots[14].size"
+      ],
+      [
+        9518,
+        "monitor_15_address",
+        "u32",
+        "monitor.slots[15].address"
+      ],
+      [
+        9519,
+        "monitor_15_size",
+        "u32",
+        "monitor.slots[15].size"
+      ]
+    ],
+    "rxBytes": 244,
+    "rxGroups": [
+      {
+        "bytes": 32,
+        "count": 10,
+        "index": 5632,
+        "mandatory": true,
+        "name": "RxPdoControl",
+        "start": 0
+      },
+      {
+        "bytes": 36,
+        "count": 9,
+        "index": 5633,
+        "mandatory": false,
+        "name": "RxPdoTuning",
+        "start": 10
+      },
+      {
+        "bytes": 176,
+        "count": 44,
+        "index": 5634,
+        "mandatory": false,
+        "name": "RxPdoMonitor",
+        "start": 19
+      }
+    ],
+    "tx": [
+      [
+        24641,
+        "statusword",
+        "u16",
+        "feedback.statusword"
+      ],
+      [
+        24673,
+        "mode",
+        "i8",
+        "feedback.mode"
+      ],
+      [
+        8704,
+        "valid",
+        "u8",
+        "feedback.valid"
+      ],
+      [
+        8705,
+        "faults",
+        "u32",
+        "feedback.faults"
+      ],
+      [
+        8706,
+        "sequence",
+        "u32",
+        "feedback.sequence"
+      ],
+      [
+        8707,
+        "sample_us",
+        "u32",
+        "feedback.sample_us"
+      ],
+      [
+        8708,
+        "motor_position",
+        "f32",
+        "feedback.motor_position"
+      ],
+      [
+        8709,
+        "motor_velocity",
+        "f32",
+        "feedback.motor_velocity"
+      ],
+      [
+        8710,
+        "position",
+        "f32",
+        "feedback.position"
+      ],
+      [
+        8711,
+        "velocity",
+        "f32",
+        "feedback.velocity"
+      ],
+      [
+        8712,
+        "iq",
+        "f32",
+        "feedback.iq"
+      ],
+      [
+        8713,
+        "electromagnetic_torque",
+        "f32",
+        "feedback.electromagnetic_torque"
+      ],
+      [
+        8714,
+        "load_torque",
+        "f32",
+        "feedback.load_torque"
+      ],
+      [
+        8715,
+        "bus_voltage",
+        "f32",
+        "feedback.bus_voltage"
+      ],
+      [
+        8716,
+        "inverter_temperature",
+        "f32",
+        "feedback.inverter_temperature"
+      ],
+      [
+        8717,
+        "motor_temperature",
+        "f32",
+        "feedback.motor_temperature"
+      ],
+      [
+        8718,
+        "calibration_progress",
+        "u32",
+        "feedback.calibration_progress"
+      ],
+      [
+        8719,
+        "tuning_sequence",
+        "u32",
+        "feedback.tuning_sequence"
+      ],
+      [
+        8720,
+        "tuning_status",
+        "u32",
+        "feedback.tuning_status"
+      ],
+      [
+        8721,
+        "tuning_value_0",
+        "f32",
+        "feedback.tuning_value_0"
+      ],
+      [
+        8722,
+        "tuning_value_1",
+        "f32",
+        "feedback.tuning_value_1"
+      ],
+      [
+        8723,
+        "tuning_value_2",
+        "f32",
+        "feedback.tuning_value_2"
+      ],
+      [
+        8724,
+        "tuning_value_3",
+        "f32",
+        "feedback.tuning_value_3"
+      ],
+      [
+        8725,
+        "tuning_value_4",
+        "f32",
+        "feedback.tuning_value_4"
+      ],
+      [
+        8726,
+        "tuning_value_5",
+        "f32",
+        "feedback.tuning_value_5"
+      ],
+      [
+        8727,
+        "tuning_value_6",
+        "f32",
+        "feedback.tuning_value_6"
+      ],
+      [
+        8728,
+        "tuning_value_7",
+        "f32",
+        "feedback.tuning_value_7"
+      ],
+      [
+        8960,
+        "command_magic",
+        "u32",
+        "command_echo.magic"
+      ],
+      [
+        8961,
+        "command_sequence",
+        "u32",
+        "command_echo.commit"
+      ],
+      [
+        8962,
+        "command_session",
+        "u32",
+        "command_echo.session"
+      ],
+      [
+        8963,
+        "command_flags",
+        "u32",
+        "command_echo.flags"
+      ],
+      [
+        8964,
+        "command_speed",
+        "f32",
+        "command_echo.speed_rad_s"
+      ],
+      [
+        8965,
+        "command_current",
+        "f32",
+        "command_echo.iq_a"
+      ],
+      [
+        8966,
+        "command_controlword",
+        "u16",
+        "command_echo.controlword"
+      ],
+      [
+        8967,
+        "command_mode",
+        "i8",
+        "command_echo.mode"
+      ],
+      [
+        8968,
+        "command_reserved",
+        "u8",
+        "command_echo.reserved"
+      ],
+      [
+        8969,
+        "command_capabilities",
+        "u32",
+        "command_echo.reserved_word"
+      ],
+      [
+        9216,
+        "diagnostics_schema",
+        "u32",
+        "diagnostics[0]"
+      ],
+      [
+        9217,
+        "diagnostics_time_us",
+        "u32",
+        "diagnostics[1]"
+      ],
+      [
+        9218,
+        "diagnostics_faults",
+        "u32",
+        "diagnostics[2]"
+      ],
+      [
+        9219,
+        "diagnostics_warnings",
+        "u32",
+        "diagnostics[3]"
+      ],
+      [
+        9220,
+        "diagnostics_encoder_valid_frames",
+        "u32",
+        "diagnostics[4]"
+      ],
+      [
+        9221,
+        "diagnostics_encoder_checksum_failures",
+        "u32",
+        "diagnostics[5]"
+      ],
+      [
+        9222,
+        "diagnostics_encoder_timeout_events",
+        "u32",
+        "diagnostics[6]"
+      ],
+      [
+        9223,
+        "diagnostics_encoder_missing_responses",
+        "u32",
+        "diagnostics[7]"
+      ],
+      [
+        9224,
+        "diagnostics_encoder_uart_errors",
+        "u32",
+        "diagnostics[8]"
+      ],
+      [
+        9225,
+        "diagnostics_encoder_last_valid_age_us",
+        "u32",
+        "diagnostics[9]"
+      ],
+      [
+        9226,
+        "diagnostics_encoder_flags",
+        "u32",
+        "diagnostics[10]"
+      ],
+      [
+        9227,
+        "diagnostics_encoder_device_status",
+        "u32",
+        "diagnostics[11]"
+      ],
+      [
+        9228,
+        "diagnostics_torque_valid_frames",
+        "u32",
+        "diagnostics[12]"
+      ],
+      [
+        9229,
+        "diagnostics_torque_checksum_failures",
+        "u32",
+        "diagnostics[13]"
+      ],
+      [
+        9230,
+        "diagnostics_torque_timeout_events",
+        "u32",
+        "diagnostics[14]"
+      ],
+      [
+        9231,
+        "diagnostics_torque_missing_responses",
+        "u32",
+        "diagnostics[15]"
+      ],
+      [
+        9232,
+        "diagnostics_torque_uart_errors",
+        "u32",
+        "diagnostics[16]"
+      ],
+      [
+        9233,
+        "diagnostics_torque_last_valid_age_us",
+        "u32",
+        "diagnostics[17]"
+      ],
+      [
+        9234,
+        "diagnostics_torque_flags",
+        "u32",
+        "diagnostics[18]"
+      ],
+      [
+        9235,
+        "diagnostics_torque_device_status",
+        "u32",
+        "diagnostics[19]"
+      ],
+      [
+        9236,
+        "foc_timing_version",
+        "u32",
+        "diagnostics[20]"
+      ],
+      [
+        9237,
+        "foc_latest_ticks",
+        "u32",
+        "diagnostics[21]"
+      ],
+      [
+        9238,
+        "foc_window_max_ticks",
+        "u32",
+        "diagnostics[22]"
+      ],
+      [
+        9239,
+        "foc_maximum_ticks",
+        "u32",
+        "diagnostics[23]"
+      ],
+      [
+        9240,
+        "foc_average_ticks",
+        "u32",
+        "diagnostics[24]"
+      ],
+      [
+        9241,
+        "foc_period_us",
+        "u32",
+        "diagnostics[25]"
+      ],
+      [
+        9242,
+        "foc_budget_ticks",
+        "u32",
+        "diagnostics[26]"
+      ],
+      [
+        9243,
+        "foc_samples",
+        "u32",
+        "diagnostics[27]"
+      ],
+      [
+        9244,
+        "foc_overruns",
+        "u32",
+        "diagnostics[28]"
+      ],
+      [
+        9245,
+        "sound_magic",
+        "u32",
+        "diagnostics[29]"
+      ],
+      [
+        9246,
+        "sound_amplitude_a",
+        "u32",
+        "diagnostics[30]"
+      ],
+      [
+        9247,
+        "sound_available_a",
+        "u32",
+        "diagnostics[31]"
+      ],
+      [
+        9248,
+        "sound_limit_a",
+        "u32",
+        "diagnostics[32]"
+      ],
+      [
+        9249,
+        "sensorless_schema",
+        "u32",
+        "diagnostics[33]"
+      ],
+      [
+        9250,
+        "sensorless_stage",
+        "u32",
+        "diagnostics[34]"
+      ],
+      [
+        9251,
+        "sensorless_error",
+        "u32",
+        "diagnostics[35]"
+      ],
+      [
+        9252,
+        "foc_counter_hz",
+        "u32",
+        "diagnostics[36]"
+      ],
+      [
+        9253,
+        "diagnostics_faults_1",
+        "u32",
+        "diagnostics[37]"
+      ],
+      [
+        9254,
+        "diagnostics_faults_2",
+        "u32",
+        "diagnostics[38]"
+      ],
+      [
+        9255,
+        "diagnostics_faults_3",
+        "u32",
+        "diagnostics[39]"
+      ],
+      [
+        9256,
+        "diagnostics_faults_4",
+        "u32",
+        "diagnostics[40]"
+      ],
+      [
+        9257,
+        "diagnostics_faults_5",
+        "u32",
+        "diagnostics[41]"
+      ],
+      [
+        9258,
+        "diagnostics_warnings_1",
+        "u32",
+        "diagnostics[42]"
+      ],
+      [
+        9259,
+        "diagnostics_warnings_2",
+        "u32",
+        "diagnostics[43]"
+      ],
+      [
+        9260,
+        "diagnostics_warnings_3",
+        "u32",
+        "diagnostics[44]"
+      ],
+      [
+        9261,
+        "diagnostics_warnings_4",
+        "u32",
+        "diagnostics[45]"
+      ],
+      [
+        9262,
+        "diagnostics_warnings_5",
+        "u32",
+        "diagnostics[46]"
+      ],
+      [
+        9728,
+        "monitor_revision",
+        "u32",
+        "monitor.revision"
+      ],
+      [
+        9729,
+        "monitor_sequence",
+        "u32",
+        "monitor.sequence"
+      ],
+      [
+        9730,
+        "monitor_timestamp_us",
+        "u32",
+        "monitor.timestamp_us"
+      ],
+      [
+        9731,
+        "monitor_valid",
+        "u32",
+        "monitor.valid"
+      ],
+      [
+        9732,
+        "monitor_status",
+        "u32",
+        "monitor.status"
+      ],
+      [
+        9744,
+        "monitor_0_0",
+        "u32",
+        "monitor.values[0][0]"
+      ],
+      [
+        9745,
+        "monitor_0_1",
+        "u32",
+        "monitor.values[0][1]"
+      ],
+      [
+        9746,
+        "monitor_1_0",
+        "u32",
+        "monitor.values[1][0]"
+      ],
+      [
+        9747,
+        "monitor_1_1",
+        "u32",
+        "monitor.values[1][1]"
+      ],
+      [
+        9748,
+        "monitor_2_0",
+        "u32",
+        "monitor.values[2][0]"
+      ],
+      [
+        9749,
+        "monitor_2_1",
+        "u32",
+        "monitor.values[2][1]"
+      ],
+      [
+        9750,
+        "monitor_3_0",
+        "u32",
+        "monitor.values[3][0]"
+      ],
+      [
+        9751,
+        "monitor_3_1",
+        "u32",
+        "monitor.values[3][1]"
+      ],
+      [
+        9752,
+        "monitor_4_0",
+        "u32",
+        "monitor.values[4][0]"
+      ],
+      [
+        9753,
+        "monitor_4_1",
+        "u32",
+        "monitor.values[4][1]"
+      ],
+      [
+        9754,
+        "monitor_5_0",
+        "u32",
+        "monitor.values[5][0]"
+      ],
+      [
+        9755,
+        "monitor_5_1",
+        "u32",
+        "monitor.values[5][1]"
+      ],
+      [
+        9756,
+        "monitor_6_0",
+        "u32",
+        "monitor.values[6][0]"
+      ],
+      [
+        9757,
+        "monitor_6_1",
+        "u32",
+        "monitor.values[6][1]"
+      ],
+      [
+        9758,
+        "monitor_7_0",
+        "u32",
+        "monitor.values[7][0]"
+      ],
+      [
+        9759,
+        "monitor_7_1",
+        "u32",
+        "monitor.values[7][1]"
+      ],
+      [
+        9760,
+        "monitor_8_0",
+        "u32",
+        "monitor.values[8][0]"
+      ],
+      [
+        9761,
+        "monitor_8_1",
+        "u32",
+        "monitor.values[8][1]"
+      ],
+      [
+        9762,
+        "monitor_9_0",
+        "u32",
+        "monitor.values[9][0]"
+      ],
+      [
+        9763,
+        "monitor_9_1",
+        "u32",
+        "monitor.values[9][1]"
+      ],
+      [
+        9764,
+        "monitor_10_0",
+        "u32",
+        "monitor.values[10][0]"
+      ],
+      [
+        9765,
+        "monitor_10_1",
+        "u32",
+        "monitor.values[10][1]"
+      ],
+      [
+        9766,
+        "monitor_11_0",
+        "u32",
+        "monitor.values[11][0]"
+      ],
+      [
+        9767,
+        "monitor_11_1",
+        "u32",
+        "monitor.values[11][1]"
+      ],
+      [
+        9768,
+        "monitor_12_0",
+        "u32",
+        "monitor.values[12][0]"
+      ],
+      [
+        9769,
+        "monitor_12_1",
+        "u32",
+        "monitor.values[12][1]"
+      ],
+      [
+        9770,
+        "monitor_13_0",
+        "u32",
+        "monitor.values[13][0]"
+      ],
+      [
+        9771,
+        "monitor_13_1",
+        "u32",
+        "monitor.values[13][1]"
+      ],
+      [
+        9772,
+        "monitor_14_0",
+        "u32",
+        "monitor.values[14][0]"
+      ],
+      [
+        9773,
+        "monitor_14_1",
+        "u32",
+        "monitor.values[14][1]"
+      ],
+      [
+        9774,
+        "monitor_15_0",
+        "u32",
+        "monitor.values[15][0]"
+      ],
+      [
+        9775,
+        "monitor_15_1",
+        "u32",
+        "monitor.values[15][1]"
+      ]
+    ],
+    "txBytes": 468,
+    "txGroups": [
+      {
+        "bytes": 60,
+        "count": 17,
+        "index": 6656,
+        "mandatory": true,
+        "name": "TxPdoFeedback",
+        "start": 0
+      },
+      {
+        "bytes": 72,
+        "count": 20,
+        "index": 6657,
+        "mandatory": false,
+        "name": "TxPdoEcho",
+        "start": 17
+      },
+      {
+        "bytes": 188,
+        "count": 47,
+        "index": 6658,
+        "mandatory": false,
+        "name": "TxPdoDiagnostics",
+        "start": 37
+      },
+      {
+        "bytes": 148,
+        "count": 37,
+        "index": 6659,
+        "mandatory": false,
+        "name": "TxPdoMonitor",
+        "start": 84
+      }
+    ],
+    "vendorId": 1179208006
+  },
+  "representativeProjects": {
+    "NEO_75H_LD": {
+      "canfd": {
+        "auxFaultCobBase": 416,
+        "dataBitrate": 4000000,
+        "enableSequence": [
+          6,
+          7,
+          15
+        ],
+        "nodeId": 1,
+        "nominalBitrate": 1000000,
+        "protocol": "generic-canfd-pdo-v1",
+        "rxPdo": {
+          "entries": [
+            {
+              "id": "rxpdo.controlword",
+              "offset": 4,
+              "type": "u16"
+            },
+            {
+              "id": "rxpdo.mode",
+              "offset": 6,
+              "type": "i8"
+            },
+            {
+              "id": "rxpdo.cal_command",
+              "offset": 7,
+              "type": "u8"
+            },
+            {
+              "id": "rxpdo.target",
+              "offset": 12,
+              "type": "f32"
+            },
+            {
+              "id": "rxpdo.velocity_ff",
+              "offset": 12,
+              "type": "f32"
+            },
+            {
+              "id": "rxpdo.torque_ff",
+              "offset": 16,
+              "type": "f32"
+            },
+            {
+              "id": "rxpdo.pd_kp",
+              "offset": 24,
+              "type": "f32"
+            },
+            {
+              "id": "rxpdo.pd_kd",
+              "offset": 28,
+              "type": "f32"
+            }
+          ],
+          "sequenceOffset": 0,
+          "size": 64
+        },
+        "rxPdoCobBase": 512,
+        "sdoReqCobBase": 1536,
+        "sdoRespCobBase": 1408,
+        "streamCfgCobBase": 672,
+        "targetRouting": [
+          {
+            "modes": [
+              1,
+              8,
+              -128
+            ],
+            "offset": 8
+          },
+          {
+            "modes": [
+              3,
+              9
+            ],
+            "offset": 12
+          },
+          {
+            "modes": [
+              4,
+              10
+            ],
+            "offset": 16
+          }
+        ],
+        "termination": false,
+        "txPdo": {
+          "entries": [
+            {
+              "id": "statusword",
+              "offset": 0,
+              "type": "u16"
+            },
+            {
+              "id": "feedback_mode",
+              "offset": 2,
+              "type": "i8"
+            },
+            {
+              "id": "valid_flags",
+              "offset": 3,
+              "type": "u8"
+            },
+            {
+              "id": "fault_bits",
+              "offset": 4,
+              "type": "u32"
+            },
+            {
+              "id": "sample_us",
+              "offset": 8,
+              "type": "u32"
+            },
+            {
+              "id": "motor_position_rad",
+              "offset": 12,
+              "type": "f32"
+            },
+            {
+              "id": "motor_speed_rpm",
+              "offset": 16,
+              "scale": 9.549296585513721,
+              "type": "f32"
+            },
+            {
+              "id": "output_position_rad",
+              "offset": 20,
+              "type": "f32"
+            },
+            {
+              "id": "output_speed_rad_s",
+              "offset": 24,
+              "type": "f32"
+            },
+            {
+              "id": "iq_a",
+              "offset": 28,
+              "type": "f32"
+            },
+            {
+              "id": "em_torque_nm",
+              "offset": 32,
+              "type": "f32"
+            },
+            {
+              "id": "load_torque_nm",
+              "offset": 36,
+              "type": "f32"
+            },
+            {
+              "id": "bus_voltage_v",
+              "offset": 40,
+              "type": "f32"
+            },
+            {
+              "id": "inverter_temp_c",
+              "offset": 44,
+              "scale": 0.01,
+              "type": "i16"
+            },
+            {
+              "id": "motor_temp_c",
+              "offset": 46,
+              "scale": 0.01,
+              "type": "i16"
+            },
+            {
+              "id": "id_a",
+              "offset": 48,
+              "type": "f32"
+            },
+            {
+              "id": "calibration_progress",
+              "offset": 52,
+              "scale": 0.1,
+              "type": "u16"
+            },
+            {
+              "id": "pending_calibration_confirm",
+              "offset": 54,
+              "type": "u8"
+            },
+            {
+              "id": "rx_output_position_rad",
+              "offset": 56,
+              "type": "f32"
+            },
+            {
+              "id": "rx_output_speed_rad_s",
+              "offset": 56,
+              "type": "f32"
+            },
+            {
+              "id": "rx_motor_position_rad",
+              "offset": 56,
+              "scale": 51.0,
+              "type": "f32"
+            },
+            {
+              "id": "rx_motor_speed_rpm",
+              "offset": 56,
+              "scale": 487.0141258611998,
+              "type": "f32"
+            },
+            {
+              "id": "rx_iq_a",
+              "offset": 56,
+              "type": "f32"
+            },
+            {
+              "id": "rx_controlword",
+              "offset": 60,
+              "type": "u16"
+            },
+            {
+              "id": "rx_mode",
+              "offset": 62,
+              "type": "i8"
+            },
+            {
+              "id": "completed_calibrations",
+              "offset": 63,
+              "type": "u8"
+            }
+          ],
+          "size": 64,
+          "timestampOffset": 8,
+          "timestampScaleSec": 1e-06
+        },
+        "txPdoCobBase": 384
+      },
+      "mailbox": {
+        "commandTimeoutUs": 100000,
+        "enableSequence": [
+          6,
+          7,
+          15
+        ],
+        "leaseUs": 500000,
+        "magic": "0x4A4C4E4B",
+        "protocol": "seqlock-v1",
+        "session": "0x52544C4B",
+        "size": 256,
+        "targetRouting": [
+          {
+            "modes": [
+              1,
+              8,
+              -128
+            ],
+            "offset": 40
+          },
+          {
+            "modes": [
+              3,
+              9
+            ],
+            "offset": 44
+          },
+          {
+            "modes": [
+              4,
+              10
+            ],
+            "offset": 48
+          }
+        ]
+      },
+      "rxpdo": [
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_output_position_rad",
+          "key": "rx_output_position_rad",
+          "mailboxOffset": 40,
+          "type": "f32",
+          "unit": "rad",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_output_speed_rad_s",
+          "key": "rx_output_velocity_rad_s",
+          "mailboxOffset": 240,
+          "type": "f32",
+          "unit": "rad/s",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_motor_position_rad",
+          "key": "rx_motor_position_rad",
+          "mailboxOffset": 40,
+          "type": "f32",
+          "unit": "rad",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_motor_speed_rpm",
+          "key": "rx_motor_velocity_rpm",
+          "mailboxOffset": 240,
+          "type": "f32",
+          "unit": "rpm",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_iq_a",
+          "key": "rx_iq_a",
+          "mailboxOffset": 244,
+          "type": "f32",
+          "unit": "A",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_mode",
+          "key": "rx_mode",
+          "mailboxOffset": 250,
+          "type": "i8",
+          "unit": "",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_controlword",
+          "key": "rx_controlword",
+          "mailboxOffset": 248,
+          "type": "u16",
+          "unit": "",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "controlword",
+          "key": "controlword",
+          "mailboxOffset": 32,
+          "type": "u16",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "mode",
+          "key": "mode",
+          "mailboxOffset": 34,
+          "type": "i8",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "target",
+          "key": "target",
+          "mailboxOffset": 44,
+          "type": "f32",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "velocity_ff",
+          "key": "velocity_ff",
+          "mailboxOffset": 44,
+          "type": "f32",
+          "unit": "rad/s",
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "torque_ff",
+          "key": "torque_ff",
+          "mailboxOffset": 48,
+          "type": "f32",
+          "unit": "N·m",
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "cal_command",
+          "key": "cal_command",
+          "mailboxOffset": 35,
+          "type": "u8",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "cal_confirm",
+          "key": "cal_confirm",
+          "mailboxOffset": 35,
+          "type": "u8",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "pd_kp",
+          "key": "pd_kp",
+          "mailboxOffset": 56,
+          "type": "f32",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "pd_kd",
+          "key": "pd_kd",
+          "mailboxOffset": 60,
+          "type": "f32",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "velocity_kp",
+          "key": "velocity_kp",
+          "mailboxOffset": 64,
+          "type": "f32",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "velocity_ki",
+          "key": "velocity_ki",
+          "mailboxOffset": 68,
+          "type": "f32",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "position_kp",
+          "key": "position_kp",
+          "mailboxOffset": 72,
+          "type": "f32",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "torque_kt",
+          "key": "torque_kt",
+          "mailboxOffset": 76,
+          "type": "f32",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "torque_ks",
+          "key": "torque_ks",
+          "mailboxOffset": 80,
+          "type": "f32",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "torque_kv",
+          "key": "torque_kv",
+          "mailboxOffset": 84,
+          "type": "f32",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "torque_limit",
+          "key": "torque_limit",
+          "mailboxOffset": 92,
+          "type": "f32",
+          "unit": "N·m",
+          "writable": true
+        }
+      ],
+      "txpdo": [
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "output_position_rad",
+          "key": "output_position_rad",
+          "mailboxOffset": 148,
+          "type": "f32",
+          "unit": "rad"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "output_speed_rad_s",
+          "key": "output_velocity_rad_s",
+          "mailboxOffset": 152,
+          "type": "f32",
+          "unit": "rad/s"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "load_torque_nm",
+          "key": "load_torque_nm",
+          "mailboxOffset": 164,
+          "type": "f32",
+          "unit": "N·m"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "em_torque_nm",
+          "key": "em_torque_nm",
+          "mailboxOffset": 160,
+          "type": "f32",
+          "unit": "N·m"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "motor_position_rad",
+          "key": "motor_position_rad",
+          "mailboxOffset": 140,
+          "type": "f32",
+          "unit": "rad"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "motor_speed_rpm",
+          "key": "motor_velocity_rpm",
+          "mailboxOffset": 144,
+          "type": "f32",
+          "unit": "rpm"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "electrical_angle_rad",
+          "key": "electrical_angle_rad",
+          "mailboxOffset": null,
+          "type": "f32",
+          "unit": "rad"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "id_a",
+          "key": "id_a",
+          "mailboxOffset": 220,
+          "type": "f32",
+          "unit": "A"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "iq_a",
+          "key": "iq_a",
+          "mailboxOffset": 156,
+          "type": "f32",
+          "unit": "A"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "bus_voltage_v",
+          "key": "bus_voltage_v",
+          "mailboxOffset": 168,
+          "type": "f32",
+          "unit": "V"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "inverter_temp_c",
+          "key": "inverter_temp_c",
+          "mailboxOffset": 172,
+          "type": "f32",
+          "unit": "°C"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "motor_temp_c",
+          "key": "motor_temp_c",
+          "mailboxOffset": 176,
+          "type": "f32",
+          "unit": "°C"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "feedback_mode",
+          "key": "feedback_mode",
+          "mailboxOffset": 126,
+          "type": "i8",
+          "unit": ""
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "statusword",
+          "key": "statusword",
+          "mailboxOffset": 124,
+          "type": "u16",
+          "unit": ""
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "error_code",
+          "key": "error_code",
+          "mailboxOffset": 190,
+          "type": "u16",
+          "unit": ""
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "fault_bits",
+          "key": "fault_bits",
+          "mailboxOffset": 128,
+          "type": "u32",
+          "unit": ""
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "fault_bits_1",
+          "key": "fault_bits_1",
+          "mailboxOffset": null,
+          "type": "u32",
+          "unit": ""
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "fault_bits_2",
+          "key": "fault_bits_2",
+          "mailboxOffset": null,
+          "type": "u32",
+          "unit": ""
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "fault_bits_3",
+          "key": "fault_bits_3",
+          "mailboxOffset": null,
+          "type": "u32",
+          "unit": ""
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "fault_bits_4",
+          "key": "fault_bits_4",
+          "mailboxOffset": null,
+          "type": "u32",
+          "unit": ""
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "fault_bits_5",
+          "key": "fault_bits_5",
+          "mailboxOffset": null,
+          "type": "u32",
+          "unit": ""
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "calibration_progress",
+          "key": "calibration_progress",
+          "mailboxOffset": 180,
+          "type": "u32",
+          "unit": "%"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "pending_calibration_confirm",
+          "key": "pending_calibration_confirm",
+          "mailboxOffset": 180,
+          "type": "u32",
+          "unit": ""
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "completed_calibrations",
+          "key": "completed_calibrations",
+          "mailboxOffset": 216,
+          "type": "f32",
+          "unit": ""
+        }
+      ],
+      "workflows": [
+        {
+          "completedMask": 6,
+          "id": "encoder_joint",
+          "readyValue": 17,
+          "requiresConfirm": false,
+          "title": "编码器校准"
+        },
+        {
+          "completedMask": 1,
+          "id": "electrical_zero",
+          "readyValue": 5,
+          "requiresConfirm": null,
+          "title": "电角度零位校准"
+        },
+        {
+          "completedMask": 16,
+          "id": "friction_id",
+          "readyValue": 94,
+          "requiresConfirm": null,
+          "title": "摩擦辨识"
+        },
+        {
+          "completedMask": 32,
+          "id": "torque_ripple",
+          "readyValue": 5,
+          "requiresConfirm": null,
+          "title": "负载力矩倍频辨识"
+        },
+        {
+          "completedMask": 8,
+          "id": "load_torque_zero",
+          "readyValue": 5,
+          "requiresConfirm": null,
+          "title": "力矩传感器零位校准"
+        }
+      ]
+    },
+    "YITA_100P": {
+      "canfd": {
+        "auxFaultCobBase": 416,
+        "dataBitrate": 4000000,
+        "enableSequence": [
+          6,
+          7,
+          15
+        ],
+        "nodeId": 1,
+        "nominalBitrate": 1000000,
+        "protocol": "generic-canfd-pdo-v1",
+        "rxPdo": {
+          "entries": [
+            {
+              "id": "rxpdo.controlword",
+              "offset": 4,
+              "type": "u16"
+            },
+            {
+              "id": "rxpdo.mode",
+              "offset": 6,
+              "type": "i8"
+            },
+            {
+              "id": "rxpdo.cal_command",
+              "offset": 7,
+              "type": "u8"
+            },
+            {
+              "id": "rxpdo.target",
+              "offset": 12,
+              "type": "f32"
+            },
+            {
+              "id": "rxpdo.velocity_ff",
+              "offset": 12,
+              "type": "f32"
+            },
+            {
+              "id": "rxpdo.torque_ff",
+              "offset": 16,
+              "type": "f32"
+            },
+            {
+              "id": "rxpdo.pd_kp",
+              "offset": 24,
+              "type": "f32"
+            },
+            {
+              "id": "rxpdo.pd_kd",
+              "offset": 28,
+              "type": "f32"
+            }
+          ],
+          "sequenceOffset": 0,
+          "size": 64
+        },
+        "rxPdoCobBase": 512,
+        "sdoReqCobBase": 1536,
+        "sdoRespCobBase": 1408,
+        "streamCfgCobBase": 672,
+        "targetRouting": [
+          {
+            "modes": [
+              1,
+              8,
+              -128
+            ],
+            "offset": 8
+          },
+          {
+            "modes": [
+              3,
+              9
+            ],
+            "offset": 12
+          },
+          {
+            "modes": [
+              4,
+              10
+            ],
+            "offset": 16
+          }
+        ],
+        "termination": false,
+        "txPdo": {
+          "entries": [
+            {
+              "id": "statusword",
+              "offset": 0,
+              "type": "u16"
+            },
+            {
+              "id": "feedback_mode",
+              "offset": 2,
+              "type": "i8"
+            },
+            {
+              "id": "valid_flags",
+              "offset": 3,
+              "type": "u8"
+            },
+            {
+              "id": "fault_bits",
+              "offset": 4,
+              "type": "u32"
+            },
+            {
+              "id": "sample_us",
+              "offset": 8,
+              "type": "u32"
+            },
+            {
+              "id": "motor_position_rad",
+              "offset": 12,
+              "type": "f32"
+            },
+            {
+              "id": "motor_speed_rpm",
+              "offset": 16,
+              "scale": 9.549296585513721,
+              "type": "f32"
+            },
+            {
+              "id": "output_position_rad",
+              "offset": 20,
+              "type": "f32"
+            },
+            {
+              "id": "output_speed_rad_s",
+              "offset": 24,
+              "type": "f32"
+            },
+            {
+              "id": "iq_a",
+              "offset": 28,
+              "type": "f32"
+            },
+            {
+              "id": "em_torque_nm",
+              "offset": 32,
+              "type": "f32"
+            },
+            {
+              "id": "load_torque_nm",
+              "offset": 36,
+              "type": "f32"
+            },
+            {
+              "id": "bus_voltage_v",
+              "offset": 40,
+              "type": "f32"
+            },
+            {
+              "id": "inverter_temp_c",
+              "offset": 44,
+              "scale": 0.01,
+              "type": "i16"
+            },
+            {
+              "id": "motor_temp_c",
+              "offset": 46,
+              "scale": 0.01,
+              "type": "i16"
+            },
+            {
+              "id": "id_a",
+              "offset": 48,
+              "type": "f32"
+            },
+            {
+              "id": "calibration_progress",
+              "offset": 52,
+              "scale": 0.1,
+              "type": "u16"
+            },
+            {
+              "id": "pending_calibration_confirm",
+              "offset": 54,
+              "type": "u8"
+            },
+            {
+              "id": "rx_output_position_rad",
+              "offset": 56,
+              "type": "f32"
+            },
+            {
+              "id": "rx_output_speed_rad_s",
+              "offset": 56,
+              "type": "f32"
+            },
+            {
+              "id": "rx_motor_position_rad",
+              "offset": 56,
+              "scale": 22.1538,
+              "type": "f32"
+            },
+            {
+              "id": "rx_motor_speed_rpm",
+              "offset": 56,
+              "scale": 211.55320669615386,
+              "type": "f32"
+            },
+            {
+              "id": "rx_iq_a",
+              "offset": 56,
+              "type": "f32"
+            },
+            {
+              "id": "rx_controlword",
+              "offset": 60,
+              "type": "u16"
+            },
+            {
+              "id": "rx_mode",
+              "offset": 62,
+              "type": "i8"
+            },
+            {
+              "id": "completed_calibrations",
+              "offset": 63,
+              "type": "u8"
+            }
+          ],
+          "size": 64,
+          "timestampOffset": 8,
+          "timestampScaleSec": 1e-06
+        },
+        "txPdoCobBase": 384
+      },
+      "mailbox": {
+        "commandTimeoutUs": 100000,
+        "enableSequence": [
+          6,
+          7,
+          15
+        ],
+        "leaseUs": 500000,
+        "magic": "0x4A4C4E4B",
+        "protocol": "seqlock-v1",
+        "session": "0x52544C4B",
+        "size": 256,
+        "targetRouting": [
+          {
+            "modes": [
+              1,
+              8,
+              -128
+            ],
+            "offset": 40
+          },
+          {
+            "modes": [
+              3,
+              9
+            ],
+            "offset": 44
+          },
+          {
+            "modes": [
+              4,
+              10
+            ],
+            "offset": 48
+          }
+        ]
+      },
+      "rxpdo": [
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_output_position_rad",
+          "key": "rx_output_position_rad",
+          "mailboxOffset": 40,
+          "type": "f32",
+          "unit": "rad",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_output_speed_rad_s",
+          "key": "rx_output_velocity_rad_s",
+          "mailboxOffset": 240,
+          "type": "f32",
+          "unit": "rad/s",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_motor_position_rad",
+          "key": "rx_motor_position_rad",
+          "mailboxOffset": 40,
+          "type": "f32",
+          "unit": "rad",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_motor_speed_rpm",
+          "key": "rx_motor_velocity_rpm",
+          "mailboxOffset": 240,
+          "type": "f32",
+          "unit": "rpm",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_iq_a",
+          "key": "rx_iq_a",
+          "mailboxOffset": 244,
+          "type": "f32",
+          "unit": "A",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_mode",
+          "key": "rx_mode",
+          "mailboxOffset": 250,
+          "type": "i8",
+          "unit": "",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_controlword",
+          "key": "rx_controlword",
+          "mailboxOffset": 248,
+          "type": "u16",
+          "unit": "",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "controlword",
+          "key": "controlword",
+          "mailboxOffset": 32,
+          "type": "u16",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "mode",
+          "key": "mode",
+          "mailboxOffset": 34,
+          "type": "i8",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "target",
+          "key": "target",
+          "mailboxOffset": 44,
+          "type": "f32",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "velocity_ff",
+          "key": "velocity_ff",
+          "mailboxOffset": 44,
+          "type": "f32",
+          "unit": "rad/s",
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "torque_ff",
+          "key": "torque_ff",
+          "mailboxOffset": 48,
+          "type": "f32",
+          "unit": "A",
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "cal_command",
+          "key": "cal_command",
+          "mailboxOffset": 35,
+          "type": "u8",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "cal_confirm",
+          "key": "cal_confirm",
+          "mailboxOffset": 35,
+          "type": "u8",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "pd_kp",
+          "key": "pd_kp",
+          "mailboxOffset": 56,
+          "type": "f32",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "pd_kd",
+          "key": "pd_kd",
+          "mailboxOffset": 60,
+          "type": "f32",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "velocity_kp",
+          "key": "velocity_kp",
+          "mailboxOffset": 64,
+          "type": "f32",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "velocity_ki",
+          "key": "velocity_ki",
+          "mailboxOffset": 68,
+          "type": "f32",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "position_kp",
+          "key": "position_kp",
+          "mailboxOffset": 72,
+          "type": "f32",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "torque_kt",
+          "key": "torque_kt",
+          "mailboxOffset": 76,
+          "type": "f32",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "torque_ks",
+          "key": "torque_ks",
+          "mailboxOffset": 80,
+          "type": "f32",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "torque_kv",
+          "key": "torque_kv",
+          "mailboxOffset": 84,
+          "type": "f32",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "torque_limit",
+          "key": "torque_limit",
+          "mailboxOffset": 92,
+          "type": "f32",
+          "unit": "N·m",
+          "writable": true
+        }
+      ],
+      "txpdo": [
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "output_position_rad",
+          "key": "output_position_rad",
+          "mailboxOffset": 148,
+          "type": "f32",
+          "unit": "rad"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "output_speed_rad_s",
+          "key": "output_velocity_rad_s",
+          "mailboxOffset": 152,
+          "type": "f32",
+          "unit": "rad/s"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "load_torque_nm",
+          "key": "load_torque_nm",
+          "mailboxOffset": 164,
+          "type": "f32",
+          "unit": "N·m"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "em_torque_nm",
+          "key": "em_torque_nm",
+          "mailboxOffset": 160,
+          "type": "f32",
+          "unit": "N·m"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "motor_position_rad",
+          "key": "motor_position_rad",
+          "mailboxOffset": 140,
+          "type": "f32",
+          "unit": "rad"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "motor_speed_rpm",
+          "key": "motor_velocity_rpm",
+          "mailboxOffset": 144,
+          "type": "f32",
+          "unit": "rpm"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "electrical_angle_rad",
+          "key": "electrical_angle_rad",
+          "mailboxOffset": null,
+          "type": "f32",
+          "unit": "rad"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "id_a",
+          "key": "id_a",
+          "mailboxOffset": 220,
+          "type": "f32",
+          "unit": "A"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "iq_a",
+          "key": "iq_a",
+          "mailboxOffset": 156,
+          "type": "f32",
+          "unit": "A"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "bus_voltage_v",
+          "key": "bus_voltage_v",
+          "mailboxOffset": 168,
+          "type": "f32",
+          "unit": "V"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "inverter_temp_c",
+          "key": "inverter_temp_c",
+          "mailboxOffset": 172,
+          "type": "f32",
+          "unit": "°C"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "motor_temp_c",
+          "key": "motor_temp_c",
+          "mailboxOffset": 176,
+          "type": "f32",
+          "unit": "°C"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "feedback_mode",
+          "key": "feedback_mode",
+          "mailboxOffset": 126,
+          "type": "i8",
+          "unit": ""
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "statusword",
+          "key": "statusword",
+          "mailboxOffset": 124,
+          "type": "u16",
+          "unit": ""
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "error_code",
+          "key": "error_code",
+          "mailboxOffset": 190,
+          "type": "u16",
+          "unit": ""
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "fault_bits",
+          "key": "fault_bits",
+          "mailboxOffset": 128,
+          "type": "u32",
+          "unit": ""
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "fault_bits_1",
+          "key": "fault_bits_1",
+          "mailboxOffset": null,
+          "type": "u32",
+          "unit": ""
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "fault_bits_2",
+          "key": "fault_bits_2",
+          "mailboxOffset": null,
+          "type": "u32",
+          "unit": ""
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "fault_bits_3",
+          "key": "fault_bits_3",
+          "mailboxOffset": null,
+          "type": "u32",
+          "unit": ""
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "fault_bits_4",
+          "key": "fault_bits_4",
+          "mailboxOffset": null,
+          "type": "u32",
+          "unit": ""
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "fault_bits_5",
+          "key": "fault_bits_5",
+          "mailboxOffset": null,
+          "type": "u32",
+          "unit": ""
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "calibration_progress",
+          "key": "calibration_progress",
+          "mailboxOffset": 180,
+          "type": "u32",
+          "unit": "%"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "pending_calibration_confirm",
+          "key": "pending_calibration_confirm",
+          "mailboxOffset": 180,
+          "type": "u32",
+          "unit": ""
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "completed_calibrations",
+          "key": "completed_calibrations",
+          "mailboxOffset": 216,
+          "type": "f32",
+          "unit": ""
+        }
+      ],
+      "workflows": [
+        {
+          "completedMask": 6,
+          "id": "encoder_joint",
+          "readyValue": 17,
+          "requiresConfirm": false,
+          "title": "编码器校准"
+        },
+        {
+          "completedMask": 1,
+          "id": "electrical_zero",
+          "readyValue": 5,
+          "requiresConfirm": null,
+          "title": "电角度零位校准"
+        }
+      ]
+    }
+  },
+  "schemaVersion": 1
+}

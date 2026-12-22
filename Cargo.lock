@@ -3,81 +3,6 @@
 version = 4
 
 [[package]]
-name = "actuator-firmware"
-version = "0.2.0"
-dependencies = [
- "actuator-model",
- "actuator-updates",
- "chrono",
- "object",
- "percent-encoding",
- "regex",
- "rt-shared",
- "rtcode-engine",
- "ryu-js",
- "semver",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "url",
- "uuid",
- "zip",
-]
-
-[[package]]
-name = "actuator-model"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "actuator-motion"
-version = "0.1.0"
-dependencies = [
- "midly",
- "serde",
- "serde_json",
- "symphonia",
-]
-
-[[package]]
-name = "actuator-runtime"
-version = "0.1.0"
-dependencies = [
- "actuator-firmware",
- "actuator-model",
- "actuator-motion",
- "chrono",
- "crc32fast",
- "flate2",
- "roxmltree 0.20.0",
- "rt-shared",
- "rtlink-transport",
- "rtscope-cli",
- "rusqlite",
- "serde",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
-name = "actuator-updates"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "ring",
- "semver",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "zip",
-]
-
-[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3092,70 +3017,62 @@ dependencies = [
 
 [[package]]
 name = "rt-shared"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
+ "base64 0.22.1",
  "crossterm 0.28.1",
+ "midly",
  "ratatui",
+ "ring",
+ "semver",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "symphonia",
+ "tempfile",
+ "zip",
 ]
 
 [[package]]
 name = "rtcode"
-version = "0.2.0"
+version = "0.0.1"
 dependencies = [
- "actuator-firmware",
- "actuator-updates",
+ "chrono",
  "crossterm 0.28.1",
+ "object",
+ "percent-encoding",
  "ratatui",
+ "regex",
  "rt-shared",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
-name = "rtcode-engine"
-version = "0.2.0"
-dependencies = [
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
-]
-
-[[package]]
-name = "rtlink"
-version = "0.1.6"
-dependencies = [
- "actuator-runtime",
- "actuator-updates",
- "rtlink-cli",
- "serde_json",
-]
-
-[[package]]
-name = "rtlink-cli"
-version = "0.1.6"
-dependencies = [
- "crossterm 0.28.1",
- "ratatui",
- "rt-shared",
- "rtlink-transport",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "url",
+ "uuid",
+ "zip",
 ]
 
 [[package]]
-name = "rtlink-transport"
-version = "0.1.0"
+name = "rtlink"
+version = "0.0.1"
 dependencies = [
  "cc",
+ "chrono",
+ "crc32fast",
+ "crossterm 0.28.1",
+ "flate2",
  "gimli",
+ "libc",
  "libloading",
  "object",
+ "ratatui",
  "roxmltree 0.20.0",
  "rt-shared",
+ "rtcode",
+ "rtscope",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -3165,15 +3082,7 @@ dependencies = [
 
 [[package]]
 name = "rtscope"
-version = "0.1.8"
-dependencies = [
- "actuator-updates",
- "rtscope-cli",
-]
-
-[[package]]
-name = "rtscope-cli"
-version = "0.1.8"
+version = "0.0.1"
 dependencies = [
  "crossterm 0.28.1",
  "ratatui",
@@ -3188,12 +3097,10 @@ dependencies = [
 name = "rtstudio"
 version = "0.0.1"
 dependencies = [
- "actuator-firmware",
- "actuator-model",
- "actuator-motion",
- "actuator-updates",
  "base64 0.22.1",
+ "chrono",
  "embed-resource",
+ "flate2",
  "image",
  "nsh-base",
  "nsh-core",
@@ -3202,29 +3109,13 @@ dependencies = [
  "nsh-platform-windows",
  "ring",
  "rt-shared",
- "rtstudio-ui",
+ "rtcode",
  "rusqlite",
  "serde",
  "serde_json",
  "similar",
  "tempfile",
-]
-
-[[package]]
-name = "rtstudio-ui"
-version = "0.0.1"
-dependencies = [
- "base64 0.22.1",
- "chrono",
- "image",
- "nsh-base",
- "nsh-core",
- "rt-shared",
- "serde",
- "serde_json",
- "tempfile",
  "windows",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3379,12 +3270,6 @@ name = "ryu"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
-
-[[package]]
-name = "ryu-js"
-version = "1.0.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "04d056b875a9d2e6cb9a61d127afee9ac5999b9f87bcb32079d1318e505be714"
 
 [[package]]
 name = "same-file"

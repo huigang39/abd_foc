@@ -1,0 +1,13 @@
+LR_FLASH @FLASH_ORIGIN@ (@FLASH_LENGTH@ - 0x100) {
+    ER_VECTORS 0x12000000 OVERLAY { * (RESET, +FIRST) }
+    ER_ROOT (@FLASH_ORIGIN@ + ImageLength(ER_VECTORS)) { * (InRoot$$Sections) }
+    ER_CODE AlignExpr(0x12000000 + ImageLength(ER_VECTORS) + ImageLength(ER_ROOT), 16) OVERLAY { .ANY (+RO) }
+    RW_VECTORS 0x34000000 UNINIT { * (.bss.noinit.RESET_RAM, +FIRST) }
+    RW_DATA +0 { .ANY (+RW +ZI) }
+    RW_NOINIT +0 UNINIT { * (.bss.noinit) }
+    ARM_LIB_HEAP +0 EMPTY (0x3400D800 - AlignExpr(ImageLimit(RW_NOINIT), 8)) { }
+    ARM_LIB_STACK 0x3400F800 EMPTY -0x2000 { }
+    RW_MAILBOX @HOST_MAILBOX@ UNINIT 0x100 { * (.bss.host_mailbox) }
+    RW_SDO_MAILBOX @SDO_MAILBOX@ UNINIT 0x200 { * (.bss.sdo_mailbox) }
+    RW_IDENTITY @IDENTITY@ UNINIT 0x40 { * (.bss.identity) }
+}

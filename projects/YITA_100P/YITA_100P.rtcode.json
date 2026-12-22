@@ -1,6 +1,6 @@
 {
-  "schema": "actuator-project/v3",
-  "schemaVersion": 3,
+  "schema": "actuator-project/v1",
+  "schemaVersion": 1,
   "id": "hpm5e3y-yita-100p-foc",
   "name": "YITA_100P",
   "revision": 1,
@@ -419,7 +419,7 @@
           "nonlinearCurrentA": 4
         }
       },
-      "app-params": {
+      "app-sdo": {
         "enabled": true
       },
       "app-fault": {
@@ -549,10 +549,8 @@
     "faultRules": [
       {
         "id": "fault-phase-current",
-        "code": 8976,
         "name": "相电流过流",
         "source": "hw-drivers",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -563,10 +561,8 @@
       },
       {
         "id": "fault-bus-undervoltage",
-        "code": 12832,
         "name": "母线欠压",
         "source": "hw-drivers",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -578,10 +574,8 @@
       },
       {
         "id": "fault-bus-overvoltage",
-        "code": 12816,
         "name": "母线过压",
         "source": "hw-drivers",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -593,10 +587,8 @@
       },
       {
         "id": "fault-encoder-electrical-offset",
-        "code": 28962,
         "name": "电角度零位未校准",
-        "source": "app-calibration",
-        "severity": "error",
+        "source": "app-fault",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -607,10 +599,8 @@
       },
       {
         "id": "fault-phase-current-offset",
-        "code": 8720,
         "name": "电流采样零偏超限",
         "source": "hw-drivers",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -621,10 +611,8 @@
       },
       {
         "id": "fault-adc",
-        "code": 21008,
         "name": "电流采样异常",
         "source": "hw-peripherals",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -635,10 +623,8 @@
       },
       {
         "id": "fault-motor_overtemperature",
-        "code": 17168,
         "name": "电机过温",
         "source": "hw-peripherals",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -652,10 +638,8 @@
       },
       {
         "id": "fault-inverter_overtemperature",
-        "code": 16912,
         "name": "驱动板过温",
         "source": "hw-peripherals",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -668,26 +652,22 @@
         }
       },
       {
-        "id": "fault-foc-interrupt-timeout",
-        "code": 24835,
+        "id": "fault-timing",
         "name": "FOC 中断超时",
         "source": "app-scheduler",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
         "description": "整次 FOC 中断耗时超过配置上限. 上限为采样中断周期乘以(100% − 裕量百分比), 含采样处理, 算法计算和 PWM 更新",
         "detection": {
-          "kind": "foc_interrupt_timeout",
+          "kind": "timing",
           "marginPercent": 20
         }
       },
       {
         "id": "fault-encoder_timeout",
-        "code": 29441,
         "name": "编码器通信超时",
         "source": "hw-drivers",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -700,10 +680,8 @@
       },
       {
         "id": "fault-encoder_checksum",
-        "code": 29442,
         "name": "编码器数据校验失败",
         "source": "hw-drivers",
-        "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -715,10 +693,8 @@
       },
       {
         "id": "fault-overspeed",
-        "code": 33793,
-        "name": "超速保护",
+        "name": "超速",
         "source": "app-fault",
-        "severity": "critical",
         "action": "brake",
         "latched": true,
         "recovery": "command",
@@ -731,10 +707,8 @@
       },
       {
         "id": "fault-control-oscillation",
-        "code": 34321,
-        "name": "振荡保护",
+        "name": "振荡",
         "source": "app-fault",
-        "severity": "critical",
         "action": "brake",
         "latched": true,
         "recovery": "command",
@@ -744,6 +718,18 @@
           "amplitudeA": 12.0,
           "minCycles": 4,
           "windowMs": 250.0
+        }
+      },
+      {
+        "id": "fault-stall",
+        "name": "堵转",
+        "source": "app-fault",
+        "action": "none",
+        "latched": true,
+        "recovery": "command",
+        "description": "使能运行期间, 电机低速堵转且相电流持续超出执行器堵转数据允许时长, 立即执行配置的保护动作, 请排查负载卡滞后手动复位",
+        "detection": {
+          "kind": "stall"
         }
       }
     ],

@@ -1,0 +1,14 @@
+{
+  "id": "op::logs",
+  "title": "日志",
+  "icon": "logs",
+  "closable": true,
+  "placement": "bottom",
+  "layout": "fill",
+  "blocks": [
+    {
+      "kind": "log_table",
+      "rowsPath": "$link/logs"
+    }
+  ]
+}

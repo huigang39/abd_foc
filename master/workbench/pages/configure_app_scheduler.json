@@ -1,0 +1,137 @@
+{
+  "id": "app-scheduler",
+  "title": "调度器",
+  "icon": "app-scheduler",
+  "maxWidth": 1080,
+  "blocks": [
+    {
+      "kind": "card",
+      "title": "可选任务",
+      "children": [
+        {
+          "kind": "field",
+          "control": "multiselect",
+          "label": "",
+          "valuePath": "$code/optionalScheduleTasks",
+          "optionsPath": "$code/availableOptions/scheduleTasks",
+          "onChange": {
+            "action": "rpc",
+            "service": "rtcode",
+            "method": "project.mutate",
+            "params": {
+              "op": "set_optional_schedule_tasks",
+              "tasks": "$value"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "FOC 时序",
+      "children": [
+        {
+          "kind": "pwm_timing_diagram",
+          "pwmHzPath": "$code/project/board/power/pwmHz",
+          "dividerPath": "$code/configuration/instances/hw-peripherals/parameters/currentLoopDivider",
+          "deadtimePath": "$code/project/board/power/deadtimeNs",
+          "isrName": "FOC 中断",
+          "isrTrackTitle": "FOC 中断",
+          "uFundLabel": "U 相 CCR (1−D)",
+          "stages": [
+            {
+              "title": "编码器/变换",
+              "short": "变换"
+            },
+            {
+              "title": "d/q 电流 PI",
+              "short": "PI"
+            },
+            {
+              "title": "SVPWM 调制",
+              "short": "SVPWM"
+            },
+            {
+              "title": "CCR 装载 ↗",
+              "short": "装载↗"
+            }
+          ],
+          "height": 480
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "调度任务",
+      "children": [
+        {
+          "kind": "data_table",
+          "projectOnly": true,
+          "rowsPath": "$code/scheduleRows",
+          "columns": [
+            {
+              "key": "sdoIndex",
+              "title": "索引",
+              "width": 138,
+              "tone": "secondary",
+              "tabular": true
+            },
+            {
+              "key": "name",
+              "title": "任务",
+              "flex": true,
+              "tone": "primary"
+            },
+            {
+              "key": "priority",
+              "title": "优先级",
+              "width": 116,
+              "controlWidth": 80,
+              "tone": "accent",
+              "control": "select",
+              "readonlyKey": "readonly",
+              "readonlyTextKey": "priorityText",
+              "rowOptionsKey": "priorityOptions",
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_schedule_task_priority",
+                  "taskId": "{{$row/id}}",
+                  "priority": "$value"
+                }
+              }
+            },
+            {
+              "key": "frequencyHz",
+              "title": "调度频率",
+              "width": 148,
+              "tone": "accent",
+              "control": "number",
+              "unit": "Hz",
+              "minKey": "minHz",
+              "maxKey": "maxHz",
+              "readonlyKey": "readonly",
+              "readonlyTextKey": "rateText",
+              "onChange": {
+                "action": "rpc",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_schedule_task_freq",
+                  "taskId": "{{$row/id}}",
+                  "frequencyHz": "$value"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "catalog_module",
+      "moduleId": "app-scheduler"
+    }
+  ]
+}

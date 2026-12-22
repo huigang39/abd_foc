@@ -1,0 +1,189 @@
+vars: {
+  d2-config: {
+    layout-engine: elk
+    pad: 30
+  }
+}
+
+direction: down
+
+classes: {
+  area: {
+    label.near: top-center
+    style: {
+      border-radius: 20
+      font-size: 26
+      bold: true
+      stroke-width: 1
+    }
+  }
+  master: {
+    width: 315
+    height: 76
+    style: {
+      fill: "#FFFFFF"
+      stroke: "#8DB6E4"
+      font-color: "#153C69"
+      font-size: 25
+      border-radius: 14
+      bold: true
+    }
+  }
+  slave: {
+    width: 225
+    height: 76
+    style: {
+      fill: "#FFFFFF"
+      stroke: "#78BFB2"
+      font-color: "#075C51"
+      font-size: 25
+      border-radius: 14
+      bold: true
+    }
+  }
+  suite: {
+    width: 272
+    height: 68
+    style: {
+      fill: "#FFFFFF"
+      stroke: "#C6B6E5"
+      font-color: "#5C4192"
+      font-size: 22
+      border-radius: 12
+      bold: true
+    }
+  }
+  channel: {
+    style: {
+      stroke: "#2B5C89"
+      stroke-width: 2
+      font-color: "#183B5C"
+      font-size: 21
+      italic: false
+    }
+  }
+  local: {
+    style: {
+      stroke: "#16776B"
+      stroke-width: 2
+      font-color: "#125E55"
+      font-size: 21
+      italic: false
+    }
+  }
+  upgrade: {
+    style: {
+      stroke: "#BD621B"
+      stroke-dash: 5
+      font-size: 21
+      italic: false
+      font-color: "#9B470B"
+    }
+  }
+}
+
+title: ABD-FOC / 架构 {
+  near: top-center
+  shape: text
+  style: {
+    font-size: 31
+    font-color: "#123458"
+    bold: true
+  }
+}
+
+master: Master {
+  class: area
+  style.fill: "#F0F6FF"
+  style.stroke: "#CBDCF2"
+  style.font-color: "#175AAE"
+
+  workbench: "*.rtstudio.json\npages/*.json" {
+    shape: document
+    style.fill: "#FFFFFF"
+    style.stroke: "#8DB6E4"
+    style.font-color: "#205A98"
+    style.font-size: 20
+    width: 238
+  }
+
+  m1: M1  RTStudio {class: master}
+  m2: M2  RTCode {class: master}
+  m3: M3  RTLink {
+    class: master
+    style.fill: "#184F87"
+    style.stroke: "#184F87"
+    style.font-color: "#FFFFFF"
+  }
+  m4: M4  RTScope {class: master}
+
+  shared: "公共库\n通用工具 · 数据模型" {
+    width: 240
+    style.stroke: transparent
+    style.fill: transparent
+    style.font-color: "#22538B"
+    style.font-size: 20
+  }
+
+  workbench -> m1: workbench.load {class: channel}
+  m1 <-> m2: "project.open\nproject.build\n*.rtcode.json" {class: channel}
+  m1 <-> m3: "device.connect · device.query\npdo.read · pdo.write\nsdo.read · sdo.write · sdo.save\nsample.configure" {class: channel}
+  m1 <-> m4: "scope.configure\nscope.read\n*.rtscope.json" {class: channel}
+  m2 -> m3: "*.rtlink.json\nslave.bin" {class: channel}
+  m4 <- m3: scope.ingest {class: channel}
+}
+
+slave: Slave {
+  class: area
+  style.fill: "#ECF8F5"
+  style.stroke: "#B6DFD5"
+  style.font-color: "#006A5F"
+
+  s1: S1  引导层 {class: slave}
+  s2: S2  硬件层 {class: slave}
+  s3: S3  算法层 {class: slave}
+  s4: S4  应用层 {
+    class: slave
+    style.fill: "#076D61"
+    style.stroke: "#076D61"
+    style.font-color: "#FFFFFF"
+  }
+
+  s4 <- s1: boot.jump {class: upgrade}
+  s1 <-> s2: "flash.read\nflash.write" {class: local}
+  s4 <-> s2: "io.exchange\nflash.read\nflash.write" {class: local}
+  s4 <-> s3: control.step {class: local}
+  s3 <-> s2: "sample.read\npwm.write" {class: local}
+}
+
+external: 外部设备 {
+  class: area
+  grid-columns: 1
+  grid-gap: 32
+  style.fill: "#F2F5F8"
+  style.stroke: "#D0DCE7"
+  style.font-color: "#2B4564"
+
+  actuators: 执行器 {class: master}
+  sensors: 传感器 {class: master}
+}
+
+master.m3 <-> slave.s4: pdo.exchange · sdo.exchange {class: channel}
+master.m3 -> slave.s1: "update.transfer\nslave.bin" {class: upgrade}
+master.m3 <-> external: adapter.exchange {class: channel}
+master.m3 -> external: update.transfer {class: upgrade}
+
+test: Test {
+  class: area
+  near: bottom-center
+  grid-columns: 4
+  grid-gap: 22
+  style.fill: "#F5F2FB"
+  style.stroke: "#DAD0F0"
+  style.font-color: "#65449C"
+
+  t1: T1  Master 回归 {class: suite}
+  t2: T2  Slave 回归 {class: suite}
+  t3: T3  仿真联调 {class: suite}
+  t4: T4  实机验收 {class: suite}
+}
