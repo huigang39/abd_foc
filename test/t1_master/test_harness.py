@@ -8,6 +8,7 @@ import sys
 from threading import Thread
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -131,6 +132,28 @@ class JsonRpcClientTests(unittest.TestCase):
 
 
 class HilAcceptanceTests(unittest.TestCase):
+    def test_slow_feedback_respects_jog_deadline_and_requires_distinct_frames(self) -> None:
+        now = 0.0
+        sequence = 0
+
+        def advance(seconds):
+            nonlocal now
+            now += seconds
+
+        def read():
+            nonlocal sequence
+            advance(0.075)
+            self.assertLess(now, 0.59)
+            sequence += 1
+            return {"feedbackSequence": sequence}, {"iq_a": 0.2}
+
+        with patch.object(acceptance, "time", SimpleNamespace(monotonic=lambda: now, sleep=advance)):
+            samples = acceptance.sample_telemetry(read, 0.6, ("iq_a",), deadline=0.59)
+            self.assertEqual(len(samples), 7)
+            now = 0.0
+            with self.assertRaisesRegex(RuntimeError, "独立遥测帧不足: 1/5"):
+                acceptance.sample_telemetry(lambda: ({"feedbackSequence": 1}, {}), 0.6, ())
+
     def make_state(self) -> dict:
         return {
             "connected": True,

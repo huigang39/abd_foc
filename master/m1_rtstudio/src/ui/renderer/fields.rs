@@ -76,6 +76,7 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let readonly = block["readonly"].as_bool().unwrap_or(false);
     let dis_when = block.get("disabledWhen").filter(|v| !v.is_null()).cloned();
     let placeholder = block["placeholder"].as_str().unwrap_or("-").to_owned();
+    let empty_placeholder = block["emptyPlaceholder"].as_str().map(str::to_owned);
     let on_change = block["onChange"].clone();
     let on_click = block["onClick"].clone();
     let btn_lbl_tpl = block["buttonLabel"].as_str().unwrap_or("").to_owned();
@@ -450,9 +451,10 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
             })
         });
     let has_dynamic_opts = opts_path.is_some();
-    let keep_dropdown = opts_path
-        .as_deref()
-        .is_some_and(|p| p.starts_with("$link/connection/"));
+    let keep_dropdown = control_kind == "dropdown"
+        || opts_path
+            .as_deref()
+            .is_some_and(|p| p.starts_with("$link/connection/"));
     let static_binary_opts = if control_kind == "select" && !has_dynamic_opts {
         let filtered = filter_selectable_options(inline_opts.as_deref().unwrap_or(&[]));
         binary_choice_eligible(&filtered, max_w).then_some(filtered)
@@ -672,7 +674,13 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                     }
                 },
             ),
-            "select" => {
+            "dropdown" if opts.is_empty() => crate::ui::widgets::readonly_dropdown(
+                &Value::Null,
+                &[],
+                empty_placeholder.as_deref().unwrap_or(&placeholder),
+                max_w,
+            ),
+            "select" | "dropdown" => {
                 if !keep_dropdown {
                     choice_or_dropdown_select(
                         &cur_val,

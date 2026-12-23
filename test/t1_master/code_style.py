@@ -305,7 +305,8 @@ class CodeStyleGate(TestCase):
         self.assertEqual(proc.returncode, 0, f"cargo fmt --all -- --check failed:\n{proc.stdout[:2000]}")
 
     def test_c_formatting(self):
-        clang_format = shutil.which("clang-format")
+        local_bin = ROOT / ".tools" / "clang-format" / "clang_format" / "data" / "bin"
+        clang_format = shutil.which("clang-format", path=str(local_bin)) or shutil.which("clang-format")
         if clang_format is None:
             if os.environ.get("REQUIRE_CLANG_FORMAT") == "1":
                 self.fail("clang-format is required when REQUIRE_CLANG_FORMAT=1")

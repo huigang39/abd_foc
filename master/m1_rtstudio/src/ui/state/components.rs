@@ -128,6 +128,8 @@ impl StudioCtx {
             ctx.active_job.set(None);
             if failures.is_empty() {
                 ctx.push_toast("success", format!("已安装 {installed} 个组件"), "");
+            } else if installed == 0 {
+                ctx.push_toast("danger", "组件安装失败", failures.join("\n"));
             } else {
                 ctx.push_toast(
                     "danger",

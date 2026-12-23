@@ -73,10 +73,7 @@ impl Issue<'_> {
                 "rtcode 无法读取 codebase/library.json 中的源码文件列表.\n请使用与当前源码库配套的 rtcode, 重启 RTStudio 后重新编译."
             ).to_owned();
         }
-        if self.path == "library" {
-            return format!("{} · {msg}", lang.text("Firmware library", "源码库"));
-        }
-        if self.path.is_empty() || msg.starts_with(self.path) {
+        if self.path == "library" || self.path.is_empty() || msg.starts_with(self.path) {
             return msg.to_owned();
         }
         format!("{} · {msg}", self.path)

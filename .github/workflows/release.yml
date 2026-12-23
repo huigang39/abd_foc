@@ -361,6 +361,15 @@ jobs:
         run: |
           ls -lh release-assets
 
+          component_asset() {
+            local files=(release-assets/ABD-FOC-"$1"-*.zip)
+            [[ ${#files[@]} -eq 1 && -f "${files[0]}" ]] || return 1
+            basename "${files[0]}"
+          }
+          CODEBASE=$(component_asset Codebase)
+          STM32_SDK=$(component_asset SDK-stm32h7)
+          HPM_SDK=$(component_asset SDK-hpm5e)
+
           if gh release view "$TAG" -R "$RELEASES_REPO" >/dev/null 2>&1; then
             gh release delete "$TAG" -R "$RELEASES_REPO" --yes --cleanup-tag
           fi
@@ -379,7 +388,7 @@ jobs:
           - **Windows x64**：安装程序 \`ABD-FOC-${VERSION}-windows-x64-setup.exe\`、应用更新包 \`ABD-FOC-${VERSION}-windows-x64.zip\` 及签名清单 \`app-update.json\`
           - **macOS (Apple Silicon)**：镜像 \`ABD-FOC-${VERSION}-macos-arm64.dmg\` 与压缩包 \`ABD-FOC-${VERSION}-macos-arm64.zip\`
           - **Linux x64**：便携压缩包 \`ABD-FOC-${VERSION}-linux-x64.tar.gz\`（含桌面入口安装脚本 \`install-desktop.sh\`）
-          - **在线组件包（v${VERSION}）**：源码库 \`ABD-FOC-Codebase-${VERSION}.zip\`、STM32H7 SDK \`ABD-FOC-SDK-stm32h7-${VERSION}.zip\`、HPM5E SDK \`ABD-FOC-SDK-hpm5e-${VERSION}.zip\` 与签名清单 \`components.json\`
+          - **在线组件包**：源码库 \`${CODEBASE}\`、STM32H7 SDK \`${STM32_SDK}\`、HPM5E SDK \`${HPM_SDK}\` 与签名清单 \`components.json\`
           - 校验文件：\`SHA256SUMS.txt\`、\`SHA256SUMS-macos-arm64.txt\`、\`SHA256SUMS-linux-x64.txt\`
           EOF
           )

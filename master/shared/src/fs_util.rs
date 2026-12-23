@@ -6,6 +6,7 @@ pub const MAX_RPC_LINE_BYTES: usize = 32 * 1024 * 1024;
 
 pub fn is_windows_reserved_name(name: &str) -> bool {
     let stem = name
+        .trim_start_matches('.')
         .split('.')
         .next()
         .unwrap_or_default()
@@ -137,10 +138,19 @@ mod tests {
 
     #[test]
     fn reserved_names_and_bounded_lines() {
-        for bad in ["CON", "con .txt", "NUL", "COM1", "LPT²", "CONIN$", ""] {
+        for bad in [
+            "CON", "con .txt", "NUL", "COM1", "LPT²", "CONIN$", "", ".", "..", "...",
+        ] {
             assert!(is_windows_reserved_name(bad), "{bad}");
         }
-        for good in ["COM10", "motor", "NEO_75H_LD", "config.json"] {
+        for good in [
+            "COM10",
+            "motor",
+            "NEO_75H_LD",
+            "config.json",
+            ".clang-format",
+            ".gitignore",
+        ] {
             assert!(!is_windows_reserved_name(good), "{good}");
         }
         let mut cursor = Cursor::new(b"hello\nworld\n".as_slice());

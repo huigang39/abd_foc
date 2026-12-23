@@ -48,6 +48,22 @@ struct Asset {
     url: String,
 }
 
+const STM32H7_V001_SHA256: &str =
+    "359c84fd43e4eda3e8fe957ba377ea4dc08e8f3cf60ad0e68fa1fd95283a5346";
+const HPM5E_V001_SHA256: &str = "7b97e9816c95d620b36c32d9c68e19b6cffd5ce81ee647aa581da39e5f069b9a";
+
+impl Asset {
+    fn display_version(&self, id: &str) -> &str {
+        match (id, self.version.as_str()) {
+            ("stm32h7", "0.0.1") if self.sha256.eq_ignore_ascii_case(STM32H7_V001_SHA256) => {
+                "1.13.1"
+            }
+            ("hpm5e", "0.0.1") if self.sha256.eq_ignore_ascii_case(HPM5E_V001_SHA256) => "1.13.0",
+            _ => &self.version,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Updates {
     assets: BTreeMap<String, Asset>,
@@ -311,26 +327,30 @@ impl Updates {
                 .join("master/m2_rtcode/catalog/project_options.json")
                 .is_file()
                 || self.root.join("catalog/project_options.json").is_file());
+        let mut sdk_roots = BTreeMap::new();
         for platform in &crate::platforms::registry().platforms {
-            let present = if let Some(dir) = paths::configured_sdk(&platform.id) {
-                crate::compiler::sdk::validate_for_platform(platform, &dir).is_ok()
+            let sdk = if let Some(dir) = paths::configured_sdk(&platform.id) {
+                crate::compiler::sdk::validate_for_platform(platform, &dir).map(Some)
             } else if dev || platform.backend == crate::platforms::Backend::Generic {
                 match platform.backend {
                     crate::platforms::Backend::Stm32h7 => {
-                        crate::compiler::sdk::cube_sdk(&self.root).is_ok()
+                        crate::compiler::sdk::cube_sdk(&self.root).map(Some)
                     }
                     crate::platforms::Backend::Hpm5e => {
-                        crate::compiler::sdk::hpm_sdk(&self.root).is_ok()
+                        crate::compiler::sdk::hpm_sdk(&self.root).map(Some)
                     }
                     crate::platforms::Backend::Generic => {
-                        crate::compiler_generic::sdk(&self.root, platform).is_ok()
+                        crate::compiler_generic::sdk(&self.root, platform)
                     }
                 }
             } else {
-                false
+                continue;
             };
-            if present {
+            if let Ok(root) = sdk {
                 self.ready.insert(platform.id.clone());
+                if let Some(root) = root {
+                    sdk_roots.insert(platform.id.as_str(), root);
+                }
             }
         }
         if crate::compiler::sdk::ssc_sdk(&self.root).is_ok() {
@@ -377,19 +397,24 @@ impl Updates {
                         .unwrap_or_else(|| env!("CARGO_PKG_VERSION").into()),
                     sha256: String::new(),
                 }
-            } else if path.is_some_and(|p| p.is_dir()) {
-                config
-                    .components
-                    .get(id)
-                    .cloned()
-                    .or_else(|| path.and_then(|p| import::local_version(id, p)))
-                    .unwrap_or_else(|| ComponentVersion {
-                        version: "本地导入".into(),
-                        sha256: String::new(),
-                    })
             } else {
-                serde_json::from_value(bundled[id].clone()).unwrap_or_else(|_| ComponentVersion {
-                    version: "本机已安装".into(),
+                let configured = path.filter(|p| p.is_dir());
+                let recorded = if configured.is_some() {
+                    config.components.get(id).cloned()
+                } else {
+                    serde_json::from_value(bundled[id].clone()).ok()
+                };
+                let resolved = match sdk_roots.get(id).or(configured) {
+                    Some(root) => import::component_version(id, root, recorded),
+                    None => recorded,
+                };
+                resolved.unwrap_or_else(|| ComponentVersion {
+                    version: if configured.is_some() {
+                        "本地导入"
+                    } else {
+                        "本机已安装"
+                    }
+                    .into(),
                     sha256: String::new(),
                 })
             };
@@ -401,18 +426,19 @@ impl Updates {
                     !asset.sha256.eq_ignore_ascii_case(&installed.sha256)
                 }
             });
+            let mut previous = None;
             let versions = config
                 .saved_versions(id)
                 .into_iter()
                 .map(|item| {
-                    let saved = item
-                        .version
-                        .clone()
-                        .or_else(|| import::local_version(id, &item.root))
+                    let saved = import::component_version(id, &item.root, item.version.clone())
                         .unwrap_or_else(|| ComponentVersion {
                             version: "本地导入".into(),
                             sha256: String::new(),
                         });
+                    if config.previous.get(id).is_some_and(|p| p.root == item.root) {
+                        previous = Some(saved.version.clone());
+                    }
                     let online =
                         asset.is_some_and(|a| a.sha256.eq_ignore_ascii_case(&saved.sha256));
                     json!({"value":item.key(id), "label":saved.version,
@@ -423,8 +449,8 @@ impl Updates {
             self.rows.push(json!({
                 "id":id, "label":label, "ready":ready, "installed":installed.version, "versions":versions,
                 "local": ready && installed.sha256.is_empty(),
-                "previous":config.previous.get(id).and_then(|v|v.version.as_ref().map(|x|x.version.clone()).or_else(||Some("上一版".into()))),
-                "version":asset.map(|a|&a.version), "size":asset.map(|a|a.size), "available":available
+                "previous":previous,
+                "version":asset.map(|a|a.display_version(id)), "size":asset.map(|a|a.size), "available":available
             }));
         }
     }
@@ -627,6 +653,27 @@ mod tests {
         let bad = temp.path().join("bad.json");
         fs::write(&bad, signed.to_string()).unwrap();
         assert!(signed_assets(&bad).is_err());
+    }
+
+    #[test]
+    fn sdk_labels_for_the_original_release_only_apply_to_the_same_archives() {
+        for (id, digest, version) in [
+            ("stm32h7", STM32H7_V001_SHA256, "1.13.1"),
+            ("hpm5e", HPM5E_V001_SHA256, "1.13.0"),
+        ] {
+            let mut asset = Asset {
+                version: "0.0.1".into(),
+                sha256: digest.to_uppercase(),
+                size: 1,
+                url: String::new(),
+            };
+            assert_eq!(asset.display_version(id), version);
+            asset.version = "1.14.0".into();
+            assert_eq!(asset.display_version(id), "1.14.0");
+            asset.version = "0.0.1".into();
+            asset.sha256 = "a".repeat(64);
+            assert_eq!(asset.display_version(id), "0.0.1");
+        }
     }
 
     #[test]

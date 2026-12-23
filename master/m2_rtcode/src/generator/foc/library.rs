@@ -73,14 +73,14 @@ impl Library {
         if bytes.len() > 1024 * 1024 {
             return Err(crate::terminal::tr(
                 "slave/library.json exceeds the 1 MiB limit.",
-                "最小 FOC 代码库清单过大",
+                "源码清单 library.json 超过 1 MiB",
             )
             .into());
         }
         let manifest: Value = serde_json::from_slice(&bytes).map_err(|error| {
             crate::terminal::tr_format!(
                 "Invalid slave/library.json ({error})",
-                "最小 FOC 清单无效: {error}"
+                "无法解析源码清单 library.json: {error}"
             )
         })?;
         if text(&manifest["id"]).is_empty()
@@ -91,7 +91,7 @@ impl Library {
         {
             return Err(crate::terminal::tr(
                 "Check the ID, version and file list in slave/library.json.",
-                "最小 FOC 清单缺少版本或文件",
+                "请检查源码清单 library.json 中的标识, 版本和文件列表",
             )
             .into());
         }
@@ -177,22 +177,45 @@ impl Library {
                     .map(text)
                     .collect(),
             };
-            if !paths.insert(path.to_owned())
-                || !matches!(
-                    Path::new(path).extension().and_then(|s| s.to_str()),
-                    Some("c" | "h" | "inc" | "ld" | "sct" | "s")
-                )
-                || !roots
-                    .iter()
-                    .any(|root| module_path.starts_with(&format!("{root}/")))
-                || !matches!(
-                    text(&file["layer"]),
-                    "boot" | "hardware" | "algorithm" | "application" | "hw" | "algo" | "app"
-                )
+            if !paths.insert(path.to_owned()) {
+                return Err(crate::terminal::tr_format!(
+                    "Duplicate file in library.json: {path}",
+                    "源码清单 library.json 重复列出了 {path}"
+                ));
+            }
+            if !matches!(
+                Path::new(path).extension().and_then(|s| s.to_str()),
+                Some("c" | "h" | "inc" | "ld" | "sct" | "s")
+            ) {
+                return Err(crate::terminal::tr_format!(
+                    "Unsupported file type in library.json: {path}",
+                    "源码清单 library.json 中的文件类型不受支持: {path}"
+                ));
+            }
+            let layer = text(&file["layer"]);
+            if !matches!(
+                layer,
+                "boot" | "hardware" | "algorithm" | "application" | "hw" | "algo" | "app"
+            ) {
+                return Err(crate::terminal::tr_format!(
+                    "Invalid layer '{layer}' for {path} in library.json",
+                    "请检查源码清单 library.json 中 {path} 的分层设置, 无法识别 \"{layer}\""
+                ));
+            }
+            if id == "bootloader" && path.starts_with("bootloader/") {
+                let version = text(&library.manifest["version"]);
+                return Err(crate::terminal::tr_format!(
+                    "Firmware library {version} is incompatible with this version of RTCode. Import a matching source ZIP or slave directory in Component Manager.\n{path} uses the old directory layout. Boot files now belong under s1_boot/.",
+                    "源码库 {version} 与当前 RTCode 不兼容. 请在\"组件管理\"中导入配套的源码库 ZIP 或 slave 目录.\n清单中的 {path} 使用了旧路径, 当前版本的引导文件应位于 s1_boot/ 目录下."
+                ));
+            }
+            if !roots
+                .iter()
+                .any(|root| module_path.starts_with(&format!("{root}/")))
             {
                 return Err(crate::terminal::tr_format!(
-                    "Check the source path, owner and feature in slave/library.json for {path}",
-                    "最小 FOC 文件归属或条件无效: {path}"
+                    "The path {path} does not match module '{id}'. Check path and moduleId in library.json.",
+                    "文件 {path} 的目录与模块 \"{id}\" 不匹配. 请检查源码清单 library.json 中的 path 和 moduleId."
                 ));
             }
 
@@ -363,6 +386,21 @@ impl Library {
 mod tests {
     use super::*;
     use crate::generator::source::composition::{Components, Composition};
+
+    #[test]
+    fn legacy_boot_directory_points_to_the_incompatible_library() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = "bootloader/core/boot_hash.c";
+        let manifest = json!({"id":"abd-foc","version":"2.8.9","files":[{
+            "moduleId":"bootloader","layer":"hardware","feature":"bootloader","path":path
+        }]});
+        std::fs::write(dir.path().join("library.json"), manifest.to_string()).unwrap();
+        let error = Library::open(dir.path()).err().unwrap();
+        for detail in ["2.8.9", "RTCode", path, "s1_boot/"] {
+            assert!(error.contains(detail), "{error}");
+        }
+        assert!(error.contains("Component Manager") || error.contains("组件管理"));
+    }
 
     #[test]
     fn invalid_source_list_identifies_slot_variant_and_index() {

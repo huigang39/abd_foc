@@ -36,7 +36,7 @@ pub(super) fn install_detected(
         &paths::data_directory().join("packages"),
         detect,
         |(id, root)| {
-            let version = choose(&id)?.or_else(|| local_version(&id, &root));
+            let version = component_version(&id, &root, choose(&id)?);
             paths::BuildPaths::activate(&id, root, version)?;
             installed = id;
             Ok(())
@@ -45,12 +45,26 @@ pub(super) fn install_detected(
     Ok(installed)
 }
 
-pub(super) fn local_version(id: &str, root: &Path) -> Option<paths::ComponentVersion> {
-    let mut label = None;
-    if id == "codebase" {
-        let doc: Value = serde_json::from_slice(&fs::read(root.join("library.json")).ok()?).ok()?;
-        label = doc["version"].as_str().map(str::to_owned);
+pub(super) fn component_version(
+    id: &str,
+    root: &Path,
+    recorded: Option<paths::ComponentVersion>,
+) -> Option<paths::ComponentVersion> {
+    if let Some(version) = rt_shared::updates::sdk_version(id, root) {
+        return Some(paths::ComponentVersion {
+            version,
+            ..recorded.unwrap_or_default()
+        });
     }
+    if recorded.is_some() || matches!(id, "stm32h7" | "hpm5e" | "psc3") {
+        return recorded;
+    }
+    let label = if id == "codebase" {
+        let doc: Value = serde_json::from_slice(&fs::read(root.join("library.json")).ok()?).ok()?;
+        doc["version"].as_str().map(str::to_owned)
+    } else {
+        None
+    };
     let version = label.or_else(|| {
         root.file_name()?
             .to_str()
@@ -107,7 +121,7 @@ pub(super) fn install_component(
 ) -> Result<String, String> {
     let store = paths::data_directory().join("packages").join(id);
     let activate = |root: PathBuf| {
-        let version = version.or_else(|| local_version(id, &root));
+        let version = component_version(id, &root, version);
         paths::BuildPaths::activate(id, root, version)
     };
     let label = match id {
@@ -198,18 +212,23 @@ fn extract(source: &Path, destination: &Path) -> io::Result<()> {
         let entry = archive.by_index(i)?;
         let name = entry.name().replace('\\', "/");
         let path = Path::new(&name);
-        if entry.is_symlink()
-            || entry.enclosed_name().is_none()
+        if entry.is_symlink() {
+            return Err(io::Error::other(format!(
+                "组件包中不能包含符号链接: {name}"
+            )));
+        }
+        if entry.enclosed_name().is_none()
             || name.contains(':')
             || path.components().any(|c| match c {
                 Component::CurDir => false,
                 Component::Normal(seg) => {
-                    rt_shared::fs_util::is_windows_reserved_name(&seg.to_string_lossy())
+                    let seg = seg.to_string_lossy();
+                    seg.ends_with(['.', ' ']) || rt_shared::fs_util::is_windows_reserved_name(&seg)
                 }
                 _ => true,
             })
         {
-            return Err(io::Error::other(format!("不支持的链接或路径 {name}")));
+            return Err(io::Error::other(format!("组件包中的文件路径无效: {name}")));
         }
         let out = destination.join(path);
         if entry.is_dir() {
@@ -249,6 +268,34 @@ mod tests {
     }
 
     #[test]
+    fn sdk_metadata_supersedes_package_labels_without_losing_the_digest() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        assert!(component_version("hpm5e", root, None).is_none());
+        fs::write(
+            root.join("VERSION"),
+            "VERSION_MAJOR=1\nVERSION_MINOR=14\nPATCHLEVEL=2",
+        )
+        .unwrap();
+        let old = paths::ComponentVersion {
+            version: "0.0.1".into(),
+            sha256: "a".repeat(64),
+        };
+        let installed = component_version("hpm5e", root, Some(old.clone())).unwrap();
+        assert_eq!(installed.version, "1.14.2");
+        assert_eq!(installed.sha256, old.sha256);
+        let local = component_version("hpm5e", root, None).unwrap();
+        assert_eq!(local.version, installed.version);
+        assert!(local.sha256.is_empty());
+        assert_eq!(
+            component_version("codebase", root, Some(old))
+                .unwrap()
+                .version,
+            "0.0.1"
+        );
+    }
+
+    #[test]
     fn directory_and_nested_zip_can_be_installed_independently() {
         let tmp = tempfile::tempdir().unwrap();
         let store = tmp.path().join("packages");
@@ -277,6 +324,30 @@ mod tests {
     }
 
     #[test]
+    fn component_archives_preserve_dotfiles_at_any_depth() {
+        let tmp = tempfile::tempdir().unwrap();
+        let files = [".clang-format", "slave/.clang-format", ".config/sdk.json"];
+        let src = archive(tmp.path(), &files);
+        let dest = tmp.path().join("unpacked");
+        extract(&src, &dest).unwrap();
+        for file in files {
+            assert_eq!(fs::read(dest.join(file)).unwrap(), b"example");
+        }
+    }
+
+    #[test]
+    fn dotfiles_cannot_be_symlinks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("link.zip");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&src).unwrap());
+        zip.add_symlink(".clang-format", "outside", SimpleFileOptions::default())
+            .unwrap();
+        zip.finish().unwrap();
+        let error = extract(&src, tmp.path()).unwrap_err();
+        assert!(error.to_string().contains("符号链接"));
+    }
+
+    #[test]
     fn rejected_zips_leave_no_partial_installation() {
         let tmp = tempfile::tempdir().unwrap();
         let store = tmp.path().join("packages");
@@ -287,6 +358,12 @@ mod tests {
             "C:stream",
             "foo:bar",
             "a/../file",
+            "../.clang-format",
+            "slave/CON.txt",
+            "NUL",
+            "a/.../file",
+            "a/trailing.",
+            "a/trailing ",
         ] {
             let src = archive(tmp.path(), &[name]);
             assert!(

@@ -10,7 +10,6 @@ use windows as platform;
 
 use crate::ui::{extension::CaptureTarget, state::StudioCtx};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
 use nsh_core::element::{blocking, set_clipboard_image, set_interval};
 use std::{
     path::{Path, PathBuf},
@@ -212,11 +211,10 @@ fn resolve_capture_target(ctx: &StudioCtx) -> Option<CaptureTarget> {
     })
 }
 
-pub(crate) fn encode_bgra_top_down_png(
-    width: u32,
-    height: u32,
-    bgra: &[u8],
-) -> Result<Vec<u8>, String> {
+#[cfg(any(windows, test))]
+fn encode_bgra_top_down_png(width: u32, height: u32, bgra: &[u8]) -> Result<Vec<u8>, String> {
+    use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
+
     let expected = (width as usize)
         .checked_mul(height as usize)
         .and_then(|n| n.checked_mul(4))

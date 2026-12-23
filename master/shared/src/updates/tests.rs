@@ -6,15 +6,15 @@ fn setup() -> (tempfile::TempDir, Store, PathBuf, PathBuf) {
     create_key(&key).unwrap();
     assert!(create_key(&key).is_err());
     let app = home.join("install");
-    fs::create_dir_all(app.join("master/m2_rtcode/catalog")).unwrap();
-    fs::create_dir_all(app.join("master/workbench")).unwrap();
+    fs::create_dir_all(app.join("catalog")).unwrap();
     for name in [
         "rtstudio.exe",
         "rtcode.exe",
         "rtlink.exe",
         "rtscope.exe",
-        "master/m2_rtcode/catalog/project_options.json",
-        "master/workbench/workbench.rtstudio.json",
+        "catalog/project_options.json",
+        "catalog/ui.json",
+        "catalog/components.json",
     ] {
         fs::write(app.join(name), name.as_bytes()).unwrap();
     }

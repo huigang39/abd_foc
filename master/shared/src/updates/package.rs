@@ -15,8 +15,8 @@ const REQUIRED: [&str; 6] = [
     "rtcode.exe",
     "rtlink.exe",
     "rtscope.exe",
-    "master/m2_rtcode/catalog/project_options.json",
-    "master/workbench/workbench.rtstudio.json",
+    "catalog/project_options.json",
+    "catalog/ui.json",
 ];
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -3024,6 +3024,7 @@ dependencies = [
  "midly",
  "ratatui",
  "ring",
+ "roxmltree 0.20.0",
  "semver",
  "serde",
  "serde_json",

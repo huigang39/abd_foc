@@ -140,14 +140,11 @@ impl ProjectService {
 
         let codebase_ready = library_error.is_none();
         let sdk_ready = sdk.is_ok();
-        let mut environment_error = library_error
-            .as_ref()
-            .map(|error| format!("源码库 · {error}"))
-            .or_else(|| {
-                sdk.as_ref()
-                    .err()
-                    .map(|error| format!("平台 SDK · {error}"))
-            });
+        let mut environment_error = library_error.clone().or_else(|| {
+            sdk.as_ref()
+                .err()
+                .map(|error| format!("平台 SDK · {error}"))
+        });
         let tc_ready = !matched_toolchains.is_empty();
         let tc_detail = matched_toolchains
             .first()

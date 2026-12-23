@@ -423,16 +423,15 @@ impl StudioCtx {
                     ctx.finish_job(key, "success", msg, out["outputDir"].as_str().unwrap_or(""));
                 }
                 Err(e) => {
-                    ctx.finish_job(
-                        key,
-                        "danger",
-                        if compile {
+                    let title =
+                        if ctx.code_state.get_untracked()["buildEnv"]["environmentError"] == e {
+                            "构建环境检查未通过"
+                        } else if compile {
                             "编译失败"
                         } else {
                             "生成失败"
-                        },
-                        e,
-                    );
+                        };
+                    ctx.finish_job(key, "danger", title, e);
                     let o2 = Arc::clone(&ctx.orch);
                     if let Ok(Ok(st)) =
                         blocking(move || o2.call("rtcode", "project.state", json!({}))).await

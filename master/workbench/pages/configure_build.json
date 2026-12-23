@@ -151,11 +151,12 @@
           "children": [
             {
               "kind": "field",
-              "control": "select",
+              "control": "dropdown",
               "label": "编译器工具链",
               "valuePath": "$code/effectiveToolchainId",
               "optionsPath": "$code/buildEnv/toolchainOptions",
-              "placeholder": "未检测到匹配工具链",
+              "placeholder": "请选择编译器工具链",
+              "emptyPlaceholder": "未检测到匹配工具链",
               "maxWidth": 280,
               "trailingAction": {
                 "label": "重新扫描",

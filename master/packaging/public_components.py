@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -79,28 +80,40 @@ def public_files():
         raise ValueError(f"Firmware has changed since review ({digest.hexdigest()})")
 
 
-def package(version, out, publisher, secret):
-    CACHE.mkdir(exist_ok=True, parents=True)
-    out.mkdir(exist_ok=True, parents=True)
-    assets = {}
-    for component, name, release, files in (
-        ("codebase", "Codebase", LIBRARY, public_files()),
-        ("stm32h7", "SDK-stm32h7", "0.0.1", vendor_files("stm32h7-sdk", ST)),
-        ("hpm5e", "SDK-hpm5e", "0.0.1", vendor_files("hpm-sdk", HPM)),
-    ):
-        path = out / f"ABD-FOC-{name}-{release.replace('+', '-')}.zip"
-        with zipfile.ZipFile(path, "w") as z:
+def component_archive(out, publisher, component, files):
+    with tempfile.TemporaryDirectory(dir=out) as staging:
+        archive = Path(staging) / f"{component}.zip"
+        with zipfile.ZipFile(archive, "w") as z:
             for filename, data in sorted(files):
                 entry = zipfile.ZipInfo(filename)
                 entry.create_system = 3
                 entry.external_attr = 0o100644 << 16
                 z.writestr(entry, data, zipfile.ZIP_DEFLATED, compresslevel=9)
             if len(z.filelist) < 100 or (component != "codebase" and not any(n.startswith("LICENSE") for n in z.namelist())):
-                raise ValueError(f"Incomplete vendor package {name}")
+                raise ValueError(f"Incomplete vendor package {component}")
+        if component == "codebase":
+            name, release = "Codebase", LIBRARY
+        else:
+            name = f"SDK-{component}"
+            release = subprocess.check_output([publisher, "sdk-version", component, archive], text=True).strip()
+        path = archive.replace(out / f"ABD-FOC-{name}-{release.replace('+', '-')}.zip")
+        print(path.name, len(z.filelist), path.stat().st_size)
+        return path, release
+
+
+def package(version, out, publisher, secret):
+    CACHE.mkdir(exist_ok=True, parents=True)
+    out.mkdir(exist_ok=True, parents=True)
+    assets = {}
+    for component, files in (
+        ("codebase", public_files()),
+        ("stm32h7", vendor_files("stm32h7-sdk", ST)),
+        ("hpm5e", vendor_files("hpm-sdk", HPM)),
+    ):
+        path, release = component_archive(out, publisher, component, files)
         assets[component] = dict(version=release, size=path.stat().st_size,
                                  sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
                                  url=f"https://github.com/huigang39/ABD-FOC-Releases/releases/download/v{version}/{path.name}")
-        print(path.name, len(z.filelist), path.stat().st_size)
     manifest = CACHE / "components-unsigned.json"
     manifest.write_text(json.dumps(dict(schemaVersion=1, components=assets), sort_keys=True), encoding="utf-8")
     subprocess.run([publisher, "sign-components", manifest, out / "components.json", secret], check=True)

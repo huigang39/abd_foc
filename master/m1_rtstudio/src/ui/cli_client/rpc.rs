@@ -86,6 +86,10 @@ impl ProviderEndpoint {
         method: &str,
         params: Value,
     ) -> Result<Value, String> {
+        if provider_name == "rtcode" && self.live.is_some() && !is_retryable_read_method(method) {
+            let probe = self.request(provider_name, "ping", json!({}))?;
+            parse_rpc_response(&probe)?;
+        }
         let line = self.request(provider_name, method, params)?;
         parse_rpc_response(&line)
     }
@@ -268,7 +272,60 @@ fn run_job_at(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::TcpListener;
+    use std::net::{Shutdown, TcpListener};
+
+    fn read_request(sock: &TcpStream) -> Value {
+        let mut line = String::new();
+        BufReader::new(sock).read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap()
+    }
+
+    fn reply(sock: &mut TcpStream, method: &str) {
+        let req = read_request(sock);
+        assert_eq!(req["method"], method);
+        let response = json!({"jsonrpc":"2.0","id":req["id"],"result":method});
+        writeln!(sock, "{response}").unwrap();
+    }
+
+    #[test]
+    fn new_project_reconnects_before_sending_to_an_expired_connection() {
+        let server = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let mut endpoint = ProviderEndpoint::default();
+        endpoint.set_port(Some(server.local_addr().unwrap().port()));
+        let peer = std::thread::spawn(move || {
+            let (mut cached, _) = server.accept().unwrap();
+            reply(&mut cached, "project.state");
+            cached.shutdown(Shutdown::Write).unwrap();
+            assert_eq!(read_request(&cached)["method"], "ping");
+            let (mut fresh, _) = server.accept().unwrap();
+            reply(&mut fresh, "ping");
+            reply(&mut fresh, "project.new");
+        });
+        endpoint.call("rtcode", "project.state", json!({})).unwrap();
+        let result = endpoint.call("rtcode", "project.new", json!({})).unwrap();
+        assert_eq!(result, "project.new");
+        peer.join().unwrap();
+    }
+
+    #[test]
+    fn new_project_is_not_replayed_when_its_response_is_lost() {
+        let server = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let mut endpoint = ProviderEndpoint::default();
+        endpoint.set_port(Some(server.local_addr().unwrap().port()));
+        let peer = std::thread::spawn(move || {
+            let (mut sock, _) = server.accept().unwrap();
+            reply(&mut sock, "project.state");
+            reply(&mut sock, "ping");
+            assert_eq!(read_request(&sock)["method"], "project.new");
+        });
+        endpoint.call("rtcode", "project.state", json!({})).unwrap();
+        let err = endpoint
+            .call("rtcode", "project.new", json!({}))
+            .unwrap_err();
+        assert_eq!(err, "连接已关闭 (EOF)");
+        peer.join().unwrap();
+    }
+
     #[test]
     fn streaming_job_waits_for_final_response_and_never_retries_on_disconnect() {
         for end in ["success", "error", "eof", "legacy"] {
@@ -276,9 +333,7 @@ mod tests {
             let port = server.local_addr().unwrap().port();
             let peer = std::thread::spawn(move || {
                 let (mut sock, _) = server.accept().unwrap();
-                let mut line = String::new();
-                BufReader::new(&sock).read_line(&mut line).unwrap();
-                let req: Value = serde_json::from_str(&line).unwrap();
+                let req = read_request(&sock);
                 assert_eq!(req["params"]["streamProgress"], true);
                 let id = &req["id"];
                 if end != "legacy" {

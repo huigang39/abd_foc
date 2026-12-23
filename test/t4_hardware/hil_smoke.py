@@ -257,8 +257,8 @@ class Bench:
 
     def measure_speed(self, command):
         duration_ms = round(self.args.motion_s * 1000)
-        self.scoped("pdo.jog", expectedMode=9, speed=command, durationMs=duration_ms)
         end = time.monotonic() + duration_ms / 1000
+        self.scoped("pdo.jog", expectedMode=9, speed=command, durationMs=duration_ms)
         samples = sample_telemetry(
             lambda: self.read(True), self.args.motion_s, ("output_speed_rad_s", "iq_a"),
             deadline=end - 0.01,

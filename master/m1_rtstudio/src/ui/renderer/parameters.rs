@@ -756,6 +756,76 @@ mod tests {
     use super::*;
     use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root};
 
+    #[test]
+    fn toolchain_dropdown_opens_even_with_two_short_options() {
+        use nsh_core::{EventKind, EventPayload, PressEvent};
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+        struct ToolchainProps {}
+
+        #[component]
+        fn ToolchainRow(_props: ToolchainProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+            let doc = crate::ui::workbench::load_repo_workbench();
+            let ctx = StudioCtx::new_headless(json!({}), true);
+            ctx.code_state.set(Rc::new(json!({
+                "effectiveToolchainId":"gcc",
+                "buildEnv":{"toolchainOptions":[
+                    {"value":"gcc", "label":"GCC", "note":"13.3.1"},
+                    {"value":"ac6", "label":"Arm Compiler", "note":"6.22"}
+                ]}
+            })));
+            let field = doc["workspaces"][0]["pages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|p| p["id"] == "build")
+                .unwrap()["blocks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .flat_map(|b| b["children"].as_array().into_iter().flatten())
+                .flat_map(|b| b["children"].as_array().into_iter().flatten())
+                .find(|f| f["optionsPath"] == "$code/buildEnv/toolchainOptions")
+                .unwrap();
+            let row = template_parameter_row(&ctx, field, "编译器工具链".into(), None, false);
+            assert!(!row.span_range);
+            row.field
+        }
+
+        crate::install();
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(440.), px(340.)));
+        core.mount_root(&Root::new::<ToolchainRow>(ToolchainProps::default));
+        let mount = core.commit().unwrap();
+        let has_text = |items: &[MountItem], s: &str| {
+            items
+                .iter()
+                .any(|i| matches!(i, MountItem::Text { text, .. } if text.text.as_str() == s))
+        };
+        assert!(has_text(&mount.items, "13.3.1"));
+        assert!(has_text(&mount.items, "重新扫描"));
+        assert!(!has_text(&mount.items, "Arm Compiler"));
+        let trigger = mount
+            .items
+            .iter()
+            .find_map(|item| match item {
+                MountItem::ViewProps { id, props }
+                    if props.accessibility.role == AccessibilityRole::Combobox =>
+                {
+                    Some(*id)
+                }
+                _ => None,
+            })
+            .expect("toolchain dropdown");
+        assert!(core.component_event(
+            trigger,
+            EventKind::Press,
+            &EventPayload::Press(PressEvent::default()),
+        ));
+        let opened = core.commit().expect("open toolchain dropdown");
+        assert!(has_text(&opened.items, "Arm Compiler"));
+        assert!(has_text(&opened.items, "6.22"));
+    }
+
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
     struct RangeAlignProps {}
 

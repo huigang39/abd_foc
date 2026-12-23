@@ -88,15 +88,23 @@ def sample_telemetry(read, duration, names, *, min_samples=5, deadline=None):
     interval = min(0.025, duration / (min_samples + 3))
     previous = None
     samples = []
-    while time.monotonic() < end:
+    read_budget = 0.0
+    while (started := time.monotonic()) + read_budget < end:
         state, tx = read()
+        if deadline is not None:
+            received = time.monotonic()
+            if received >= deadline:
+                break
+            read_budget = max(read_budget, received - started)
         seq = state.get("feedbackSequence")
         if type(seq) is not int or seq <= 0:
             raise RuntimeError("缺少有效的遥测帧序号")
         if seq != previous:
             samples.append({name: finite(tx.get(name), name) for name in names})
             previous = seq
-        time.sleep(max(0, min(interval, end - time.monotonic())))
+        delay = min(started + interval, end) - time.monotonic()
+        if delay > 0:
+            time.sleep(delay)
     if len(samples) < min_samples:
         raise RuntimeError(f"独立遥测帧不足: {len(samples)}/{min_samples}")
     return samples
