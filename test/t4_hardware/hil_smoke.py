@@ -153,6 +153,7 @@ class Bench:
         self.session = None
         self.armed = False
         self.device_sn = args.device_sn or f"HIL-{board.id.upper()}"
+        self.stationary_grace_s = 1.0 if args.transport == "virtual" else 0.0
 
     def configure(self):
         args = self.args
@@ -284,7 +285,8 @@ class Bench:
         try:
             self.enable()
             zero = sample_telemetry(
-                lambda: self.read(True), self.args.zero_hold_s, ("output_speed_rad_s", "iq_a")
+                lambda: self.read(True), self.args.zero_hold_s, ("output_speed_rad_s", "iq_a"),
+                grace_s=self.stationary_grace_s,
             )
             speed_rms = rms([sample["output_speed_rad_s"] for sample in zero])
             current_rms = rms([sample["iq_a"] for sample in zero])
@@ -311,6 +313,7 @@ class Bench:
         samples = sample_telemetry(
             lambda: self.read(False), self.args.stability_s,
             ("motor_temp_c", "inverter_temp_c", "output_position_rad", "motor_position_rad"),
+            grace_s=self.stationary_grace_s,
         )
         motor = statistics.fmean(s["motor_temp_c"] for s in samples)
         inverter = statistics.fmean(s["inverter_temp_c"] for s in samples)

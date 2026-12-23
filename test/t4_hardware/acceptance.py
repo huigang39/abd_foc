@@ -83,18 +83,19 @@ def check_feedback(state, board, session, enabled=None, mode=None):
     return tx
 
 
-def sample_telemetry(read, duration, names, *, min_samples=5, deadline=None):
+def sample_telemetry(read, duration, names, *, min_samples=5, deadline=None, grace_s=0.0):
     end = time.monotonic() + duration if deadline is None else deadline
+    limit = end + grace_s if deadline is None else end
     interval = min(0.025, duration / (min_samples + 3))
     previous = None
     samples = []
     read_budget = 0.0
-    while (started := time.monotonic()) + read_budget < end:
+    while (started := time.monotonic()) + read_budget < limit:
         state, tx = read()
+        received = time.monotonic()
+        if (deadline is not None or grace_s > 0) and received >= limit:
+            break
         if deadline is not None:
-            received = time.monotonic()
-            if received >= deadline:
-                break
             read_budget = max(read_budget, received - started)
         seq = state.get("feedbackSequence")
         if type(seq) is not int or seq <= 0:
@@ -102,7 +103,9 @@ def sample_telemetry(read, duration, names, *, min_samples=5, deadline=None):
         if seq != previous:
             samples.append({name: finite(tx.get(name), name) for name in names})
             previous = seq
-        delay = min(started + interval, end) - time.monotonic()
+            if len(samples) == min_samples:
+                limit = end
+        delay = min(started + interval, limit) - time.monotonic()
         if delay > 0:
             time.sleep(delay)
     if len(samples) < min_samples:

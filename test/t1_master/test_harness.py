@@ -131,28 +131,73 @@ class JsonRpcClientTests(unittest.TestCase):
             server.close()
 
 
-class HilAcceptanceTests(unittest.TestCase):
-    def test_slow_feedback_respects_jog_deadline_and_requires_distinct_frames(self) -> None:
-        now = 0.0
-        sequence = 0
+class FakeClock:
+    def __init__(self):
+        self.now = 0.0
 
-        def advance(seconds):
-            nonlocal now
-            now += seconds
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+class HilAcceptanceTests(unittest.TestCase):
+    def test_slow_stability_collects_the_fifth_frame_only_in_simulation(self) -> None:
+        clock = FakeClock()
+        state = self.make_state()
+        state["txpdoValues"]["motor_position_rad"] = 1.25
+
+        def query(method, params):
+            clock.sleep(0.18)
+            state["feedbackSequence"] += 1
+            return state
+
+        def stability(transport):
+            args = SimpleNamespace(transport=transport, device_sn=None, stability_s=0.6)
+            bench = hil_smoke.Bench(SimpleNamespace(result=query), hil_smoke.BOARD_PROFILES["yita"], args)
+            bench.session = state["deviceSessionId"]
+            return bench.stability()
+
+        with patch.object(acceptance, "time", clock), patch.object(hil_smoke, "time", clock):
+            _, metrics = stability("virtual")
+            self.assertEqual(metrics["samples"], 5)
+            self.assertAlmostEqual(clock.now, 0.25 + 5 * 0.18)
+
+            with self.assertRaisesRegex(RuntimeError, "独立遥测帧不足: 4/5"):
+                stability("jlink")
+
+    def test_sample_grace_preserves_the_window_and_bounds_repeated_frames(self) -> None:
+        clock = FakeClock()
+        with patch.object(acceptance, "time", clock):
+            samples = acceptance.sample_telemetry(
+                lambda: ({"feedbackSequence": 1 + int(clock.now * 1000)}, {}), 0.6, (), grace_s=1.0,
+            )
+            self.assertGreater(len(samples), 5)
+            self.assertAlmostEqual(clock.now, 0.6)
+
+            for deadline, stop in ((None, 1.6), (0.59, 0.59)):
+                clock.now = 0.0
+                with self.assertRaisesRegex(RuntimeError, "独立遥测帧不足: 1/5"):
+                    acceptance.sample_telemetry(
+                        lambda: ({"feedbackSequence": 1}, {}), 0.6, (), deadline=deadline, grace_s=1.0,
+                    )
+                self.assertAlmostEqual(clock.now, stop)
+
+    def test_slow_feedback_respects_jog_deadline(self) -> None:
+        clock = FakeClock()
+        sequence = 0
 
         def read():
             nonlocal sequence
-            advance(0.075)
-            self.assertLess(now, 0.59)
+            clock.sleep(0.075)
+            self.assertLess(clock.now, 0.59)
             sequence += 1
             return {"feedbackSequence": sequence}, {"iq_a": 0.2}
 
-        with patch.object(acceptance, "time", SimpleNamespace(monotonic=lambda: now, sleep=advance)):
+        with patch.object(acceptance, "time", clock):
             samples = acceptance.sample_telemetry(read, 0.6, ("iq_a",), deadline=0.59)
             self.assertEqual(len(samples), 7)
-            now = 0.0
-            with self.assertRaisesRegex(RuntimeError, "独立遥测帧不足: 1/5"):
-                acceptance.sample_telemetry(lambda: ({"feedbackSequence": 1}, {}), 0.6, ())
 
     def make_state(self) -> dict:
         return {
