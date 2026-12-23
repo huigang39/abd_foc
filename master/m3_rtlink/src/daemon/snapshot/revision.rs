@@ -76,10 +76,6 @@ impl RtlinkDaemonState {
         self.wave_trq_ff.hash_into(&mut h);
         self.gravity.mode.hash(&mut h);
         self.gravity.reference_rad.map(f64::to_bits).hash(&mut h);
-        self.gravity.swing_deg.to_bits().hash(&mut h);
-        self.gravity.ramp_speed_rad_s.to_bits().hash(&mut h);
-        self.gravity.damping.to_bits().hash(&mut h);
-        self.gravity.max_effort.to_bits().hash(&mut h);
         self.gravity.manual_sin.to_bits().hash(&mut h);
         self.gravity.manual_cos.to_bits().hash(&mut h);
         self.gravity.identifying().hash(&mut h);
@@ -97,20 +93,11 @@ impl RtlinkDaemonState {
         self.midi.decay_ms.hash(&mut h);
         self.midi.sustain.to_bits().hash(&mut h);
         self.midi.release_ms.hash(&mut h);
-        self.midi.amplitude_a.to_bits().hash(&mut h);
-        self.midi.rate.to_bits().hash(&mut h);
-        self.midi.volume.to_bits().hash(&mut h);
-        self.midi.tone.bass_db.to_bits().hash(&mut h);
-        self.midi.tone.mid_db.to_bits().hash(&mut h);
-        self.midi.tone.treble_db.to_bits().hash(&mut h);
-        self.midi.tone.effect.hash(&mut h);
+        self.midi.tone.effects_mask.hash(&mut h);
+        self.midi.tone.voice_pitch_st.hash(&mut h);
         self.midi.drum_mode.hash(&mut h);
-        self.midi.drum_volume.to_bits().hash(&mut h);
         self.midi.song.drums.len().hash(&mut h);
-        self.midi.transpose.hash(&mut h);
         self.midi.speed_link.hash(&mut h);
-        self.midi.speed_link_max_rad_s.to_bits().hash(&mut h);
-        self.midi.speed_link_ref_rad_s.to_bits().hash(&mut h);
         self.midi.speed_link_bidirectional.hash(&mut h);
         self.midi_current_limit_a().to_bits().hash(&mut h);
         self.audio
@@ -121,8 +108,9 @@ impl RtlinkDaemonState {
         self.audio.playing.hash(&mut h);
         self.audio.paused.hash(&mut h);
         self.audio.mic_active.hash(&mut h);
-        self.audio.mic_gain.to_bits().hash(&mut h);
         self.audio.mic_noise_gate.hash(&mut h);
+        self.audio.recording.hash(&mut h);
+        self.audio.record_device_id.hash(&mut h);
         self.audio.live_source.as_str().hash(&mut h);
         self.audio.live_device_id.hash(&mut h);
         self.audio.live_label.hash(&mut h);

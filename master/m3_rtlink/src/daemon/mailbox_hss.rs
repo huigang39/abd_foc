@@ -1,11 +1,12 @@
 use super::*;
-use crate::jlink::{ffi::HssBlock, hss::Stream as HssStream, tuning};
+use crate::jlink::{ffi::HssBlock, hss::Stream as HssStream};
 
 const HSS_RETRY_BACKOFF: Duration = Duration::from_millis(250);
 const HSS_WATCHDOG_TIMEOUT: Duration = Duration::from_millis(700);
-const HSS_CTRL_INTERVAL: Duration = Duration::from_millis(20);
-const HSS_HIGH_RATE_CTRL_INTERVAL: Duration = Duration::from_millis(40);
+const HSS_CTRL_INTERVAL: Duration = Duration::from_millis(14);
+const HSS_HIGH_RATE_CTRL_INTERVAL: Duration = Duration::from_millis(16);
 const HSS_CTRL_PARAM_INTERVAL: Duration = Duration::from_millis(4);
+const HSS_START_BUDGET: Duration = Duration::from_millis(35);
 const HSS_MAX_CONSECUTIVE_FAILURES: u32 = 5;
 const DMR_BURST_BUDGET: Duration = Duration::from_millis(3);
 const DMR_BURST_MAX_FRAMES: u32 = 256;
@@ -506,7 +507,7 @@ fn verify_swd_speed_with(
         }
     }
     let mut probe = [0u8; 100];
-    for _ in 0..32 {
+    for _ in 0..12 {
         if read(mbox_base, &mut probe).is_err() || probe != baseline {
             return false;
         }
@@ -514,13 +515,13 @@ fn verify_swd_speed_with(
     let mut buf = [0u8; 256];
     buf[..100].copy_from_slice(&baseline);
     let mut verified = 0u32;
-    for _ in 0..16 {
+    for _ in 0..12 {
         if read(mbox_base + 100, &mut buf[100..]).is_err() {
             return false;
         }
         if mailbox::valid_feedback(&buf) {
             verified += 1;
-            if verified >= 6 {
+            if verified >= 4 {
                 return true;
             }
         } else {
@@ -625,6 +626,53 @@ fn negotiate_best_swd_speed_with(
             best_khz = actual;
         } else {
             let _ = probe.set_speed_khz(best_khz);
+            break;
+        }
+    }
+    best_khz
+}
+
+pub(super) fn negotiate_best_swd_speed_with_keepalive(
+    link: &mut Jlink,
+    mbox_base: u32,
+    spec: &MailboxProtocolSpec,
+    initial_khz: u32,
+    max_khz: u32,
+    mut keepalive: impl FnMut(&Jlink),
+) -> u32 {
+    let mut best_khz = link.actual_speed_khz().unwrap_or(initial_khz);
+    if !verify_swd_speed(link, mbox_base, spec) {
+        if let Some(safe) =
+            fallback_verified_swd_speed(link, mbox_base, spec, best_khz.min(max_khz))
+        {
+            keepalive(link);
+            return safe;
+        }
+        let _ = link.set_speed_khz(best_khz);
+        return link.actual_speed_khz().unwrap_or(best_khz);
+    }
+    keepalive(link);
+    const CANDIDATES: &[u32] = &[8_000, 12_000, 20_000, 30_000];
+    for &cand in CANDIDATES {
+        if cand <= best_khz || cand > max_khz {
+            continue;
+        }
+        if link.set_speed_khz(cand).is_err() {
+            break;
+        }
+        let actual = link.actual_speed_khz().unwrap_or(cand);
+        if actual <= best_khz {
+            if actual < best_khz {
+                let _ = link.set_speed_khz(best_khz);
+            }
+            break;
+        }
+        if verify_swd_speed(link, mbox_base, spec) {
+            best_khz = actual;
+            keepalive(link);
+        } else {
+            let _ = link.set_speed_khz(best_khz);
+            keepalive(link);
             break;
         }
     }
@@ -743,12 +791,31 @@ impl RtlinkDaemonState {
             .connection
             .mailbox
             .as_ref()
-            .map(|spec| base.min(mailbox::command_deadline(spec) / 3))
+            .map(|spec| base.min(mailbox::command_refresh_interval(spec)))
             .unwrap_or(base)
     }
 
     fn fast_cmd_urgent(&self) -> bool {
-        self.pending_tuning_mask != 0
+        let refresh_due = self
+            .profile
+            .connection
+            .mailbox
+            .as_ref()
+            .is_some_and(|spec| {
+                self.last_cmd_write_at
+                    .is_none_or(|t| t.elapsed() >= mailbox::command_refresh_interval(spec))
+            });
+        let midi_due = self.midi.stop_pulse_pending
+            || (self.midi.playing
+                && !self.midi.paused
+                && (self.midi.has_urgent_frame()
+                    || self.last_sound_step_at.elapsed() >= Duration::from_millis(4)))
+            || (self.midi.is_live_active()
+                && (self.midi.has_live_urgent()
+                    || self.last_sound_step_at.elapsed() >= Duration::from_millis(4)));
+        refresh_due
+            || midi_due
+            || self.pending_tuning_mask != 0
             || self.sound_frame_dirty
             || !self.pending_ctrl_pulses.is_empty()
             || !self.pending_flag_pulses.is_empty()
@@ -1041,10 +1108,39 @@ impl RtlinkDaemonState {
                 HssPlan::build(&self.profile, target_hz, speed_khz, profile_rev, &preferred)
             });
             if let Some(plan) = plan {
-                match tuning::descend(&hss_rate_ladder(target_hz), |hz| {
-                    link.hss_start(&plan.blocks, hz)
-                }) {
-                    Ok((active_hz, period_us)) => {
+                {
+                    let direct = mailbox::Link::Direct(link);
+                    let _ = self.refresh_mailbox_keepalive_if_due(&direct, now_s);
+                }
+                let ladder = hss_rate_ladder(target_hz);
+                let start_budget = self
+                    .profile
+                    .connection
+                    .mailbox
+                    .as_ref()
+                    .map(|spec| (mailbox::command_deadline(spec) / 2).min(HSS_START_BUDGET))
+                    .unwrap_or(HSS_START_BUDGET);
+                let attempt_started = Instant::now();
+                let mut started_ok = None;
+                let mut last_err = String::from("无可用采样率");
+                for &hz in &ladder {
+                    match link.hss_start(&plan.blocks, hz) {
+                        Ok(period_us) => {
+                            started_ok = Some((hz, period_us));
+                            break;
+                        }
+                        Err(err) => {
+                            last_err = err;
+                            let direct = mailbox::Link::Direct(link);
+                            let _ = self.refresh_mailbox_keepalive_if_due(&direct, now_s);
+                            if attempt_started.elapsed() >= start_budget {
+                                break;
+                            }
+                        }
+                    }
+                }
+                match started_ok {
+                    Some((active_hz, period_us)) => {
                         match HssStream::new(plan.payload_size, period_us, Instant::now()) {
                             Ok(stream) => {
                                 let now = Instant::now();
@@ -1069,14 +1165,14 @@ impl RtlinkDaemonState {
                             }
                         }
                     }
-                    Err(e) => {
+                    None => {
                         self.hss_failures += 1;
                         self.hss_retry_after = Some(Instant::now() + HSS_RETRY_BACKOFF);
                         if self.hss_failures >= HSS_MAX_CONSECUTIVE_FAILURES {
                             self.push_log(
                                 "warn",
                                 "jlink",
-                                format!("HSS 硬件高速采样启动失败 ({e}), 已回退至 DMR 模式"),
+                                format!("HSS 硬件高速采样启动失败 ({last_err}), 已回退至 DMR 模式"),
                             );
                         }
                     }
@@ -1097,11 +1193,22 @@ impl RtlinkDaemonState {
         let fallback_param_idle = self.last_mbox_param_seq == 0;
         let col_map = self.build_col_map(&session.plan);
         let max_chunks = if target_hz >= 20_000 { 8 } else { 4 };
-        let drain_limit = if target_hz >= 20_000 {
+        let base_drain_limit = if target_hz >= 20_000 {
             Duration::from_millis(6)
         } else {
             Duration::from_millis(4)
         };
+        let drain_limit = self
+            .profile
+            .connection
+            .mailbox
+            .as_ref()
+            .and_then(|spec| {
+                let remaining = mailbox::command_refresh_interval(spec)
+                    .saturating_sub(self.last_cmd_write_at?.elapsed());
+                Some(base_drain_limit.min(remaining.max(Duration::from_millis(1))))
+            })
+            .unwrap_or(base_drain_limit);
 
         for _ in 0..max_chunks {
             let mut chunk_frames = 0u32;
@@ -1492,8 +1599,12 @@ mod tests {
         state.profile = load_yita_profile();
         let spec = state.profile.connection.mailbox.as_ref().unwrap();
         let deadline = mailbox::command_deadline(spec);
+        let refresh = mailbox::command_refresh_interval(spec);
+        assert!(state.fast_ctrl_interval(50_000) <= refresh);
+        assert!(state.fast_ctrl_interval(1_000) <= refresh);
         assert!(state.fast_ctrl_interval(50_000) <= deadline / 3);
-        assert!(state.fast_ctrl_interval(1_000) <= deadline / 3);
+        state.last_cmd_write_at = Some(Instant::now() - refresh - Duration::from_millis(2));
+        assert!(state.fast_cmd_urgent());
     }
 
     fn build_swd_mailbox(version: u32, commit: u32, corrupt_request_crc: bool) -> [u8; 256] {

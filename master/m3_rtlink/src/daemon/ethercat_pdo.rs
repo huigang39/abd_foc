@@ -440,8 +440,13 @@ impl RtlinkDaemonState {
         if routed_off != 12 && vel_ff.is_finite() {
             cmd[12..16].copy_from_slice(&vel_ff.to_le_bytes());
         }
-        if routed_off != 16 && trq_ff.is_finite() {
-            cmd[16..20].copy_from_slice(&trq_ff.to_le_bytes());
+        let eff_trq_ff = if matches!(desired_mode, -126 | -125) {
+            0.0f32
+        } else {
+            trq_ff
+        };
+        if routed_off != 16 && eff_trq_ff.is_finite() {
+            cmd[16..20].copy_from_slice(&eff_trq_ff.to_le_bytes());
         }
         if let Some(kp) = self
             .rxpdo_values
@@ -1237,7 +1242,12 @@ impl RtlinkDaemonState {
         let keepalive_interval = if unclaimed {
             ETHERCAT_CLAIM_INTERVAL
         } else {
-            Duration::from_millis(20)
+            self.profile
+                .connection
+                .mailbox
+                .as_ref()
+                .map(mailbox::command_refresh_interval)
+                .unwrap_or(Duration::from_millis(16))
         };
         let keepalive_due = self
             .last_cmd_write_at
@@ -1247,12 +1257,15 @@ impl RtlinkDaemonState {
             && eff_flags == 0
             && self.pending_tuning_mask != 0
             && protocol.has_rx_tuning();
-        let due_tx = !waiting_echo
-            && (force_tx
+        let due_tx = if waiting_echo {
+            keepalive_due
+        } else {
+            force_tx
                 || send_tuning
                 || (!unclaimed && !holding_pulse && self.sound_frame_dirty)
                 || cmd_sig != self.last_cmd_signature
-                || keepalive_due);
+                || keepalive_due
+        };
 
         if !due_tx {
             return Ok(false);
@@ -2916,6 +2929,47 @@ mod tests {
         let reboot_resp = handle_rpc_request(&mut s, &json!({"id": 7, "method": "device.reboot"}));
         assert!(reboot_resp.get("error").is_none(), "{reboot_resp}");
         assert!(s.reboot_requested);
+
+        let mut reset_state = RtlinkDaemonState::initialize(None, None);
+        reset_state.connected = true;
+        reset_state.transport = "ethercat".into();
+        reset_state.ethercat_pdo_active = true;
+        reset_state.ethercat_session_claimed = true;
+        reset_state.ethercat_has_tx_echo = true;
+        reset_state.txpdo_values.insert("statusword".into(), 8.0);
+        reset_state.txpdo_values.insert("fault_bits".into(), 8.0);
+        reset_state.begin_fault_reset(None).unwrap();
+        let mut sent_reset = Vec::new();
+        let t_reset = Instant::now();
+        assert!(
+            reset_state
+                .step_ethercat_tx(&std_proto, t_reset, 0.0, |w| {
+                    sent_reset.push(u16::from_le_bytes([w[0], w[1]]));
+                    Ok(())
+                })
+                .unwrap()
+        );
+        assert_eq!(sent_reset, vec![0]);
+        assert!(reset_state.can_waiting_for_echo());
+        assert_eq!(reset_state.pending_ctrl_pulses, [6, 128, 6]);
+        assert!(
+            !reset_state
+                .step_ethercat_tx(&std_proto, t_reset + Duration::from_millis(8), 0.008, |w| {
+                    sent_reset.push(u16::from_le_bytes([w[0], w[1]]));
+                    Ok(())
+                })
+                .unwrap()
+        );
+        assert!(
+            reset_state
+                .step_ethercat_tx(&std_proto, t_reset + Duration::from_millis(20), 0.02, |w| {
+                    sent_reset.push(u16::from_le_bytes([w[0], w[1]]));
+                    Ok(())
+                })
+                .unwrap()
+        );
+        assert_eq!(sent_reset, vec![0, 0]);
+        assert_eq!(reset_state.pending_ctrl_pulses, [6, 128, 6]);
     }
 
     #[test]

@@ -166,9 +166,9 @@ float sdo_config_value(const DriveConfig *drive_config, uint32_t id) {
         return drive_config->profile.trapezoid_forced ? 0.0f : 1.0f;
     case 0xB10C:
         return (float)drive_config->profile.homing_method;
-    case 0xA301:
+    case 0xA101:
         return drive_config->profiling_enabled ? 1 : 0;
-    case 0xA302:
+    case 0xA102:
         return drive_config->event_log_enabled ? 1 : 0;
     case 0xD601:
         return drive_config->adc_offset_tolerance * 100.0f;
@@ -626,10 +626,10 @@ void sdo_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
     case 0xB10C:
         drive_config->profile.homing_method = (int32_t)roundf(v);
         break;
-    case 0xA301:
+    case 0xA101:
         drive_config->profiling_enabled = v != 0;
         break;
-    case 0xA302:
+    case 0xA102:
         drive_config->event_log_enabled = v != 0;
         break;
     case 0xD601:
@@ -2332,8 +2332,8 @@ void sdo_catalog_init(SdoService *sdo, const DriveConfig *limits) {
         0,
         1);
     add(sdo, limits, 0x5102, SDO_TYPE_FLOAT32, 0, "调制器", "最大占空比", "", 0, 1.0f);
-    add(sdo, limits, 0xA301, SDO_TYPE_BOOLEAN, 0, "调度器", "模块耗时测量", "", 0, 1);
-    add(sdo, limits, 0xA302, SDO_TYPE_BOOLEAN, 0, "调度器", "运行事件记录", "", 0, 1);
+    add(sdo, limits, 0xA101, SDO_TYPE_BOOLEAN, 0, "调度器", "模块耗时测量", "", 0, 1);
+    add(sdo, limits, 0xA102, SDO_TYPE_BOOLEAN, 0, "调度器", "运行事件记录", "", 0, 1);
 #include "composition/sdo_catalog_feedback_definitions.inc"
     if (limits->calibration_enabled) {
         add(sdo,

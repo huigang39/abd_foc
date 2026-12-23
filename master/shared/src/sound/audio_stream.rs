@@ -1,4 +1,5 @@
-use super::tone::{ToneProcessor, ToneSettings};
+use super::tone::{SoundEffect, ToneProcessor, ToneSettings};
+use std::collections::VecDeque;
 use std::fs::File;
 use std::path::Path;
 use symphonia::core::audio::SampleBuffer;
@@ -288,6 +289,49 @@ pub fn build_audio_track_from_mono(
         waveform_peaks,
         waveform_rms,
     })
+}
+
+pub fn write_pcm16_mono_wav(
+    path: &Path,
+    samples: &[f32],
+    sample_rate_hz: u32,
+) -> Result<(), String> {
+    use std::io::Write;
+    if samples.is_empty() || sample_rate_hz == 0 {
+        return Err("录音数据为空".into());
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("无法创建录音目录: {e}"))?;
+    }
+    let data_bytes = (samples.len() * 2) as u32;
+    let riff_size = 36u32.saturating_add(data_bytes);
+    let byte_rate = sample_rate_hz.saturating_mul(2);
+    let mut out = Vec::with_capacity(44 + samples.len() * 2);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&riff_size.to_le_bytes());
+    out.extend_from_slice(b"WAVE");
+    out.extend_from_slice(b"fmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&sample_rate_hz.to_le_bytes());
+    out.extend_from_slice(&byte_rate.to_le_bytes());
+    out.extend_from_slice(&2u16.to_le_bytes());
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data_bytes.to_le_bytes());
+    for &s in samples {
+        let clamped = if s.is_finite() {
+            s.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
+        let q = (clamped * 32767.0).round() as i16;
+        out.extend_from_slice(&q.to_le_bytes());
+    }
+    let mut file = File::create(path).map_err(|e| format!("无法写入录音文件: {e}"))?;
+    file.write_all(&out)
+        .map_err(|e| format!("保存录音文件失败: {e}"))
 }
 
 pub fn decode_audio_file(path: &Path) -> Result<AudioTrack, String> {
@@ -626,6 +670,284 @@ impl LiveVoiceProcessor {
     }
 }
 
+const KB_MAX_VOICES: usize = 12;
+const KB_SUSTAIN_FADE_S: f64 = 1.8;
+const KB_SUSTAIN_TAU_S: f64 = 0.42;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum KbEnvStage {
+    Attack,
+    Decay,
+    Sustain,
+    Release,
+}
+
+#[derive(Clone, Copy)]
+struct KbVoice {
+    pitch: u8,
+    velocity: f32,
+    phase: f64,
+    age_s: f64,
+    stage: KbEnvStage,
+    env: f32,
+    release_start_env: f32,
+    release_s: f64,
+    release_duration_s: Option<f64>,
+}
+
+pub struct LiveKeyboardPcmSynth {
+    sample_rate_hz: f64,
+    voices: Vec<KbVoice>,
+    tone: ToneProcessor,
+    tail_samples: usize,
+    recent_pcm: VecDeque<f32>,
+    spectrum: [u8; SPECTRUM_BANDS],
+}
+
+impl Default for LiveKeyboardPcmSynth {
+    fn default() -> Self {
+        Self::new(SOUND_PCM_SAMPLE_RATE_HZ)
+    }
+}
+
+impl LiveKeyboardPcmSynth {
+    pub fn new(sample_rate_hz: u32) -> Self {
+        let rate = sample_rate_hz.max(8000);
+        Self {
+            sample_rate_hz: f64::from(rate),
+            voices: Vec::with_capacity(KB_MAX_VOICES),
+            tone: ToneProcessor::new(rate),
+            tail_samples: 0,
+            recent_pcm: VecDeque::with_capacity(SPECTRUM_FFT_SIZE),
+            spectrum: [0u8; SPECTRUM_BANDS],
+        }
+    }
+
+    pub fn set_tone(&mut self, settings: ToneSettings) {
+        self.tone.update(settings);
+    }
+
+    pub fn is_active(&self) -> bool {
+        !self.voices.is_empty() || self.tail_samples > 0
+    }
+
+    pub fn spectrum_bands(&self) -> [u8; SPECTRUM_BANDS] {
+        self.spectrum
+    }
+
+    fn desired_tail_samples(&self) -> usize {
+        let s = self.tone.settings();
+        if s.has(SoundEffect::Echo) {
+            (self.sample_rate_hz * 1.5) as usize
+        } else if s.has(SoundEffect::Reverb) {
+            (self.sample_rate_hz * 0.7) as usize
+        } else {
+            (self.sample_rate_hz * 0.08) as usize
+        }
+    }
+
+    pub fn note_on(&mut self, pitch: u8, velocity: u8) {
+        let p = pitch.clamp(21, 108);
+        let vel = (f32::from(velocity.clamp(1, 127)) / 127.0).clamp(0.2, 1.0);
+        self.tail_samples = self.desired_tail_samples();
+        for v in &mut self.voices {
+            if v.pitch == p {
+                v.age_s = 0.0;
+                v.stage = KbEnvStage::Attack;
+                v.velocity = vel;
+                v.release_s = 0.0;
+                v.release_duration_s = None;
+                return;
+            }
+        }
+        if self.voices.len() >= KB_MAX_VOICES {
+            if let Some(idx) = self
+                .voices
+                .iter()
+                .enumerate()
+                .filter(|(_, v)| v.stage == KbEnvStage::Release)
+                .min_by(|(_, a), (_, b)| a.env.total_cmp(&b.env))
+                .map(|(i, _)| i)
+            {
+                self.voices.remove(idx);
+            } else {
+                self.voices.remove(0);
+            }
+        }
+        self.voices.push(KbVoice {
+            pitch: p,
+            velocity: vel,
+            phase: 0.0,
+            age_s: 0.0,
+            stage: KbEnvStage::Attack,
+            env: 0.0,
+            release_start_env: 0.0,
+            release_s: 0.0,
+            release_duration_s: None,
+        });
+    }
+
+    pub fn note_off(&mut self, pitch: u8, sustain_fade: bool) {
+        let p = pitch.clamp(21, 108);
+        for v in &mut self.voices {
+            if v.pitch == p {
+                if sustain_fade {
+                    if v.stage != KbEnvStage::Release {
+                        v.stage = KbEnvStage::Release;
+                        v.release_start_env = v.env;
+                        v.release_s = 0.0;
+                        v.release_duration_s = Some(KB_SUSTAIN_FADE_S);
+                    }
+                } else {
+                    v.stage = KbEnvStage::Release;
+                    v.release_start_env = v.env;
+                    v.release_s = 0.0;
+                    v.release_duration_s = None;
+                }
+            }
+        }
+    }
+
+    pub fn dampen_fading(&mut self) {
+        for v in &mut self.voices {
+            if v.stage == KbEnvStage::Release && v.release_duration_s.is_some() {
+                v.release_start_env = v.env;
+                v.release_s = 0.0;
+                v.release_duration_s = None;
+            }
+        }
+    }
+
+    pub fn all_off(&mut self) {
+        for v in &mut self.voices {
+            v.stage = KbEnvStage::Release;
+            v.release_start_env = v.env;
+            v.release_s = 0.0;
+            v.release_duration_s = None;
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.voices.clear();
+        self.tail_samples = 0;
+        self.tone.reset();
+        self.recent_pcm.clear();
+        self.spectrum = [0u8; SPECTRUM_BANDS];
+    }
+
+    pub fn render_ulaw(&mut self, count: usize, out_ulaw: &mut Vec<u8>) {
+        if count == 0 || !self.is_active() {
+            return;
+        }
+        let dt = 1.0 / self.sample_rate_hz;
+        let attack_s = 0.008;
+        let decay_s = 0.055;
+        let sustain = 0.78_f32;
+        let release_s = 0.055;
+        out_ulaw.reserve(count);
+
+        for _ in 0..count {
+            let mut sum = 0.0_f32;
+            let active_n = self.voices.len().max(1) as f32;
+            for v in &mut self.voices {
+                let hz = (440.0 * 2.0_f64.powf((f64::from(v.pitch) - 69.0) / 12.0))
+                    .clamp(30.0, self.sample_rate_hz * 0.44);
+                v.phase = (v.phase + std::f64::consts::TAU * hz * dt) % std::f64::consts::TAU;
+                v.age_s += dt;
+                match v.stage {
+                    KbEnvStage::Attack => {
+                        let t = (v.age_s / attack_s) as f32;
+                        if t >= 1.0 {
+                            v.env = 1.0;
+                            v.stage = KbEnvStage::Decay;
+                        } else {
+                            v.env = t;
+                        }
+                    }
+                    KbEnvStage::Decay => {
+                        let t = ((v.age_s - attack_s) / decay_s) as f32;
+                        if t >= 1.0 {
+                            v.env = sustain;
+                            v.stage = KbEnvStage::Sustain;
+                        } else {
+                            v.env = 1.0 - (1.0 - sustain) * t;
+                        }
+                    }
+                    KbEnvStage::Sustain => {
+                        v.env = sustain;
+                    }
+                    KbEnvStage::Release => {
+                        v.release_s += dt;
+                        if let Some(fade_dur) = v.release_duration_s {
+                            let decay = (-v.release_s / KB_SUSTAIN_TAU_S).exp() as f32;
+                            if v.release_s >= fade_dur || decay <= 0.008 {
+                                v.env = 0.0;
+                            } else {
+                                v.env = v.release_start_env * decay;
+                            }
+                        } else {
+                            let t = (v.release_s / release_s) as f32;
+                            if t >= 1.0 {
+                                v.env = 0.0;
+                            } else {
+                                v.env = v.release_start_env * (1.0 - t);
+                            }
+                        }
+                    }
+                }
+                if v.env <= 1e-4 {
+                    continue;
+                }
+                let p = v.phase;
+                let bright = (-v.age_s * 3.2).exp() as f32;
+                let wave = (p.sin() as f32)
+                    + 0.30 * bright * ((2.0 * p).sin() as f32)
+                    + 0.14 * bright * bright * ((3.0 * p).sin() as f32)
+                    + 0.05 * bright * ((4.0 * p).sin() as f32);
+                sum += wave * v.env * v.velocity;
+            }
+
+            self.voices
+                .retain(|v| !(v.stage == KbEnvStage::Release && v.env <= 1e-4));
+
+            if !self.voices.is_empty() {
+                self.tail_samples = self.desired_tail_samples();
+            } else if self.tail_samples > 0 {
+                self.tail_samples -= 1;
+            }
+
+            let norm = 0.56 / active_n.sqrt();
+            let raw = (sum * norm).clamp(-1.0, 1.0);
+            let shaped = self.tone.process_sample(raw);
+            let out = (shaped * 1.12).tanh() * 0.96;
+            out_ulaw.push(ulaw_encode(out));
+
+            if self.recent_pcm.len() >= SPECTRUM_FFT_SIZE {
+                self.recent_pcm.pop_front();
+            }
+            self.recent_pcm.push_back(out);
+        }
+
+        if !self.is_active() {
+            self.spectrum = [0u8; SPECTRUM_BANDS];
+            self.recent_pcm.clear();
+            return;
+        }
+        let mut window = [0.0_f32; SPECTRUM_FFT_SIZE];
+        let n = self.recent_pcm.len().min(SPECTRUM_FFT_SIZE);
+        let dst_off = SPECTRUM_FFT_SIZE - n;
+        for (i, &s) in self
+            .recent_pcm
+            .iter()
+            .skip(self.recent_pcm.len().saturating_sub(n))
+            .enumerate()
+        {
+            window[dst_off + i] = s;
+        }
+        self.spectrum = compute_pcm_spectrum(&window, self.sample_rate_hz.round() as u32);
+    }
+}
+
 pub const SPECTRUM_BANDS: usize = 32;
 pub const SPECTRUM_FFT_SIZE: usize = 512;
 
@@ -840,5 +1162,49 @@ mod tests {
             (15..=21).contains(&peak_idx),
             "expected 1 kHz in upper-mid log band 15..=21, got {peak_idx}"
         );
+    }
+
+    #[test]
+    fn wav_writer_roundtrips_through_decode_audio_file() {
+        let dir = std::env::temp_dir().join("rt_sound_wav_test");
+        let path = dir.join("roundtrip.wav");
+        let samples: Vec<f32> = (0..3200)
+            .map(|i| 0.45 * (std::f32::consts::TAU * 600.0 * i as f32 / 16_000.0).sin())
+            .collect();
+        write_pcm16_mono_wav(&path, &samples, SOUND_PCM_SAMPLE_RATE_HZ).unwrap();
+        let track = decode_audio_file(&path).unwrap();
+        assert_eq!(track.sample_rate_hz, SOUND_PCM_SAMPLE_RATE_HZ);
+        assert!((track.duration_s - 0.2).abs() < 0.02);
+        assert!(!track.ulaw_samples.is_empty());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn live_keyboard_pcm_synth_applies_fx_echo_and_sustain_fade() {
+        let mut kb = LiveKeyboardPcmSynth::new(SOUND_PCM_SAMPLE_RATE_HZ);
+        kb.set_tone(ToneSettings {
+            effects_mask: SoundEffect::Robot.bit() | SoundEffect::Echo.bit(),
+            voice_pitch_st: 5,
+            ..ToneSettings::default()
+        });
+        kb.note_on(60, 108);
+        let mut buf = Vec::new();
+        kb.render_ulaw(1600, &mut buf);
+        assert_eq!(buf.len(), 1600);
+        let active_peak = buf
+            .iter()
+            .map(|&u| ulaw_decode(u).abs())
+            .fold(0.0_f32, f32::max);
+        assert!(active_peak > 0.25);
+
+        kb.note_off(60, true);
+        let mut tail_energy = 0.0_f32;
+        for _ in 0..80 {
+            buf.clear();
+            kb.render_ulaw(800, &mut buf);
+            tail_energy += buf.iter().map(|&u| ulaw_decode(u).abs()).sum::<f32>();
+        }
+        assert!(tail_energy > 200.0);
+        assert!(!kb.is_active());
     }
 }

@@ -3017,7 +3017,7 @@ dependencies = [
 
 [[package]]
 name = "rt-shared"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "base64 0.22.1",
  "crossterm 0.28.1",
@@ -3036,7 +3036,7 @@ dependencies = [
 
 [[package]]
 name = "rtcode"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "chrono",
  "crossterm 0.28.1",
@@ -3057,7 +3057,7 @@ dependencies = [
 
 [[package]]
 name = "rtlink"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "cc",
  "chrono",
@@ -3083,7 +3083,7 @@ dependencies = [
 
 [[package]]
 name = "rtscope"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "crossterm 0.28.1",
  "ratatui",
@@ -3096,7 +3096,7 @@ dependencies = [
 
 [[package]]
 name = "rtstudio"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "base64 0.22.1",
  "chrono",

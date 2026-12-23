@@ -1,6 +1,6 @@
 use super::{
     DrumMode, EQ_MAX_DB, EQ_MIN_DB, MidiRuntime, SoundAxisMode, SoundEffect, SpeedLinkMode,
-    ToneSettings,
+    ToneSettings, VOICE_PITCH_MAX_ST, VOICE_PITCH_MIN_ST,
 };
 use serde_json::Value;
 
@@ -75,14 +75,59 @@ impl MidiRuntime {
                 tone_changed = true;
             }
         }
-        if let Some(fx) = params
-            .get("effect")
-            .and_then(Value::as_str)
-            .and_then(SoundEffect::parse)
-            && fx != self.tone.effect
+        if let Some(arr) = params.get("effects").and_then(Value::as_array) {
+            let mut next_mask = 0u16;
+            for item in arr {
+                if let Some(fx) = item.as_str().and_then(SoundEffect::parse) {
+                    next_mask |= fx.bit();
+                }
+            }
+            if next_mask != self.tone.effects_mask {
+                self.tone.effects_mask = next_mask;
+                tone_changed = true;
+            }
+        }
+        if let Some(name) = params.get("toggleEffect").and_then(Value::as_str)
+            && let Some(fx) = SoundEffect::parse(name)
         {
-            self.tone.effect = fx;
+            self.tone.toggle_effect(fx);
             tone_changed = true;
+        }
+        if let Some(raw) = params.get("effect").and_then(Value::as_str) {
+            let next_mask = if SoundEffect::is_off_token(raw) {
+                Some(0u16)
+            } else {
+                SoundEffect::parse(raw).map(SoundEffect::bit)
+            };
+            if let Some(mask) = next_mask
+                && mask != self.tone.effects_mask
+            {
+                self.tone.effects_mask = mask;
+                tone_changed = true;
+            }
+        }
+        if let Some(v) = params.get("voicePitch").and_then(crate::json_number) {
+            let next = (v.round() as i32)
+                .clamp(i32::from(VOICE_PITCH_MIN_ST), i32::from(VOICE_PITCH_MAX_ST))
+                as i8;
+            if next != self.tone.voice_pitch_st {
+                self.tone.voice_pitch_st = next;
+                tone_changed = true;
+            }
+        }
+        if let Some(mode) = params.get("voiceMode").and_then(Value::as_str) {
+            let next = match mode.trim().to_ascii_lowercase().as_str() {
+                "cartoon" | "high" | "chipmunk" => Some(5i8),
+                "deep" | "low" | "bass" | "uncle" => Some(-4i8),
+                "off" | "normal" | "none" => Some(0i8),
+                _ => None,
+            };
+            if let Some(st) = next
+                && st != self.tone.voice_pitch_st
+            {
+                self.tone.voice_pitch_st = st;
+                tone_changed = true;
+            }
         }
         if let Some(mode) = params
             .get("drumMode")

@@ -982,6 +982,20 @@ fn profile_sync_preserves_live_ethercat_session_and_ignores_foreign_background_b
     jlink_only.connection.supports_ethercat = false;
     s.apply_profile(jlink_only, None);
     assert_eq!(s.transport, "jlink");
+
+    s.connected = true;
+    s.jlink_speed_khz = 12_000;
+    let mut reload_same = s.profile.clone();
+    reload_same.connection.speed_khz = Some(4_000);
+    s.apply_profile_with_symbols(reload_same.clone(), None, None);
+    assert_eq!(s.jlink_speed_khz, 12_000);
+
+    s.audio.mic_active = true;
+    assert!(s.should_skip_background_profile(&reload_same, None));
+    s.audio.mic_active = false;
+    s.midi.live_note_on(60, 100);
+    assert!(s.should_skip_background_profile(&reload_same, None));
+    s.midi.live_all_off();
 }
 
 #[test]
@@ -1015,4 +1029,48 @@ fn ethercat_connect_fails_without_responding_slave_and_clears_stale_selection() 
             .iter()
             .any(|l| l.source == "connect" && l.message.contains("连接 EtherCAT 失败"))
     );
+}
+
+#[test]
+fn fast_slider_rpc_updates_parameters_without_rebuilding_full_state() {
+    let path = yita_rtlink_path();
+    let mut state = RtlinkDaemonState::new(Some(&path), None);
+    let _ = handle_rpc_request(
+        &mut state,
+        &json!({"jsonrpc": "2.0", "id": 1, "method": "sound.demo", "params": {}}),
+    );
+    let before = state.build_full_state();
+    let before_rev = before["fullRevision"].as_u64().unwrap();
+
+    let sound_res = handle_rpc_request(
+        &mut state,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "sound.set",
+            "params": {"amplitudeA": 6.5, "volumePct": 82.0, "fast": true}
+        }),
+    );
+    assert!(sound_res.get("error").is_none());
+    let sound_body = &sound_res["result"];
+    assert!(sound_body.get("sdoEntries").is_none());
+    assert!(sound_body["sound"].get("notes").is_none());
+    assert_eq!(sound_body["sound"]["amplitudeA"], 6.5);
+    assert_eq!(sound_body["sound"]["volumePct"], 82.0);
+    assert_eq!(sound_body["fullRevision"].as_u64(), Some(before_rev));
+
+    let grav_res = handle_rpc_request(
+        &mut state,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "gravity.set_params",
+            "params": {"damping": 0.45, "fast": true}
+        }),
+    );
+    assert!(grav_res.get("error").is_none());
+    let grav_body = &grav_res["result"];
+    assert!(grav_body.get("sdoEntries").is_none());
+    assert_eq!(grav_body["gravity"]["damping"], 0.45);
+    assert_eq!(grav_body["fullRevision"].as_u64(), Some(before_rev));
 }

@@ -613,6 +613,39 @@ fn live_keyboard_emits_polyphonic_chords_and_releases_cleanly() {
 }
 
 #[test]
+fn live_sustain_fades_out_gradually_and_terminates() {
+    let mut rt = MidiRuntime::default();
+    rt.amplitude_a = 2.0;
+    rt.volume = 1.0;
+
+    rt.live_note_on(60, 110);
+    let _ = rt.step_live_mailbox_sound(0.004, 10.0);
+    let initial = rt
+        .step_live_mailbox_sound(0.004, 10.0)
+        .expect("initial chord");
+    let (_, _, init_voices) = unpack_chord_frame(initial).unwrap();
+    let init_amp = init_voices.iter().map(|v| v.amp6).max().unwrap_or(0);
+    assert!(init_amp >= 50);
+
+    rt.live_note_off_with_sustain(60, true);
+    let mut amps = Vec::new();
+    for _ in 0..80 {
+        if let Some(frame) = rt.step_live_mailbox_sound(0.03, 10.0)
+            && let Some((_, _, voices)) = unpack_chord_frame(frame)
+        {
+            amps.push(voices.iter().map(|v| v.amp6).max().unwrap_or(0));
+        }
+    }
+    assert!(amps.len() >= 10, "expected smooth multi-step decay frames");
+    assert!(amps.first().copied().unwrap() > 10);
+    assert_eq!(amps.last().copied().unwrap(), 0);
+    assert!(!rt.is_live_active());
+    for pair in amps.windows(2) {
+        assert!(pair[1] <= pair[0], "sustain fade must be monotonic");
+    }
+}
+
+#[test]
 #[ignore = "timing harness, run with --ignored --nocapture"]
 fn perf_midi_tempo_changes() {
     let mut events = Vec::new();

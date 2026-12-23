@@ -994,7 +994,7 @@ fn profile_objects_follow_the_device_indices_and_configuration_pages() {
         );
         assert_eq!(by_id["app-control.pdKp"], pd);
         assert_eq!(by_id["app-control.speedKp"], speed);
-        assert_eq!(by_id["app-scheduler.taskControlHz"], "0xA204");
+        assert_eq!(by_id["app-scheduler.taskControlHz"], "0xA304");
     }
 }
 

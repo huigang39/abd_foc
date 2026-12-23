@@ -232,6 +232,7 @@ pub(super) fn handle_with_progress(
                     && let Some(mut link) = state.live_jlink.take()
                 {
                     state.stop_hss_session(Some(&mut link));
+                    state.sync_mailbox_after_swd_change(&link);
                     let apply_res = link
                         .set_speed_khz(speed)
                         .map_err(|err| (prev_speed, err))
@@ -414,12 +415,14 @@ pub(super) fn handle_with_progress(
                     )
                 {
                     state.stop_hss_session(Some(&mut link));
-                    let best = mailbox_hss::negotiate_best_swd_speed(
+                    state.sync_mailbox_after_swd_change(&link);
+                    let best = mailbox_hss::negotiate_best_swd_speed_with_keepalive(
                         &mut link,
                         mbox_base,
                         &spec,
                         state.jlink_speed_khz,
                         ceiling,
+                        |jl| state.sync_mailbox_after_swd_change(jl),
                     );
                     state.jlink_speed_khz = best;
                     state.sync_mailbox_after_swd_change(&link);
@@ -518,19 +521,17 @@ pub(super) fn handle_with_progress(
                             attach,
                         ) {
                             Ok((mut probe_jl, tuned_khz)) => {
-                                if let Err(e) = state.begin_jlink_session(
-                                    |addr, out| probe_jl.read(addr, out),
-                                    |addr, data| probe_jl.write(addr, data),
-                                ) {
-                                    state.finish_records();
-                                    return Err(e);
-                                }
                                 let mut effective_khz =
                                     probe_jl.actual_speed_khz().unwrap_or(tuned_khz);
                                 if !state.jlink_speed_user_set
                                     && let (Some(mbox_base), Some(spec)) = (
                                         state.profile.mailbox_base_address(),
-                                        state.profile.connection.mailbox.clone(),
+                                        state
+                                            .profile
+                                            .connection
+                                            .mailbox
+                                            .clone()
+                                            .filter(|m| m.protocol == "seqlock-v1"),
                                     )
                                 {
                                     effective_khz = mailbox_hss::negotiate_best_swd_speed(
@@ -542,7 +543,13 @@ pub(super) fn handle_with_progress(
                                             state.configured_sample_hz,
                                         ),
                                     );
-                                    state.sync_mailbox_after_swd_change(&probe_jl);
+                                }
+                                if let Err(e) = state.begin_jlink_session(
+                                    |addr, out| probe_jl.read(addr, out),
+                                    |addr, data| probe_jl.write(addr, data),
+                                ) {
+                                    state.finish_records();
+                                    return Err(e);
                                 }
                                 if state.has_seqlock_mailbox() {
                                     state.live_jlink = Some(probe_jl);

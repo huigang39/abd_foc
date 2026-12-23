@@ -77,7 +77,8 @@ async fn poll_status(ctx: StudioCtx, dock: Memo<bool>) {
     loop {
         let active = dock.get_untracked();
         let connected = ctx.link_fast.get_untracked()["connected"] == true;
-        let delay = if connected && active {
+        let recording = ctx.link_fast.get_untracked()["sound"]["audio"]["recording"] == true;
+        let delay = if (connected && active) || recording {
             32
         } else if connected {
             80

@@ -15,12 +15,18 @@ pub fn live_parameter(
         let queue = pending.clone();
         let running = busy.clone();
         let sender = ctx.clone();
+        let fast_rpc = matches!(method, "sound.set" | "audio.mic_set" | "gravity.set_params");
         ctx.spawn_task(async move {
             while let Some(value) = queue.take() {
                 let orch = sender.orch.clone();
+                let params = if fast_rpc {
+                    json!({(key): value, "fast": true})
+                } else {
+                    json!({(key): value})
+                };
                 let reply = nsh_core::element::blocking(move || {
-                    let reply = orch.call("rtlink", method, json!({(key):value}));
-                    std::thread::sleep(Duration::from_millis(12));
+                    let reply = orch.call("rtlink", method, params);
+                    std::thread::sleep(Duration::from_millis(33));
                     reply
                 })
                 .await;

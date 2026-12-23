@@ -261,6 +261,7 @@ impl PlatformCapture {
                         } else {
                             carry = 0;
                         }
+                        shared.push_raw_pcm(&mono);
                         ulaw.clear();
                         dsp.set_tone(shared.tone());
                         let lvl = dsp.process_f32(

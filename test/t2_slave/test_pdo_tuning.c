@@ -388,6 +388,48 @@ static void test_sdo_sensorless_config_drives_command(void) {
     assert(cmd.valid && cmd.sensorless && cmd.enable);
 }
 
+static void test_host_idle_vs_active_timeout_and_poll_grace(void) {
+    DriveConfig cfg = sample_config();
+    cfg.command_timeout_us = 100000u;
+    cfg.task_period_us[TASK_COMMUNICATION] = 1000u;
+    DriveOutput prev = {.offset_ready = true, .alignment_ready = true};
+    HostState host = {0};
+    volatile HostMailbox mailbox = {0};
+    host_init(&host, &mailbox);
+
+    EthercatCommand claim = {.controlword = 0u, .mode = 9, .sequence = 1u};
+    ethercat_publish_command(&mailbox, 42u, &claim, 1u);
+    DriveCommand cmd = host_command(&host, &mailbox, 1000u, &cfg, &prev);
+    assert(cmd.valid && host.owner == 42u && !cmd.enable);
+
+    cmd = host_command(&host, &mailbox, 250000u, &cfg, &prev);
+    assert(cmd.valid && host.owner == 42u && !host.timed_out);
+
+    cmd = host_command(&host, &mailbox, 1002000u, &cfg, &prev);
+    assert(!cmd.valid && !host.owner && host.timed_out && !cmd.enable && !cmd.calibrate);
+
+    ethercat_publish_command(&mailbox, 43u, &claim, 1u);
+    cmd = host_command(&host, &mailbox, 1100000u, &cfg, &prev);
+    assert(cmd.valid && host.owner == 43u);
+    const uint16_t seq[3] = {6u, 7u, 15u};
+    for (unsigned i = 0u; i < 3u; ++i) {
+        EthercatCommand step = {.controlword = seq[i], .mode = 9, .sequence = 2u + i};
+        ethercat_publish_command(&mailbox, 43u, &step, 1u);
+        cmd = host_command(&host, &mailbox, 1101000u + i * 1000u, &cfg, &prev);
+    }
+    assert(cmd.valid && cmd.enable && host.enable_requested);
+
+    EthercatCommand keep = {.controlword = 15u, .mode = 9, .sequence = 10u};
+    ethercat_publish_command(&mailbox, 43u, &keep, 1u);
+    cmd = host_command(&host, &mailbox, 1203500u, &cfg, &prev);
+    assert(cmd.valid && cmd.enable && host.owner == 43u && !host.command_bad);
+
+    ethercat_publish_command(&mailbox, 43u, &keep, 1u);
+    mailbox.reserved ^= 1u;
+    cmd = host_command(&host, &mailbox, 1304000u, &cfg, &prev);
+    assert(!cmd.valid && cmd.enable && !host.owner && host.timed_out);
+}
+
 int main(void) {
     test_ethercat_bridge_and_mailbox_pdo_tuning();
     test_canfd_tuning_frame_updates_ram_directly();
@@ -395,5 +437,6 @@ int main(void) {
     test_pdo_torque_limit_via_ethercat_and_canfd();
     test_pdo_torque_default_off_allows_runtime_tuning();
     test_sdo_sensorless_config_drives_command();
+    test_host_idle_vs_active_timeout_and_poll_grace();
     return 0;
 }

@@ -453,7 +453,7 @@ pub(super) fn order_entries(
         }
     }
     let pwm_hz = sdo_numeric_value(rows, &metadata, 0x2401).filter(|&v| v > 0.0);
-    let ctrl_hz = sdo_numeric_value(rows, &metadata, 0xA204).filter(|&v| v > 0.0);
+    let ctrl_hz = sdo_numeric_value(rows, &metadata, 0xA304).filter(|&v| v > 0.0);
     let has_torque_loop = rows.iter().any(|r| r["sdoId"].as_u64() == Some(0x4201));
     let torque_div = if has_torque_loop {
         sdo_numeric_value(rows, &metadata, 0x4201)
@@ -1114,7 +1114,7 @@ mod tests {
             {"sdoId": 0x4201, "moduleId": "app-control", "group": "力矩环", "label": "控制任务分频系数"},
             {"sdoId": 0x4401, "moduleId": "app-control", "group": "速度环", "label": "力矩环分频系数"},
             {"sdoId": 0x4502, "moduleId": "app-control", "group": "位置环", "label": "速度环分频系数"},
-            {"sdoId": 0xA204, "moduleId": "app-scheduler", "group": "调度任务频率", "label": "运动控制", "value": 1000.0}
+            {"sdoId": 0xA304, "moduleId": "app-scheduler", "group": "调度任务频率", "label": "运动控制", "value": 1000.0}
         ]);
         let code = json!({
             "pwmTimer": "HRTIM1",
@@ -1151,7 +1151,7 @@ mod tests {
                 json!({"sdoId": 0x4201, "index": "0x4201", "integer": true, "value": 2, "max": 65535.0, "writable": true, "preview": false}),
                 json!({"sdoId": 0x4401, "index": "0x4401", "integer": true, "value": 2, "max": 65535.0, "writable": true, "preview": false}),
                 json!({"sdoId": 0x4502, "index": "0x4502", "integer": true, "value": 1, "max": 65535.0, "writable": true, "preview": false}),
-                json!({"sdoId": 0xA204, "index": "0xA204", "value": 1000.0, "writable": true, "preview": false}),
+                json!({"sdoId": 0xA304, "index": "0xA304", "value": 1000.0, "writable": true, "preview": false}),
             ]
         };
 

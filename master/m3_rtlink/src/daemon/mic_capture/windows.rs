@@ -751,6 +751,7 @@ impl PlatformCapture {
                                 .iter()
                                 .map(|&s| f32::from(s) * (1.0 / 32768.0)),
                         );
+                        shared.push_raw_pcm(&mono_scratch);
                         ulaw_scratch.clear();
                         dsp.set_tone(shared.tone());
                         let level = dsp.process_f32(

@@ -278,6 +278,7 @@ extern "C" fn input_callback(
             samples.push(f32::from_ne_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
         }
         if let Ok(mut dsp) = ctx.dsp.try_lock() {
+            ctx.shared.push_raw_pcm(&samples);
             let mut ulaw = Vec::with_capacity(sample_n);
             dsp.set_tone(ctx.shared.tone());
             let lvl = dsp.process_f32(

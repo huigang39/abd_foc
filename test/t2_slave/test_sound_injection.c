@@ -562,6 +562,70 @@ static void test_split_axis_midi_and_pcm_crossover(void) {
     sound_pcm_stream.flags = 0u;
 }
 
+static void test_sound_bounds_clamp_without_command_bad(void) {
+    HostState host = {0};
+    HostMailbox box = {0};
+    host_init(&host, &box);
+    DriveConfig cfg = {
+        .supported_modes = CONTROL_MODE_ALL,
+        .sample_period_us = 100,
+        .current_divider = 1,
+        .current =
+            {
+                .kp_d = 1.0f,
+                .kp_q = 1.0f,
+                .ki = 10.0f,
+                .current_limit_a = 4.0f,
+                .resistance_ohm = 0.5f,
+                .inductance_d_h = 0.0004f,
+                .inductance_q_h = 0.0004f,
+                .flux_wb = 0.01f,
+            },
+    };
+    DriveOutput out = {.offset_ready = true, .alignment_ready = true};
+    const uint16_t seq_ctrl[4] = {0x00u, 0x06u, 0x07u, 0x0fu};
+    for (unsigned i = 0; i < 4; ++i) {
+        box.controlword = seq_ctrl[i];
+        (void)send_mailbox(&host, &box, &cfg, &out, 1000u + i * 200u);
+    }
+
+    box.values[10] = 1.0f;
+    box.values[11] = 14070000.0f;
+    box.values[12] = (float)(8u | (40u << 8) | (60u << 16));
+    box.values[13] = 0.75f;
+    box.values[14] = 9.5f;
+    DriveCommand cmd = send_mailbox(&host, &box, &cfg, &out, 2000u);
+    assert(cmd.valid && !host.command_bad);
+    assert(fabsf(cmd.sound.peak_a - 4.0f) < 1e-5f);
+
+    box.values[10] = 2.0f;
+    box.values[11] = 14081000.0f;
+    box.values[12] = (float)(60u | (SOUND_DRUM_KICK << 6));
+    box.values[13] = (float)(20u << 8);
+    box.values[14] = 8.0f;
+    cmd = send_mailbox(&host, &box, &cfg, &out, 3000u);
+    assert(cmd.valid && !host.command_bad);
+    assert(fabsf(cmd.sound.drum.peak_a - 4.0f) < 1e-5f);
+
+    box.values[10] = 3.0f;
+    box.values[11] = 13977066.0f;
+    box.values[12] = 6000.0f;
+    box.values[13] = 7.0f;
+    box.values[14] = 80000.0f;
+    cmd = send_mailbox(&host, &box, &cfg, &out, 4000u);
+    assert(cmd.valid && !host.command_bad);
+    assert(cmd.sound.frequency_hz == 0.0f && cmd.sound.amplitude_a == 0.0f);
+
+    box.values[10] = 4.0f;
+    box.values[11] = 13977066.0f;
+    box.values[12] = 440.0f;
+    box.values[13] = 7.0f;
+    box.values[14] = 80000.0f;
+    cmd = send_mailbox(&host, &box, &cfg, &out, 5000u);
+    assert(cmd.valid && !host.command_bad);
+    assert(fabsf(cmd.sound.amplitude_a - 4.0f) < 1e-5f);
+}
+
 int main(void) {
     test_atomic_chord_decode();
     test_dynamic_harmonics_eq_and_tail_pool();
@@ -569,6 +633,7 @@ int main(void) {
     test_drum_decode_synth_and_sidechain_ducking();
     test_chord_without_settings_never_falls_back_to_current_limit();
     test_split_axis_midi_and_pcm_crossover();
+    test_sound_bounds_clamp_without_command_bad();
     puts("test_sound_injection: PASS");
     return 0;
 }

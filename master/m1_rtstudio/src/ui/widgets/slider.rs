@@ -200,9 +200,14 @@ fn slider_impl(
     let edit_scale = signal(1.0_f64);
     let edit_unit_disp = signal(String::new());
     let draft = signal(String::new());
+    let initial_draft = Rc::new(RefCell::new(String::new()));
     let drag_state = Rc::new(RefCell::new(ValueSliderDragState::default()));
+    let outer_ref = element_ref();
     let input_ref = element_ref();
     let h_px = height_px.max(26.0);
+    cleanup(move || {
+        interacting_sig.try_set(false);
+    });
     let fixed_bounds = if default_max.is_none() {
         min_bound.zip(max_bound).filter(|(lo, hi)| hi > lo)
     } else {
@@ -228,8 +233,31 @@ fn slider_impl(
     };
 
     let cb_drag = on_change.clone();
-    let cb_sub = on_change.clone();
-    let cb_blur = on_change;
+    let cb_commit = on_change;
+    let commit_edit = {
+        let initial_draft = Rc::clone(&initial_draft);
+        move |raw: &str| {
+            if !editing.get_untracked() {
+                return;
+            }
+            editing.set(false);
+            interacting_sig.set(false);
+            if raw.trim() == initial_draft.borrow().trim() {
+                return;
+            }
+            if let Some(parsed) = parse_edit(raw) {
+                val_sig.set(parsed);
+                cb_commit(parsed);
+            }
+        }
+    };
+    let cancel_edit = move || {
+        if !editing.get_untracked() {
+            return;
+        }
+        editing.set(false);
+        interacting_sig.set(false);
+    };
 
     let active_span = computed(move || {
         if let Some((lo, hi)) = fixed_bounds {
@@ -268,6 +296,7 @@ fn slider_impl(
     });
 
     let outer = view()
+        .element_ref(&outer_ref)
         .flex()
         .flex_col()
         .min_w(px(0.0))
@@ -277,13 +306,16 @@ fn slider_impl(
         .when(disabled, |s| {
             s.opacity(0.46).pointer_events(PointerEvents::None)
         });
+    let commit_outside = commit_edit.clone();
+    let initial_draft_rel = Rc::clone(&initial_draft);
     outer
         .child(dynamic(move || {
             if !disabled && editing.get() {
                 let u_txt = edit_unit_disp.get();
-                let cb_s = cb_sub.clone();
-                let cb_b = cb_blur.clone();
+                let commit_sub = commit_edit.clone();
+                let commit_blur = commit_edit.clone();
                 return view()
+                    .focusable(false)
                     .flex()
                     .flex_row()
                     .items_center()
@@ -304,31 +336,19 @@ fn slider_impl(
                             .text_xs()
                             .text_color(pal::TEXT_PRIMARY)
                             .bg(AdaptiveColor::TRANSPARENT)
+                            .auto_focus(true)
+                            .select_text_on_focus(true)
                             .placeholder("输入数值...")
                             .on_key_press(move |key: &str| {
                                 if key == "Escape" {
-                                    editing.set(false);
-                                    interacting_sig.set(false);
+                                    cancel_edit();
                                 }
                             })
                             .on_submit(move |s: &str| {
-                                if let Some(parsed) = parse_edit(s) {
-                                    val_sig.set(parsed);
-                                    cb_s(parsed);
-                                }
-                                editing.set(false);
-                                interacting_sig.set(false);
+                                commit_sub(s);
                             })
                             .on_blur(move || {
-                                if !editing.get_untracked() {
-                                    return;
-                                }
-                                if let Some(parsed) = parse_edit(&draft.get_untracked()) {
-                                    val_sig.set(parsed);
-                                    cb_b(parsed);
-                                }
-                                editing.set(false);
-                                interacting_sig.set(false);
+                                commit_blur(&draft.get_untracked());
                             }),
                     )
                     .when(!u_txt.is_empty(), |r| {
@@ -349,7 +369,7 @@ fn slider_impl(
             let changed = cb_drag.clone();
             let cb_rel = cb_drag.clone();
             let cb_term = cb_drag.clone();
-            let in_ref_focus = input_ref;
+            let initial_draft_rel = Rc::clone(&initial_draft_rel);
 
             view()
                 .size_full()
@@ -435,9 +455,14 @@ fn slider_impl(
                     drop(st);
                     if fixed_bounds.is_none() {
                         if min_bound.is_some() {
-                            locked_span.set(Some(visual_span));
+                            if locked_span.get_untracked() != Some(visual_span) {
+                                locked_span.set(Some(visual_span));
+                            }
                         } else if next.abs() > visual_span {
-                            locked_span.set(Some(nice_slider_span(next.abs() * 1.15)));
+                            let next_span = nice_slider_span(next.abs() * 1.15);
+                            if locked_span.get_untracked() != Some(next_span) {
+                                locked_span.set(Some(next_span));
+                            }
                         }
                     }
                     if (val_sig.get_untracked() - next).abs() > 1e-12 {
@@ -458,25 +483,22 @@ fn slider_impl(
                         let use_si =
                             (cur_v.abs() >= 1000.0 && !cur_u.starts_with('K') && cur_u != "s")
                                 || (cur_v != 0.0 && cur_v.abs() <= 0.001);
-                        if raw_gain {
-                            draft.set(gain_text(cur_v));
+                        let init_txt = if raw_gain {
+                            gain_text(cur_v)
                         } else if use_si {
                             let (txt, disp_u, sc) = format_si_scaled(Some(cur_v), &cur_u);
-                            draft.set(txt);
                             edit_unit_disp.set(disp_u);
                             edit_scale.set(sc);
+                            txt
                         } else {
                             let (txt, _, _) = format_si_scaled(Some(cur_v), "%");
-                            draft.set(txt);
                             edit_unit_disp.set(cur_u);
                             edit_scale.set(1.0);
-                        }
+                            txt
+                        };
+                        *initial_draft_rel.borrow_mut() = init_txt.clone();
+                        draft.set(init_txt);
                         editing.set(true);
-                        let r = in_ref_focus;
-                        spawn(async move {
-                            next_frame().await;
-                            r.focus();
-                        });
                     } else {
                         interacting_sig.set(false);
                         if commit_on_release && st.active && st.moved {
@@ -525,12 +547,35 @@ fn slider_impl(
                 )
                 .into_element()
         }))
+        .child(when(
+            move || !disabled && editing.get(),
+            move || {
+                let commit_out = commit_outside.clone();
+                overlay()
+                    .test_id("value-slider-outside-watch")
+                    .anchor(&outer_ref)
+                    .pointer_events(PointerEvents::None)
+                    .focusable(false)
+                    .w(px(0.0))
+                    .h(px(0.0))
+                    .on_cancel(move || {
+                        cancel_edit();
+                    })
+                    .on_press_outside(move |_: &Point<Points>| {
+                        commit_out(&draft.get_untracked());
+                    })
+            },
+        ))
         .into_element()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nsh_core::{
+        ApproxTextEngine, Core, EventKind, EventPayload, MountBatch, MountItem, NodeId,
+        PointerType, ROOT_ID, TouchEvent, TouchPhase, TouchPoint, ViewKind, element::Root,
+    };
 
     #[test]
     fn gains_round_trip_as_raw_float32_without_si_scaling() {
@@ -557,5 +602,376 @@ mod tests {
             parse_gain(" 1.25e-4 ", Some(0.0), Some(1.0)),
             Some(0.000125)
         );
+    }
+
+    #[test]
+    fn click_outside_exits_slider_input_and_commits_once() {
+        thread_local! {
+            static VAL: Cell<f64> = const { Cell::new(10.0) };
+            static INTERACTING: Cell<bool> = const { Cell::new(false) };
+            static COMMITS: RefCell<Vec<f64>> = const { RefCell::new(Vec::new()) };
+        }
+
+        VAL.with(|c| c.set(10.0));
+        INTERACTING.with(|c| c.set(false));
+        COMMITS.with(|c| c.borrow_mut().clear());
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+        struct SliderHarnessProps {}
+
+        #[component]
+        fn SliderHarness(_props: SliderHarnessProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+            let val = signal(10.0_f64);
+            let interacting = signal(false);
+            effect(move || VAL.with(|c| c.set(val.get())));
+            effect(move || INTERACTING.with(|c| c.set(interacting.get())));
+            view()
+                .flex()
+                .flex_col()
+                .size_full()
+                .child(view().test_id("blank-area").w_full().h(px(120.0)))
+                .child(value_slider_box_with_bounds(
+                    val,
+                    interacting,
+                    computed(|| 100.0),
+                    Some(0.0),
+                    Some(100.0),
+                    30.0,
+                    computed(|| "Hz".to_owned()),
+                    move |v| COMMITS.with(|c| c.borrow_mut().push(v)),
+                ))
+        }
+
+        let flush = |core: &mut Core<ApproxTextEngine>, batches: &mut Vec<MountBatch>| {
+            let mut events = Vec::new();
+            for _ in 0..8 {
+                core.take_events(&mut events);
+                if events.is_empty() {
+                    break;
+                }
+                for ev in events.drain(..) {
+                    if let nsh_core::element::JsEvent::Event(id, kind, payload) = ev {
+                        core.component_event(id, kind, &payload);
+                    }
+                }
+                if let Some(b) = core.commit() {
+                    batches.push(b);
+                }
+            }
+            core.take_events(&mut events);
+            assert!(events.is_empty());
+        };
+
+        let find_test_id = |batches: &[MountBatch], target: &str| -> Option<NodeId> {
+            batches.iter().rev().find_map(|batch| {
+                batch.items.iter().rev().find_map(|item| match item {
+                    MountItem::ViewProps { id, props }
+                        if props.test_id.as_deref() == Some(target) =>
+                    {
+                        Some(*id)
+                    }
+                    _ => None,
+                })
+            })
+        };
+
+        let find_parent = |batches: &[MountBatch], child: NodeId| -> Option<NodeId> {
+            batches.iter().rev().find_map(|batch| {
+                batch.items.iter().rev().find_map(|item| match item {
+                    MountItem::Insert {
+                        parent, child: c, ..
+                    } if *c == child => Some(*parent),
+                    _ => None,
+                })
+            })
+        };
+
+        let find_input = |batches: &[MountBatch]| -> Option<(NodeId, nsh_core::InputConfig)> {
+            batches.iter().rev().find_map(|batch| {
+                batch.items.iter().rev().find_map(|item| match item {
+                    MountItem::Input { id, config } => Some((*id, (**config).clone())),
+                    _ => None,
+                })
+            })
+        };
+
+        let send_touch = |core: &mut Core<ApproxTextEngine>,
+                          batches: &mut Vec<MountBatch>,
+                          phase: TouchPhase,
+                          target: NodeId,
+                          path: Vec<NodeId>,
+                          x: f32,
+                          y: f32,
+                          ts: f64| {
+            let pt = TouchPoint {
+                id: 1,
+                target,
+                path,
+                page: Point::new(px(x), px(y)),
+                location: Point::new(px(x), px(y)),
+                changed: true,
+                pointer_type: PointerType::Mouse,
+                pressure: if phase == TouchPhase::End { 0.0 } else { 0.5 },
+                tilt_x: 0.0,
+                tilt_y: 0.0,
+                coalesced: Vec::new(),
+                eraser: false,
+                barrel: false,
+            };
+            let ev = TouchEvent {
+                phase,
+                timestamp: ts,
+                points: vec![pt],
+                activated: None,
+                modifiers: Default::default(),
+            };
+            core.component_event(
+                ROOT_ID,
+                EventKind::Touch,
+                &EventPayload::Touch(Box::new(ev)),
+            );
+            if let Some(b) = core.commit() {
+                batches.push(b);
+            }
+            flush(core, batches);
+        };
+
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(400.0), px(240.0)));
+        core.mount_root(&Root::new::<SliderHarness>(SliderHarnessProps::default));
+        let mut batches = Vec::new();
+        if let Some(b) = core.commit() {
+            batches.push(b);
+        }
+        flush(&mut core, &mut batches);
+
+        let blank_id = find_test_id(&batches, "blank-area").expect("blank area");
+        let drag_id = find_test_id(&batches, "value-slider-drag").expect("slider drag");
+        let outer_id = find_parent(&batches, drag_id).expect("slider outer");
+
+        send_touch(
+            &mut core,
+            &mut batches,
+            TouchPhase::Start,
+            drag_id,
+            vec![drag_id, outer_id, ROOT_ID],
+            80.0,
+            135.0,
+            10.0,
+        );
+        send_touch(
+            &mut core,
+            &mut batches,
+            TouchPhase::End,
+            drag_id,
+            vec![drag_id, outer_id, ROOT_ID],
+            80.0,
+            135.0,
+            20.0,
+        );
+
+        let (input_id, cfg) = find_input(&batches).expect("slider entered edit mode");
+        assert!(cfg.auto_focus);
+        assert!(cfg.select_text_on_focus);
+        assert!(INTERACTING.with(|c| c.get()));
+
+        batches.clear();
+        send_touch(
+            &mut core,
+            &mut batches,
+            TouchPhase::Start,
+            input_id,
+            vec![input_id, outer_id, ROOT_ID],
+            80.0,
+            135.0,
+            30.0,
+        );
+        assert!(
+            !batches.iter().any(|b| b.items.iter().any(|item| matches!(
+                item,
+                MountItem::ViewProps { props, .. } if props.test_id.as_deref() == Some("value-slider-drag")
+            ))),
+            "pressing inside the slider edit box must keep editing active"
+        );
+        assert!(INTERACTING.with(|c| c.get()));
+
+        batches.clear();
+        send_touch(
+            &mut core,
+            &mut batches,
+            TouchPhase::Start,
+            blank_id,
+            vec![blank_id, ROOT_ID],
+            10.0,
+            10.0,
+            40.0,
+        );
+        let drag_id_2 =
+            find_test_id(&batches, "value-slider-drag").expect("outside click must exit input");
+        assert!(!INTERACTING.with(|c| c.get()));
+        assert!(COMMITS.with(|c| c.borrow().is_empty()));
+
+        batches.clear();
+        send_touch(
+            &mut core,
+            &mut batches,
+            TouchPhase::Start,
+            drag_id_2,
+            vec![drag_id_2, outer_id, ROOT_ID],
+            80.0,
+            135.0,
+            50.0,
+        );
+        send_touch(
+            &mut core,
+            &mut batches,
+            TouchPhase::End,
+            drag_id_2,
+            vec![drag_id_2, outer_id, ROOT_ID],
+            80.0,
+            135.0,
+            60.0,
+        );
+        let (input_id_2, _) = find_input(&batches).expect("second edit input");
+        assert!(batches.iter().any(|b| b.items.iter().any(|item| matches!(
+            item,
+            MountItem::Create {
+                id,
+                kind: ViewKind::Input,
+                ..
+            } if *id == input_id_2
+        ))));
+
+        core.component_event(
+            input_id_2,
+            EventKind::ChangeText,
+            &EventPayload::Text {
+                text: "42.5".to_owned(),
+                count: 1,
+            },
+        );
+        if let Some(b) = core.commit() {
+            batches.push(b);
+        }
+        flush(&mut core, &mut batches);
+
+        batches.clear();
+        core.component_event(input_id_2, EventKind::Blur, &EventPayload::None);
+        send_touch(
+            &mut core,
+            &mut batches,
+            TouchPhase::Start,
+            blank_id,
+            vec![blank_id, ROOT_ID],
+            15.0,
+            15.0,
+            70.0,
+        );
+        let drag_id_3 =
+            find_test_id(&batches, "value-slider-drag").expect("edited input must exit on click");
+        assert!((VAL.with(|c| c.get()) - 42.5).abs() < 1e-9);
+        assert_eq!(COMMITS.with(|c| c.borrow().clone()), vec![42.5]);
+        assert!(!INTERACTING.with(|c| c.get()));
+
+        batches.clear();
+        send_touch(
+            &mut core,
+            &mut batches,
+            TouchPhase::Start,
+            drag_id_3,
+            vec![drag_id_3, outer_id, ROOT_ID],
+            80.0,
+            135.0,
+            80.0,
+        );
+        send_touch(
+            &mut core,
+            &mut batches,
+            TouchPhase::End,
+            drag_id_3,
+            vec![drag_id_3, outer_id, ROOT_ID],
+            80.0,
+            135.0,
+            90.0,
+        );
+        let (input_id_3, _) = find_input(&batches).expect("third edit input");
+        let overlay_id_3 = find_test_id(&batches, "value-slider-outside-watch")
+            .expect("edit mode watcher overlay");
+        core.component_event(
+            input_id_3,
+            EventKind::ChangeText,
+            &EventPayload::Text {
+                text: "99".to_owned(),
+                count: 1,
+            },
+        );
+        if let Some(b) = core.commit() {
+            batches.push(b);
+        }
+        flush(&mut core, &mut batches);
+
+        batches.clear();
+        core.component_event(overlay_id_3, EventKind::Cancel, &EventPayload::None);
+        if let Some(b) = core.commit() {
+            batches.push(b);
+        }
+        flush(&mut core, &mut batches);
+        let drag_id_4 =
+            find_test_id(&batches, "value-slider-drag").expect("overlay cancel must exit input");
+        assert!((VAL.with(|c| c.get()) - 42.5).abs() < 1e-9);
+        assert_eq!(COMMITS.with(|c| c.borrow().clone()), vec![42.5]);
+        assert!(!INTERACTING.with(|c| c.get()));
+
+        batches.clear();
+        send_touch(
+            &mut core,
+            &mut batches,
+            TouchPhase::Start,
+            drag_id_4,
+            vec![drag_id_4, outer_id, ROOT_ID],
+            80.0,
+            135.0,
+            100.0,
+        );
+        send_touch(
+            &mut core,
+            &mut batches,
+            TouchPhase::End,
+            drag_id_4,
+            vec![drag_id_4, outer_id, ROOT_ID],
+            80.0,
+            135.0,
+            110.0,
+        );
+        let (input_id_4, _) = find_input(&batches).expect("fourth edit input");
+        core.component_event(
+            input_id_4,
+            EventKind::ChangeText,
+            &EventPayload::Text {
+                text: "88".to_owned(),
+                count: 1,
+            },
+        );
+        if let Some(b) = core.commit() {
+            batches.push(b);
+        }
+        flush(&mut core, &mut batches);
+
+        batches.clear();
+        core.component_event(
+            input_id_4,
+            EventKind::KeyPress,
+            &EventPayload::Map(vec![(
+                "key",
+                nsh_core::PayloadValue::Str("Escape".to_owned()),
+            )]),
+        );
+        if let Some(b) = core.commit() {
+            batches.push(b);
+        }
+        flush(&mut core, &mut batches);
+        assert!(find_test_id(&batches, "value-slider-drag").is_some());
+        assert!((VAL.with(|c| c.get()) - 42.5).abs() < 1e-9);
+        assert_eq!(COMMITS.with(|c| c.borrow().clone()), vec![42.5]);
+        assert!(!INTERACTING.with(|c| c.get()));
     }
 }

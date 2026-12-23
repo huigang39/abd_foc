@@ -59,8 +59,10 @@ void shared_memory_transport_init(SharedMemoryTransport *state, SharedMemoryPort
 void shared_memory_transport_receive(SharedMemoryTransport *state,
                                      const DriveConfig *config,
                                      uint32_t now_us) {
+    const uint32_t idle_limit_us =
+        state->host.enable_requested || state->host.calibration_requested ? 100000u : 500000u;
     if (state->host.owner && !config->command_timeout_us &&
-        now_us - state->host.last_command_us > 100000u) {
+        now_us - state->host.last_command_us > idle_limit_us) {
         state->host.owner = 0;
         state->host.timed_out = true;
         state->host.enable_requested = false;

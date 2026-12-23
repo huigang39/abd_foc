@@ -74,7 +74,9 @@ impl MidiRuntime {
             "bassDb": (self.tone.bass_db * 10.0).round() / 10.0,
             "midDb": (self.tone.mid_db * 10.0).round() / 10.0,
             "trebleDb": (self.tone.treble_db * 10.0).round() / 10.0,
-            "effect": self.tone.effect.as_str(),
+            "effect": self.tone.primary_effect_str(),
+            "effects": self.tone.active_effect_names(),
+            "voicePitch": self.tone.voice_pitch_st,
             "drumMode": self.drum_mode.as_str(),
             "drumVolumePct": (self.drum_volume * 100.0).round(),
             "hasNativeDrums": !self.song.drums.is_empty(),
@@ -93,6 +95,8 @@ impl MidiRuntime {
     }
 
     pub fn to_fast_json(&self) -> Value {
+        let (_, eff_attack_ms, eff_decay_ms, eff_sustain, eff_release_ms) =
+            self.effective_sound_profile();
         json!({
             "songName": self.song.name,
             "playing": self.playing,
@@ -101,8 +105,28 @@ impl MidiRuntime {
             "positionS": self.position_s,
             "durationS": self.duration_s(),
             "activeHz": self.active_hz,
-            "speedLink": self.speed_link.as_str(),
+            "torqueAxis": self.axis_mode.as_str(),
+            "attackMs": eff_attack_ms,
+            "decayMs": eff_decay_ms,
+            "sustain": eff_sustain,
+            "releaseMs": eff_release_ms,
+            "amplitudeA": self.amplitude_a,
+            "rate": self.rate,
             "effectiveRate": self.effective_rate,
+            "volumePct": (self.volume * 100.0).round(),
+            "bassDb": (self.tone.bass_db * 10.0).round() / 10.0,
+            "midDb": (self.tone.mid_db * 10.0).round() / 10.0,
+            "trebleDb": (self.tone.treble_db * 10.0).round() / 10.0,
+            "effect": self.tone.primary_effect_str(),
+            "effects": self.tone.active_effect_names(),
+            "voicePitch": self.tone.voice_pitch_st,
+            "drumMode": self.drum_mode.as_str(),
+            "drumVolumePct": (self.drum_volume * 100.0).round(),
+            "transpose": self.transpose,
+            "speedLink": self.speed_link.as_str(),
+            "speedLinkMaxRadS": self.speed_link_max_rad_s,
+            "speedLinkRefRadS": self.speed_link_ref_rad_s,
+            "speedLinkDirection": if self.speed_link_bidirectional { "bidirectional" } else { "unidirectional" },
             "linkedSpeedRadS": self.linked_speed_rad_s
         })
     }

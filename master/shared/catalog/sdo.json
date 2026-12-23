@@ -404,34 +404,34 @@
   },
   {
     "page": "app-scheduler",
+    "title": "调度器",
+    "items": [
+      {"index": "A101", "field": "profilingEnabled"},
+      {"index": "A102", "field": "eventLogEnabled"}
+    ]
+  },
+  {
+    "page": "app-scheduler",
     "title": "调度任务优先级",
     "items": [
-      {"index": "A101", "field": "$sched/communication/priority"},
-      {"index": "A102", "field": "$sched/diagnostics/priority"},
-      {"index": "A103", "field": "$sched/calibration/priority"},
-      {"index": "A104", "field": "$sched/control/priority"},
-      {"index": "A105", "field": "$sched/sound/priority"},
-      {"index": "A106", "field": "$sched/temperature/priority"}
+      {"index": "A201", "field": "$sched/communication/priority"},
+      {"index": "A202", "field": "$sched/diagnostics/priority"},
+      {"index": "A203", "field": "$sched/calibration/priority"},
+      {"index": "A204", "field": "$sched/control/priority"},
+      {"index": "A205", "field": "$sched/sound/priority"},
+      {"index": "A206", "field": "$sched/temperature/priority"}
     ]
   },
   {
     "page": "app-scheduler",
     "title": "调度任务频率",
     "items": [
-      {"index": "A201", "profile": "app-scheduler.taskCommunicationHz", "field": "$sched/communication/frequencyHz"},
-      {"index": "A202", "profile": "app-scheduler.taskDiagnosticsHz", "field": "$sched/diagnostics/frequencyHz"},
-      {"index": "A203", "profile": "app-scheduler.taskCalibrationHz", "field": "$sched/calibration/frequencyHz"},
-      {"index": "A204", "profile": "app-scheduler.taskControlHz", "field": "$sched/control/frequencyHz"},
-      {"index": "A205", "profile": "app-scheduler.taskSoundHz", "field": "$sched/sound/frequencyHz"},
-      {"index": "A206", "profile": "app-scheduler.taskTemperatureHz", "field": "$sched/temperature/frequencyHz"}
-    ]
-  },
-  {
-    "page": "app-scheduler",
-    "title": "调度器",
-    "items": [
-      {"index": "A301", "field": "profilingEnabled"},
-      {"index": "A302", "field": "eventLogEnabled"}
+      {"index": "A301", "profile": "app-scheduler.taskCommunicationHz", "field": "$sched/communication/frequencyHz"},
+      {"index": "A302", "profile": "app-scheduler.taskDiagnosticsHz", "field": "$sched/diagnostics/frequencyHz"},
+      {"index": "A303", "profile": "app-scheduler.taskCalibrationHz", "field": "$sched/calibration/frequencyHz"},
+      {"index": "A304", "profile": "app-scheduler.taskControlHz", "field": "$sched/control/frequencyHz"},
+      {"index": "A305", "profile": "app-scheduler.taskSoundHz", "field": "$sched/sound/frequencyHz"},
+      {"index": "A306", "profile": "app-scheduler.taskTemperatureHz", "field": "$sched/temperature/frequencyHz"}
     ]
   },
   {

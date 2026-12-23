@@ -515,18 +515,14 @@ impl RtlinkDaemonState {
                     }
                 } else if let Some(jl) = live_jlink.as_mut() {
                     if self.last_mbox_feedback.is_none() {
-                        if let Err(e) = self.begin_jlink_session(
-                            |addr, out| jl.read(addr, out),
-                            |addr, data| jl.write(addr, data),
-                        ) {
-                            *live_jlink = None;
-                            self.lost_jlink(e);
-                            return;
-                        }
                         if !self.jlink_speed_user_set
                             && let (Some(mbox_base), Some(spec)) = (
                                 self.profile.mailbox_base_address(),
-                                self.profile.connection.mailbox.clone(),
+                                self.profile
+                                    .connection
+                                    .mailbox
+                                    .clone()
+                                    .filter(|m| m.protocol == "seqlock-v1"),
                             )
                         {
                             let best = mailbox_hss::negotiate_best_swd_speed(
@@ -537,7 +533,14 @@ impl RtlinkDaemonState {
                                 mailbox_hss::auto_swd_ceiling_khz(self.configured_sample_hz),
                             );
                             self.jlink_speed_khz = best;
-                            self.sync_mailbox_after_swd_change(jl);
+                        }
+                        if let Err(e) = self.begin_jlink_session(
+                            |addr, out| jl.read(addr, out),
+                            |addr, data| jl.write(addr, data),
+                        ) {
+                            *live_jlink = None;
+                            self.lost_jlink(e);
+                            return;
                         }
                     }
                     if let Err(e) = self.tick_jlink_hss_or_dmr(jl, now_s) {

@@ -11,11 +11,16 @@ use nsh_core::{
     element::{ClaimRequest, Painter, ResponderEvent, TouchClaim, canvas, element_ref},
     geometry::px,
 };
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::time::{Duration, Instant};
 
 const SPAN_SEMITONES: u8 = 32;
 const MIN_OCTAVE: i32 = 2;
 const MAX_OCTAVE: i32 = 5;
+const SUSTAIN_FADE_S: f64 = 1.8;
+const SUSTAIN_TAU_S: f64 = 0.42;
+const BLACK_KEY_HEIGHT_RATIO: f32 = 0.58;
+const MIN_KEYS_HEIGHT_PX: f32 = 36.0;
 
 fn is_black(semitone: u8) -> bool {
     matches!(semitone % 12, 1 | 3 | 6 | 8 | 10)
@@ -28,6 +33,10 @@ pub(super) fn note_label(pitch: u8) -> String {
     let n = NAMES[usize::from(pitch % 12)];
     let oct = i16::from(pitch / 12) - 1;
     format!("{n}{oct}")
+}
+
+fn is_sustain_toggle_key(code: &str, key: &str) -> bool {
+    code == "CapsLock" || key == "CapsLock"
 }
 
 pub(super) fn key_to_offset(code: &str, key: &str) -> Option<u8> {
@@ -176,7 +185,7 @@ fn black_key_layout(white_w: f32) -> Vec<(u8, f32, f32)> {
 fn hit_test_key(x: f32, y: f32, width: f32, height: f32, base_midi: u8) -> Option<u8> {
     let whites = white_key_offsets();
     let white_w = width.max(60.0) / whites.len() as f32;
-    let black_h = height * 0.60;
+    let black_h = 1.0 + height.max(MIN_KEYS_HEIGHT_PX) * BLACK_KEY_HEIGHT_RATIO;
     if y <= black_h {
         for (off, bx, bw) in black_key_layout(white_w) {
             if x >= bx && x <= bx + bw {
@@ -188,19 +197,34 @@ fn hit_test_key(x: f32, y: f32, width: f32, height: f32, base_midi: u8) -> Optio
     Some(base_midi.saturating_add(whites[idx]))
 }
 
+fn blend_rgb(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {
+    let t = t.clamp(0.0, 1.0);
+    [
+        (f32::from(a[0]) + (f32::from(b[0]) - f32::from(a[0])) * t).round() as u8,
+        (f32::from(a[1]) + (f32::from(b[1]) - f32::from(a[1])) * t).round() as u8,
+        (f32::from(a[2]) + (f32::from(b[2]) - f32::from(a[2])) * t).round() as u8,
+    ]
+}
+
 fn paint_piano_keyboard(
     width: f32,
     height: f32,
     base_midi: u8,
     pressed: &BTreeSet<u8>,
-    sustained: &BTreeSet<u8>,
+    fading: &BTreeMap<u8, f32>,
     is_dark: bool,
 ) -> Painter {
     let w = width.max(180.0);
-    let h = height.max(68.0);
+    let h = height.max(MIN_KEYS_HEIGHT_PX);
     let whites = white_key_offsets();
     let white_w = w / whites.len() as f32;
-    let black_h = h * 0.58;
+    let black_h = h * BLACK_KEY_HEIGHT_RATIO;
+    let show_note = h >= 64.0;
+    let cap_y = if show_note {
+        (h - 22.0).max(black_h + 7.5)
+    } else {
+        ((black_h + 1.0 + h - 2.0) * 0.5).min(h - 9.0)
+    };
 
     let bg = if is_dark {
         [18, 21, 27]
@@ -250,11 +274,15 @@ fn paint_piano_keyboard(
         let pitch = base_midi.saturating_add(off);
         let x = idx as f32 * white_w;
         let active = pressed.contains(&pitch);
-        let held = !active && sustained.contains(&pitch);
+        let fade = if active {
+            0.0
+        } else {
+            fading.get(&pitch).copied().unwrap_or(0.0)
+        };
         let fill = if active {
             wk_press
-        } else if held {
-            wk_sust
+        } else if fade > 0.02 {
+            blend_rgb(wk_fill, wk_sust, fade)
         } else {
             wk_fill
         };
@@ -283,9 +311,9 @@ fn paint_piano_keyboard(
                 .font("bold 11px monospace")
                 .text_align(CanvasTextAlign::Center)
                 .text_baseline(CanvasTextBaseline::Middle)
-                .fill_text(cap, cx, h - 22.0);
+                .fill_text(cap, cx, cap_y);
         }
-        if white_w >= 18.0 && (off % 12 == 0 || active) {
+        if show_note && white_w >= 18.0 && (off % 12 == 0 || active) {
             let lbl = note_label(pitch);
             p = p
                 .fill_style(rgb_c(wk_txt[0], wk_txt[1], wk_txt[2]))
@@ -299,11 +327,15 @@ fn paint_piano_keyboard(
     for (off, bx, bw) in black_key_layout(white_w) {
         let pitch = base_midi.saturating_add(off);
         let active = pressed.contains(&pitch);
-        let held = !active && sustained.contains(&pitch);
+        let fade = if active {
+            0.0
+        } else {
+            fading.get(&pitch).copied().unwrap_or(0.0)
+        };
         let fill = if active {
             bk_press
-        } else if held {
-            bk_sust
+        } else if fade > 0.02 {
+            blend_rgb(bk_fill, bk_sust, fade)
         } else {
             bk_fill
         };
@@ -318,21 +350,28 @@ fn paint_piano_keyboard(
             .round_rect(rect_bounds(bx, 1.0, bw, black_h), px(3.0))
             .stroke();
         let cap = keycap_for_offset(off);
-        if !cap.is_empty() && bw >= 11.0 {
+        if !cap.is_empty() && bw >= 11.0 && black_h >= 18.0 {
             let txt_c = if active { [20, 24, 20] } else { bk_cap };
             p = p
                 .fill_style(rgb_c(txt_c[0], txt_c[1], txt_c[2]))
                 .font("bold 10px monospace")
                 .text_align(CanvasTextAlign::Center)
                 .text_baseline(CanvasTextBaseline::Middle)
-                .fill_text(cap, bx + bw * 0.5, black_h - 11.0);
+                .fill_text(cap, bx + bw * 0.5, (black_h - 11.0).max(black_h * 0.5));
         }
     }
 
     p
 }
 
-fn dispatch_live_note(ctx: &StudioCtx, local: &LocalMidi, is_conn: bool, pitch: u8, on: bool) {
+fn dispatch_live_note(
+    ctx: &StudioCtx,
+    local: &LocalMidi,
+    is_conn: bool,
+    pitch: u8,
+    on: bool,
+    sustain_fade: bool,
+) {
     if is_conn {
         let orch = ctx.orch.clone();
         ctx.spawn_task(async move {
@@ -340,13 +379,27 @@ fn dispatch_live_note(ctx: &StudioCtx, local: &LocalMidi, is_conn: bool, pitch: 
                 orch.call(
                     "rtlink",
                     "sound.live_note",
-                    json!({"pitch": pitch, "on": on, "velocity": 108}),
+                    json!({"pitch": pitch, "on": on, "velocity": 108, "sustain": sustain_fade}),
                 )
             })
             .await;
         });
     } else {
-        local.live_note(ctx, pitch, on, 108);
+        local.live_note(ctx, pitch, on, 108, sustain_fade);
+    }
+}
+
+fn dispatch_dampen_fading(ctx: &StudioCtx, local: &LocalMidi, is_conn: bool) {
+    if is_conn {
+        let orch = ctx.orch.clone();
+        ctx.spawn_task(async move {
+            let _ = nsh_core::element::blocking(move || {
+                orch.call("rtlink", "sound.live_dampen", json!({}))
+            })
+            .await;
+        });
+    } else {
+        local.live_dampen_fading();
     }
 }
 
@@ -374,10 +427,18 @@ pub(super) fn render(
     let sustain = signal(false);
     let focused = signal(true);
     let pressed = signal(BTreeSet::<u8>::new());
-    let sustained = signal(BTreeSet::<u8>::new());
+    let fading = signal(BTreeMap::<u8, Instant>::new());
+    let fade_tick = signal(0_u64);
+    let fade_ticker_running = Rc::new(std::cell::Cell::new(false));
     effect(move || {
+        let _ = fade_tick.get();
         let mut active = pressed.get();
-        active.extend(sustained.get());
+        let now = Instant::now();
+        for (&pitch, &started) in &fading.get() {
+            if now.duration_since(started).as_secs_f64() < SUSTAIN_FADE_S {
+                active.insert(pitch);
+            }
+        }
         live_pitches.set(active);
     });
     let kb_size = signal((640.0_f32, 92.0_f32));
@@ -388,10 +449,40 @@ pub(super) fn render(
     {
         let fr = focus_ref;
         ctx.spawn_task(async move {
-            nsh_core::element::timer(std::time::Duration::from_millis(20)).await;
+            nsh_core::element::timer(Duration::from_millis(20)).await;
             fr.focus();
         });
     }
+
+    let ensure_fade_ticker = {
+        let c = ctx.clone();
+        let running = fade_ticker_running.clone();
+        move || {
+            if running.replace(true) {
+                return;
+            }
+            let r = running.clone();
+            c.spawn_task(async move {
+                loop {
+                    nsh_core::element::timer(Duration::from_millis(40)).await;
+                    let now = Instant::now();
+                    let mut cur = fading.get_untracked();
+                    let before = cur.len();
+                    cur.retain(|_, started| {
+                        now.duration_since(*started).as_secs_f64() < SUSTAIN_FADE_S
+                    });
+                    if cur.len() != before {
+                        fading.set(cur.clone());
+                    }
+                    fade_tick.set(fade_tick.get_untracked().wrapping_add(1));
+                    if cur.is_empty() {
+                        r.set(false);
+                        break;
+                    }
+                }
+            });
+        }
+    };
 
     let note_on = {
         let c = ctx.clone();
@@ -401,50 +492,46 @@ pub(super) fn render(
             if pset.insert(pitch) {
                 pressed.set(pset);
             }
-            let mut sset = sustained.get_untracked();
-            if sset.remove(&pitch) {
-                sustained.set(sset);
+            let mut fmap = fading.get_untracked();
+            if fmap.remove(&pitch).is_some() {
+                fading.set(fmap);
             }
-            dispatch_live_note(&c, &l, is_conn, pitch, true);
+            dispatch_live_note(&c, &l, is_conn, pitch, true, false);
         }
     };
 
     let note_off = {
         let c = ctx.clone();
         let l = local.clone();
+        let start_tick = ensure_fade_ticker.clone();
         move |pitch: u8| {
             let mut pset = pressed.get_untracked();
             pset.remove(&pitch);
             pressed.set(pset);
             if sustain.get_untracked() {
-                let mut sset = sustained.get_untracked();
-                sset.insert(pitch);
-                sustained.set(sset);
+                let mut fmap = fading.get_untracked();
+                fmap.insert(pitch, Instant::now());
+                fading.set(fmap);
+                start_tick();
+                dispatch_live_note(&c, &l, is_conn, pitch, false, true);
             } else {
-                dispatch_live_note(&c, &l, is_conn, pitch, false);
+                dispatch_live_note(&c, &l, is_conn, pitch, false, false);
             }
         }
     };
 
-    let release_sustained = {
+    let dampen_fading = {
         let c = ctx.clone();
         let l = local.clone();
         move || {
-            let pset = pressed.get_untracked();
-            let sset = sustained.get_untracked();
-            if sset.is_empty() {
-                return;
+            if !fading.get_untracked().is_empty() {
+                fading.set(BTreeMap::new());
             }
-            for &pitch in &sset {
-                if !pset.contains(&pitch) {
-                    dispatch_live_note(&c, &l, is_conn, pitch, false);
-                }
-            }
-            sustained.set(BTreeSet::new());
+            dispatch_dampen_fading(&c, &l, is_conn);
         }
     };
 
-    let panic_all_off = {
+    let blur_all_off = {
         let c = ctx.clone();
         let l = local.clone();
         let cmap = code_map.clone();
@@ -453,7 +540,7 @@ pub(super) fn render(
             cmap.borrow_mut().clear();
             mp.set(None);
             pressed.set(BTreeSet::new());
-            sustained.set(BTreeSet::new());
+            fading.set(BTreeMap::new());
             sustain.set(false);
             dispatch_all_off(&c, &l, is_conn);
         }
@@ -462,12 +549,21 @@ pub(super) fn render(
     let on_down = {
         let cmap = code_map.clone();
         let n_on = note_on.clone();
+        let damp = dampen_fading.clone();
         move |e: &KeyEvent| {
             if e.modifiers.ctrl || e.modifiers.alt || e.modifiers.cmd || e.repeat {
                 return;
             }
             let code = e.code.as_ref();
             let key = e.key.as_ref();
+            if is_sustain_toggle_key(code, key) {
+                let next = !sustain.get_untracked();
+                sustain.set(next);
+                if !next {
+                    damp();
+                }
+                return;
+            }
             if code == "ArrowLeft" || code == "Minus" {
                 octave.set((octave.get_untracked() - 1).clamp(MIN_OCTAVE, MAX_OCTAVE));
                 return;
@@ -497,13 +593,13 @@ pub(super) fn render(
     let on_up = {
         let cmap = code_map.clone();
         let n_off = note_off.clone();
-        let rel_s = release_sustained.clone();
+        let damp = dampen_fading.clone();
         move |e: &KeyEvent| {
             let code = e.code.as_ref();
             let key = e.key.as_ref();
             if code == "Space" || key == " " {
                 sustain.set(false);
-                rel_s();
+                damp();
                 return;
             }
             let id = if !code.is_empty() {
@@ -522,10 +618,10 @@ pub(super) fn render(
     };
 
     let on_blur_fn = {
-        let panic = panic_all_off.clone();
+        let clear_all = blur_all_off.clone();
         move || {
             focused.set(false);
-            panic();
+            clear_all();
         }
     };
 
@@ -533,9 +629,7 @@ pub(super) fn render(
     let fr_oct_down = focus_ref;
     let fr_oct_up = focus_ref;
     let fr_sust = focus_ref;
-    let fr_panic = focus_ref;
-    let rel_sust_btn = release_sustained.clone();
-    let panic_btn = panic_all_off.clone();
+    let damp_btn = dampen_fading.clone();
 
     let header = view()
         .flex()
@@ -544,6 +638,7 @@ pub(super) fn render(
         .items_center()
         .justify_between()
         .w_full()
+        .flex_shrink_0()
         .px_2p5()
         .py_1()
         .gap_2()
@@ -551,12 +646,16 @@ pub(super) fn render(
         .border_b_1()
         .border_color(pal::BORDER)
         .child(dynamic(move || {
+            let _ = fade_tick.get();
             let mut active = pressed.get();
-            for p in sustained.get() {
-                active.insert(p);
+            let now = Instant::now();
+            for (&p, &started) in &fading.get() {
+                if now.duration_since(started).as_secs_f64() < SUSTAIN_FADE_S {
+                    active.insert(p);
+                }
             }
             let txt = if active.is_empty() {
-                "Z-M 低音 · Q-] 高音 · ←/→ 换八度".to_owned()
+                "Z-M 低音 · Q-] 高音 · CapsLock 延音 · ←/→ 八度".to_owned()
             } else {
                 active
                     .iter()
@@ -602,21 +701,16 @@ pub(super) fn render(
                 }))
                 .child(dynamic(move || {
                     let on = sustain.get();
-                    let rs = rel_sust_btn.clone();
+                    let db = damp_btn.clone();
                     compact_btn("延音", on, move || {
                         let next = !sustain.get_untracked();
                         sustain.set(next);
                         if !next {
-                            rs();
+                            db();
                         }
                         fr_sust.focus();
                         focused.set(true);
                     })
-                }))
-                .child(compact_btn("全停", false, move || {
-                    panic_btn();
-                    fr_panic.focus();
-                    focused.set(true);
                 })),
         );
 
@@ -631,14 +725,19 @@ pub(super) fn render(
     let n_off_term = note_off.clone();
 
     let keys_canvas = view()
+        .test_id("midi-keyboard-keys")
+        .flex_1()
         .w_full()
-        .h(px(92.0))
+        .min_h(px(0.0))
         .cursor(Cursor::Pointer)
         .on_layout(
             move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
-                let s = (b.size.width.0.max(200.0), b.size.height.0.max(68.0));
+                let s = (
+                    b.size.width.0.max(180.0),
+                    b.size.height.0.max(MIN_KEYS_HEIGHT_PX),
+                );
                 let (ow, oh) = kb_size.get_untracked();
-                if (ow - s.0).abs() > 1.0 || (oh - s.1).abs() > 1.0 {
+                if (ow - s.0).abs() >= 0.5 || (oh - s.1).abs() >= 0.5 {
                     kb_size.set(s);
                 }
             },
@@ -683,9 +782,21 @@ pub(super) fn render(
         })
         .child(
             canvas(move || {
+                let _ = fade_tick.get();
                 let (w, h) = kb_size.get();
                 let base = ((octave.get() + 1) * 12) as u8;
-                paint_piano_keyboard(w, h, base, &pressed.get(), &sustained.get(), dark())
+                let now = Instant::now();
+                let mut fade_levels = BTreeMap::new();
+                for (&p, &started) in &fading.get() {
+                    let elapsed = now.duration_since(started).as_secs_f64();
+                    if elapsed < SUSTAIN_FADE_S {
+                        let lvl = (-elapsed / SUSTAIN_TAU_S).exp() as f32;
+                        if lvl > 0.02 {
+                            fade_levels.insert(p, lvl);
+                        }
+                    }
+                }
+                paint_piano_keyboard(w, h, base, &pressed.get(), &fade_levels, dark())
             })
             .size_full(),
         );
@@ -698,9 +809,9 @@ pub(super) fn render(
         .on_blur(on_blur_fn)
         .flex()
         .flex_col()
-        .w_full()
-        .border_t_1()
-        .border_color(pal::BORDER)
+        .size_full()
+        .min_h(px(0.0))
+        .overflow_hidden()
         .child(header)
         .child(keys_canvas)
         .into_element()
@@ -720,5 +831,19 @@ mod tests {
         assert_eq!(key_to_offset("BracketRight", "]"), Some(31));
         assert_eq!(note_label(60), "C4");
         assert_eq!(note_label(69), "A4");
+        assert!(is_sustain_toggle_key("CapsLock", "CapsLock"));
+        assert!(!is_sustain_toggle_key("Space", " "));
+    }
+
+    #[test]
+    fn hit_test_scales_black_key_height_with_resized_keyboard() {
+        let width = 760.0_f32;
+        let white_w = width / white_key_offsets().len() as f32;
+        let (_, c_sharp_x, c_sharp_w) = black_key_layout(white_w)[0];
+        let cx = c_sharp_x + c_sharp_w * 0.5;
+        assert_eq!(hit_test_key(cx, 50.0, width, 92.0, 60), Some(61));
+        assert_eq!(hit_test_key(cx, 80.0, width, 92.0, 60), Some(62));
+        assert_eq!(hit_test_key(cx, 120.0, width, 260.0, 60), Some(61));
+        assert_eq!(hit_test_key(cx, 180.0, width, 260.0, 60), Some(62));
     }
 }

@@ -22,12 +22,67 @@ use local::LocalMidi;
 use nsh_core::element::{ClaimRequest, ResponderEvent, TouchClaim, canvas};
 
 pub(super) fn playback_snapshot(midi: &Value) -> Value {
-    json!({"songName":midi["songName"],"playing":midi["playing"],
-           "paused":midi["paused"],"positionS":midi["positionS"],
-           "durationS":midi["durationS"],"activeHz":midi["activeHz"],
-           "speedLink":midi["speedLink"],"effectiveRate":midi["effectiveRate"],
-           "linkedSpeedRadS":midi["linkedSpeedRadS"],
-           "audio":midi["audio"]})
+    let audio = &midi["audio"];
+    let fast_audio = if audio.is_object() {
+        json!({
+            "loaded": audio["loaded"],
+            "playing": audio["playing"],
+            "paused": audio["paused"],
+            "positionS": audio["positionS"],
+            "durationS": audio["durationS"],
+            "bufferPct": audio["bufferPct"],
+            "underruns": audio["underruns"],
+            "micActive": audio["micActive"],
+            "micLevelPct": audio["micLevelPct"],
+            "micGain": audio["micGain"],
+            "micNoiseGate": audio["micNoiseGate"],
+            "recording": audio["recording"],
+            "recordDurationS": audio["recordDurationS"],
+            "recordLevelPct": audio["recordLevelPct"],
+            "recordDeviceId": audio["recordDeviceId"],
+            "recordLabel": audio["recordLabel"],
+            "liveSource": audio["liveSource"],
+            "liveDeviceId": audio["liveDeviceId"],
+            "liveLabel": audio["liveLabel"],
+            "spectrum": audio["spectrum"],
+            "error": audio["error"]
+        })
+    } else {
+        Value::Null
+    };
+    json!({
+        "songName": midi["songName"],
+        "playing": midi["playing"],
+        "paused": midi["paused"],
+        "loop": midi["loop"],
+        "positionS": midi["positionS"],
+        "durationS": midi["durationS"],
+        "activeHz": midi["activeHz"],
+        "torqueAxis": midi["torqueAxis"],
+        "attackMs": midi["attackMs"],
+        "decayMs": midi["decayMs"],
+        "sustain": midi["sustain"],
+        "releaseMs": midi["releaseMs"],
+        "amplitudeA": midi["amplitudeA"],
+        "rate": midi["rate"],
+        "effectiveRate": midi["effectiveRate"],
+        "volumePct": midi["volumePct"],
+        "bassDb": midi["bassDb"],
+        "midDb": midi["midDb"],
+        "trebleDb": midi["trebleDb"],
+        "effect": midi["effect"],
+        "effects": midi["effects"],
+        "voicePitch": midi["voicePitch"],
+        "drumMode": midi["drumMode"],
+        "drumVolumePct": midi["drumVolumePct"],
+        "transpose": midi["transpose"],
+        "speedLink": midi["speedLink"],
+        "speedLinkMaxRadS": midi["speedLinkMaxRadS"],
+        "speedLinkRefRadS": midi["speedLinkRefRadS"],
+        "speedLinkDirection": midi["speedLinkDirection"],
+        "linkedSpeedRadS": midi["linkedSpeedRadS"],
+        "audio": fast_audio
+    })
 }
 
 pub(super) fn bind(ctx: &StudioCtx) {
@@ -59,6 +114,7 @@ struct MidiViewMeta {
     notes_rc: Rc<Vec<(u8, f64, f64, u8)>>,
     audio_loaded: bool,
     mic_active: bool,
+    recording: bool,
     audio_name: String,
     audio_dur_s: f64,
     audio_sr_hz: u64,
@@ -97,12 +153,44 @@ const AUDIO_SPLIT_HANDLE_PX: f32 = 5.0;
 const AUDIO_SPECTRUM_DEFAULT_H: f32 = 112.0;
 const AUDIO_SPECTRUM_MIN_H: f32 = 72.0;
 const AUDIO_WAVE_MIN_H: f32 = 120.0;
+const KEYBOARD_DEFAULT_H: f32 = 126.0;
+const KEYBOARD_MIN_H: f32 = 100.0;
+
+#[derive(Clone, Copy)]
+struct VerticalSplitConfig {
+    default_bottom_h: f32,
+    top_min_h: f32,
+    bottom_min_h: f32,
+    top_test_id: &'static str,
+    handle_test_id: &'static str,
+    bottom_test_id: &'static str,
+}
+
+const AUDIO_SPLIT_CONFIG: VerticalSplitConfig = VerticalSplitConfig {
+    default_bottom_h: AUDIO_SPECTRUM_DEFAULT_H,
+    top_min_h: AUDIO_WAVE_MIN_H,
+    bottom_min_h: AUDIO_SPECTRUM_MIN_H,
+    top_test_id: "midi-audio-wave-pane",
+    handle_test_id: "midi-audio-split-handle",
+    bottom_test_id: "midi-audio-spectrum-pane",
+};
+
+const KEYBOARD_SPLIT_CONFIG: VerticalSplitConfig = VerticalSplitConfig {
+    default_bottom_h: KEYBOARD_DEFAULT_H,
+    top_min_h: AUDIO_SPECTRUM_MIN_H,
+    bottom_min_h: KEYBOARD_MIN_H,
+    top_test_id: "midi-keyboard-spectrum-pane",
+    handle_test_id: "midi-keyboard-split-handle",
+    bottom_test_id: "midi-keyboard-pane",
+};
 
 pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
     let roll_size = signal((640.0_f32, 260.0_f32));
     let spectrum_size = signal((640.0_f32, AUDIO_SPECTRUM_DEFAULT_H));
     let audio_split_h = signal(0.0_f32);
     let audio_spectrum_h = signal(AUDIO_SPECTRUM_DEFAULT_H);
+    let keyboard_split_h = signal(0.0_f32);
+    let keyboard_h = signal(KEYBOARD_DEFAULT_H);
     let view_window = signal((0.0_f64, 12.0_f64));
     let audio_view_window = signal((0.0_f64, 30.0_f64));
     let scrubbing = signal(None::<(f64, f64, f64)>);
@@ -190,6 +278,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             notes_rc,
             audio_loaded: audio["loaded"] == true,
             mic_active: audio["micActive"] == true,
+            recording: audio["recording"] == true,
             audio_name: audio["name"].as_str().unwrap_or("").to_owned(),
             audio_dur_s: audio["durationS"].as_f64().unwrap_or(0.0).max(0.1),
             audio_sr_hz: audio["sampleRateHz"].as_u64().unwrap_or(16_000),
@@ -258,6 +347,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             notes_rc,
             audio_loaded,
             mic_active,
+            recording,
             audio_name,
             audio_dur_s,
             audio_sr_hz,
@@ -377,8 +467,10 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             })
             .into_element();
         let kb_open = keyboard_open.get();
-        let live_mode = mic_active || kb_open;
-        let (title_icon, display_title) = if mic_active && kb_open {
+        let live_mode = mic_active || recording || kb_open;
+        let (title_icon, display_title) = if recording {
+            ("mic", "语音录音".to_owned())
+        } else if mic_active && kb_open {
             ("speaker", "实时扬声器 · 键盘".to_owned())
         } else if mic_active {
             ("speaker", "实时扬声器".to_owned())
@@ -513,6 +605,35 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                 .text_color(pal::TEXT_MUTED)
                                 .into_element()
                         }))
+                    })
+                    .child({
+                        let c_rec_btn = c.clone();
+                        let l_rec_btn = local.clone();
+                        let rec_active_memo =
+                            computed(move || full_sig.get()["sound"]["audio"]["recording"] == true);
+                        dynamic(move || {
+                            let active = rec_active_memo.get();
+                            let cr = c_rec_btn.clone();
+                            let lr = l_rec_btn.clone();
+                            compact_btn_with_icon(
+                                if active { "录音中" } else { "录音" },
+                                Some("mic"),
+                                active,
+                                move || {
+                                    lr.stop();
+                                    if active {
+                                        cr.call_rtlink(
+                                            "audio.record_stop",
+                                            json!({"save": true}),
+                                            Some("录音已保存, 点击播放即可发声"),
+                                        );
+                                    } else {
+                                        keyboard_open.set(false);
+                                        cr.call_rtlink("audio.record_start", json!({}), None);
+                                    }
+                                },
+                            )
+                        })
                     })
                     .child({
                         let c_spk_btn = c.clone();
@@ -1105,8 +1226,9 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     .unwrap_or(false)
             });
             let gain_memo = computed(move || {
-                full_mic.get()["sound"]["audio"]["micGain"]
+                fast_mic.get()["sound"]["audio"]["micGain"]
                     .as_f64()
+                    .or_else(|| full_mic.get()["sound"]["audio"]["micGain"].as_f64())
                     .unwrap_or(1.0)
             });
             let src_memo = computed(move || {
@@ -1290,6 +1412,147 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 .into_element()
         });
 
+        let c_rec_bar = c.clone();
+        let fast_rec = fast_sig;
+        let full_rec = c.link_full;
+        let rec_active_bar =
+            computed(move || full_rec.get()["sound"]["audio"]["recording"] == true);
+        let rec_strip = dynamic(move || {
+            if !rec_active_bar.get() {
+                return view().into_element();
+            }
+            let cr_dev = c_rec_bar.clone();
+            let cr_save = c_rec_bar.clone();
+            let cr_cancel = c_rec_bar.clone();
+            let rec_dev_memo = computed(move || {
+                let a = &full_rec.get()["sound"]["audio"];
+                (
+                    a["recordDeviceId"].as_str().unwrap_or("").to_owned(),
+                    a["liveDevices"].as_array().cloned().unwrap_or_default(),
+                )
+            });
+            view()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .w_full()
+                .px_3()
+                .py_1p5()
+                .gap_2()
+                .bg(pal::card_subtle())
+                .border_b_1()
+                .border_color(pal::BORDER)
+                .child(
+                    view()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .child(status_badge("录音中", "danger"))
+                        .child(dynamic(move || {
+                            let s = fast_rec.get()["sound"]["audio"]["recordDurationS"]
+                                .as_f64()
+                                .unwrap_or(0.0)
+                                .max(0.0);
+                            let mins = (s / 60.0).floor() as u64;
+                            let secs = s - (mins as f64) * 60.0;
+                            text(format!("{mins}:{secs:04.1}"))
+                                .app_class("tabular-nums")
+                                .text_xs()
+                                .font_family(pal::FONT_MONO)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(pal::TEXT_PRIMARY)
+                                .into_element()
+                        }))
+                        .child(
+                            view().w(px(120.0)).h(px(10.0)).child(
+                                canvas(move || {
+                                    let lvl = fast_rec.get()["sound"]["audio"]["recordLevelPct"]
+                                        .as_f64()
+                                        .unwrap_or(0.0)
+                                        .clamp(0.0, 100.0)
+                                        as f32;
+                                    paint_mic_vu_meter(120.0, 10.0, lvl, dark())
+                                })
+                                .size_full(),
+                            ),
+                        ),
+                )
+                .child(
+                    view()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_1p5()
+                        .child(dynamic(move || {
+                            let (cur_dev, devs) = rec_dev_memo.get();
+                            if devs.is_empty() {
+                                return view().into_element();
+                            }
+                            let cd = cr_dev.clone();
+                            let mut opts = Vec::with_capacity(devs.len() + 1);
+                            opts.push(json!({"value": "", "label": "默认麦克风"}));
+                            for d in devs {
+                                if let (Some(id), Some(lbl)) =
+                                    (d["id"].as_str(), d["label"].as_str())
+                                {
+                                    opts.push(json!({"value": id, "label": lbl}));
+                                }
+                            }
+                            view()
+                                .min_w(px(140.0))
+                                .max_w(px(210.0))
+                                .child(dropdown_select(
+                                    &json!(cur_dev),
+                                    &opts,
+                                    "选择麦克风",
+                                    0.0,
+                                    move |v| {
+                                        if let Some(id) = v.as_str() {
+                                            cd.call_rtlink(
+                                                "audio.record_start",
+                                                json!({"deviceId": id}),
+                                                None,
+                                            );
+                                        }
+                                    },
+                                ))
+                                .into_element()
+                        }))
+                        .child(action_btn(
+                            "完成录音",
+                            Some("check"),
+                            BtnTone::Primary,
+                            false,
+                            move || {
+                                cr_save.call_rtlink(
+                                    "audio.record_stop",
+                                    json!({"save": true}),
+                                    Some("录音已保存, 点击播放即可发声"),
+                                );
+                            },
+                        ))
+                        .child(action_btn(
+                            "取消",
+                            Some("x"),
+                            BtnTone::Outline,
+                            false,
+                            move || {
+                                cr_cancel.call_rtlink(
+                                    "audio.record_stop",
+                                    json!({"save": false}),
+                                    None,
+                                );
+                            },
+                        )),
+                )
+                .into_element()
+        });
+
         let c_kb = c.clone();
         let l_kb = local.clone();
         let keyboard_dock = if kb_open {
@@ -1304,7 +1567,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             clip_range,
             select_mode,
             audio_loaded,
-            mic_active || kb_open,
+            mic_active || recording || kb_open,
         );
 
         let build_spectrum_canvas = |fill_height: bool| {
@@ -1330,7 +1593,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     canvas(move || {
                         let (w, h) = spectrum_size.get();
                         let _ = kb_spec_tick.get();
-                        let mut raw = if is_conn {
+                        let mut raw = if is_conn || recording {
                             let mut arr = [0.0_f32; 32];
                             if let Some(items) =
                                 fast_spec.get()["sound"]["audio"]["spectrum"].as_array()
@@ -1376,7 +1639,17 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 .into_element()
         };
 
-        if mic_active || kb_open {
+        if mic_active || recording || kb_open {
+            let body = if kb_open {
+                keyboard_split_pane(
+                    build_spectrum_canvas(false),
+                    keyboard_dock,
+                    keyboard_split_h,
+                    keyboard_h,
+                )
+            } else {
+                build_spectrum_canvas(true)
+            };
             let live_view = view()
                 .flex()
                 .flex_col()
@@ -1384,8 +1657,8 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 .min_h(px(0.))
                 .child(top_bar)
                 .child(mic_strip)
-                .child(build_spectrum_canvas(true))
-                .child(keyboard_dock)
+                .child(rec_strip)
+                .child(body)
                 .into_element();
             return (live_view, controls);
         }
@@ -1836,27 +2109,42 @@ fn midi_scrubber(ctx: StudioCtx) -> impl Fn(f64, bool) + Clone {
     }
 }
 
-fn clamp_audio_spectrum_height(desired: f32, container_h: f32) -> f32 {
+fn clamp_split_bottom_height(
+    desired: f32,
+    container_h: f32,
+    top_min_h: f32,
+    bottom_min_h: f32,
+) -> f32 {
     if !container_h.is_finite() || container_h <= 1.0 {
-        return desired.max(AUDIO_SPECTRUM_MIN_H);
+        return desired.max(bottom_min_h);
     }
     let usable = (container_h - AUDIO_SPLIT_HANDLE_PX).max(0.0);
-    let min_h = AUDIO_SPECTRUM_MIN_H.min(usable * 0.45);
-    let max_h = (usable - AUDIO_WAVE_MIN_H).max(min_h);
+    let min_h = bottom_min_h.min(usable * 0.45);
+    let max_h = (usable - top_min_h).max(min_h);
     desired.clamp(min_h, max_h)
 }
 
-fn drag_audio_spectrum_height(start_h: f32, delta_y: f32, container_h: f32) -> f32 {
-    clamp_audio_spectrum_height(start_h - delta_y, container_h)
+fn drag_split_bottom_height(
+    start_h: f32,
+    delta_y: f32,
+    container_h: f32,
+    top_min_h: f32,
+    bottom_min_h: f32,
+) -> f32 {
+    clamp_split_bottom_height(start_h - delta_y, container_h, top_min_h, bottom_min_h)
 }
 
-fn audio_split_handle(container_h: Signal<f32>, spectrum_h: Signal<f32>) -> AnyElement {
+fn vertical_split_handle(
+    container_h: Signal<f32>,
+    bottom_h: Signal<f32>,
+    cfg: VerticalSplitConfig,
+) -> AnyElement {
     let dragging = signal(false);
-    let anchor = Rc::new(std::cell::Cell::new((0.0_f32, AUDIO_SPECTRUM_DEFAULT_H)));
+    let anchor = Rc::new(std::cell::Cell::new((0.0_f32, cfg.default_bottom_h)));
     let a_grant = Rc::clone(&anchor);
     let a_move = Rc::clone(&anchor);
     view()
-        .test_id("midi-audio-split-handle")
+        .test_id(cfg.handle_test_id)
         .flex()
         .items_center()
         .justify_center()
@@ -1874,7 +2162,7 @@ fn audio_split_handle(container_h: Signal<f32>, spectrum_h: Signal<f32>) -> AnyE
         .hover(|h| h.bg(pal::primary_border()))
         .on_press(move |e: &PressEvent| {
             if e.clicks >= 2 {
-                spectrum_h.set(AUDIO_SPECTRUM_DEFAULT_H);
+                bottom_h.set(cfg.default_bottom_h);
             }
         })
         .claim_touches(TouchClaim::on_start().ask(|req: &ClaimRequest| {
@@ -1882,9 +2170,11 @@ fn audio_split_handle(container_h: Signal<f32>, spectrum_h: Signal<f32>) -> AnyE
         }))
         .keep_touches(true)
         .on_responder_grant(move |e: &ResponderEvent| {
-            let start_h = clamp_audio_spectrum_height(
-                spectrum_h.get_untracked(),
+            let start_h = clamp_split_bottom_height(
+                bottom_h.get_untracked(),
                 container_h.get_untracked(),
+                cfg.top_min_h,
+                cfg.bottom_min_h,
             );
             a_grant.set((e.gesture.delta.y.0, start_h));
             dragging.set(true);
@@ -1892,9 +2182,15 @@ fn audio_split_handle(container_h: Signal<f32>, spectrum_h: Signal<f32>) -> AnyE
         .on_responder_move(move |e: &ResponderEvent| {
             let (y0, h0) = a_move.get();
             let dy = e.gesture.delta.y.0 - y0;
-            let next = drag_audio_spectrum_height(h0, dy, container_h.get_untracked());
-            if (next - spectrum_h.get_untracked()).abs() > 1e-3 {
-                spectrum_h.set(next);
+            let next = drag_split_bottom_height(
+                h0,
+                dy,
+                container_h.get_untracked(),
+                cfg.top_min_h,
+                cfg.bottom_min_h,
+            );
+            if (next - bottom_h.get_untracked()).abs() > 1e-3 {
+                bottom_h.set(next);
             }
         })
         .on_responder_release(move |_: &ResponderEvent| dragging.set(false))
@@ -1909,11 +2205,12 @@ fn audio_split_handle(container_h: Signal<f32>, spectrum_h: Signal<f32>) -> AnyE
         .into_element()
 }
 
-fn audio_split_pane(
+fn vertical_split_pane(
     top: AnyElement,
     bottom: AnyElement,
     container_h: Signal<f32>,
-    spectrum_h: Signal<f32>,
+    bottom_h: Signal<f32>,
+    cfg: VerticalSplitConfig,
 ) -> AnyElement {
     view()
         .flex()
@@ -1932,7 +2229,7 @@ fn audio_split_pane(
         )
         .child(
             view()
-                .test_id("midi-audio-wave-pane")
+                .test_id(cfg.top_test_id)
                 .flex()
                 .flex_col()
                 .flex_1()
@@ -1941,17 +2238,19 @@ fn audio_split_pane(
                 .overflow_hidden()
                 .child(top),
         )
-        .child(audio_split_handle(container_h, spectrum_h))
+        .child(vertical_split_handle(container_h, bottom_h, cfg))
         .child(
             view()
-                .test_id("midi-audio-spectrum-pane")
+                .test_id(cfg.bottom_test_id)
                 .flex()
                 .flex_col()
                 .w_full()
                 .h(move || {
-                    px(clamp_audio_spectrum_height(
-                        spectrum_h.get(),
+                    px(clamp_split_bottom_height(
+                        bottom_h.get(),
                         container_h.get(),
+                        cfg.top_min_h,
+                        cfg.bottom_min_h,
                     ))
                 })
                 .flex_shrink_0()
@@ -1959,6 +2258,24 @@ fn audio_split_pane(
                 .child(bottom),
         )
         .into_element()
+}
+
+fn audio_split_pane(
+    top: AnyElement,
+    bottom: AnyElement,
+    container_h: Signal<f32>,
+    spectrum_h: Signal<f32>,
+) -> AnyElement {
+    vertical_split_pane(top, bottom, container_h, spectrum_h, AUDIO_SPLIT_CONFIG)
+}
+
+fn keyboard_split_pane(
+    top: AnyElement,
+    bottom: AnyElement,
+    container_h: Signal<f32>,
+    keyboard_h: Signal<f32>,
+) -> AnyElement {
+    vertical_split_pane(top, bottom, container_h, keyboard_h, KEYBOARD_SPLIT_CONFIG)
 }
 
 fn position_at(x: f32, width: f32, start: f64, span: f64, duration: f64) -> f64 {
@@ -1983,23 +2300,69 @@ mod tests {
 
     #[test]
     fn audio_split_height_clamps_and_tracks_vertical_drag() {
+        let clamp = |desired: f32, ch: f32| {
+            clamp_split_bottom_height(
+                desired,
+                ch,
+                AUDIO_SPLIT_CONFIG.top_min_h,
+                AUDIO_SPLIT_CONFIG.bottom_min_h,
+            )
+        };
+        let drag = |start_h: f32, dy: f32, ch: f32| {
+            drag_split_bottom_height(
+                start_h,
+                dy,
+                ch,
+                AUDIO_SPLIT_CONFIG.top_min_h,
+                AUDIO_SPLIT_CONFIG.bottom_min_h,
+            )
+        };
         assert_eq!(
-            clamp_audio_spectrum_height(AUDIO_SPECTRUM_DEFAULT_H, 0.0),
+            clamp(AUDIO_SPECTRUM_DEFAULT_H, 0.0),
             AUDIO_SPECTRUM_DEFAULT_H
         );
-        assert_eq!(clamp_audio_spectrum_height(20.0, 0.0), AUDIO_SPECTRUM_MIN_H);
-        assert_eq!(drag_audio_spectrum_height(112.0, -88.0, 605.0), 200.0);
-        assert_eq!(drag_audio_spectrum_height(200.0, 60.0, 605.0), 140.0);
+        assert_eq!(clamp(20.0, 0.0), AUDIO_SPECTRUM_MIN_H);
+        assert_eq!(drag(112.0, -88.0, 605.0), 200.0);
+        assert_eq!(drag(200.0, 60.0, 605.0), 140.0);
         assert_eq!(
-            drag_audio_spectrum_height(112.0, -900.0, 605.0),
+            drag(112.0, -900.0, 605.0),
             605.0 - AUDIO_SPLIT_HANDLE_PX - AUDIO_WAVE_MIN_H
         );
-        assert_eq!(
-            drag_audio_spectrum_height(112.0, 900.0, 605.0),
-            AUDIO_SPECTRUM_MIN_H
-        );
-        let tight = clamp_audio_spectrum_height(200.0, 145.0);
+        assert_eq!(drag(112.0, 900.0, 605.0), AUDIO_SPECTRUM_MIN_H);
+        let tight = clamp(200.0, 145.0);
         assert!((tight - 63.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn keyboard_split_height_clamps_and_tracks_vertical_drag() {
+        let clamp = |desired: f32, ch: f32| {
+            clamp_split_bottom_height(
+                desired,
+                ch,
+                KEYBOARD_SPLIT_CONFIG.top_min_h,
+                KEYBOARD_SPLIT_CONFIG.bottom_min_h,
+            )
+        };
+        let drag = |start_h: f32, dy: f32, ch: f32| {
+            drag_split_bottom_height(
+                start_h,
+                dy,
+                ch,
+                KEYBOARD_SPLIT_CONFIG.top_min_h,
+                KEYBOARD_SPLIT_CONFIG.bottom_min_h,
+            )
+        };
+        assert_eq!(clamp(KEYBOARD_DEFAULT_H, 0.0), KEYBOARD_DEFAULT_H);
+        assert_eq!(clamp(40.0, 0.0), KEYBOARD_MIN_H);
+        assert_eq!(drag(126.0, -100.0, 605.0), 226.0);
+        assert_eq!(drag(226.0, 40.0, 605.0), 186.0);
+        assert_eq!(
+            drag(126.0, -900.0, 605.0),
+            605.0 - AUDIO_SPLIT_HANDLE_PX - AUDIO_SPECTRUM_MIN_H
+        );
+        assert_eq!(drag(126.0, 900.0, 605.0), KEYBOARD_MIN_H);
+        let tight = clamp(240.0, 155.0);
+        assert!((tight - 78.0).abs() < 1e-4);
     }
 
     #[test]
@@ -2166,5 +2529,192 @@ mod tests {
         flush(&mut core);
         assert_eq!(heights(&core), (488.0, 5.0, 112.0));
         assert_eq!(CANVAS_HEIGHTS.with(|c| c.get()), (488.0, 112.0));
+    }
+
+    #[test]
+    fn dragging_keyboard_split_handle_resizes_spectrum_and_keyboard_and_double_click_resets() {
+        use nsh_core::{
+            ApproxTextEngine, Core, EventKind, EventPayload, MountItem, NodeId, PointerType,
+            PressEvent, ROOT_ID, TouchEvent, TouchPhase, TouchPoint, element::Root,
+        };
+
+        thread_local! {
+            static KB_CANVAS_HEIGHTS: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((0.0, 0.0)) };
+        }
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+        struct KeyboardSplitDemoProps {}
+
+        #[component]
+        fn KeyboardSplitDemo(
+            _props: KeyboardSplitDemoProps,
+            _cx: Scope<NoEvent>,
+        ) -> impl IntoElement {
+            let split_h = signal(0.0_f32);
+            let kb_h = signal(KEYBOARD_DEFAULT_H);
+            let spectrum = view()
+                .size_full()
+                .on_layout(
+                    move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
+                        KB_CANVAS_HEIGHTS.with(|c| {
+                            let (_, bh) = c.get();
+                            c.set((b.size.height.0, bh));
+                        });
+                    },
+                )
+                .into_element();
+            let keyboard = view()
+                .flex()
+                .flex_col()
+                .size_full()
+                .min_h(px(0.0))
+                .overflow_hidden()
+                .child(view().w_full().h(px(33.0)).flex_shrink_0())
+                .child(view().flex_1().w_full().min_h(px(0.0)).on_layout(
+                    move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
+                        KB_CANVAS_HEIGHTS.with(|c| {
+                            let (th, _) = c.get();
+                            c.set((th, b.size.height.0));
+                        });
+                    },
+                ))
+                .into_element();
+            keyboard_split_pane(spectrum, keyboard, split_h, kb_h)
+        }
+
+        let flush = |core: &mut Core<ApproxTextEngine>| {
+            let mut events = Vec::new();
+            for _ in 0..8 {
+                core.take_events(&mut events);
+                if events.is_empty() {
+                    break;
+                }
+                for ev in events.drain(..) {
+                    if let nsh_core::element::JsEvent::Event(id, kind, payload) = ev {
+                        core.component_event(id, kind, &payload);
+                    }
+                }
+                let _ = core.commit();
+            }
+            core.take_events(&mut events);
+            assert!(events.is_empty());
+        };
+
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(800.0), px(605.0)));
+        core.mount_root(&Root::new::<KeyboardSplitDemo>(
+            KeyboardSplitDemoProps::default,
+        ));
+        let batch = core.commit().expect("initial mount");
+        flush(&mut core);
+
+        let find_id = |test_id: &str| -> NodeId {
+            batch
+                .items
+                .iter()
+                .find_map(|item| match item {
+                    MountItem::ViewProps { id, props }
+                        if props.test_id.as_deref() == Some(test_id) =>
+                    {
+                        Some(*id)
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("missing test_id {test_id}"))
+        };
+
+        let spec_id = find_id("midi-keyboard-spectrum-pane");
+        let handle_id = find_id("midi-keyboard-split-handle");
+        let kb_id = find_id("midi-keyboard-pane");
+
+        let heights = |core: &Core<ApproxTextEngine>| -> (f32, f32, f32) {
+            (
+                core.measure(spec_id).unwrap().frame.size.height.0,
+                core.measure(handle_id).unwrap().frame.size.height.0,
+                core.measure(kb_id).unwrap().frame.size.height.0,
+            )
+        };
+
+        assert_eq!(heights(&core), (474.0, 5.0, 126.0));
+        assert_eq!(KB_CANVAS_HEIGHTS.with(|c| c.get()), (474.0, 93.0));
+
+        let send_touch = |core: &mut Core<ApproxTextEngine>, phase: TouchPhase, y: f32, ts: f64| {
+            let pt = TouchPoint {
+                id: 1,
+                target: handle_id,
+                path: vec![handle_id],
+                page: Point::new(px(200.0), px(y)),
+                location: Point::new(px(200.0), px(2.5)),
+                changed: true,
+                pointer_type: PointerType::Mouse,
+                pressure: if phase == TouchPhase::End { 0.0 } else { 0.5 },
+                tilt_x: 0.0,
+                tilt_y: 0.0,
+                coalesced: Vec::new(),
+                eraser: false,
+                barrel: false,
+            };
+            let ev = TouchEvent {
+                phase,
+                timestamp: ts,
+                points: vec![pt],
+                activated: None,
+                modifiers: Default::default(),
+            };
+            core.component_event(
+                ROOT_ID,
+                EventKind::Touch,
+                &EventPayload::Touch(Box::new(ev)),
+            );
+            let _ = core.commit();
+            flush(core);
+        };
+
+        send_touch(&mut core, TouchPhase::Start, 476.0, 10.0);
+        send_touch(&mut core, TouchPhase::Move, 336.0, 26.0);
+        send_touch(&mut core, TouchPhase::End, 336.0, 42.0);
+        assert_eq!(heights(&core), (334.0, 5.0, 266.0));
+        assert_eq!(KB_CANVAS_HEIGHTS.with(|c| c.get()), (334.0, 233.0));
+
+        send_touch(&mut core, TouchPhase::Start, 336.0, 100.0);
+        send_touch(&mut core, TouchPhase::Move, 10.0, 116.0);
+        send_touch(&mut core, TouchPhase::End, 10.0, 132.0);
+        assert_eq!(heights(&core), (72.0, 5.0, 528.0));
+        assert_eq!(KB_CANVAS_HEIGHTS.with(|c| c.get()), (72.0, 495.0));
+
+        send_touch(&mut core, TouchPhase::Start, 74.0, 200.0);
+        send_touch(&mut core, TouchPhase::Move, 700.0, 216.0);
+        send_touch(&mut core, TouchPhase::End, 700.0, 232.0);
+        assert_eq!(heights(&core), (500.0, 5.0, 100.0));
+        assert_eq!(KB_CANVAS_HEIGHTS.with(|c| c.get()), (500.0, 67.0));
+
+        send_touch(&mut core, TouchPhase::Start, 502.0, 300.0);
+        send_touch(&mut core, TouchPhase::Move, 200.0, 316.0);
+        send_touch(&mut core, TouchPhase::End, 200.0, 332.0);
+        assert_eq!(heights(&core), (198.0, 5.0, 402.0));
+
+        core.set_viewport(Size::new(px(800.0), px(305.0)));
+        let _ = core.commit();
+        flush(&mut core);
+        assert_eq!(heights(&core), (72.0, 5.0, 228.0));
+        assert_eq!(KB_CANVAS_HEIGHTS.with(|c| c.get()), (72.0, 195.0));
+
+        core.set_viewport(Size::new(px(800.0), px(605.0)));
+        let _ = core.commit();
+        flush(&mut core);
+        assert_eq!(heights(&core), (198.0, 5.0, 402.0));
+        assert_eq!(KB_CANVAS_HEIGHTS.with(|c| c.get()), (198.0, 369.0));
+
+        assert!(core.component_event(
+            handle_id,
+            EventKind::Press,
+            &EventPayload::Press(PressEvent {
+                clicks: 2,
+                ..Default::default()
+            }),
+        ));
+        let _ = core.commit();
+        flush(&mut core);
+        assert_eq!(heights(&core), (474.0, 5.0, 126.0));
+        assert_eq!(KB_CANVAS_HEIGHTS.with(|c| c.get()), (474.0, 93.0));
     }
 }

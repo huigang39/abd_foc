@@ -1,12 +1,12 @@
 use rt_shared::sound::{
-    SOUND_PCM_SAMPLE_RATE_HZ, SPECTRUM_BANDS, SPECTRUM_FFT_SIZE, SoundEffect, ToneSettings,
+    SOUND_PCM_SAMPLE_RATE_HZ, SPECTRUM_BANDS, SPECTRUM_FFT_SIZE, ToneSettings,
     compute_ulaw_spectrum,
 };
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering},
+    atomic::{AtomicBool, AtomicI8, AtomicU16, AtomicU32, Ordering},
 };
 
 #[cfg(target_os = "windows")]
@@ -46,6 +46,7 @@ mod platform {
 }
 
 const MAX_QUEUE_BYTES: usize = 3200;
+const MAX_RECORD_SAMPLES: usize = 5 * 60 * SOUND_PCM_SAMPLE_RATE_HZ as usize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AudioSourceKind {
@@ -139,6 +140,7 @@ pub struct MicShared {
     recent: Mutex<VecDeque<u8>>,
     spectrum: Mutex<[u8; SPECTRUM_BANDS]>,
     error: Mutex<Option<String>>,
+    record_pcm: Mutex<Option<Vec<f32>>>,
     level_bits: AtomicU32,
     gain_bits: AtomicU32,
     noise_gate: AtomicBool,
@@ -146,17 +148,27 @@ pub struct MicShared {
     bass_bits: AtomicU32,
     mid_bits: AtomicU32,
     treble_bits: AtomicU32,
-    effect_code: AtomicU8,
+    effects_mask: AtomicU16,
+    voice_pitch_st: AtomicI8,
 }
 
 impl MicShared {
-    fn new(gain: f32, noise_gate: bool, music_mode: bool, tone: ToneSettings) -> Self {
+    fn new(
+        gain: f32,
+        noise_gate: bool,
+        music_mode: bool,
+        tone: ToneSettings,
+        record_raw: bool,
+    ) -> Self {
         let tone = tone.clamped();
         Self {
             queue: Mutex::new(VecDeque::with_capacity(MAX_QUEUE_BYTES)),
             recent: Mutex::new(VecDeque::with_capacity(SPECTRUM_FFT_SIZE)),
             spectrum: Mutex::new([0u8; SPECTRUM_BANDS]),
             error: Mutex::new(None),
+            record_pcm: Mutex::new(
+                record_raw.then(|| Vec::with_capacity(SOUND_PCM_SAMPLE_RATE_HZ as usize * 8)),
+            ),
             level_bits: AtomicU32::new(0.0f32.to_bits()),
             gain_bits: AtomicU32::new(gain.clamp(0.25, 8.0).to_bits()),
             noise_gate: AtomicBool::new(noise_gate),
@@ -164,8 +176,40 @@ impl MicShared {
             bass_bits: AtomicU32::new((tone.bass_db as f32).to_bits()),
             mid_bits: AtomicU32::new((tone.mid_db as f32).to_bits()),
             treble_bits: AtomicU32::new((tone.treble_db as f32).to_bits()),
-            effect_code: AtomicU8::new(tone.effect.code()),
+            effects_mask: AtomicU16::new(tone.effects_mask),
+            voice_pitch_st: AtomicI8::new(tone.voice_pitch_st),
         }
+    }
+
+    #[allow(dead_code)]
+    pub(super) fn push_raw_pcm(&self, samples: &[f32]) {
+        if samples.is_empty() {
+            return;
+        }
+        if let Ok(mut slot) = self.record_pcm.lock()
+            && let Some(buf) = slot.as_mut()
+            && buf.len() < MAX_RECORD_SAMPLES
+        {
+            let take = samples.len().min(MAX_RECORD_SAMPLES - buf.len());
+            buf.extend_from_slice(&samples[..take]);
+        }
+    }
+
+    pub fn recorded_duration_s(&self) -> f64 {
+        self.record_pcm
+            .lock()
+            .ok()
+            .and_then(|slot| slot.as_ref().map(Vec::len))
+            .unwrap_or(0) as f64
+            / f64::from(SOUND_PCM_SAMPLE_RATE_HZ)
+    }
+
+    pub fn take_recorded_pcm(&self) -> Vec<f32> {
+        self.record_pcm
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take())
+            .unwrap_or_default()
     }
 
     pub fn spectrum_bands(&self) -> [u8; SPECTRUM_BANDS] {
@@ -205,8 +249,10 @@ impl MicShared {
             .store((tone.mid_db as f32).to_bits(), Ordering::Relaxed);
         self.treble_bits
             .store((tone.treble_db as f32).to_bits(), Ordering::Relaxed);
-        self.effect_code
-            .store(tone.effect.code(), Ordering::Relaxed);
+        self.effects_mask
+            .store(tone.effects_mask, Ordering::Relaxed);
+        self.voice_pitch_st
+            .store(tone.voice_pitch_st, Ordering::Relaxed);
     }
 
     #[allow(dead_code)]
@@ -215,7 +261,8 @@ impl MicShared {
             bass_db: f64::from(f32::from_bits(self.bass_bits.load(Ordering::Relaxed))),
             mid_db: f64::from(f32::from_bits(self.mid_bits.load(Ordering::Relaxed))),
             treble_db: f64::from(f32::from_bits(self.treble_bits.load(Ordering::Relaxed))),
-            effect: SoundEffect::from_code(self.effect_code.load(Ordering::Relaxed)),
+            effects_mask: self.effects_mask.load(Ordering::Relaxed),
+            voice_pitch_st: self.voice_pitch_st.load(Ordering::Relaxed),
         }
     }
 
@@ -316,9 +363,27 @@ impl MicCapture {
             noise_gate,
             source.is_music_mode(),
             tone,
+            false,
         ));
         let (_platform, active_label) =
             platform::PlatformCapture::start(source, device_id, Arc::clone(&shared))?;
+        Ok(Self {
+            shared,
+            active_label,
+            _platform,
+        })
+    }
+
+    pub fn start_recording(device_id: &str) -> Result<Self, String> {
+        let shared = Arc::new(MicShared::new(
+            1.6,
+            false,
+            false,
+            ToneSettings::default(),
+            true,
+        ));
+        let (_platform, active_label) =
+            platform::PlatformCapture::start(AudioSourceKind::Mic, device_id, Arc::clone(&shared))?;
         Ok(Self {
             shared,
             active_label,

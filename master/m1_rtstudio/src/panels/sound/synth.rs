@@ -3,6 +3,8 @@ use std::f64::consts::TAU;
 use std::sync::Arc;
 
 pub(super) const SAMPLE_RATE: u32 = 44_100;
+const SUSTAIN_FADE_DURATION_S: f64 = 1.8;
+const SUSTAIN_FADE_TAU_S: f64 = 0.42;
 pub(super) const CHANNELS: usize = 2;
 pub(super) const BLOCK_FRAMES: usize = 1024;
 const MAX_LOCAL_VOICES: usize = 12;
@@ -81,6 +83,7 @@ struct Voice {
     env: f32,
     release_start_env: f32,
     release_s: f64,
+    release_duration_s: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -338,6 +341,7 @@ pub(super) struct MidiSynth {
     active_hz: f64,
     voices: Vec<Voice>,
     live_voices: Vec<Voice>,
+    live_tail_frames: usize,
     triggered_notes: Vec<usize>,
     drum_engine: LocalDrumEngine,
     drain_blocks: u8,
@@ -363,6 +367,7 @@ impl Default for MidiSynth {
             active_hz: 0.0,
             voices: Vec::with_capacity(MAX_LOCAL_VOICES),
             live_voices: Vec::with_capacity(MAX_LOCAL_VOICES),
+            live_tail_frames: 0,
             triggered_notes: Vec::with_capacity(MAX_LOCAL_VOICES),
             drum_engine: LocalDrumEngine::default(),
             drain_blocks: 0,
@@ -478,19 +483,43 @@ impl MidiSynth {
         }
     }
 
+    fn live_desired_tail_frames(&self) -> usize {
+        if self.params.tone.has(rt_shared::sound::SoundEffect::Echo) {
+            (SAMPLE_RATE as usize) * 3 / 2
+        } else if self.params.tone.has(rt_shared::sound::SoundEffect::Reverb) {
+            (SAMPLE_RATE as usize) * 7 / 10
+        } else {
+            (SAMPLE_RATE as usize) / 12
+        }
+    }
+
     pub(super) fn live_note_on(&mut self, pitch: u8, velocity: u8) {
+        self.live_tail_frames = self.live_desired_tail_frames();
         let p = pitch.clamp(21, 108);
         let vel = (f32::from(velocity.clamp(1, 127)) / 127.0).clamp(0.18, 1.0);
         for v in &mut self.live_voices {
-            if v.pitch == p && v.stage != EnvStage::Release {
+            if v.pitch == p {
                 v.age_s = 0.0;
                 v.stage = EnvStage::Attack;
                 v.velocity = vel;
+                v.release_s = 0.0;
+                v.release_duration_s = None;
                 return;
             }
         }
         if self.live_voices.len() >= MAX_LOCAL_VOICES {
-            self.live_voices.remove(0);
+            if let Some(idx) = self
+                .live_voices
+                .iter()
+                .enumerate()
+                .filter(|(_, v)| v.stage == EnvStage::Release)
+                .min_by(|(_, a), (_, b)| a.env.total_cmp(&b.env))
+                .map(|(i, _)| i)
+            {
+                self.live_voices.remove(idx);
+            } else {
+                self.live_voices.remove(0);
+            }
         }
         self.live_voices.push(Voice {
             note_index: None,
@@ -502,32 +531,52 @@ impl MidiSynth {
             env: 0.0,
             release_start_env: 0.0,
             release_s: 0.0,
+            release_duration_s: None,
         });
     }
 
-    pub(super) fn live_note_off(&mut self, pitch: u8) {
+    pub(super) fn live_note_off(&mut self, pitch: u8, sustain_fade: bool) {
         let p = pitch.clamp(21, 108);
         for v in &mut self.live_voices {
-            if v.pitch == p && v.stage != EnvStage::Release {
-                v.stage = EnvStage::Release;
+            if v.pitch == p {
+                if sustain_fade {
+                    if v.stage != EnvStage::Release {
+                        v.stage = EnvStage::Release;
+                        v.release_start_env = v.env;
+                        v.release_s = 0.0;
+                        v.release_duration_s = Some(SUSTAIN_FADE_DURATION_S);
+                    }
+                } else {
+                    v.stage = EnvStage::Release;
+                    v.release_start_env = v.env;
+                    v.release_s = 0.0;
+                    v.release_duration_s = None;
+                }
+            }
+        }
+    }
+
+    pub(super) fn live_dampen_fading(&mut self) {
+        for v in &mut self.live_voices {
+            if v.stage == EnvStage::Release && v.release_duration_s.is_some() {
                 v.release_start_env = v.env;
                 v.release_s = 0.0;
+                v.release_duration_s = None;
             }
         }
     }
 
     pub(super) fn live_all_off(&mut self) {
         for v in &mut self.live_voices {
-            if v.stage != EnvStage::Release {
-                v.stage = EnvStage::Release;
-                v.release_start_env = v.env;
-                v.release_s = 0.0;
-            }
+            v.stage = EnvStage::Release;
+            v.release_start_env = v.env;
+            v.release_s = 0.0;
+            v.release_duration_s = None;
         }
     }
 
     pub(super) fn has_live_voices(&self) -> bool {
-        !self.live_voices.is_empty()
+        !self.live_voices.is_empty() || self.live_tail_frames > 0
     }
 
     pub(super) fn stop(&mut self) {
@@ -669,6 +718,7 @@ impl MidiSynth {
                 env: 0.0,
                 release_start_env: 0.0,
                 release_s: 0.0,
+                release_duration_s: None,
             };
             if self.voices.len() < MAX_LOCAL_VOICES {
                 self.voices.push(voice);
@@ -694,7 +744,9 @@ impl MidiSynth {
 
     pub(super) fn render_stereo_f32(&mut self, out: &mut [f32]) -> LocalPlaybackState {
         out.fill(0.0);
-        if (!self.playing || self.paused || !self.has_notes()) && !self.live_voices.is_empty() {
+        if (!self.playing || self.paused || !self.has_notes())
+            && (!self.live_voices.is_empty() || self.live_tail_frames > 0)
+        {
             let frames = out.len() / CHANNELS;
             let dt_audio = 1.0 / f64::from(SAMPLE_RATE);
             let attack_s = (self.params.attack_ms * 0.001).clamp(0.004, 0.025);
@@ -735,11 +787,20 @@ impl MidiSynth {
                         }
                         EnvStage::Release => {
                             voice.release_s += dt_audio;
-                            let t = (voice.release_s / release_s) as f32;
-                            if t >= 1.0 {
-                                voice.env = 0.0;
+                            if let Some(fade_dur) = voice.release_duration_s {
+                                let decay = (-voice.release_s / SUSTAIN_FADE_TAU_S).exp() as f32;
+                                if voice.release_s >= fade_dur || decay <= 0.008 {
+                                    voice.env = 0.0;
+                                } else {
+                                    voice.env = voice.release_start_env * decay;
+                                }
                             } else {
-                                voice.env = voice.release_start_env * (1.0 - t);
+                                let t = (voice.release_s / release_s) as f32;
+                                if t >= 1.0 {
+                                    voice.env = 0.0;
+                                } else {
+                                    voice.env = voice.release_start_env * (1.0 - t);
+                                }
                             }
                         }
                     }
@@ -759,6 +820,11 @@ impl MidiSynth {
                 }
                 self.live_voices
                     .retain(|v| !(v.stage == EnvStage::Release && v.env <= 1e-4));
+                if !self.live_voices.is_empty() {
+                    self.live_tail_frames = self.live_desired_tail_frames();
+                } else if self.live_tail_frames > 0 {
+                    self.live_tail_frames -= 1;
+                }
                 let out_l = self.tone_l.process_sample((left * master).tanh());
                 let out_r = self.tone_r.process_sample((right * master).tanh());
                 out[frame * CHANNELS] = out_l;

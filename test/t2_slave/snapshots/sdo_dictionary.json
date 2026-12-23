@@ -982,28 +982,42 @@
     {
       "items": [
         {
-          "field": "$sched/communication/priority",
+          "field": "profilingEnabled",
           "index": "A101"
         },
         {
-          "field": "$sched/diagnostics/priority",
+          "field": "eventLogEnabled",
           "index": "A102"
+        }
+      ],
+      "page": "app-scheduler",
+      "title": "调度器"
+    },
+    {
+      "items": [
+        {
+          "field": "$sched/communication/priority",
+          "index": "A201"
+        },
+        {
+          "field": "$sched/diagnostics/priority",
+          "index": "A202"
         },
         {
           "field": "$sched/calibration/priority",
-          "index": "A103"
+          "index": "A203"
         },
         {
           "field": "$sched/control/priority",
-          "index": "A104"
+          "index": "A204"
         },
         {
           "field": "$sched/sound/priority",
-          "index": "A105"
+          "index": "A205"
         },
         {
           "field": "$sched/temperature/priority",
-          "index": "A106"
+          "index": "A206"
         }
       ],
       "page": "app-scheduler",
@@ -1013,51 +1027,37 @@
       "items": [
         {
           "field": "$sched/communication/frequencyHz",
-          "index": "A201",
+          "index": "A301",
           "profile": "app-scheduler.taskCommunicationHz"
         },
         {
           "field": "$sched/diagnostics/frequencyHz",
-          "index": "A202",
+          "index": "A302",
           "profile": "app-scheduler.taskDiagnosticsHz"
         },
         {
           "field": "$sched/calibration/frequencyHz",
-          "index": "A203",
+          "index": "A303",
           "profile": "app-scheduler.taskCalibrationHz"
         },
         {
           "field": "$sched/control/frequencyHz",
-          "index": "A204",
+          "index": "A304",
           "profile": "app-scheduler.taskControlHz"
         },
         {
           "field": "$sched/sound/frequencyHz",
-          "index": "A205",
+          "index": "A305",
           "profile": "app-scheduler.taskSoundHz"
         },
         {
           "field": "$sched/temperature/frequencyHz",
-          "index": "A206",
+          "index": "A306",
           "profile": "app-scheduler.taskTemperatureHz"
         }
       ],
       "page": "app-scheduler",
       "title": "调度任务频率"
-    },
-    {
-      "items": [
-        {
-          "field": "profilingEnabled",
-          "index": "A301"
-        },
-        {
-          "field": "eventLogEnabled",
-          "index": "A302"
-        }
-      ],
-      "page": "app-scheduler",
-      "title": "调度器"
     },
     {
       "items": [
@@ -3336,128 +3336,8 @@
           "writable": false
         },
         {
-          "id": "sdo.A101",
-          "index": "0xA101",
-          "key": "sdo.A101",
-          "max": 15.0,
-          "min": 1.0,
-          "subindex": "0x00",
-          "type": "i32",
-          "writable": false
-        },
-        {
-          "id": "sdo.A102",
-          "index": "0xA102",
-          "key": "sdo.A102",
-          "max": 15.0,
-          "min": 1.0,
-          "subindex": "0x00",
-          "type": "i32",
-          "writable": false
-        },
-        {
-          "id": "sdo.A103",
-          "index": "0xA103",
-          "key": "sdo.A103",
-          "max": 15.0,
-          "min": 1.0,
-          "subindex": "0x00",
-          "type": "i32",
-          "writable": false
-        },
-        {
-          "id": "sdo.A104",
-          "index": "0xA104",
-          "key": "sdo.A104",
-          "max": 15.0,
-          "min": 1.0,
-          "subindex": "0x00",
-          "type": "i32",
-          "writable": false
-        },
-        {
-          "id": "sdo.A105",
-          "index": "0xA105",
-          "key": "sdo.A105",
-          "max": 15.0,
-          "min": 1.0,
-          "subindex": "0x00",
-          "type": "i32",
-          "writable": false
-        },
-        {
-          "id": "sdo.A106",
-          "index": "0xA106",
-          "key": "sdo.A106",
-          "max": 15.0,
-          "min": 1.0,
-          "subindex": "0x00",
-          "type": "i32",
-          "writable": false
-        },
-        {
-          "id": "app-scheduler.taskCommunicationHz",
-          "index": "0xA201",
-          "key": "taskCommunicationHz",
-          "max": 50000.0,
-          "min": 1.0,
-          "subindex": "0x00",
-          "type": "f32",
-          "writable": false
-        },
-        {
-          "id": "app-scheduler.taskDiagnosticsHz",
-          "index": "0xA202",
-          "key": "taskDiagnosticsHz",
-          "max": 50000.0,
-          "min": 1.0,
-          "subindex": "0x00",
-          "type": "f32",
-          "writable": false
-        },
-        {
-          "id": "app-scheduler.taskCalibrationHz",
-          "index": "0xA203",
-          "key": "taskCalibrationHz",
-          "max": 50000.0,
-          "min": 1.0,
-          "subindex": "0x00",
-          "type": "f32",
-          "writable": false
-        },
-        {
-          "id": "app-scheduler.taskControlHz",
-          "index": "0xA204",
-          "key": "taskControlHz",
-          "max": 50000.0,
-          "min": 1.0,
-          "subindex": "0x00",
-          "type": "f32",
-          "writable": false
-        },
-        {
-          "id": "app-scheduler.taskSoundHz",
-          "index": "0xA205",
-          "key": "taskSoundHz",
-          "max": 2000.0,
-          "min": 100.0,
-          "subindex": "0x00",
-          "type": "f32",
-          "writable": false
-        },
-        {
-          "id": "app-scheduler.taskTemperatureHz",
-          "index": "0xA206",
-          "key": "taskTemperatureHz",
-          "max": 1000.0,
-          "min": 1.0,
-          "subindex": "0x00",
-          "type": "f32",
-          "writable": false
-        },
-        {
           "id": "app-scheduler.profilingEnabled",
-          "index": "0xA301",
+          "index": "0xA101",
           "key": "profilingEnabled",
           "max": null,
           "min": null,
@@ -3467,12 +3347,132 @@
         },
         {
           "id": "app-scheduler.eventLogEnabled",
-          "index": "0xA302",
+          "index": "0xA102",
           "key": "eventLogEnabled",
           "max": null,
           "min": null,
           "subindex": "0x00",
           "type": "u8",
+          "writable": false
+        },
+        {
+          "id": "sdo.A201",
+          "index": "0xA201",
+          "key": "sdo.A201",
+          "max": 15.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.A202",
+          "index": "0xA202",
+          "key": "sdo.A202",
+          "max": 15.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.A203",
+          "index": "0xA203",
+          "key": "sdo.A203",
+          "max": 15.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.A204",
+          "index": "0xA204",
+          "key": "sdo.A204",
+          "max": 15.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.A205",
+          "index": "0xA205",
+          "key": "sdo.A205",
+          "max": 15.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.A206",
+          "index": "0xA206",
+          "key": "sdo.A206",
+          "max": 15.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.taskCommunicationHz",
+          "index": "0xA301",
+          "key": "taskCommunicationHz",
+          "max": 50000.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.taskDiagnosticsHz",
+          "index": "0xA302",
+          "key": "taskDiagnosticsHz",
+          "max": 50000.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.taskCalibrationHz",
+          "index": "0xA303",
+          "key": "taskCalibrationHz",
+          "max": 50000.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.taskControlHz",
+          "index": "0xA304",
+          "key": "taskControlHz",
+          "max": 50000.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.taskSoundHz",
+          "index": "0xA305",
+          "key": "taskSoundHz",
+          "max": 2000.0,
+          "min": 100.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.taskTemperatureHz",
+          "index": "0xA306",
+          "key": "taskTemperatureHz",
+          "max": 1000.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
           "writable": false
         },
         {
@@ -5331,128 +5331,8 @@
           "writable": false
         },
         {
-          "id": "sdo.A101",
-          "index": "0xA101",
-          "key": "sdo.A101",
-          "max": 15.0,
-          "min": 1.0,
-          "subindex": "0x00",
-          "type": "i32",
-          "writable": false
-        },
-        {
-          "id": "sdo.A102",
-          "index": "0xA102",
-          "key": "sdo.A102",
-          "max": 15.0,
-          "min": 1.0,
-          "subindex": "0x00",
-          "type": "i32",
-          "writable": false
-        },
-        {
-          "id": "sdo.A103",
-          "index": "0xA103",
-          "key": "sdo.A103",
-          "max": 15.0,
-          "min": 1.0,
-          "subindex": "0x00",
-          "type": "i32",
-          "writable": false
-        },
-        {
-          "id": "sdo.A104",
-          "index": "0xA104",
-          "key": "sdo.A104",
-          "max": 15.0,
-          "min": 1.0,
-          "subindex": "0x00",
-          "type": "i32",
-          "writable": false
-        },
-        {
-          "id": "sdo.A105",
-          "index": "0xA105",
-          "key": "sdo.A105",
-          "max": 15.0,
-          "min": 1.0,
-          "subindex": "0x00",
-          "type": "i32",
-          "writable": false
-        },
-        {
-          "id": "sdo.A106",
-          "index": "0xA106",
-          "key": "sdo.A106",
-          "max": 15.0,
-          "min": 1.0,
-          "subindex": "0x00",
-          "type": "i32",
-          "writable": false
-        },
-        {
-          "id": "app-scheduler.taskCommunicationHz",
-          "index": "0xA201",
-          "key": "taskCommunicationHz",
-          "max": 50000.0,
-          "min": 1.0,
-          "subindex": "0x00",
-          "type": "f32",
-          "writable": false
-        },
-        {
-          "id": "app-scheduler.taskDiagnosticsHz",
-          "index": "0xA202",
-          "key": "taskDiagnosticsHz",
-          "max": 50000.0,
-          "min": 1.0,
-          "subindex": "0x00",
-          "type": "f32",
-          "writable": false
-        },
-        {
-          "id": "app-scheduler.taskCalibrationHz",
-          "index": "0xA203",
-          "key": "taskCalibrationHz",
-          "max": 50000.0,
-          "min": 1.0,
-          "subindex": "0x00",
-          "type": "f32",
-          "writable": false
-        },
-        {
-          "id": "app-scheduler.taskControlHz",
-          "index": "0xA204",
-          "key": "taskControlHz",
-          "max": 50000.0,
-          "min": 1.0,
-          "subindex": "0x00",
-          "type": "f32",
-          "writable": false
-        },
-        {
-          "id": "app-scheduler.taskSoundHz",
-          "index": "0xA205",
-          "key": "taskSoundHz",
-          "max": 2000.0,
-          "min": 100.0,
-          "subindex": "0x00",
-          "type": "f32",
-          "writable": false
-        },
-        {
-          "id": "app-scheduler.taskTemperatureHz",
-          "index": "0xA206",
-          "key": "taskTemperatureHz",
-          "max": 1000.0,
-          "min": 1.0,
-          "subindex": "0x00",
-          "type": "f32",
-          "writable": false
-        },
-        {
           "id": "app-scheduler.profilingEnabled",
-          "index": "0xA301",
+          "index": "0xA101",
           "key": "profilingEnabled",
           "max": null,
           "min": null,
@@ -5462,12 +5342,132 @@
         },
         {
           "id": "app-scheduler.eventLogEnabled",
-          "index": "0xA302",
+          "index": "0xA102",
           "key": "eventLogEnabled",
           "max": null,
           "min": null,
           "subindex": "0x00",
           "type": "u8",
+          "writable": false
+        },
+        {
+          "id": "sdo.A201",
+          "index": "0xA201",
+          "key": "sdo.A201",
+          "max": 15.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.A202",
+          "index": "0xA202",
+          "key": "sdo.A202",
+          "max": 15.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.A203",
+          "index": "0xA203",
+          "key": "sdo.A203",
+          "max": 15.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.A204",
+          "index": "0xA204",
+          "key": "sdo.A204",
+          "max": 15.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.A205",
+          "index": "0xA205",
+          "key": "sdo.A205",
+          "max": 15.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "sdo.A206",
+          "index": "0xA206",
+          "key": "sdo.A206",
+          "max": 15.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.taskCommunicationHz",
+          "index": "0xA301",
+          "key": "taskCommunicationHz",
+          "max": 50000.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.taskDiagnosticsHz",
+          "index": "0xA302",
+          "key": "taskDiagnosticsHz",
+          "max": 50000.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.taskCalibrationHz",
+          "index": "0xA303",
+          "key": "taskCalibrationHz",
+          "max": 50000.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.taskControlHz",
+          "index": "0xA304",
+          "key": "taskControlHz",
+          "max": 50000.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.taskSoundHz",
+          "index": "0xA305",
+          "key": "taskSoundHz",
+          "max": 2000.0,
+          "min": 100.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.taskTemperatureHz",
+          "index": "0xA306",
+          "key": "taskTemperatureHz",
+          "max": 1000.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
           "writable": false
         },
         {

@@ -446,7 +446,7 @@ pub(super) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
                         return if let Some(w) = warning {
                             message(&w, true)
                         } else {
-                            message("该分区暂无记录", false)
+                            message(empty_message(i, &v), false)
                         };
                     }
                     if let Some(w) = warning {
@@ -469,6 +469,20 @@ pub(super) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
                 })),
         )
         .into_element()
+}
+
+fn empty_message(region: usize, data: &Value) -> &'static str {
+    if region != 0 {
+        return "该分区暂无记录";
+    }
+    let historical = data["sequence"].is_string()
+        && data["versions"][0]["sequence"].is_string()
+        && data["sequence"] != data["versions"][0]["sequence"];
+    if historical {
+        "该版本暂无覆盖记录 (使用固件默认参数)"
+    } else {
+        "暂无覆盖记录 (当前使用固件默认参数)"
+    }
 }
 
 fn issue_message(data: &Value) -> Option<String> {
@@ -573,5 +587,25 @@ mod tests {
         cal["issues"][0]["code"] = json!(3);
         assert!(!issue_message(&cal).unwrap().contains("只读"));
         assert!(issue_message(&json!({"invalid":0})).is_none());
+        assert_eq!(
+            empty_message(0, &json!({"versions":[],"sequence":null})),
+            "暂无覆盖记录 (当前使用固件默认参数)"
+        );
+        assert_eq!(
+            empty_message(
+                0,
+                &json!({"versions":[{"sequence":"5"},{"sequence":"4"}],"sequence":"5"})
+            ),
+            "暂无覆盖记录 (当前使用固件默认参数)"
+        );
+        assert_eq!(
+            empty_message(
+                0,
+                &json!({"versions":[{"sequence":"5"},{"sequence":"4"}],"sequence":"4"})
+            ),
+            "该版本暂无覆盖记录 (使用固件默认参数)"
+        );
+        assert_eq!(empty_message(1, &json!({"versions":[]})), "该分区暂无记录");
+        assert_eq!(empty_message(2, &json!({"versions":[]})), "该分区暂无记录");
     }
 }

@@ -38,7 +38,7 @@ use nsh_base::{
 use nsh_core::{
     element::{
         ClaimRequest, ElementRef, ResponderEvent, RevealOptions, TouchClaim, canvas, element_ref,
-        input, next_frame, scroll,
+        input, next_frame, overlay, scroll,
     },
     prelude::*,
 };

@@ -46,8 +46,8 @@ fn is_reboot_field(id: u32) -> bool {
             | 0x2501..=0x2508
             | 0x2601..=0x2604
             | 0x2701..=0x2704
-            | 0xA101..=0xA106
             | 0xA201..=0xA206
+            | 0xA301..=0xA306
             | 0xB101
             | 0xC101..=0xC103
             | 0xD603
@@ -927,12 +927,12 @@ fn fields(values: &Value) -> Vec<Field> {
     }
     let sound_enabled = values["soundEnabled"] == true;
     for (prio_id, freq_id, idx, label, min_hz, max_hz) in [
-        (0xA101, 0xA201, 0usize, "通信", 1., 50000.),
-        (0xA102, 0xA202, 1usize, "故障检测", 1., 50000.),
-        (0xA103, 0xA203, 2usize, "校准", 1., 50000.),
-        (0xA104, 0xA204, 3usize, "运动控制", 1., 50000.),
-        (0xA105, 0xA205, 4usize, "电机发声", 100., 2000.),
-        (0xA106, 0xA206, 5usize, "温度采样", 1., 1000.),
+        (0xA201, 0xA301, 0usize, "通信", 1., 50000.),
+        (0xA202, 0xA302, 1usize, "故障检测", 1., 50000.),
+        (0xA203, 0xA303, 2usize, "校准", 1., 50000.),
+        (0xA204, 0xA304, 3usize, "运动控制", 1., 50000.),
+        (0xA205, 0xA305, 4usize, "电机发声", 100., 2000.),
+        (0xA206, 0xA306, 5usize, "温度采样", 1., 1000.),
     ] {
         if idx == 4 && !sound_enabled {
             continue;

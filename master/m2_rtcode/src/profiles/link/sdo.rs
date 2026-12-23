@@ -1017,7 +1017,7 @@ pub(super) fn build_entries(
                 "binding": {
                     "symbol": format!("g_sdo.app_scheduler.{task_key}"),
                     "mailboxOffset": 512 + cur_offset,
-                    "index": 0xA201u16 + slot as u16
+                    "index": 0xA301u16 + slot as u16
                 }
             }));
         }

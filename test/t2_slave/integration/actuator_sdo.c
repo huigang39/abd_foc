@@ -355,9 +355,9 @@ int main(void) {
     assert(request(SDO_OP_WRITE, 0x3101, 2.f, true) == SDO_OK);
     assert(request(SDO_OP_WRITE, 0x5101, 1.f, true) == SDO_OK);
     assert(drive.config.modulation.method == MODULATION_SPWM);
-    assert(request_bool(SDO_OP_WRITE, 0xA301, true, true) == SDO_OK);
+    assert(request_bool(SDO_OP_WRITE, 0xA101, true, true) == SDO_OK);
     assert(drive.config.profiling_enabled);
-    assert(request_bool(SDO_OP_WRITE, 0xA302, true, true) == SDO_OK);
+    assert(request_bool(SDO_OP_WRITE, 0xA102, true, true) == SDO_OK);
     assert(drive.config.event_log_enabled);
     assert(request(SDO_OP_WRITE, 0xD601, 3.0f, true) == SDO_OK);
     if (project_config.phase_loss_enabled &&

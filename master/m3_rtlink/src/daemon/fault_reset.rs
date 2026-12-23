@@ -62,6 +62,10 @@ impl RtlinkDaemonState {
             .is_some_and(|reset| reset.can_echo.is_some())
     }
 
+    pub(super) fn can_awaited_echo_word(&self) -> Option<u16> {
+        self.fault_reset.as_ref().and_then(|reset| reset.can_echo)
+    }
+
     pub(super) fn can_pulse_sent(&mut self, now: Instant) {
         let control = self.pending_ctrl_pulses.pop_front();
         if control.is_none() {

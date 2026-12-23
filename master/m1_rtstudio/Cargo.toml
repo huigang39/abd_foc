@@ -1,6 +1,6 @@
 [package]
 name = "rtstudio"
-version = "0.0.2"
+version = "0.0.3"
 edition = "2024"
 description = "Native Shell (NSH) multi-dock workbench for robotic joint actuator modules"
 

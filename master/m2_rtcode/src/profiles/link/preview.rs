@@ -273,7 +273,7 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
                 row["options"] =
                     Value::Object(crate::neo_pins::sdo_route_pin_options("USART3", "DE"));
             }
-            Some(0xA101..=0xA106) => {
+            Some(0xA201..=0xA206) => {
                 let mut opts = serde_json::Map::new();
                 for p in 1..=15 {
                     opts.insert(p.to_string(), json!(format!("P{p}")));
@@ -485,13 +485,13 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
         1.,
     );
     rows.boolean(
-        0xA301,
+        0xA101,
         "调度器",
         "模块耗时测量",
         &config["profiling_enabled"],
     );
     rows.boolean(
-        0xA302,
+        0xA102,
         "调度器",
         "运行事件记录",
         &config["event_log_enabled"],

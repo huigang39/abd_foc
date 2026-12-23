@@ -51,7 +51,11 @@ pub(super) fn handle(
                 );
             }
             state.revision += 1;
-            Ok(state.build_full_state())
+            if params["fast"] == true {
+                Ok(state.build_fast_state())
+            } else {
+                Ok(state.build_full_state())
+            }
         }
         "sound.toggle_play" => {
             if !state.connected {
@@ -75,6 +79,7 @@ pub(super) fn handle(
             state.midi_preview_auto_disable = false;
             state.midi.clip_end_s = None;
             state.midi.live_all_off();
+            state.audio.kb_reset();
             state.audio.stop_mic();
             state.audio.pause();
             if state.midi.playing && !state.midi.paused {
@@ -165,6 +170,7 @@ pub(super) fn handle(
         }
         "sound.stop" => {
             state.midi.stop();
+            state.audio.kb_reset();
             if state.midi_preview_auto_disable {
                 state.midi_preview_auto_disable = false;
                 if state.is_drive_enabled() {
@@ -216,23 +222,46 @@ pub(super) fn handle(
                 .and_then(Value::as_u64)
                 .unwrap_or(108)
                 .clamp(1, 127) as u8;
+            let sustain = params
+                .get("sustain")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let use_pcm_kb = state.has_seqlock_mailbox()
+                && state.pcm_stream_addr().is_some()
+                && !state.audio.mic_active;
             if on {
                 if state.midi.playing && !state.midi.paused {
                     state.midi.pause();
                 }
-                state.midi.live_note_on(pitch, velocity);
+                if use_pcm_kb {
+                    state.midi.live_all_off();
+                    state.audio.set_tone(state.midi.tone);
+                    state.audio.kb_note_on(pitch, velocity);
+                } else {
+                    state.audio.kb_reset();
+                    state.midi.live_note_on(pitch, velocity);
+                }
                 if !state.is_drive_enabled() {
                     let mut writes = serde_json::Map::new();
                     writes.insert("rxpdo.controlword".into(), json!(15));
                     state.apply_declarative_writes(&writes);
                 }
             } else {
-                state.midi.live_note_off(pitch);
+                if use_pcm_kb || state.audio.is_kb_active() {
+                    state.audio.kb_note_off(pitch, sustain);
+                }
+                state.midi.live_note_off_with_sustain(pitch, sustain);
             }
+            Ok(json!({"ok": true}))
+        }
+        "sound.live_dampen" => {
+            state.midi.live_dampen_fading();
+            state.audio.kb_dampen_fading();
             Ok(json!({"ok": true}))
         }
         "sound.live_all_off" => {
             state.midi.live_all_off();
+            state.audio.kb_all_off();
             Ok(json!({"ok": true}))
         }
         "audio.load" => {
@@ -362,10 +391,49 @@ pub(super) fn handle(
                 .audio
                 .set_mic_params(gain, noise_gate, source, device_id)?;
             state.revision += 1;
-            Ok(state.build_full_state())
+            if params["fast"] == true {
+                Ok(state.build_fast_state())
+            } else {
+                Ok(state.build_full_state())
+            }
         }
         "audio.live_devices" => {
             state.audio.refresh_live_devices();
+            state.revision += 1;
+            Ok(state.build_full_state())
+        }
+        "audio.record_start" => {
+            let dev = params
+                .get("deviceId")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let (dev_id, need_devices) = state.audio.prepare_record_start(dev);
+            if need_devices {
+                state.audio.refresh_live_devices();
+            }
+            let cap = crate::daemon::mic_capture::MicCapture::start_recording(&dev_id)?;
+            let label = state.audio.attach_recorder(cap);
+            state.push_log("info", "audio", format!("开始录音 ({label})"));
+            state.revision += 1;
+            Ok(state.build_full_state())
+        }
+        "audio.record_stop" => {
+            let save = params.get("save").and_then(Value::as_bool).unwrap_or(true);
+            if !save {
+                state.audio.cancel_recording();
+                state.push_log("info", "audio", "已取消录音");
+                state.revision += 1;
+                return Ok(state.build_full_state());
+            }
+            let Some((cap, seq)) = state.audio.detach_recorder() else {
+                return Ok(state.build_full_state());
+            };
+            let track =
+                crate::daemon::audio_stream::AudioStreamHost::finalize_recording_capture(cap, seq)?;
+            let summary = format!("录音已完成: {} ({:.1}s)", track.name, track.duration_s);
+            state.midi.stop();
+            state.audio.load_track(track);
+            state.push_log("info", "audio", summary);
             state.revision += 1;
             Ok(state.build_full_state())
         }

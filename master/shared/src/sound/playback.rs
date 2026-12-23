@@ -214,12 +214,23 @@ pub struct MidiRuntime {
     pending_drum_frame: Option<[f32; 5]>,
     filtered_abs_speed_rad_s: f64,
     mono_stalled_silent: bool,
-    live_notes: [Option<(u8, u8, u64)>; MAX_VOICES],
+    live_notes: [Option<LiveVoiceSlot>; MAX_VOICES],
     live_gen: [u8; MAX_VOICES],
     live_order: u64,
     live_dirty: bool,
     live_active: bool,
     live_refresh_s: f64,
+}
+
+const LIVE_SUSTAIN_FADE_S: f64 = 1.8;
+const LIVE_SUSTAIN_TAU_S: f64 = 0.42;
+
+#[derive(Clone, Copy, Debug)]
+struct LiveVoiceSlot {
+    pitch: u8,
+    velocity: u8,
+    order: u64,
+    fade_age_s: Option<f64>,
 }
 
 #[derive(Clone, Copy)]
@@ -473,8 +484,7 @@ impl MidiRuntime {
         self.rebuild_drums();
     }
 
-    pub fn load_path(&mut self, path: &Path) -> Result<(), String> {
-        let loaded = MidiSong::load_file(path)?;
+    pub fn load_song(&mut self, loaded: MidiSong) {
         self.stop();
         self.song = loaded;
         self.track_index = 0;
@@ -482,6 +492,11 @@ impl MidiRuntime {
         self.auto_tune_track();
         self.drums_dirty = true;
         self.rebuild_drums();
+    }
+
+    pub fn load_path(&mut self, path: &Path) -> Result<(), String> {
+        let loaded = MidiSong::load_file(path)?;
+        self.load_song(loaded);
         Ok(())
     }
 
@@ -1050,19 +1065,33 @@ impl MidiRuntime {
         let slot = if let Some(idx) = self
             .live_notes
             .iter()
-            .position(|s| matches!(s, Some((sp, _, _)) if *sp == p))
+            .position(|s| matches!(s, Some(v) if v.pitch == p))
         {
             idx
         } else if let Some(free) = self.live_notes.iter().position(Option::is_none) {
             free
+        } else if let Some(fading_idx) = self
+            .live_notes
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, s)| s.and_then(|v| v.fade_age_s.map(|age| (idx, age))))
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(idx, _)| idx)
+        {
+            fading_idx
         } else {
             self.live_notes
                 .iter()
                 .enumerate()
-                .min_by_key(|(_, s)| s.map_or(0, |(_, _, ord)| ord))
+                .min_by_key(|(_, s)| s.map_or(0, |v| v.order))
                 .map_or(0, |(idx, _)| idx)
         };
-        self.live_notes[slot] = Some((p, vel, self.live_order));
+        self.live_notes[slot] = Some(LiveVoiceSlot {
+            pitch: p,
+            velocity: vel,
+            order: self.live_order,
+            fade_age_s: None,
+        });
         self.live_gen[slot] = (self.live_gen[slot] % 7) + 1;
         if !self.live_active {
             self.settings_dirty = true;
@@ -1073,10 +1102,36 @@ impl MidiRuntime {
     }
 
     pub fn live_note_off(&mut self, pitch: u8) {
+        self.live_note_off_with_sustain(pitch, false);
+    }
+
+    pub fn live_note_off_with_sustain(&mut self, pitch: u8, sustain_fade: bool) {
         let p = pitch.clamp(21, 108);
         let mut changed = false;
         for slot in &mut self.live_notes {
-            if matches!(slot, Some((sp, _, _)) if *sp == p) {
+            if let Some(v) = slot
+                && v.pitch == p
+            {
+                if sustain_fade {
+                    if v.fade_age_s.is_none() {
+                        v.fade_age_s = Some(0.0);
+                        changed = true;
+                    }
+                } else {
+                    *slot = None;
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            self.live_dirty = true;
+        }
+    }
+
+    pub fn live_dampen_fading(&mut self) {
+        let mut changed = false;
+        for slot in &mut self.live_notes {
+            if matches!(slot, Some(v) if v.fade_age_s.is_some()) {
                 *slot = None;
                 changed = true;
             }
@@ -1130,23 +1185,41 @@ impl MidiRuntime {
             self.settings_dirty = true;
         }
 
+        let mut any_fading = false;
+        for slot in &mut self.live_notes {
+            if let Some(v) = slot
+                && let Some(age) = &mut v.fade_age_s
+            {
+                *age += dt;
+                if *age >= LIVE_SUSTAIN_FADE_S {
+                    *slot = None;
+                    self.live_dirty = true;
+                } else {
+                    any_fading = true;
+                }
+            }
+        }
+
         let has_active = self.live_notes.iter().any(Option::is_some);
-        if !self.live_dirty && (!has_active || self.live_refresh_s < 0.036) {
+        let refresh_period = if any_fading { 0.024 } else { 0.036 };
+        if !self.live_dirty && (!has_active || self.live_refresh_s < refresh_period) {
             return None;
         }
         self.live_dirty = false;
         self.live_refresh_s = 0.0;
 
         let base_amp = (self.amplitude_a * self.volume).clamp(0.0, f64::from(max_a));
-        let live_harmonics = self.tone.effect != SoundEffect::Radio;
+        let live_harmonics = !self.tone.has(SoundEffect::Radio)
+            || self.tone.has(SoundEffect::Overdrive)
+            || self.tone.has(SoundEffect::Retro);
         let inj = self.axis_mode.injection_bits() | (u32::from(live_harmonics) << 1);
 
         let mut min_p = u8::MAX;
         let mut max_p = 0u8;
         let mut count = 0usize;
         for slot in self.live_notes.into_iter().flatten() {
-            min_p = min_p.min(slot.0);
-            max_p = max_p.max(slot.0);
+            min_p = min_p.min(slot.pitch);
+            max_p = max_p.max(slot.pitch);
             count += 1;
         }
 
@@ -1154,65 +1227,87 @@ impl MidiRuntime {
         let mut sum_sq = 0.0_f64;
         let eq_neutral = self.tone.is_neutral();
         for (s, slot) in self.live_notes.iter().enumerate() {
-            if let Some((p, vel, _)) = *slot {
-                let role_w = if p == max_p {
+            if let Some(v) = *slot {
+                let role_w = if v.pitch == max_p {
                     1.15
-                } else if count > 1 && p == min_p {
+                } else if count > 1 && v.pitch == min_p {
                     1.02
                 } else {
                     0.86
                 };
-                let vel_gain = (f64::from(vel.max(20)) / 127.0).sqrt();
+                let vel_gain = (f64::from(v.velocity.max(20)) / 127.0).sqrt();
                 let eq_gain = if eq_neutral {
                     1.0
                 } else {
-                    self.tone.midi_freq_gain(f64::from(self.pitch_to_hz(p)))
+                    self.tone
+                        .midi_freq_gain(f64::from(self.pitch_to_hz(v.pitch)))
                 };
-                let w = role_w * vel_gain * eq_gain;
+                let fade_gain = v
+                    .fade_age_s
+                    .map_or(1.0, |age| (-age / LIVE_SUSTAIN_TAU_S).exp().clamp(0.0, 1.0));
+                let w = role_w * vel_gain * eq_gain * fade_gain;
                 weights[s] = w;
                 sum_sq += w * w;
             }
         }
         let min_norm = if eq_neutral {
-            1.0
+            1.15
         } else {
-            self.tone.midi_max_boost_gain().max(1.0)
+            self.tone.midi_max_boost_gain().max(1.15)
         };
         let rms_norm = sum_sq.sqrt().max(min_norm);
 
         let mut packed = [PackedChordVoice::default(); MAX_VOICES];
-        for (s, slot) in self.live_notes.iter().enumerate() {
-            if let Some((p, _, _)) = *slot {
+        let mut audible_count = 0usize;
+        let mut highest_audible = 0u8;
+        for s in 0..MAX_VOICES {
+            if let Some(v) = self.live_notes[s] {
                 let frac = (weights[s] / rms_norm).clamp(0.0, 1.0);
                 let amp6 = if base_amp <= 0.0 {
                     0
+                } else if v.fade_age_s.is_some() {
+                    let q = (frac * 63.0).round() as u8;
+                    if q == 0 {
+                        self.live_notes[s] = None;
+                        0
+                    } else {
+                        q.min(63)
+                    }
                 } else {
                     ((frac * 63.0).round() as u8).clamp(1, 63)
                 };
-                let role = if p == max_p {
-                    VOICE_ROLE_MELODY
-                } else if count > 1 && p == min_p {
-                    VOICE_ROLE_BASS
-                } else {
-                    VOICE_ROLE_HARMONY
-                };
-                packed[s] = PackedChordVoice {
-                    pitch: self.shifted_pitch(p),
-                    amp6,
-                    gen3: self.live_gen[s].clamp(1, 7),
-                    role,
-                };
+                if amp6 > 0 {
+                    audible_count += 1;
+                    highest_audible = highest_audible.max(v.pitch);
+                    let role = if v.pitch == max_p {
+                        VOICE_ROLE_MELODY
+                    } else if count > 1 && v.pitch == min_p {
+                        VOICE_ROLE_BASS
+                    } else {
+                        VOICE_ROLE_HARMONY
+                    };
+                    let shifted = (i32::from(self.shifted_pitch(v.pitch))
+                        + i32::from(self.tone.voice_pitch_st))
+                    .clamp(12, 118) as u8;
+                    packed[s] = PackedChordVoice {
+                        pitch: shifted,
+                        amp6,
+                        gen3: self.live_gen[s].clamp(1, 7),
+                        role,
+                    };
+                }
             }
         }
 
-        self.active_hz = if has_active {
-            f64::from(self.pitch_to_hz(max_p))
+        let still_active = audible_count > 0;
+        self.active_hz = if still_active {
+            f64::from(self.pitch_to_hz(highest_audible))
         } else {
             self.live_active = false;
             0.0
         };
 
-        let lease_us = if has_active { SOUND_LEASE_US } else { 0 };
+        let lease_us = if still_active { SOUND_LEASE_US } else { 0 };
         let seq = self.next_seq();
         Some(pack_chord_frame(seq, inj, lease_us, packed))
     }

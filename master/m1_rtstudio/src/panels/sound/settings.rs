@@ -12,10 +12,14 @@ pub(super) fn render(
     let settings = ctx.link_full;
     let fast = ctx.link_fast;
     let setting = move |key: &'static str, default: f64| {
-        computed(move || settings.get()["sound"][key].as_f64().unwrap_or(default))
+        computed(move || {
+            fast.get()["sound"][key]
+                .as_f64()
+                .or_else(|| settings.get()["sound"][key].as_f64())
+                .unwrap_or(default)
+        })
     };
     let amp_ext = setting("amplitudeA", 0.8);
-    let vol_ext = setting("volumePct", 100.);
     let bass_ext = setting("bassDb", 0.);
     let mid_ext = setting("midDb", 0.);
     let treble_ext = setting("trebleDb", 0.);
@@ -25,11 +29,37 @@ pub(super) fn render(
     let link_max_ext = setting("speedLinkMaxRadS", 1.5);
     let link_ref_ext = setting("speedLinkRefRadS", 1.0);
     let curr_lim_ext = setting("currentLimitA", 15.0);
-    let effect_cur = computed(move || {
-        settings.get()["sound"]["effect"]
+    let effects_cur = computed(move || {
+        let mut mask = 0u16;
+        if let Some(arr) = settings.get()["sound"]["effects"].as_array() {
+            for item in arr {
+                if let Some(fx) = item.as_str().and_then(rt_shared::sound::SoundEffect::parse) {
+                    mask |= fx.bit();
+                }
+            }
+        } else if let Some(fx) = settings.get()["sound"]["effect"]
             .as_str()
-            .unwrap_or("off")
-            .to_owned()
+            .and_then(rt_shared::sound::SoundEffect::parse)
+        {
+            mask |= fx.bit();
+        }
+        mask
+    });
+    let voice_pitch_cur = computed(move || {
+        fast.get()["sound"]["voicePitch"]
+            .as_i64()
+            .or_else(|| settings.get()["sound"]["voicePitch"].as_i64())
+            .unwrap_or(0) as i8
+    });
+    let voice_mode_cur = computed(move || {
+        let st = voice_pitch_cur.get();
+        if st > 0 {
+            "cartoon".to_owned()
+        } else if st < 0 {
+            "deep".to_owned()
+        } else {
+            "off".to_owned()
+        }
     });
     let ax_cur = computed(move || {
         settings.get()["sound"]["torqueAxis"]
@@ -62,6 +92,7 @@ pub(super) fn render(
     });
     let c_ax = c.clone();
     let c_fx = c.clone();
+    let c_voice = c.clone();
     let c_tone_rst = c.clone();
     let c_drum = c.clone();
     let c_link = c.clone();
@@ -147,33 +178,16 @@ pub(super) fn render(
                     move |v| c_ax.call_rtlink("sound.set", json!({"torqueAxis": v}), None),
                 )),
         )
-        .child(
-            view()
-                .flex()
-                .flex_row()
-                .w_full()
-                .gap_2p5()
-                .child(mk_mini_slider(
-                    "电流幅值",
-                    amp_ext,
-                    3.0,
-                    0.05,
-                    30.0,
-                    Some(3.0),
-                    "A",
-                    "amplitudeA",
-                ))
-                .child(mk_mini_slider(
-                    "音量",
-                    vol_ext,
-                    100.0,
-                    0.0,
-                    100.0,
-                    None,
-                    "%",
-                    "volumePct",
-                )),
-        )
+        .child(mk_mini_slider(
+            "电流幅值",
+            amp_ext,
+            3.0,
+            0.05,
+            30.0,
+            Some(3.0),
+            "A",
+            "amplitudeA",
+        ))
         .when(!audio_mode && !live_audio_mode, |col| {
             col.child(
                 view()
@@ -202,7 +216,8 @@ pub(super) fn render(
         bass_ext.get().abs() >= 0.05
             || mid_ext.get().abs() >= 0.05
             || treble_ext.get().abs() >= 0.05
-            || effect_cur.get() != "off"
+            || effects_cur.get() != 0
+            || voice_pitch_cur.get() != 0
     });
     let tone_header_right = Some(
         view()
@@ -252,11 +267,25 @@ pub(super) fn render(
             .child(sl)
             .into_element()
     };
+    let fx_rack_items: &[(&str, &str, rt_shared::sound::SoundEffect)] = &[
+        ("autotune", "电音", rt_shared::sound::SoundEffect::AutoTune),
+        ("robot", "机甲", rt_shared::sound::SoundEffect::Robot),
+        (
+            "overdrive",
+            "失真",
+            rt_shared::sound::SoundEffect::Overdrive,
+        ),
+        ("flanger", "扫频", rt_shared::sound::SoundEffect::Flanger),
+        ("retro", "复古", rt_shared::sound::SoundEffect::Retro),
+        ("radio", "收音机", rt_shared::sound::SoundEffect::Radio),
+        ("echo", "回声", rt_shared::sound::SoundEffect::Echo),
+        ("reverb", "混响", rt_shared::sound::SoundEffect::Reverb),
+    ];
     let tone_body = view()
         .flex()
         .flex_col()
         .w_full()
-        .gap_2()
+        .gap_2p5()
         .child(
             view()
                 .flex()
@@ -277,25 +306,69 @@ pub(super) fn render(
                 .justify_between()
                 .gap_1p5()
                 .child(
-                    text("音效")
+                    text("变声")
                         .text_size(px(11.0))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(pal::TEXT_SECONDARY),
                 )
                 .child(choice_bar_reactive(
-                    move || effect_cur.get(),
-                    &[
-                        ("off", "原声"),
-                        ("reverb", "混响"),
-                        ("warm", "温暖"),
-                        ("vocal", "人声"),
-                        ("retro", "复古"),
-                        ("radio", "收音机"),
-                    ],
+                    move || voice_mode_cur.get(),
+                    &[("off", "原调"), ("cartoon", "卡通"), ("deep", "大叔")],
                     true,
                     false,
-                    move |v| c_fx.call_rtlink("sound.set", json!({"effect": v}), None),
+                    move |v| c_voice.call_rtlink("sound.set", json!({"voiceMode": v}), None),
                 )),
+        )
+        .child(
+            view()
+                .flex()
+                .flex_col()
+                .w_full()
+                .gap_1p5()
+                .child(
+                    view()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .w_full()
+                        .child(
+                            text("效果器")
+                                .text_size(px(11.0))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(pal::TEXT_SECONDARY),
+                        )
+                        .child(dynamic(move || {
+                            let cnt = effects_cur.get().count_ones();
+                            let lbl = if cnt == 0 {
+                                "可多选叠加".to_owned()
+                            } else {
+                                format!("已叠加 {cnt} 项")
+                            };
+                            text(lbl)
+                                .app_class("tabular-nums")
+                                .text_size(px(11.0))
+                                .font_family(pal::FONT_MONO)
+                                .text_color(if cnt == 0 {
+                                    pal::TEXT_MUTED
+                                } else {
+                                    pal::brand_ink()
+                                })
+                                .into_element()
+                        })),
+                )
+                .child(dynamic(move || {
+                    let mask = effects_cur.get();
+                    let mut row = view().flex().flex_row().flex_wrap().w_full().gap_1p5();
+                    for &(id, label, fx) in fx_rack_items {
+                        let active = (mask & fx.bit()) != 0;
+                        let cf = c_fx.clone();
+                        row = row.child(compact_btn(label, active, move || {
+                            cf.call_rtlink("sound.set", json!({"toggleEffect": id}), None);
+                        }));
+                    }
+                    row.into_element()
+                })),
         )
         .into_element();
 

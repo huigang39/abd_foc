@@ -38,7 +38,11 @@ pub(super) fn handle(
             }
             state.gravity.set_params(params);
             state.revision += 1;
-            Ok(state.build_full_state())
+            if params["fast"] == true {
+                Ok(state.build_fast_state())
+            } else {
+                Ok(state.build_full_state())
+            }
         }
         "gravity.check_id" => {
             let reference = match params.get("referenceRad") {

@@ -1558,7 +1558,7 @@ mod tests {
             "../../../../workbench/pages/configure_app_scheduler.json"
         ))
         .expect("scheduler page json");
-        let sdo_col = page["blocks"][2]["children"][0]["columns"]
+        let sdo_col = page["blocks"][3]["children"][0]["columns"]
             .as_array()
             .and_then(|cols| cols.iter().find(|col| col["key"] == "sdoIndex"))
             .expect("sdoIndex column")
@@ -1576,13 +1576,13 @@ mod tests {
                 "../../../../workbench/pages/configure_app_scheduler.json"
             ))
             .expect("scheduler page json");
-            let sdo_col = page["blocks"][2]["children"][0]["columns"]
+            let sdo_col = page["blocks"][3]["children"][0]["columns"]
                 .as_array()
                 .and_then(|cols| cols.iter().find(|col| col["key"] == "sdoIndex"))
                 .expect("sdoIndex column")
                 .clone();
             let mono_col = json!({ "key": "offset", "tone": "muted", "monospace": true });
-            let row = json!({ "sdoIndex": "0xA102 / 0xA202", "offset": "0x1080" });
+            let row = json!({ "sdoIndex": "0xA202 / 0xA302", "offset": "0x1080" });
             view()
                 .font_family(pal::FONT_UI)
                 .child(render_plain_cell(
@@ -1610,7 +1610,7 @@ mod tests {
         assert!(mounted.items.iter().any(|item| matches!(
             item,
             MountItem::Text { text, .. }
-                if text.text.as_str() == "0xA102 / 0xA202"
+                if text.text.as_str() == "0xA202 / 0xA302"
                     && text.spans.iter().all(|span| span.style.font_family == ui_face)
         )));
         assert!(mounted.items.iter().any(|item| matches!(
@@ -1704,7 +1704,10 @@ mod tests {
             "../../../../workbench/pages/configure_app_scheduler.json"
         ))
         .expect("scheduler page json");
-        let sched_cols = scheduler["blocks"][2]["children"][0]["columns"]
+        assert_eq!(scheduler["blocks"][2]["kind"], "catalog_module");
+        assert_eq!(scheduler["blocks"][2]["moduleId"], "app-scheduler");
+        assert_eq!(scheduler["blocks"][3]["title"], "调度任务");
+        let sched_cols = scheduler["blocks"][3]["children"][0]["columns"]
             .as_array()
             .unwrap();
         assert!(!sched_cols.iter().any(|c| c["key"] == "entries"));

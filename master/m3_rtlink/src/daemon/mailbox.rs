@@ -73,12 +73,20 @@ impl CommandTiming for MailboxProtocolSpec {
     }
 
     fn command_refresh_interval(&self) -> Duration {
-        (self.command_deadline() / 4).min(Duration::from_millis(60))
+        let deadline = self.command_deadline();
+        (deadline / 6)
+            .max(Duration::from_millis(4))
+            .min(deadline / 4)
+            .min(Duration::from_millis(25))
     }
 }
 
 pub(super) fn command_deadline(spec: &MailboxProtocolSpec) -> Duration {
     spec.command_deadline()
+}
+
+pub(super) fn command_refresh_interval(spec: &MailboxProtocolSpec) -> Duration {
+    spec.command_refresh_interval()
 }
 
 pub(super) const PROTOCOL_VERSION: u32 = 1;
@@ -346,14 +354,21 @@ impl RtlinkDaemonState {
             .unwrap_or(9)
             .clamp(-128, 127) as i8;
 
-        let (request_code, eff_ctrl, eff_flags) = if request == Request::Release {
-            (0u32, 0u16, 0u8)
+        let awaiting_reset_cw = self
+            .fault_reset
+            .as_ref()
+            .and_then(|reset| reset.awaiting_echo.map(|(_, word)| word));
+        let (request_code, eff_ctrl, eff_flags, resend_reset_echo) = if request == Request::Release
+        {
+            (0u32, 0u16, 0u8, false)
         } else if request == Request::Claim {
-            (1u32, 0u16, 0u8)
+            (1u32, 0u16, 0u8, false)
+        } else if let Some(reset_cw) = awaiting_reset_cw {
+            (1u32, reset_cw, 0u8, true)
         } else if let Some(&pulse_cw) = self.pending_ctrl_pulses.front() {
-            (1u32, pulse_cw, 0u8)
+            (1u32, pulse_cw, 0u8, false)
         } else if let Some(&pulse_fl) = self.pending_flag_pulses.front() {
-            (1u32, 6u16, pulse_fl)
+            (1u32, 6u16, pulse_fl, false)
         } else {
             let want_cw = self.desired_controlword();
             let stepped_cw = step_cia402_enable(want_cw, cur_statusword, &spec.enable_sequence);
@@ -361,12 +376,15 @@ impl RtlinkDaemonState {
                 1u32,
                 self.command_controlword(stepped_cw, cur_statusword),
                 0u8,
+                false,
             )
         };
 
         self.mbox_sequence = self.mbox_sequence.wrapping_add(1);
-        let send_tuning =
-            request == Request::Command && eff_flags == 0 && self.pending_tuning_mask != 0;
+        let send_tuning = request == Request::Command
+            && !resend_reset_echo
+            && eff_flags == 0
+            && self.pending_tuning_mask != 0;
         let eff_ctrl = if send_tuning {
             eff_ctrl | motion::tuning::CONTROLWORD_TUNING_WRITE
         } else {
@@ -383,11 +401,18 @@ impl RtlinkDaemonState {
         req_buf[36..40].copy_from_slice(&self.mbox_sequence.to_le_bytes());
 
         if request == Request::Command {
-            let (eff_t, eff_v, eff_q) =
-                self.compute_effective_motion_commands(cur_statusword, now_s);
+            let (eff_t, eff_v, eff_q) = if resend_reset_echo {
+                (0.0, 0.0, 0.0)
+            } else {
+                self.compute_effective_motion_commands(cur_statusword, now_s)
+            };
             let eff_target = eff_t as f32;
             let vel_ff = eff_v as f32;
-            let trq_ff = eff_q as f32;
+            let trq_ff = if matches!(desired_mode, -126 | -125) {
+                0.0f32
+            } else {
+                eff_q as f32
+            };
 
             let routed_off = spec
                 .target_routing
@@ -439,19 +464,25 @@ impl RtlinkDaemonState {
                     self.pending_sound_frame = None;
                 }
             }
-            self.pp_sent(eff_ctrl);
-            let control = self.pending_ctrl_pulses.pop_front();
-            if let Some(word) = control
-                && let Some(reset) = self.fault_reset.as_mut()
-            {
-                reset.awaiting_echo = Some((self.mbox_commit, word));
+            if resend_reset_echo {
+                if let Some(reset) = self.fault_reset.as_mut() {
+                    reset.awaiting_echo = Some((self.mbox_commit, eff_ctrl));
+                }
+            } else {
+                self.pp_sent(eff_ctrl);
+                let control = self.pending_ctrl_pulses.pop_front();
+                if let Some(word) = control
+                    && let Some(reset) = self.fault_reset.as_mut()
+                {
+                    reset.awaiting_echo = Some((self.mbox_commit, word));
+                }
+                if control.is_none() {
+                    self.pending_flag_pulses.pop_front();
+                }
+                self.last_pulse_step_at = (!self.pending_ctrl_pulses.is_empty()
+                    || !self.pending_flag_pulses.is_empty())
+                .then(Instant::now);
             }
-            if control.is_none() {
-                self.pending_flag_pulses.pop_front();
-            }
-            self.last_pulse_step_at = (!self.pending_ctrl_pulses.is_empty()
-                || !self.pending_flag_pulses.is_empty())
-            .then(Instant::now);
         }
         Ok(())
     }
@@ -604,17 +635,19 @@ impl RtlinkDaemonState {
     }
 
     fn command_due(&self, spec: &MailboxProtocolSpec, signature: u64, now: Instant) -> bool {
+        let interval = spec.command_refresh_interval();
         if self
             .fault_reset
             .as_ref()
             .is_some_and(|reset| reset.awaiting_echo.is_some())
         {
-            return false;
+            return self
+                .last_cmd_write_at
+                .is_some_and(|t| now.duration_since(t) >= interval);
         }
         if self.pending_tuning_mask != 0 || self.sound_frame_dirty {
             return true;
         }
-        let interval = spec.command_refresh_interval();
         if !self.pending_ctrl_pulses.is_empty() || !self.pending_flag_pulses.is_empty() {
             let spacing = Duration::from_millis(28).min(interval);
             return self
@@ -645,6 +678,24 @@ impl RtlinkDaemonState {
         got_any
     }
 
+    fn feedback_silence_deadline(&self, spec: &MailboxProtocolSpec) -> Duration {
+        const STORAGE_BUSY_DEADLINE: Duration = Duration::from_secs(6);
+        if self.mbox_storage_busy {
+            return spec.command_deadline().max(STORAGE_BUSY_DEADLINE);
+        }
+        let active = self.is_drive_enabled()
+            || self.feedback_calibrating()
+            || self.running_calibration().is_some();
+        if active {
+            spec.command_deadline()
+                .saturating_mul(2)
+                .max(Duration::from_millis(250))
+        } else {
+            Duration::from_micros(u64::from(spec.effective_lease_us()))
+                .max(Duration::from_millis(600))
+        }
+    }
+
     fn new_feedback(
         &mut self,
         spec: &MailboxProtocolSpec,
@@ -652,7 +703,6 @@ impl RtlinkDaemonState {
         now: Instant,
     ) -> Result<bool, String> {
         const HOST_STATUS_STORAGE_BUSY: u32 = 5;
-        const STORAGE_BUSY_DEADLINE: Duration = Duration::from_secs(6);
         let (previous, at) = self.last_mbox_feedback.ok_or("尚未确认设备会话")?;
         let header_ok = word(buf, 0) == expected_magic(spec)
             && word(buf, 4) == PROTOCOL_VERSION
@@ -662,15 +712,11 @@ impl RtlinkDaemonState {
         if frame_storage_busy {
             self.mbox_storage_busy = true;
         }
-        let deadline = if self.mbox_storage_busy {
-            spec.command_deadline().max(STORAGE_BUSY_DEADLINE)
-        } else {
-            spec.command_deadline()
-        };
-        if self.transport != "virtual" && now.saturating_duration_since(at) >= deadline {
-            return Err("设备响应超时, 请检查接线或 SWD 速率".into());
-        }
         if !header_ok || word(buf, 100) == previous {
+            let deadline = self.feedback_silence_deadline(spec);
+            if self.transport != "virtual" && now.saturating_duration_since(at) >= deadline {
+                return Err("设备响应超时, 请检查接线或 SWD 速率".into());
+            }
             return Ok(false);
         }
         if !owned_by(buf, spec.session_id()) {
@@ -744,7 +790,27 @@ impl RtlinkDaemonState {
         {
             return;
         }
-        self.apply_swd_change_feedback(&spec, mbox_base, &buf, |addr, data| jl.write(addr, data));
+        if !self
+            .apply_swd_change_feedback(&spec, mbox_base, &buf, |addr, data| jl.write(addr, data))
+            && valid_feedback(&buf)
+            && word(&buf, 236) & 2 == 0
+            && self.can_auto_reclaim_idle()
+        {
+            let _ = self.claim_mailbox(
+                |addr, out| jl.read(addr, out),
+                |addr, data| jl.write(addr, data),
+            );
+        }
+    }
+
+    pub(super) fn can_auto_reclaim_idle(&self) -> bool {
+        !self.is_drive_enabled()
+            && !self.feedback_calibrating()
+            && self.running_calibration().is_none()
+            && self.fault_reset.is_none()
+            && !self.gravity_running()
+            && self.jog_deadline.is_none()
+            && self.rxpdo_values.get("controlword").and_then(as_f64) != Some(15.0)
     }
 
     fn apply_swd_change_feedback(
@@ -770,7 +836,11 @@ impl RtlinkDaemonState {
         self.last_mbox_statusword = word(buf, 124) as u16;
         self.last_mbox_accepted_commit = word(buf, 112);
         let cmd_sig = self.desired_command_signature(self.last_mbox_statusword, spec);
-        if self.command_due(spec, cmd_sig, now) {
+        let awaiting_reset_echo = self
+            .fault_reset
+            .as_ref()
+            .is_some_and(|reset| reset.awaiting_echo.is_some());
+        if !awaiting_reset_echo {
             let now_s = self.started.elapsed().as_secs_f64();
             if self
                 .write_seqlock_mailbox_command(write, mbox_base, spec, buf, Request::Command, now_s)
@@ -782,6 +852,45 @@ impl RtlinkDaemonState {
             }
         }
         true
+    }
+
+    pub(super) fn refresh_mailbox_keepalive_if_due(
+        &mut self,
+        jl: &Link<'_>,
+        now_s: f64,
+    ) -> Result<bool, String> {
+        let Some(mbox_base) = self.profile.mailbox_base_address() else {
+            return Ok(false);
+        };
+        let Some(spec) = self.profile.connection.mailbox.clone() else {
+            return Ok(false);
+        };
+        if !self.mbox_header_valid {
+            return Ok(false);
+        }
+        let interval = spec.command_refresh_interval();
+        if self
+            .last_cmd_write_at
+            .is_some_and(|t| t.elapsed() < interval)
+        {
+            return Ok(false);
+        }
+        let mut buf = [0u8; 256];
+        buf[..12].copy_from_slice(&self.mbox_header);
+        buf[124..126].copy_from_slice(&self.last_mbox_statusword.to_le_bytes());
+        let cmd_sig = self.desired_command_signature(self.last_mbox_statusword, &spec);
+        self.write_seqlock_mailbox_command(
+            |addr, data| jl.write(addr, data),
+            mbox_base,
+            &spec,
+            &buf,
+            Request::Command,
+            now_s,
+        )?;
+        self.last_cmd_write_at = Some(Instant::now());
+        self.last_cmd_signature = cmd_sig;
+        self.mbox_request_valid = false;
+        Ok(true)
     }
 
     pub(super) fn tick_seqlock_mailbox(&mut self, jl: &Link<'_>, now_s: f64) -> Result<(), String> {
@@ -802,7 +911,30 @@ impl RtlinkDaemonState {
         };
         let mut buf = [0u8; 256];
         self.read_mailbox_resilient(jl, mbox_base, &mut buf)?;
-        let fresh = self.new_feedback(&spec, &buf, Instant::now())?;
+        let fresh = match self.new_feedback(&spec, &buf, Instant::now()) {
+            Ok(fresh) => fresh,
+            Err(err)
+                if valid_feedback(&buf)
+                    && word(&buf, 236) & 2 == 0
+                    && self.can_auto_reclaim_idle() =>
+            {
+                if self
+                    .claim_mailbox(
+                        |addr, out| jl.read(addr, out),
+                        |addr, data| jl.write(addr, data),
+                    )
+                    .is_ok()
+                {
+                    self.last_cmd_write_at = Some(Instant::now());
+                    self.push_log("info", "jlink", "空闲会话超时后已自动重新握手");
+                    self.read_mailbox_resilient(jl, mbox_base, &mut buf)?;
+                    self.new_feedback(&spec, &buf, Instant::now())?
+                } else {
+                    return Err(err);
+                }
+            }
+            Err(err) => return Err(err),
+        };
         if fresh {
             let pub_seq = word(&buf, 100);
             self.last_mbox_statusword = word(&buf, 124) as u16;
@@ -882,16 +1014,17 @@ impl RtlinkDaemonState {
 
         let audio_streaming = self.audio.is_active() || self.audio.mic_active;
         let cmd_sig = self.desired_command_signature(statusword, &spec);
+        let refresh_interval = spec.command_refresh_interval();
         let audio_keepalive_due = audio_streaming
             && self
                 .last_cmd_write_at
-                .is_none_or(|t| t.elapsed() >= Duration::from_millis(18));
+                .is_none_or(|t| t.elapsed() >= refresh_interval.min(Duration::from_millis(15)));
         let unacked_retry = fresh
             && self.mbox_commit >= 2
             && self.last_mbox_accepted_commit != self.mbox_commit
             && self
                 .last_cmd_write_at
-                .is_some_and(|t| t.elapsed() >= Duration::from_millis(15));
+                .is_some_and(|t| t.elapsed() >= Duration::from_millis(12));
         if self.command_due(&spec, cmd_sig, Instant::now()) || audio_keepalive_due || unacked_retry
         {
             self.write_seqlock_mailbox_command(
@@ -907,6 +1040,7 @@ impl RtlinkDaemonState {
             self.mbox_request_valid = false;
         }
 
+        let audio_started = Instant::now();
         {
             let pcm_addr = self.pcm_stream_addr();
             let drive_en = self.is_drive_enabled();
@@ -914,7 +1048,27 @@ impl RtlinkDaemonState {
             let axis_mode = self.midi.axis_mode;
             let loop_en = self.midi.loop_enabled;
             let curr_lim = self.midi_current_limit_a();
-            match self.audio.tick_jlink(
+            let mut audio_state = std::mem::take(&mut self.audio);
+            let mut keepalive_cb = || -> Result<(), String> {
+                if self
+                    .last_cmd_write_at
+                    .is_none_or(|t| t.elapsed() >= refresh_interval.min(Duration::from_millis(15)))
+                {
+                    self.write_seqlock_mailbox_command(
+                        |addr, data| jl.write(addr, data),
+                        mbox_base,
+                        &spec,
+                        &buf,
+                        Request::Command,
+                        now_s,
+                    )?;
+                    self.last_cmd_write_at = Some(Instant::now());
+                    self.last_cmd_signature = cmd_sig;
+                    self.mbox_request_valid = false;
+                }
+                Ok(())
+            };
+            let audio_res = audio_state.tick_jlink_with_keepalive(
                 pcm_addr,
                 drive_en,
                 amp_a,
@@ -923,7 +1077,10 @@ impl RtlinkDaemonState {
                 curr_lim,
                 |addr, out| jl.read(addr, out),
                 |addr, data| jl.write(addr, data),
-            ) {
+                &mut keepalive_cb,
+            );
+            self.audio = audio_state;
+            match audio_res {
                 Ok(true) => {
                     if let Some(err) = self.audio.last_error.clone() {
                         self.push_log("warn", "audio", err);
@@ -939,11 +1096,12 @@ impl RtlinkDaemonState {
                 }
             }
         }
+        let audio_heavy_tick =
+            audio_streaming && audio_started.elapsed() >= Duration::from_millis(4);
 
-        if audio_streaming
-            && self
-                .last_cmd_write_at
-                .is_some_and(|t| t.elapsed() >= Duration::from_millis(20))
+        if self
+            .last_cmd_write_at
+            .is_some_and(|t| t.elapsed() >= refresh_interval)
         {
             self.write_seqlock_mailbox_command(
                 |addr, data| jl.write(addr, data),
@@ -955,8 +1113,10 @@ impl RtlinkDaemonState {
             )?;
             self.last_cmd_write_at = Some(Instant::now());
             self.last_cmd_signature = cmd_sig;
+            self.mbox_request_valid = false;
         }
 
+        let mut ran_aux_io = false;
         if (self.sdo.running() || self.sdo.has_pending_probe())
             && let Some(base) = sdo::address(&self.profile)
         {
@@ -966,22 +1126,44 @@ impl RtlinkDaemonState {
                 |addr, out| jl.read(addr, out),
                 |addr, data| jl.write(addr, data),
             );
-        } else if self.last_diag_poll_at.is_none_or(|t| {
-            let interval = if self.fault_reset.is_some() {
-                Duration::from_millis(40)
-            } else if audio_streaming {
-                Duration::from_millis(500)
-            } else {
-                Duration::from_millis(250)
-            };
-            t.elapsed() >= interval
-        }) {
+            ran_aux_io = true;
+        } else if !audio_heavy_tick
+            && self.last_diag_poll_at.is_none_or(|t| {
+                let interval = if self.fault_reset.is_some() {
+                    Duration::from_millis(40)
+                } else if audio_streaming {
+                    Duration::from_millis(500)
+                } else {
+                    Duration::from_millis(250)
+                };
+                t.elapsed() >= interval
+            })
+        {
             self.diagnostics.poll_via_raw(
                 &self.profile,
                 |addr, out| jl.read(addr, out),
                 |addr, data| jl.write(addr, data),
             );
             self.last_diag_poll_at = Some(Instant::now());
+            ran_aux_io = true;
+        }
+
+        if ran_aux_io
+            && self
+                .last_cmd_write_at
+                .is_some_and(|t| t.elapsed() >= refresh_interval)
+        {
+            self.write_seqlock_mailbox_command(
+                |addr, data| jl.write(addr, data),
+                mbox_base,
+                &spec,
+                &buf,
+                Request::Command,
+                now_s,
+            )?;
+            self.last_cmd_write_at = Some(Instant::now());
+            self.last_cmd_signature = cmd_sig;
+            self.mbox_request_valid = false;
         }
         Ok(())
     }
@@ -1264,10 +1446,24 @@ mod tests {
         }
         assert!(s.new_feedback(&spec, &feedback(4, 2, 0), now).is_err());
         assert_eq!(s.last_mbox_feedback, Some((2, start)));
+        let idle_deadline = s.feedback_silence_deadline(&spec);
+        assert!(idle_deadline >= Duration::from_millis(600));
         assert!(
-            s.new_feedback(&spec, &live, start + spec.command_deadline())
+            !s.new_feedback(&spec, &bad, start + spec.command_deadline())
+                .unwrap()
+        );
+        assert!(s.new_feedback(&spec, &bad, start + idle_deadline).is_err());
+
+        s.connected = true;
+        s.txpdo_values.insert("statusword".into(), 0x27 as f64);
+        let active_deadline = s.feedback_silence_deadline(&spec);
+        assert_eq!(active_deadline, Duration::from_millis(250));
+        assert!(
+            s.new_feedback(&spec, &bad, start + active_deadline)
                 .is_err()
         );
+        s.connected = false;
+
         let mut busy = feedback(2, 2, spec.session_id());
         busy[104..108].copy_from_slice(&5u32.to_le_bytes());
         let crc = RtlinkDaemonState::seqlock_crc(&[&busy[104..120], &busy[124..]]);
@@ -1289,7 +1485,15 @@ mod tests {
             s.new_feedback(
                 &spec,
                 &feedback(6, 2, spec.session_id()),
-                resumed + spec.command_deadline()
+                resumed + Duration::from_millis(120)
+            )
+            .unwrap()
+        );
+        assert!(
+            s.new_feedback(
+                &spec,
+                &bad,
+                resumed + Duration::from_millis(120) + idle_deadline
             )
             .is_err()
         );
@@ -1433,22 +1637,32 @@ mod tests {
 
     #[test]
     fn command_refresh_respects_both_deadlines_and_legacy_profiles() {
-        for (fields, deadline_ms) in [
-            (json!({"leaseUs": 500_000}), 100),
+        for (fields, expected) in [
+            (json!({"leaseUs": 500_000}), Duration::from_millis(100) / 6),
             (
                 json!({"leaseUs": 500_000, "commandTimeoutUs": 100_000}),
-                100,
+                Duration::from_millis(100) / 6,
             ),
-            (json!({"leaseUs": 500_000, "commandTimeoutUs": 30_000}), 30),
-            (json!({"leaseUs": 60_000, "commandTimeoutUs": 100_000}), 60),
-            (json!({"leaseUs": 60_000, "commandTimeoutUs": 0}), 60),
-            (json!({"leaseUs": 10_000}), 20),
+            (
+                json!({"leaseUs": 500_000, "commandTimeoutUs": 30_000}),
+                Duration::from_millis(5),
+            ),
+            (
+                json!({"leaseUs": 60_000, "commandTimeoutUs": 100_000}),
+                Duration::from_millis(10),
+            ),
+            (
+                json!({"leaseUs": 60_000, "commandTimeoutUs": 0}),
+                Duration::from_millis(10),
+            ),
+            (
+                json!({"leaseUs": 500_000, "commandTimeoutUs": 0}),
+                Duration::from_millis(25),
+            ),
+            (json!({"leaseUs": 10_000}), Duration::from_millis(4)),
         ] {
             let spec: MailboxProtocolSpec = serde_json::from_value(fields).unwrap();
-            assert_eq!(
-                spec.command_refresh_interval(),
-                Duration::from_millis(deadline_ms) / 4
-            );
+            assert_eq!(spec.command_refresh_interval(), expected);
         }
     }
 
@@ -1463,11 +1677,12 @@ mod tests {
         let signature = state.last_cmd_signature;
         state.last_cmd_write_at = Some(start);
         assert!(state.command_due(&spec, signature ^ 1, start));
-        assert!(!state.command_due(&spec, signature, start + Duration::from_millis(24)));
+        assert!(!state.command_due(&spec, signature, start + Duration::from_millis(16)));
+        assert!(state.command_due(&spec, signature, start + Duration::from_millis(17)));
         for poll in 1..=120 {
             let now = start + Duration::from_micros(10_738 * poll);
             assert!(
-                now.duration_since(state.last_cmd_write_at.unwrap()) < Duration::from_millis(40)
+                now.duration_since(state.last_cmd_write_at.unwrap()) < Duration::from_millis(30)
             );
             if state.command_due(&spec, signature, now) {
                 state.last_cmd_write_at = Some(now);
@@ -1476,8 +1691,91 @@ mod tests {
         state.pending_flag_pulses.push_back(1);
         state.last_pulse_step_at = Some(start);
         state.last_cmd_write_at = None;
-        assert!(!state.command_due(&spec, signature ^ 1, start + Duration::from_millis(24)));
-        assert!(state.command_due(&spec, signature, start + Duration::from_millis(25)));
+        assert!(!state.command_due(&spec, signature ^ 1, start + Duration::from_millis(16)));
+        assert!(state.command_due(&spec, signature, start + Duration::from_millis(17)));
+    }
+
+    #[test]
+    fn fault_reset_resends_awaited_echo_keepalive_without_popping_queue() {
+        let mut s = RtlinkDaemonState::initialize(None, None);
+        s.connected = true;
+        s.txpdo_values.insert("fault_bits".into(), 8.0);
+        s.txpdo_values.insert("statusword".into(), 8.0);
+        s.begin_fault_reset(None).unwrap();
+        let spec = MailboxProtocolSpec::default();
+        let frame = feedback(2, 4, spec.session_id());
+        let buf = std::cell::RefCell::new([0u8; 100]);
+        let start = Instant::now();
+        s.write_seqlock_mailbox_command(
+            |off, data| {
+                buf.borrow_mut()[off as usize..off as usize + data.len()].copy_from_slice(data);
+                Ok(())
+            },
+            0,
+            &spec,
+            &frame,
+            Request::Command,
+            0.0,
+        )
+        .unwrap();
+        s.last_cmd_write_at = Some(start);
+        let first_commit = s.mbox_commit;
+        assert_eq!(s.pending_ctrl_pulses, [128, 6]);
+        assert_eq!(
+            s.fault_reset.as_ref().unwrap().awaiting_echo,
+            Some((first_commit, 6))
+        );
+        assert!(!s.command_due(&spec, 1, start + Duration::from_millis(10)));
+        assert!(s.command_due(&spec, 1, start + spec.command_refresh_interval()));
+
+        s.write_seqlock_mailbox_command(
+            |off, data| {
+                buf.borrow_mut()[off as usize..off as usize + data.len()].copy_from_slice(data);
+                Ok(())
+            },
+            0,
+            &spec,
+            &frame,
+            Request::Command,
+            0.02,
+        )
+        .unwrap();
+        assert_eq!(s.pending_ctrl_pulses, [128, 6]);
+        assert_eq!(u16::from_le_bytes([buf.borrow()[32], buf.borrow()[33]]), 6);
+        assert_eq!(s.mbox_commit, first_commit.wrapping_add(2));
+        assert_eq!(
+            s.fault_reset.as_ref().unwrap().awaiting_echo,
+            Some((s.mbox_commit, 6))
+        );
+    }
+
+    #[test]
+    fn open_loop_modes_zero_torque_feedforward_in_mailbox() {
+        let mut s = RtlinkDaemonState::initialize(None, None);
+        s.connected = true;
+        s.rxpdo_values.insert("controlword".into(), json!(15));
+        s.rxpdo_values.insert("target".into(), json!(1.5));
+        s.rxpdo_values.insert("torque_ff".into(), json!(0.8));
+        let spec = MailboxProtocolSpec::default();
+        let frame = feedback(2, 4, spec.session_id());
+        for mode in [-126i8, -125i8] {
+            s.rxpdo_values.insert("mode".into(), json!(mode));
+            let buf = std::cell::RefCell::new([0u8; 100]);
+            s.write_seqlock_mailbox_command(
+                |off, data| {
+                    buf.borrow_mut()[off as usize..off as usize + data.len()].copy_from_slice(data);
+                    Ok(())
+                },
+                0,
+                &spec,
+                &frame,
+                Request::Command,
+                0.0,
+            )
+            .unwrap();
+            let trq = f32::from_le_bytes(buf.borrow()[48..52].try_into().unwrap());
+            assert_eq!(trq, 0.0);
+        }
     }
 
     #[test]

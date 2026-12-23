@@ -309,8 +309,7 @@ impl RtlinkDaemonState {
         }
     }
 
-    pub fn refresh_serial_ports(&mut self) -> usize {
-        let list = crate::serial::list_ports();
+    pub(super) fn apply_serial_ports(&mut self, list: Vec<crate::serial::SerialPortInfo>) -> usize {
         let count = list.len();
         self.serial_ports = list
             .iter()
@@ -325,6 +324,10 @@ impl RtlinkDaemonState {
             self.serial_settings.port = first.port.clone();
         }
         count
+    }
+
+    pub fn refresh_serial_ports(&mut self) -> usize {
+        self.apply_serial_ports(crate::serial::list_ports())
     }
 
     pub(in crate::daemon) fn fault_slot(&self, id: &str, fallback: usize) -> usize {
@@ -596,12 +599,30 @@ impl RtlinkDaemonState {
     }
 
     pub fn apply_profile(&mut self, raw_prof: DeviceProfile, path: Option<PathBuf>) {
+        self.apply_profile_with_symbols(raw_prof, path, None);
+    }
+
+    pub(super) fn apply_profile_with_symbols(
+        &mut self,
+        raw_prof: DeviceProfile,
+        path: Option<PathBuf>,
+        preloaded_elf: Option<PreloadedElfSymbols>,
+    ) {
         let mut prof = raw_prof.normalized();
         if prof.base_dir.is_none() {
             prof.base_dir = path
                 .as_ref()
                 .and_then(|p| p.parent().map(Path::to_path_buf));
         }
+
+        let changed_project = normalized_project_dir(self.profile.base_dir.as_deref())
+            != normalized_project_dir(prof.base_dir.as_deref())
+            || self.profile.name != prof.name;
+        let same_live_target = self.connected
+            && !changed_project
+            && self.profile.mailbox_base_address() == prof.mailbox_base_address()
+            && sdo::address(&self.profile).is_some()
+            && sdo::address(&self.profile) == sdo::address(&prof);
 
         if !self.connected
             && let Some(t) = &prof.connection.transport
@@ -629,11 +650,11 @@ impl RtlinkDaemonState {
                 DebugInterface::Jtag => "jtag".into(),
             };
         }
-        if let Some(spd) = prof.connection.speed_khz {
+        if !same_live_target && let Some(spd) = prof.connection.speed_khz {
             self.jlink_speed_khz = spd;
             self.jlink_speed_user_set = false;
         }
-        if let Some(ref m) = prof.pdo.mode {
+        if !same_live_target && let Some(ref m) = prof.pdo.mode {
             let norm = match m.to_ascii_lowercase().as_str() {
                 "hss" => "hss",
                 "rtt" => "rtt",
@@ -642,7 +663,7 @@ impl RtlinkDaemonState {
             };
             self.jlink_mode = norm.to_owned();
         }
-        if let Some(hz) = prof.pdo.default_hz.filter(|h| *h > 0.0) {
+        if !same_live_target && let Some(hz) = prof.pdo.default_hz.filter(|h| *h > 0.0) {
             self.configured_sample_hz = hz;
         }
         if let Some(ref cfd) = prof.connection.canfd {
@@ -692,7 +713,9 @@ impl RtlinkDaemonState {
                 .to_string()
                 .trim_start_matches(r"\\?\")
                 .to_owned();
-            if resolved.is_file() {
+            if let Some(loaded) = preloaded_elf {
+                self.apply_preloaded_elf_symbols(loaded);
+            } else if resolved.is_file() {
                 self.reload_elf_symbols(&resolved);
             }
             if self.firmware_file.is_empty()
@@ -717,15 +740,6 @@ impl RtlinkDaemonState {
                 }
             }
         }
-
-        let changed_project = normalized_project_dir(self.profile.base_dir.as_deref())
-            != normalized_project_dir(prof.base_dir.as_deref())
-            || self.profile.name != prof.name;
-        let same_live_target = self.connected
-            && !changed_project
-            && self.profile.mailbox_base_address() == prof.mailbox_base_address()
-            && sdo::address(&self.profile).is_some()
-            && sdo::address(&self.profile) == sdo::address(&prof);
 
         if !same_live_target {
             self.sdo_values.clear();
@@ -862,29 +876,24 @@ impl RtlinkDaemonState {
             .or(self.elf_pcm_stream_addr)
     }
 
+    pub(super) fn apply_preloaded_elf_symbols(&mut self, loaded: PreloadedElfSymbols) {
+        self.elf_pcm_stream_addr = loaded.pcm_stream_addr;
+        self.elf_symbols = loaded.symbols;
+        self.push_log(
+            "info",
+            "elf",
+            format!(
+                "从 {} 解析到 {} 个全局符号",
+                loaded.path.display(),
+                self.elf_symbols.len()
+            ),
+        );
+        self.revision += 1;
+    }
+
     fn reload_elf_symbols(&mut self, path: &Path) {
-        if let Ok(table) = symbols::load(path) {
-            self.elf_pcm_stream_addr = table
-                .variables
-                .iter()
-                .find(|v| v.name == "sound_pcm_stream.magic")
-                .map(|v| v.address);
-            self.elf_symbols = table
-                .variables
-                .into_iter()
-                .take(600)
-                .map(|v| (v.name.clone(), v.address, v.scalar.label().to_owned()))
-                .collect();
-            self.push_log(
-                "info",
-                "elf",
-                format!(
-                    "从 {} 解析到 {} 个全局符号",
-                    path.display(),
-                    self.elf_symbols.len()
-                ),
-            );
-            self.revision += 1;
+        if let Some(loaded) = preload_elf_symbols(path) {
+            self.apply_preloaded_elf_symbols(loaded);
         }
     }
 
@@ -1009,7 +1018,9 @@ impl RtlinkDaemonState {
                 || self.waveform_running
                 || self.gravity_running()
                 || self.midi.playing
-                || self.audio.playing
+                || self.midi.is_live_active()
+                || self.audio.is_active()
+                || self.audio.mic_active
                 || self.fault_reset.is_some())
         {
             return true;
@@ -1034,8 +1045,10 @@ impl RtlinkDaemonState {
             && !self.ethercat_pdo_unsupported
     }
 
-    pub fn refresh_canfd_adapters(&mut self) -> usize {
-        let list = crate::canfd::list_adapters();
+    pub(super) fn apply_canfd_adapters(
+        &mut self,
+        list: Vec<crate::canfd::CanFdAdapterInfo>,
+    ) -> usize {
         let count = list.len();
         self.canfd_adapters = list
             .iter()
@@ -1047,6 +1060,10 @@ impl RtlinkDaemonState {
             self.canfd_adapter = first.id.clone();
         }
         count
+    }
+
+    pub fn refresh_canfd_adapters(&mut self) -> usize {
+        self.apply_canfd_adapters(crate::canfd::list_adapters())
     }
 
     pub fn scan_canfd_bus_disconnected(&mut self) -> Result<usize, String> {
@@ -1099,6 +1116,50 @@ pub fn daemon_discovery_file() -> PathBuf {
     let dir = std::env::temp_dir().join("rtlink").join("sessions");
     let _ = fs::create_dir_all(&dir);
     dir.join("rtlink-daemon.json")
+}
+
+pub(super) struct PreloadedElfSymbols {
+    pub path: PathBuf,
+    pub pcm_stream_addr: Option<u32>,
+    pub symbols: Vec<(String, u32, String)>,
+}
+
+pub(super) fn preload_elf_symbols(path: &Path) -> Option<PreloadedElfSymbols> {
+    let table = symbols::load(path).ok()?;
+    let pcm_stream_addr = table
+        .variables
+        .iter()
+        .find(|v| v.name == "sound_pcm_stream.magic")
+        .map(|v| v.address);
+    let symbols = table
+        .variables
+        .into_iter()
+        .take(600)
+        .map(|v| (v.name.clone(), v.address, v.scalar.label().to_owned()))
+        .collect();
+    Some(PreloadedElfSymbols {
+        path: path.to_path_buf(),
+        pcm_stream_addr,
+        symbols,
+    })
+}
+
+pub(super) fn preload_profile_elf(
+    prof: &DeviceProfile,
+    profile_path: Option<&Path>,
+) -> Option<PreloadedElfSymbols> {
+    let elf = prof.connection.elf.as_deref()?;
+    let base_dir = prof
+        .base_dir
+        .as_deref()
+        .or_else(|| profile_path.and_then(Path::parent));
+    let resolved = base_dir
+        .map(|b| b.join(elf))
+        .unwrap_or_else(|| PathBuf::from(elf));
+    resolved
+        .is_file()
+        .then(|| preload_elf_symbols(&resolved))
+        .flatten()
 }
 
 struct HardwareOptions {

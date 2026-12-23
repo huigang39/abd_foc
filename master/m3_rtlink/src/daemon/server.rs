@@ -176,7 +176,7 @@ pub fn run_daemon_with_options(
                         idle = false;
                     }
                 } else {
-                    waiter.wait(rem.min(Duration::from_millis(20)));
+                    waiter.wait(rem.min(Duration::from_millis(10)));
                 }
                 continue;
             }
@@ -193,6 +193,33 @@ pub fn run_daemon_with_options(
                 guard.track_gw_calibration_report();
 
                 let high_rate = guard.high_rate_burst_active();
+                let min_ctrl_hz = if !guard.connected {
+                    0.0
+                } else if guard.audio.is_active()
+                    || guard.audio.mic_active
+                    || guard.midi.playing
+                    || guard.midi.is_live_active()
+                    || guard.sdo.running()
+                    || guard.fault_reset.is_some()
+                {
+                    200.0
+                } else if guard.has_seqlock_mailbox()
+                    || guard.has_ethercat_pdo()
+                    || guard.has_canfd_pdo()
+                {
+                    let refresh_s = guard
+                        .profile
+                        .connection
+                        .mailbox
+                        .as_ref()
+                        .map(mailbox::command_refresh_interval)
+                        .unwrap_or(Duration::from_millis(16))
+                        .as_secs_f64()
+                        .max(0.002);
+                    (2.0 / refresh_s).clamp(100.0, 500.0)
+                } else {
+                    0.0
+                };
                 target_hz = if !guard.connected {
                     25.0
                 } else if let Some(dev) = &guard.external_device {
@@ -206,7 +233,10 @@ pub fn run_daemon_with_options(
                 } else if high_rate {
                     400.0
                 } else {
-                    guard.configured_sample_hz.clamp(10.0, 50_000.0)
+                    guard
+                        .configured_sample_hz
+                        .max(min_ctrl_hz)
+                        .clamp(10.0, 50_000.0)
                 };
 
                 let has_rpcs = !guard.pending_scope_rpcs.is_empty();
@@ -366,10 +396,23 @@ fn handle_client(
                     flash_progress::dispatch(&state, &req, &mut writer)
                 } else {
                     let out = sdo::dispatch(&state, &req);
-                    if matches!(
-                        req["method"].as_str(),
-                        Some("device.connect" | "device.toggle")
-                    ) {
+                    if let Some(m) = req["method"].as_str()
+                        && (matches!(
+                            m,
+                            "device.connect"
+                                | "device.toggle"
+                                | "device.enable"
+                                | "device.disable"
+                                | "device.configure"
+                                | "device.load_description"
+                                | "device.reboot"
+                        ) || m.starts_with("pdo.")
+                            || m.starts_with("workflow.")
+                            || m.starts_with("sound.")
+                            || m.starts_with("audio.")
+                            || m.starts_with("gravity.")
+                            || m.starts_with("sdo."))
+                    {
                         tick_wake.notify();
                     }
                     out

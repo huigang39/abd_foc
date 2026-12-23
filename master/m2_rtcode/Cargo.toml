@@ -1,6 +1,6 @@
 [package]
 name = "rtcode"
-version = "0.0.2"
+version = "0.0.3"
 edition = "2024"
 description = "Schema-driven embedded firmware configuration server, real-time validator, C code generator, and cross-compiler CLI"
 publish = false

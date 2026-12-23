@@ -61,6 +61,10 @@
       ]
     },
     {
+      "kind": "catalog_module",
+      "moduleId": "app-scheduler"
+    },
+    {
       "kind": "card",
       "title": "调度任务",
       "children": [
@@ -128,10 +132,6 @@
           ]
         }
       ]
-    },
-    {
-      "kind": "catalog_module",
-      "moduleId": "app-scheduler"
     }
   ]
 }

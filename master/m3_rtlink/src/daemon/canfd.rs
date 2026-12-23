@@ -264,26 +264,60 @@ impl RtlinkDaemonState {
         {
             self.last_pulse_step_at = None;
         }
-        if self.can_waiting_for_echo() || (self.last_pulse_step_at.is_some() && !pulse_ready) {
+        let awaited_echo = self.can_awaited_echo_word();
+        let keepalive_interval = self
+            .profile
+            .connection
+            .mailbox
+            .as_ref()
+            .map(mailbox::command_refresh_interval)
+            .unwrap_or(Duration::from_millis(8))
+            .min(Duration::from_millis(8));
+        if self.last_pulse_step_at.is_some() && !pulse_ready && awaited_echo.is_none() {
             return;
         }
-        let (eff_ctrl, eff_flags, force_tx) =
-            if let Some(&pulse_cw) = self.pending_ctrl_pulses.front() {
-                (pulse_cw, 0u8, true)
-            } else if pulse_ready && let Some(&pulse_fl) = self.pending_flag_pulses.front() {
-                (6u16, pulse_fl, true)
-            } else {
-                let want_cw = self.desired_controlword();
-                let stepped_cw = step_cia402_enable(want_cw, cur_statusword, &spec.enable_sequence);
-                (
-                    self.command_controlword(stepped_cw, cur_statusword),
-                    0u8,
-                    false,
-                )
-            };
+        if awaited_echo.is_none()
+            && self.pending_ctrl_pulses.is_empty()
+            && self.pending_flag_pulses.is_empty()
+            && self.can_auto_reclaim_idle()
+            && (cur_statusword & 0x006f) == 0x0040
+            && self
+                .txpdo_values
+                .get("rx_controlword")
+                .copied()
+                .is_some_and(|w| w != 6.0)
+            && self
+                .last_cmd_write_at
+                .is_some_and(|t| t.elapsed() >= Duration::from_millis(40))
+        {
+            self.pending_ctrl_pulses.push_front(0);
+        }
+        let (eff_ctrl, eff_flags, force_tx) = if let Some(echo_cw) = awaited_echo {
+            (echo_cw, 0u8, false)
+        } else if let Some(&pulse_cw) = self.pending_ctrl_pulses.front() {
+            (pulse_cw, 0u8, true)
+        } else if pulse_ready && let Some(&pulse_fl) = self.pending_flag_pulses.front() {
+            (6u16, pulse_fl, true)
+        } else {
+            let want_cw = self.desired_controlword();
+            let stepped_cw = step_cia402_enable(want_cw, cur_statusword, &spec.enable_sequence);
+            (
+                self.command_controlword(stepped_cw, cur_statusword),
+                0u8,
+                false,
+            )
+        };
 
-        let (eff_target, eff_vel_ff, eff_trq_ff) =
-            self.compute_effective_motion_commands(cur_statusword, now_s);
+        let (eff_target, eff_vel_ff, raw_trq_ff) = if awaited_echo.is_some() {
+            (0.0, 0.0, 0.0)
+        } else {
+            self.compute_effective_motion_commands(cur_statusword, now_s)
+        };
+        let eff_trq_ff = if matches!(desired_mode, -126 | -125) {
+            0.0
+        } else {
+            raw_trq_ff
+        };
 
         let mut sig_h = std::collections::hash_map::DefaultHasher::new();
         use std::hash::{Hash, Hasher};
@@ -296,11 +330,14 @@ impl RtlinkDaemonState {
         eff_trq_ff.to_bits().hash(&mut sig_h);
         let cmd_sig = sig_h.finish();
 
-        let due_tx = force_tx
-            || cmd_sig != self.last_cmd_signature
-            || self
-                .last_cmd_write_at
-                .is_none_or(|t| t.elapsed() >= Duration::from_millis(8));
+        let keepalive_due = self
+            .last_cmd_write_at
+            .is_none_or(|t| t.elapsed() >= keepalive_interval);
+        let due_tx = if awaited_echo.is_some() {
+            keepalive_due
+        } else {
+            force_tx || cmd_sig != self.last_cmd_signature || keepalive_due
+        };
         if due_tx {
             self.mbox_sequence = self.mbox_sequence.wrapping_add(1).max(1);
             let frame_len = crate::canfd::normalize_canfd_len(spec.rx_pdo.size.clamp(24, 64));

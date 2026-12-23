@@ -49,10 +49,13 @@ impl LocalMidi {
             let local = Self::new();
             provide_context(local.clone());
 
-            let local_conn = local.clone();
+            let local_fast = local.clone();
             effect(move || {
-                if fast.get()["connected"] == true {
-                    local_conn.stop();
+                let f = fast.get();
+                if f["connected"] == true {
+                    local_fast.stop();
+                } else {
+                    local_fast.sync_params_only(&f["sound"]);
                 }
             });
 
@@ -62,6 +65,54 @@ impl LocalMidi {
                 local_sync.sync_from_midi(&lf["sound"]);
             });
         });
+    }
+
+    fn parse_params(m: &Value) -> SynthParams {
+        let mut effects_mask = 0u16;
+        if let Some(arr) = m["effects"].as_array() {
+            for item in arr {
+                if let Some(fx) = item.as_str().and_then(rt_shared::sound::SoundEffect::parse) {
+                    effects_mask |= fx.bit();
+                }
+            }
+        } else if let Some(fx) = m["effect"]
+            .as_str()
+            .and_then(rt_shared::sound::SoundEffect::parse)
+        {
+            effects_mask |= fx.bit();
+        }
+        let voice_pitch_st = m["voicePitch"].as_i64().unwrap_or(0).clamp(
+            i64::from(rt_shared::sound::VOICE_PITCH_MIN_ST),
+            i64::from(rt_shared::sound::VOICE_PITCH_MAX_ST),
+        ) as i8;
+        SynthParams {
+            volume: 1.0,
+            drum_volume: m["drumVolumePct"].as_f64().unwrap_or(75.0) / 100.0,
+            rate: m["rate"].as_f64().unwrap_or(1.0),
+            transpose: m["transpose"].as_i64().unwrap_or(0) as i32,
+            loop_enabled: m["loop"].as_bool().unwrap_or(false),
+            attack_ms: m["attackMs"].as_f64().unwrap_or(8.0),
+            decay_ms: m["decayMs"].as_f64().unwrap_or(50.0),
+            sustain: m["sustain"].as_f64().unwrap_or(0.78),
+            release_ms: m["releaseMs"].as_f64().unwrap_or(60.0),
+            tone: rt_shared::sound::ToneSettings {
+                bass_db: m["bassDb"].as_f64().unwrap_or(0.0),
+                mid_db: m["midDb"].as_f64().unwrap_or(0.0),
+                treble_db: m["trebleDb"].as_f64().unwrap_or(0.0),
+                effects_mask,
+                voice_pitch_st,
+            },
+        }
+    }
+
+    fn sync_params_only(&self, m: &Value) {
+        if !m.is_object() || (m.get("bassDb").is_none() && m.get("volumePct").is_none()) {
+            return;
+        }
+        let params = Self::parse_params(m);
+        if let Ok(mut synth) = self.synth.lock() {
+            synth.set_params(params);
+        }
     }
 
     fn sync_from_midi(&self, m: &Value) {
@@ -84,26 +135,7 @@ impl LocalMidi {
         );
         let d_key = (song_name, drum_mode, drums_len);
 
-        let params = SynthParams {
-            volume: m["volumePct"].as_f64().unwrap_or(100.0) / 100.0,
-            drum_volume: m["drumVolumePct"].as_f64().unwrap_or(75.0) / 100.0,
-            rate: m["rate"].as_f64().unwrap_or(1.0),
-            transpose: m["transpose"].as_i64().unwrap_or(0) as i32,
-            loop_enabled: m["loop"].as_bool().unwrap_or(false),
-            attack_ms: m["attackMs"].as_f64().unwrap_or(8.0),
-            decay_ms: m["decayMs"].as_f64().unwrap_or(50.0),
-            sustain: m["sustain"].as_f64().unwrap_or(0.78),
-            release_ms: m["releaseMs"].as_f64().unwrap_or(60.0),
-            tone: rt_shared::sound::ToneSettings {
-                bass_db: m["bassDb"].as_f64().unwrap_or(0.0),
-                mid_db: m["midDb"].as_f64().unwrap_or(0.0),
-                treble_db: m["trebleDb"].as_f64().unwrap_or(0.0),
-                effect: m["effect"]
-                    .as_str()
-                    .and_then(rt_shared::sound::SoundEffect::parse)
-                    .unwrap_or_default(),
-            },
-        };
+        let params = Self::parse_params(m);
 
         let parse_drums = || {
             let mut drums = Vec::with_capacity(drums_len);
@@ -300,7 +332,14 @@ impl LocalMidi {
         }
     }
 
-    pub(super) fn live_note(&self, ctx: &StudioCtx, pitch: u8, on: bool, velocity: u8) {
+    pub(super) fn live_note(
+        &self,
+        ctx: &StudioCtx,
+        pitch: u8,
+        on: bool,
+        velocity: u8,
+        sustain_fade: bool,
+    ) {
         if on && self.output.borrow().is_none() {
             match AudioOutput::start(Arc::clone(&self.synth)) {
                 Ok(out) => {
@@ -316,8 +355,18 @@ impl LocalMidi {
             if on {
                 synth.live_note_on(pitch, velocity);
             } else {
-                synth.live_note_off(pitch);
+                synth.live_note_off(pitch, sustain_fade);
             }
+            self.state.set(synth.telemetry());
+        }
+        if on {
+            self.ensure_ticker(ctx);
+        }
+    }
+
+    pub(super) fn live_dampen_fading(&self) {
+        if let Ok(mut synth) = self.synth.lock() {
+            synth.live_dampen_fading();
             self.state.set(synth.telemetry());
         }
     }

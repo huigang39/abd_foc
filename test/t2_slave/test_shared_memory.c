@@ -91,6 +91,16 @@ int main(void) {
     assert(state.mailbox.flags == 2u);
 
     state.host.owner = 1;
+    state.host.enable_requested = false;
+    state.host.calibration_requested = false;
+    state.host.last_command_us = 0;
+    shared_memory_transport_receive(&state, &config, 200000);
+    assert(!state.host.timed_out && state.host.owner == 1);
+    shared_memory_transport_receive(&state, &config, 500001);
+    assert(state.host.timed_out && !state.host.owner);
+
+    state.host.timed_out = false;
+    state.host.owner = 1;
     state.host.enable_requested = true;
     state.host.calibration_requested = true;
     state.host.last_command_us = 0;

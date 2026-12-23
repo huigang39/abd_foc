@@ -184,12 +184,11 @@ static void accept(HostState *host_state,
         if (sound_settings)
             valid = valid && values[12] >= 0 && values[12] <= 16777215 &&
                     floorf(values[12]) == values[12] && values[13] >= 0 && values[13] <= 1 &&
-                    values[14] >= 0 && values[14] <= drive_config->current.current_limit_a;
+                    values[14] >= 0 && values[14] <= 1000.0f;
         else if (sound_drum)
             valid = valid && values[12] >= 0 && values[12] <= 16777215 &&
                     floorf(values[12]) == values[12] && values[13] >= 0 && values[13] <= 16777215 &&
-                    floorf(values[13]) == values[13] && values[14] >= 0 &&
-                    values[14] <= drive_config->current.current_limit_a;
+                    floorf(values[13]) == values[13] && values[14] >= 0 && values[14] <= 1000.0f;
         else if (sound_chord) {
             const uint32_t chord_header = (uint32_t)(values[11] - 14080000.0f) & 0xffu;
             valid = valid && (chord_header >> 2) <= 50u && values[12] >= 0 &&
@@ -198,12 +197,8 @@ static void accept(HostState *host_state,
                     values[14] <= 16777215 && floorf(values[14]) == values[14];
         } else
             valid = valid && values[12] >= 0 && values[12] <= 8000 && values[13] >= 0 &&
-                    values[13] <= drive_config->current.current_limit_a && values[14] >= 0 &&
-                    values[14] <= 100000 && floorf(values[14]) == values[14] &&
-                    (values[13] == 0 ||
-                     (values[12] >= 8 && values[14] > 0 &&
-                      values[12] <= 400000.0f / ((float)drive_config->sample_period_us *
-                                                 drive_config->current_divider)));
+                    values[13] <= 1000.0f && values[14] >= 0 && values[14] <= 100000 &&
+                    floorf(values[14]) == values[14];
     }
     float minimum = 0.0f, maximum = 0.0f, iq = 0.0f;
     valid = valid && values[3] == 0.0f &&
@@ -283,7 +278,8 @@ static void accept(HostState *host_state,
             reference->decay_s = (float)((packed >> 8) & 255u) * 0.001f;
             reference->release_s = (float)((packed >> 16) & 255u) * 0.001f;
             reference->sustain = values[13];
-            reference->peak_a = values[14];
+            reference->peak_a =
+                fmaxf(0.0f, fminf(drive_config->current.current_limit_a, values[14]));
         } else if (sound_drum) {
             const uint32_t inj = (uint32_t)(values[11] - 14081000.0f) & 7u;
             const uint32_t w0 = (uint32_t)values[12];
@@ -367,18 +363,31 @@ static void accept(HostState *host_state,
                                               .release_s = 0.06f,
                                               .peak_a = drive_config->current.current_limit_a};
             reference->injection = packed & 3u;
+            const float max_hz = 400000.0f / ((float)drive_config->sample_period_us *
+                                              (float)drive_config->current_divider);
+            const float amp_a =
+                fmaxf(0.0f, fminf(drive_config->current.current_limit_a, values[13]));
+            const bool active_voice =
+                amp_a > 0.0f && values[12] >= 8.0f && values[12] <= max_hz && values[14] > 0.0f;
             reference->voices[(packed >> 2) & 3u] =
-                (SoundVoiceReference){.frequency_hz = values[12],
-                                      .amplitude_a = values[13],
-                                      .received_us = now,
-                                      .duration_us = (uint32_t)values[14],
-                                      .note_id = packed >> 4,
-                                      .role = SOUND_ROLE_HARMONY};
+                active_voice ? (SoundVoiceReference){.frequency_hz = values[12],
+                                                     .amplitude_a = amp_a,
+                                                     .received_us = now,
+                                                     .duration_us = (uint32_t)values[14],
+                                                     .note_id = packed >> 4,
+                                                     .role = SOUND_ROLE_HARMONY}
+                             : (SoundVoiceReference){0};
         } else {
-            *reference = (SoundReference){.frequency_hz = values[12],
-                                          .amplitude_a = values[13],
+            const float max_hz = 400000.0f / ((float)drive_config->sample_period_us *
+                                              (float)drive_config->current_divider);
+            const float amp_a =
+                fmaxf(0.0f, fminf(drive_config->current.current_limit_a, values[13]));
+            const bool active_tone =
+                amp_a > 0.0f && values[12] >= 8.0f && values[12] <= max_hz && values[14] > 0.0f;
+            *reference = (SoundReference){.frequency_hz = active_tone ? values[12] : 0.0f,
+                                          .amplitude_a = active_tone ? amp_a : 0.0f,
                                           .received_us = now,
-                                          .duration_us = (uint32_t)values[14],
+                                          .duration_us = active_tone ? (uint32_t)values[14] : 0u,
                                           .injection = (uint32_t)(values[11] - 13977066.0f)};
         }
         reference->sequence = (uint32_t)values[10];
@@ -455,12 +464,49 @@ static void accept(HostState *host_state,
         host_state->previous_flags = flags;
 }
 
-static void expire_owner(HostState *host_state, uint32_t now, const DriveConfig *config) {
+static bool host_is_active(const HostState *host_state, const DriveOutput *previous) {
+    return host_state->enable_requested || host_state->calibration_requested ||
+           host_state->torque_zero_pending ||
+           (previous && (previous->gate_enabled || previous->calibrating));
+}
+
+static uint32_t
+host_effective_timeout(const HostState *host_state, const DriveConfig *config, bool active) {
     uint32_t timeout = host_state->lease_us;
-    if (config->command_timeout_us && (!timeout || config->command_timeout_us < timeout))
+    if (active && config->command_timeout_us && (!timeout || config->command_timeout_us < timeout))
         timeout = config->command_timeout_us;
-    if (!host_state->owner || !timeout || now - host_state->last_command_us <= timeout)
-        return;
+    else if (!timeout)
+        timeout = config->command_timeout_us;
+    return timeout;
+}
+
+static uint32_t host_poll_grace_us(const HostState *host_state,
+                                   const volatile HostMailbox *mailbox,
+                                   const DriveConfig *config) {
+    const uint32_t period = config->task_period_us[TASK_COMMUNICATION];
+    if (!host_state->owner || !period || period > 20000u)
+        return 0u;
+    return host_commit_newer(mailbox->commit, host_state->last_commit) ? period : 0u;
+}
+
+static uint8_t expire_owner(HostState *host_state,
+                            uint32_t now,
+                            const DriveConfig *config,
+                            const DriveOutput *previous,
+                            uint32_t grace_us) {
+    if (!host_state->owner)
+        return 0u;
+    const bool active = host_is_active(host_state, previous);
+    const uint32_t timeout = host_effective_timeout(host_state, config, active);
+    if (!timeout)
+        return 0u;
+    const uint32_t limit =
+        grace_us && timeout <= UINT32_MAX - grace_us ? timeout + grace_us : timeout;
+    if ((uint32_t)(now - host_state->last_command_us) <= limit)
+        return 0u;
+    const uint8_t expired_flags =
+        (host_state->enable_requested || (previous && previous->gate_enabled) ? 1u : 0u) |
+        (host_state->calibration_requested || (previous && previous->calibrating) ? 2u : 0u);
     host_state->timed_out = true;
     host_state->owner = 0;
     host_state->enable_requested = false;
@@ -474,6 +520,7 @@ static void expire_owner(HostState *host_state, uint32_t now, const DriveConfig 
     host_state->feedback_status = 4;
     host_state->feedback_source = 0;
     host_state->statusword = 0x40u;
+    return expired_flags;
 }
 
 DriveCommand host_command(HostState *host_state,
@@ -481,7 +528,8 @@ DriveCommand host_command(HostState *host_state,
                           uint32_t now,
                           const DriveConfig *drive_config,
                           const DriveOutput *previous) {
-    expire_owner(host_state, now, drive_config);
+    const uint32_t grace_us = host_poll_grace_us(host_state, mailbox, drive_config);
+    uint8_t expired_active = expire_owner(host_state, now, drive_config, previous, grace_us);
     if (!host_state->last_commit && !host_state->owner)
         host_state->mode = drive_config->default_pd_mode          ? -128
                            : drive_config->default_speed_mode     ? 9
@@ -501,6 +549,8 @@ DriveCommand host_command(HostState *host_state,
                 }
     }
     accept(host_state, mailbox, now, drive_config, previous);
+    if (grace_us && host_state->owner)
+        expired_active |= expire_owner(host_state, now, drive_config, previous, 0u);
     const bool sensorless = sensorless_active(drive_config, host_state->mode);
     const uint32_t faults = blocking_faults(host_state->mode, previous->faults, sensorless);
 
@@ -571,8 +621,8 @@ DriveCommand host_command(HostState *host_state,
         .calibration_commit = live && host_state->calibration_commit_pending,
         .calibration_discard = live && host_state->calibration_discard_pending,
         .cancel_zero = !live || (host_state->previous_flags & 2u) != 0,
-        .enable = host_state->enable_requested,
-        .calibrate = host_state->calibration_requested,
+        .enable = host_state->enable_requested || (!live && (expired_active & 1u) != 0u),
+        .calibrate = host_state->calibration_requested || (!live && (expired_active & 2u) != 0u),
         .friction_points = host_state->friction_points,
         .calibration_kind = host_state->calibration_requested ? host_state->calibration_kind : 0u,
         .reset_fault = live && host_state->reset_pending,
@@ -617,8 +667,10 @@ DriveCommand host_group_command(const HostPort *ports,
                                 const DriveConfig *config,
                                 const DriveOutput *previous) {
     uint32_t owner = count;
+    uint8_t expired_active = 0u;
     for (uint32_t i = 0; i < count; ++i) {
-        expire_owner(ports[i].state, now, config);
+        const uint32_t grace_us = host_poll_grace_us(ports[i].state, ports[i].mailbox, config);
+        expired_active |= expire_owner(ports[i].state, now, config, previous, grace_us);
         if (owner == count && ports[i].state->owner)
             owner = i;
     }
@@ -630,7 +682,9 @@ DriveCommand host_group_command(const HostPort *ports,
                 reject_busy(ports[i].state, ports[i].mailbox);
         }
         if (owner == count)
-            return (DriveCommand){0};
+            return (DriveCommand){.valid = false,
+                                  .enable = (expired_active & 1u) != 0u,
+                                  .calibrate = (expired_active & 2u) != 0u};
         return host_command(ports[owner].state, ports[owner].mailbox, now, config, previous);
     }
     DriveCommand command = {0};

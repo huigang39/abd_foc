@@ -973,6 +973,328 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
             drop(state);
             return Ok(json!({"jsonrpc":"2.0","id":req["id"],"result":snapshot.view(&entries)?}));
         }
+        if method == "device.load_description" {
+            let params = &req["params"];
+            let background = params["background"].as_bool() == Some(true);
+            let path_opt = params["path"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .map(PathBuf::from);
+            let inline_val = path_opt.is_none().then(|| {
+                params
+                    .get("profile")
+                    .cloned()
+                    .unwrap_or_else(|| params.clone())
+            });
+            drop(state);
+            let prof = if let Some(ref path) = path_opt {
+                DeviceProfile::load_from_path(path)?
+            } else {
+                serde_json::from_value::<DeviceProfile>(inline_val.unwrap_or(Value::Null))
+                    .map_err(|e| format!("解析设备描述配置失败: {e}"))?
+            };
+            if let Some(ver) = prof.schema_version
+                && ver != 1
+            {
+                return Err(format!("不支持的设备描述版本: {ver}"));
+            }
+            let preloaded_elf = preload_profile_elf(&prof, path_opt.as_deref());
+            let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
+            if !background || !state.should_skip_background_profile(&prof, path_opt.as_deref()) {
+                state.apply_profile_with_symbols(prof, path_opt, preloaded_elf);
+            }
+            return Ok(json!({"jsonrpc":"2.0","id":req["id"],"result":state.build_full_state()}));
+        }
+        if method == "device.configure"
+            && let Some(elf) = req["params"]["elfPath"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+        {
+            let elf_path = PathBuf::from(elf);
+            drop(state);
+            let preloaded = elf_path
+                .is_file()
+                .then(|| preload_elf_symbols(&elf_path))
+                .flatten();
+            let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
+            super::rpc::check_assistant_context(&state, method, &req["params"])?;
+            if state.fault_reset.is_some() {
+                return Err("正在清除故障, 请等待设备确认".into());
+            }
+            state.elf_path = elf_path.display().to_string();
+            if let Some(loaded) = preloaded {
+                state.apply_preloaded_elf_symbols(loaded);
+            }
+            let mut sanitized = req.clone();
+            if let Some(obj) = sanitized["params"].as_object_mut() {
+                obj.remove("elfPath");
+            }
+            return Ok(handle_rpc_request(&mut state, &sanitized));
+        }
+        if method == "device.discover" {
+            let kind = req["params"]["kind"]
+                .as_str()
+                .unwrap_or("probes")
+                .to_owned();
+            if matches!(
+                kind.as_str(),
+                "probes" | "adapters" | "serial" | "canfd" | "all"
+            ) {
+                let connected = state.connected;
+                let transport = state.transport.clone();
+                drop(state);
+                let probes = matches!(kind.as_str(), "probes" | "all").then(list_probes);
+                let adapters =
+                    matches!(kind.as_str(), "adapters" | "all").then(HardwareOptions::network_list);
+                let serials =
+                    matches!(kind.as_str(), "serial" | "all").then(crate::serial::list_ports);
+                let canfds = (matches!(kind.as_str(), "canfd" | "all")
+                    && !(kind == "canfd" && connected && transport == "canfd"))
+                    .then(crate::canfd::list_adapters);
+                let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
+                let count = match kind.as_str() {
+                    "adapters" => {
+                        state.network_adapters = adapters.unwrap_or_default();
+                        let count = state.network_adapters.len();
+                        if !state
+                            .network_adapters
+                            .iter()
+                            .any(|nic| nic["value"] == state.ethercat_nic)
+                        {
+                            state.ethercat_nic.clear();
+                            state.auto_select_ethercat_nic();
+                        }
+                        state.push_log(
+                            "info",
+                            "ethercat",
+                            format!("已刷新有线网卡列表 (检测到 {count} 张网卡)"),
+                        );
+                        count
+                    }
+                    "serial" => {
+                        let count = state.apply_serial_ports(serials.unwrap_or_default());
+                        state.push_log(
+                            "info",
+                            "serial",
+                            format!("已刷新串口列表 (检测到 {count} 个端口)"),
+                        );
+                        count
+                    }
+                    "canfd" => {
+                        let count = if state.connected && state.transport == "canfd" {
+                            state.canfd_adapters.len()
+                        } else {
+                            state.apply_canfd_adapters(canfds.unwrap_or_default())
+                        };
+                        state.push_log(
+                            "info",
+                            "canfd",
+                            format!("已刷新 CAN-FD 适配器列表 (检测到 {count} 个通道)"),
+                        );
+                        count
+                    }
+                    "probes" => {
+                        let serials_list = probes.unwrap_or_default();
+                        state.probe_serials.clone_from(&serials_list);
+                        let count = serials_list.len();
+                        if (state.jlink_probe.is_empty()
+                            || state.jlink_probe == "auto"
+                            || !serials_list
+                                .iter()
+                                .any(|s| s.to_string() == state.jlink_probe))
+                            && let Some(first) = serials_list.first()
+                        {
+                            state.jlink_probe = first.to_string();
+                        }
+                        state.push_log(
+                            "info",
+                            "jlink",
+                            format!("已刷新调试器列表 (检测到 {count} 台 J-Link)"),
+                        );
+                        count
+                    }
+                    "all" => {
+                        let serials_list = probes.unwrap_or_default();
+                        state.probe_serials.clone_from(&serials_list);
+                        state.network_adapters = adapters.unwrap_or_default();
+                        let canfd_n = state.apply_canfd_adapters(canfds.unwrap_or_default());
+                        let serial_n = state.apply_serial_ports(serials.unwrap_or_default());
+                        serials_list.len() + state.network_adapters.len() + canfd_n + serial_n
+                    }
+                    _ => unreachable!(),
+                };
+                state.revision += 1;
+                return Ok(json!({
+                    "jsonrpc": "2.0",
+                    "id": req["id"],
+                    "result": {
+                        "kind": kind,
+                        "count": count,
+                        "state": state.build_full_state()
+                    }
+                }));
+            }
+        }
+        if method == "sound.load" {
+            if state.external_device.is_some() {
+                return Err("当前设备不是关节模组, 不支持电机发声".into());
+            }
+            let p = req["params"]["path"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .ok_or_else(|| "缺少 MIDI 文件路径".to_owned())?
+                .to_owned();
+            drop(state);
+            let loaded = rt_shared::sound::MidiSong::load_file(Path::new(&p))?;
+            let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
+            state.audio.unload();
+            state.midi.load_song(loaded);
+            let log_msg = format!(
+                "已加载 MIDI 曲目: {} ({} 条轨道)",
+                state.midi.song.name,
+                state.midi.song.tracks.len()
+            );
+            state.push_log("info", "sound", log_msg);
+            state.revision += 1;
+            return Ok(json!({"jsonrpc":"2.0","id":req["id"],"result":state.build_full_state()}));
+        }
+        if method == "audio.live_devices" {
+            if state.external_device.is_some() {
+                return Err("当前设备不是关节模组, 不支持电机发声".into());
+            }
+            drop(state);
+            let devices = crate::daemon::mic_capture::list_input_devices();
+            let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
+            state.audio.set_live_devices(devices);
+            state.revision += 1;
+            return Ok(json!({"jsonrpc":"2.0","id":req["id"],"result":state.build_full_state()}));
+        }
+        if method == "audio.mic_toggle" {
+            super::rpc::check_assistant_context(&state, method, &req["params"])?;
+            if state.external_device.is_some() {
+                return Err("当前设备不是关节模组, 不支持电机发声".into());
+            }
+            if state.jog_deadline.is_some() {
+                return Err("限时试转尚未结束, 请先失能".into());
+            }
+            if state.fault_reset.is_some() {
+                return Err("正在清除故障, 请等待设备确认".into());
+            }
+            let requested_source = req["params"]
+                .get("source")
+                .and_then(Value::as_str)
+                .map(crate::daemon::mic_capture::AudioSourceKind::parse);
+            let requested_device = req["params"]
+                .get("deviceId")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let switching_source = requested_source.is_some_and(|s| s != state.audio.live_source);
+            if state.audio.mic_active && !switching_source {
+                state.audio.stop_mic();
+                state.push_log("info", "audio", "已停止电机扬声器/麦克风");
+                state.revision += 1;
+                return Ok(
+                    json!({"jsonrpc":"2.0","id":req["id"],"result":state.build_full_state()}),
+                );
+            }
+            if !state.connected {
+                return Err("尚未连接关节设备, 无法开启电机扬声器/麦克风".into());
+            }
+            if !state.has_seqlock_mailbox() {
+                return Err("电机扬声器/麦克风需要通过 J-Link 连接关节".into());
+            }
+            if state.gravity_running() {
+                return Err("重力控制进行中, 无法开启实时音频流".into());
+            }
+            if state.pcm_stream_addr().is_none() {
+                return Err("当前固件暂不支持音频流, 请重新编译并烧录固件".into());
+            }
+            state.midi.stop();
+            let (src, dev_id, gain, noise_gate, tone, need_devices) = state
+                .audio
+                .prepare_mic_start(requested_source, requested_device);
+            let expected_session = state.device_session.as_ref().map(|s| s.id);
+            drop(state);
+            let devices = need_devices.then(crate::daemon::mic_capture::list_input_devices);
+            let cap = crate::daemon::mic_capture::MicCapture::start(
+                src, &dev_id, gain, noise_gate, tone,
+            )?;
+            let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
+            if let Some(devs) = devices {
+                state.audio.set_live_devices(devs);
+            }
+            if !state.connected
+                || state.gravity_running()
+                || state.fault_reset.is_some()
+                || state.device_session.as_ref().map(|s| s.id) != expected_session
+            {
+                drop(state);
+                drop(cap);
+                return Err("设备状态已变化, 未开启实时音频".into());
+            }
+            let label = state.audio.attach_mic(cap);
+            if !state.is_drive_enabled() {
+                let mut writes = serde_json::Map::new();
+                writes.insert("rxpdo.controlword".into(), json!(15));
+                state.apply_declarative_writes(&writes);
+            }
+            state.push_log("info", "audio", format!("已开启实时音频 ({label})"));
+            state.revision += 1;
+            return Ok(json!({"jsonrpc":"2.0","id":req["id"],"result":state.build_full_state()}));
+        }
+        if method == "audio.mic_set" {
+            if state.external_device.is_some() {
+                return Err("当前设备不是关节模组, 不支持电机发声".into());
+            }
+            let gain = req["params"].get("gain").and_then(as_f64).map(|v| v as f32);
+            let noise_gate = req["params"].get("noiseGate").and_then(Value::as_bool);
+            let source = req["params"]
+                .get("source")
+                .and_then(Value::as_str)
+                .map(crate::daemon::mic_capture::AudioSourceKind::parse);
+            let device_id = req["params"]
+                .get("deviceId")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let fast = req["params"]["fast"] == true;
+            if state
+                .audio
+                .apply_mic_params_no_restart(gain, noise_gate, source, device_id)
+            {
+                let (src, dev_id, g, ng, tone, need_devices) =
+                    state.audio.prepare_mic_start(None, None);
+                let expected_session = state.device_session.as_ref().map(|s| s.id);
+                drop(state);
+                let devices = need_devices.then(crate::daemon::mic_capture::list_input_devices);
+                let cap = crate::daemon::mic_capture::MicCapture::start(src, &dev_id, g, ng, tone)?;
+                let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
+                if let Some(devs) = devices {
+                    state.audio.set_live_devices(devs);
+                }
+                if !state.connected
+                    || state.device_session.as_ref().map(|s| s.id) != expected_session
+                {
+                    drop(state);
+                    drop(cap);
+                    return Err("设备状态已变化, 请重试".into());
+                }
+                state.audio.attach_mic(cap);
+                state.revision += 1;
+                let res = if fast {
+                    state.build_fast_state()
+                } else {
+                    state.build_full_state()
+                };
+                return Ok(json!({"jsonrpc":"2.0","id":req["id"],"result":res}));
+            }
+            state.revision += 1;
+            let res = if fast {
+                state.build_fast_state()
+            } else {
+                state.build_full_state()
+            };
+            return Ok(json!({"jsonrpc":"2.0","id":req["id"],"result":res}));
+        }
         if method == "audio.load" {
             let p = req["params"]["path"]
                 .as_str()
@@ -986,6 +1308,54 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
                 "已加载音频: {} ({:.1}s · {} Hz → {} Hz)",
                 track.name, track.duration_s, track.source_sample_rate_hz, track.sample_rate_hz
             );
+            state.midi.stop();
+            state.audio.load_track(track);
+            state.push_log("info", "audio", summary);
+            state.revision += 1;
+            return Ok(json!({"jsonrpc":"2.0","id":req["id"],"result":state.build_full_state()}));
+        }
+        if method == "audio.record_start" {
+            let dev = req["params"]
+                .get("deviceId")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let (dev_id, need_devices) = state.audio.prepare_record_start(dev);
+            drop(state);
+            let devices = need_devices.then(crate::daemon::mic_capture::list_input_devices);
+            let cap = crate::daemon::mic_capture::MicCapture::start_recording(&dev_id)?;
+            let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
+            if let Some(devs) = devices {
+                state.audio.set_live_devices(devs);
+            }
+            let label = state.audio.attach_recorder(cap);
+            state.push_log("info", "audio", format!("开始录音 ({label})"));
+            state.revision += 1;
+            return Ok(json!({"jsonrpc":"2.0","id":req["id"],"result":state.build_full_state()}));
+        }
+        if method == "audio.record_stop" {
+            let save = req["params"]
+                .get("save")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            if !save {
+                state.audio.cancel_recording();
+                state.push_log("info", "audio", "已取消录音");
+                state.revision += 1;
+                return Ok(
+                    json!({"jsonrpc":"2.0","id":req["id"],"result":state.build_full_state()}),
+                );
+            }
+            let Some((cap, seq)) = state.audio.detach_recorder() else {
+                state.revision += 1;
+                return Ok(
+                    json!({"jsonrpc":"2.0","id":req["id"],"result":state.build_full_state()}),
+                );
+            };
+            drop(state);
+            let track =
+                crate::daemon::audio_stream::AudioStreamHost::finalize_recording_capture(cap, seq)?;
+            let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
+            let summary = format!("录音已完成: {} ({:.1}s)", track.name, track.duration_s);
             state.midi.stop();
             state.audio.load_track(track);
             state.push_log("info", "audio", summary);

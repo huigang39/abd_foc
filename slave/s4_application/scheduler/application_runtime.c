@@ -238,6 +238,8 @@ void application_runtime_resume(void) {
     power_resume_pending = true;
     if (host.owner && !host.timed_out)
         host.last_command_us = power_resume_us;
+    if (drive.command.valid)
+        drive.command.issued_us = power_resume_us;
     event_log_record_fg((uint8_t)EVENT_KIND_RESET,
                         (uint8_t)EVENT_LEVEL_INFO,
                         1u,
@@ -273,10 +275,55 @@ static void background_tasks_run(uint32_t now, uint32_t ready) {
         drive.sample.frame.load_torque_nm = drive.torque.reported_nm;
         drive.sample.frame.load_torque_valid = torque_valid && drive.torque.valid;
     }
+    uint32_t completed_tasks = 0u;
+    if (ready & (1u << TASK_COMMUNICATION)) {
+        if (service_communication)
+            service_communication();
+        const ProfilerSpan comm_span = profiler_task_begin();
+#include "composition/main_command.inc"
+        record_comm_source(comm_source, comm_owner, now);
+        if (sdo_control_saving(&sdo)) {
+            command.enable = false;
+            command.calibrate = false;
+            command.reset_fault = false;
+            command.zero_torque = false;
+            command.zero_position = false;
+            host.enable_requested = false;
+            host.calibration_requested = false;
+            host.reset_pending = false;
+#include "composition/main_command_reset.inc"
+        }
+        const bool power_idle =
+            !sample.output.gate_enabled && !drive.calibrating && !drive.torque.zero.active;
+        const bool temperature_ready =
+            (!(drive.config.fault_enabled_mask & FAULT_MOTOR_TEMPERATURE) ||
+             sample.frame.motor_temperature_valid) &&
+            (!(drive.config.fault_enabled_mask & FAULT_INVERTER_TEMPERATURE) ||
+             sample.frame.inverter_temperature_valid);
+        const uint32_t temperature_period = scheduler.tasks[TASK_TEMPERATURE].period_us;
+        const uint32_t resume_delay = temperature_period < 10000u        ? 20000u
+                                      : temperature_period < 0x40000000u ? temperature_period * 2u
+                                                                         : 0x7fffffffu;
+        bool feedback_ready = !power_resume_pending;
+        if (power_resume_pending && now - power_resume_us >= resume_delay &&
+            control_exchange.healthy && hardware_exchange.healthy && temperature_ready &&
+            sample.output.offset_ready)
+            feedback_ready =
+                drive_state_resume_feedback(&drive, &command, torque_valid, &power_resume_pending);
+        sdo_guard_power(&sdo, &command, power_idle, feedback_ready);
+        drive_state_command(&drive, &command);
+        if (!sdo_saving(&sdo))
+            host_tuning(&host, &drive, &project_config);
+#include "composition/main_tuning.inc"
+        profiler_task_end(PROFILER_TASK_COMMUNICATION, comm_span);
+        completed_tasks |= 1u << TASK_COMMUNICATION;
+    }
     for (unsigned index = 0; index < TASK_COUNT; ++index) {
         if (service_communication)
             service_communication();
         const unsigned task = scheduler.order[index];
+        if (completed_tasks & (1u << task))
+            continue;
         if (!(ready & (1u << task)) &&
             !(task == TASK_DIAGNOSTICS && control_exchange.monitor_ready))
             continue;
@@ -298,46 +345,6 @@ static void background_tasks_run(uint32_t now, uint32_t ready) {
             control_loop_step(&drive, scheduler.tasks[TASK_CONTROL].elapsed_us);
 #include "composition/main_revision_update.inc"
             profiler_task_end(PROFILER_TASK_CONTROL, control_span);
-        }
-        if (task == TASK_COMMUNICATION) {
-            const ProfilerSpan comm_span = profiler_task_begin();
-#include "composition/main_command.inc"
-            record_comm_source(comm_source, comm_owner, now);
-            if (sdo_control_saving(&sdo)) {
-                command.enable = false;
-                command.calibrate = false;
-                command.reset_fault = false;
-                command.zero_torque = false;
-                command.zero_position = false;
-                host.enable_requested = false;
-                host.calibration_requested = false;
-                host.reset_pending = false;
-#include "composition/main_command_reset.inc"
-            }
-            const bool power_idle =
-                !sample.output.gate_enabled && !drive.calibrating && !drive.torque.zero.active;
-            const bool temperature_ready =
-                (!(drive.config.fault_enabled_mask & FAULT_MOTOR_TEMPERATURE) ||
-                 sample.frame.motor_temperature_valid) &&
-                (!(drive.config.fault_enabled_mask & FAULT_INVERTER_TEMPERATURE) ||
-                 sample.frame.inverter_temperature_valid);
-            const uint32_t temperature_period = scheduler.tasks[TASK_TEMPERATURE].period_us;
-            const uint32_t resume_delay = temperature_period < 10000u ? 20000u
-                                          : temperature_period < 0x40000000u
-                                              ? temperature_period * 2u
-                                              : 0x7fffffffu;
-            bool feedback_ready = !power_resume_pending;
-            if (power_resume_pending && now - power_resume_us >= resume_delay &&
-                control_exchange.healthy && hardware_exchange.healthy && temperature_ready &&
-                sample.output.offset_ready)
-                feedback_ready = drive_state_resume_feedback(
-                    &drive, &command, torque_valid, &power_resume_pending);
-            sdo_guard_power(&sdo, &command, power_idle, feedback_ready);
-            drive_state_command(&drive, &command);
-            if (!sdo_saving(&sdo))
-                host_tuning(&host, &drive, &project_config);
-#include "composition/main_tuning.inc"
-            profiler_task_end(PROFILER_TASK_COMMUNICATION, comm_span);
         }
         if (task == TASK_CALIBRATION) {
             const ProfilerSpan cal_span = profiler_task_begin();
