@@ -3236,3 +3236,43 @@ fn sdo_preview_emits_divider_frequency_notes_and_timer_scoped_pwm_pins() {
     assert_eq!(tim1_ch1["label"], "TIM1 CH1");
     assert_eq!(tim1_ch1["options"], json!({"24": "PA8", "89": "PE9"}));
 }
+
+#[test]
+fn bundled_projects_seed_without_overwriting_existing_files() {
+    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let src_project = repo_root.join("projects/NEO_75H_LD/NEO_75H_LD.rtcode.json");
+    let src_bytes = std::fs::read(&src_project).unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().to_path_buf();
+    let bundled = root.join("catalog/projects/NEO_75H_LD");
+    std::fs::create_dir_all(&bundled).unwrap();
+    std::fs::write(bundled.join("NEO_75H_LD.rtcode.json"), &src_bytes).unwrap();
+    let custom_bundled = root.join("catalog/projects/YITA_100P");
+    std::fs::create_dir_all(&custom_bundled).unwrap();
+    std::fs::write(custom_bundled.join("YITA_100P.rtcode.json"), &src_bytes).unwrap();
+
+    let existing_dir = root.join("projects/YITA_100P");
+    std::fs::create_dir_all(&existing_dir).unwrap();
+    let existing_file = existing_dir.join("YITA_100P.rtcode.json");
+    let custom_doc = json!({
+        "schema": crate::project_schema::SCHEMA_V1,
+        "schemaVersion": 1,
+        "name": "YITA_100P",
+        "board": {"mcu": "HPM5E3Y"},
+        "firmware": {},
+        "actuator": {}
+    });
+    std::fs::write(&existing_file, custom_doc.to_string()).unwrap();
+
+    let state = ProjectService::initialize(root.clone(), None, true).unwrap();
+    let seeded_file = root.join("projects/NEO_75H_LD/NEO_75H_LD.rtcode.json");
+    assert!(seeded_file.is_file());
+    assert_eq!(std::fs::read(&seeded_file).unwrap(), src_bytes);
+    assert_eq!(
+        std::fs::read_to_string(&existing_file).unwrap(),
+        custom_doc.to_string()
+    );
+    let listed = state.discover_workspace_projects();
+    assert!(listed.iter().any(|p| p["value"] == "NEO_75H_LD"));
+    assert!(listed.iter().any(|p| p["value"] == "YITA_100P"));
+}

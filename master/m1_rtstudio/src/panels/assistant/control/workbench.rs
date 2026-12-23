@@ -324,6 +324,7 @@ pub(super) fn export(ctx: &StudioCtx, cmd: &Value, reply: mpsc::Sender<Value>) {
                 &exe.ok_or("未找到 RTLink")?,
                 &dir,
                 Some((flag, id)),
+                None,
             )?;
             let path = doc["exportedPath"]
                 .as_str()

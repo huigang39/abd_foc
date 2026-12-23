@@ -479,20 +479,26 @@ pub(super) struct DmrFastSession {
     last_ctrl_sync: Instant,
 }
 
-pub(super) fn verify_swd_speed(link: &Jlink, mbox_base: u32, spec: &MailboxProtocolSpec) -> bool {
+const SWD_FALLBACK_SPEEDS: &[u32] = &[30_000, 20_000, 12_000, 8_000, 4_000, 2_000, 1_000, 400];
+
+fn verify_swd_speed_with(
+    mut read: impl FnMut(u32, &mut [u8]) -> Result<(), String>,
+    mbox_base: u32,
+    spec: &MailboxProtocolSpec,
+) -> bool {
     let magic = mailbox::expected_magic(spec);
     let mut baseline = [0u8; 100];
-    if link.read(mbox_base, &mut baseline).is_err() {
+    if read(mbox_base, &mut baseline).is_err() {
         return false;
     }
     let m = u32::from_le_bytes(baseline[0..4].try_into().unwrap());
     let v = u32::from_le_bytes(baseline[4..8].try_into().unwrap());
     let s = u32::from_le_bytes(baseline[8..12].try_into().unwrap());
-    if m != magic || !matches!(v, 3 | 4) || s != 256 {
+    if m != magic || v != mailbox::PROTOCOL_VERSION || s != 256 {
         return false;
     }
     let commit = u32::from_le_bytes(baseline[12..16].try_into().unwrap());
-    if v >= 4 && commit != 0 {
+    if commit != 0 {
         let expected_crc = u32::from_le_bytes(baseline[28..32].try_into().unwrap());
         let actual_crc = RtlinkDaemonState::seqlock_crc(&[&baseline[12..28], &baseline[32..100]]);
         if actual_crc != expected_crc {
@@ -501,7 +507,7 @@ pub(super) fn verify_swd_speed(link: &Jlink, mbox_base: u32, spec: &MailboxProto
     }
     let mut probe = [0u8; 100];
     for _ in 0..32 {
-        if link.read(mbox_base, &mut probe).is_err() || probe != baseline {
+        if read(mbox_base, &mut probe).is_err() || probe != baseline {
             return false;
         }
     }
@@ -509,7 +515,7 @@ pub(super) fn verify_swd_speed(link: &Jlink, mbox_base: u32, spec: &MailboxProto
     buf[..100].copy_from_slice(&baseline);
     let mut verified = 0u32;
     for _ in 0..16 {
-        if link.read(mbox_base + 100, &mut buf[100..]).is_err() {
+        if read(mbox_base + 100, &mut buf[100..]).is_err() {
             return false;
         }
         if mailbox::valid_feedback(&buf) {
@@ -524,26 +530,105 @@ pub(super) fn verify_swd_speed(link: &Jlink, mbox_base: u32, spec: &MailboxProto
     false
 }
 
+pub(super) fn verify_swd_speed(link: &Jlink, mbox_base: u32, spec: &MailboxProtocolSpec) -> bool {
+    verify_swd_speed_with(|addr, out| link.read(addr, out), mbox_base, spec)
+}
+
+trait SwdSpeedProbe {
+    fn actual_speed_khz(&self) -> Option<u32>;
+    fn set_speed_khz(&mut self, khz: u32) -> Result<(), String>;
+    fn verify(&self) -> bool;
+}
+
+struct JlinkSwdProbe<'a> {
+    link: &'a mut Jlink,
+    mbox_base: u32,
+    spec: &'a MailboxProtocolSpec,
+}
+
+impl SwdSpeedProbe for JlinkSwdProbe<'_> {
+    fn actual_speed_khz(&self) -> Option<u32> {
+        self.link.actual_speed_khz()
+    }
+
+    fn set_speed_khz(&mut self, khz: u32) -> Result<(), String> {
+        self.link.set_speed_khz(khz)
+    }
+
+    fn verify(&self) -> bool {
+        verify_swd_speed(self.link, self.mbox_base, self.spec)
+    }
+}
+
+fn fallback_verified_swd_speed_with(
+    probe: &mut impl SwdSpeedProbe,
+    ceiling_khz: u32,
+) -> Option<u32> {
+    for &cand in SWD_FALLBACK_SPEEDS {
+        if cand > ceiling_khz {
+            continue;
+        }
+        if probe.set_speed_khz(cand).is_err() {
+            continue;
+        }
+        let actual = probe.actual_speed_khz().unwrap_or(cand);
+        if probe.verify() {
+            return Some(actual);
+        }
+    }
+    None
+}
+
 pub(super) fn fallback_verified_swd_speed(
     link: &mut Jlink,
     mbox_base: u32,
     spec: &MailboxProtocolSpec,
     ceiling_khz: u32,
 ) -> Option<u32> {
-    const FALLBACKS: &[u32] = &[30_000, 20_000, 12_000, 8_000, 4_000, 2_000, 1_000, 400];
-    for &cand in FALLBACKS {
-        if cand > ceiling_khz {
+    let mut probe = JlinkSwdProbe {
+        link,
+        mbox_base,
+        spec,
+    };
+    fallback_verified_swd_speed_with(&mut probe, ceiling_khz)
+}
+
+fn negotiate_best_swd_speed_with(
+    probe: &mut impl SwdSpeedProbe,
+    initial_khz: u32,
+    max_khz: u32,
+) -> u32 {
+    let mut best_khz = probe.actual_speed_khz().unwrap_or(initial_khz);
+    if !probe.verify() {
+        if let Some(safe) = fallback_verified_swd_speed_with(probe, best_khz.min(max_khz)) {
+            return safe;
+        }
+        let _ = probe.set_speed_khz(best_khz);
+        return probe.actual_speed_khz().unwrap_or(best_khz);
+    }
+    const CANDIDATES: &[u32] = &[8_000, 12_000, 20_000, 30_000];
+    for &cand in CANDIDATES {
+        if cand <= best_khz || cand > max_khz {
             continue;
         }
-        if link.set_speed_khz(cand).is_err() {
-            continue;
+        if probe.set_speed_khz(cand).is_err() {
+            break;
         }
-        let actual = link.actual_speed_khz().unwrap_or(cand);
-        if verify_swd_speed(link, mbox_base, spec) {
-            return Some(actual);
+        let actual = probe.actual_speed_khz().unwrap_or(cand);
+        if actual <= best_khz {
+            if actual < best_khz {
+                let _ = probe.set_speed_khz(best_khz);
+            }
+            break;
+        }
+        if probe.verify() {
+            best_khz = actual;
+        } else {
+            let _ = probe.set_speed_khz(best_khz);
+            break;
         }
     }
-    None
+    best_khz
 }
 
 pub(super) fn negotiate_best_swd_speed(
@@ -553,31 +638,12 @@ pub(super) fn negotiate_best_swd_speed(
     initial_khz: u32,
     max_khz: u32,
 ) -> u32 {
-    let mut best_khz = link.actual_speed_khz().unwrap_or(initial_khz);
-    if !verify_swd_speed(link, mbox_base, spec) {
-        return fallback_verified_swd_speed(link, mbox_base, spec, best_khz.min(max_khz))
-            .unwrap_or(best_khz);
-    }
-    const CANDIDATES: &[u32] = &[8_000, 12_000, 20_000, 30_000];
-    for &cand in CANDIDATES {
-        if cand <= best_khz || cand > max_khz {
-            continue;
-        }
-        if link.set_speed_khz(cand).is_err() {
-            break;
-        }
-        let actual = link.actual_speed_khz().unwrap_or(cand);
-        if actual <= best_khz {
-            break;
-        }
-        if verify_swd_speed(link, mbox_base, spec) {
-            best_khz = actual;
-        } else {
-            let _ = link.set_speed_khz(best_khz);
-            break;
-        }
-    }
-    best_khz
+    let mut probe = JlinkSwdProbe {
+        link,
+        mbox_base,
+        spec,
+    };
+    negotiate_best_swd_speed_with(&mut probe, initial_khz, max_khz)
 }
 
 impl RtlinkDaemonState {
@@ -1428,5 +1494,108 @@ mod tests {
         let deadline = mailbox::command_deadline(spec);
         assert!(state.fast_ctrl_interval(50_000) <= deadline / 3);
         assert!(state.fast_ctrl_interval(1_000) <= deadline / 3);
+    }
+
+    fn build_swd_mailbox(version: u32, commit: u32, corrupt_request_crc: bool) -> [u8; 256] {
+        let mut buf = [0u8; 256];
+        buf[0..4].copy_from_slice(&0x4A4C_4E4Bu32.to_le_bytes());
+        buf[4..8].copy_from_slice(&version.to_le_bytes());
+        buf[8..12].copy_from_slice(&256u32.to_le_bytes());
+        buf[12..16].copy_from_slice(&commit.to_le_bytes());
+        buf[16..20].copy_from_slice(&0x5254_4C4Bu32.to_le_bytes());
+        buf[20..24].copy_from_slice(&500_000u32.to_le_bytes());
+        buf[24..28].copy_from_slice(&1u32.to_le_bytes());
+        let mut req_crc = RtlinkDaemonState::seqlock_crc(&[&buf[12..28], &buf[32..100]]);
+        if corrupt_request_crc {
+            req_crc ^= 1;
+        }
+        buf[28..32].copy_from_slice(&req_crc.to_le_bytes());
+        buf[100..104].copy_from_slice(&2u32.to_le_bytes());
+        buf[112..116].copy_from_slice(&commit.to_le_bytes());
+        buf[116..120].copy_from_slice(&0x5254_4C4Bu32.to_le_bytes());
+        let fb_crc = RtlinkDaemonState::seqlock_crc(&[&buf[104..120], &buf[124..]]);
+        buf[120..124].copy_from_slice(&fb_crc.to_le_bytes());
+        buf
+    }
+
+    #[test]
+    fn verify_swd_speed_accepts_v1_mailbox_and_enforces_request_crc() {
+        let spec = MailboxProtocolSpec::default();
+        let base = 0x3800_7100u32;
+        let read_from = |mem: [u8; 256]| {
+            move |addr: u32, out: &mut [u8]| {
+                let off = (addr - base) as usize;
+                out.copy_from_slice(&mem[off..off + out.len()]);
+                Ok(())
+            }
+        };
+
+        assert!(verify_swd_speed_with(
+            read_from(build_swd_mailbox(mailbox::PROTOCOL_VERSION, 0, false)),
+            base,
+            &spec,
+        ));
+        assert!(verify_swd_speed_with(
+            read_from(build_swd_mailbox(mailbox::PROTOCOL_VERSION, 2, false)),
+            base,
+            &spec,
+        ));
+        assert!(!verify_swd_speed_with(
+            read_from(build_swd_mailbox(mailbox::PROTOCOL_VERSION, 2, true)),
+            base,
+            &spec,
+        ));
+        assert!(!verify_swd_speed_with(
+            read_from(build_swd_mailbox(3, 2, false)),
+            base,
+            &spec,
+        ));
+        assert!(!verify_swd_speed_with(
+            read_from(build_swd_mailbox(4, 2, false)),
+            base,
+            &spec,
+        ));
+    }
+
+    #[test]
+    fn negotiate_swd_speed_upgrades_and_restores_initial_speed_when_fallback_fails() {
+        struct FakeSwdProbe<F> {
+            current: u32,
+            map_speed: fn(u32) -> u32,
+            is_valid: F,
+        }
+
+        impl<F: Fn(u32) -> bool> SwdSpeedProbe for FakeSwdProbe<F> {
+            fn actual_speed_khz(&self) -> Option<u32> {
+                Some(self.current)
+            }
+
+            fn set_speed_khz(&mut self, khz: u32) -> Result<(), String> {
+                self.current = (self.map_speed)(khz);
+                Ok(())
+            }
+
+            fn verify(&self) -> bool {
+                (self.is_valid)(self.current)
+            }
+        }
+
+        let mut probe = FakeSwdProbe {
+            current: 4_000,
+            map_speed: |req| if req == 8_000 { 5_575 } else { req },
+            is_valid: |khz| khz <= 8_000,
+        };
+        let negotiated = negotiate_best_swd_speed_with(&mut probe, 4_000, 12_000);
+        assert_eq!(negotiated, 5_575);
+        assert_eq!(probe.current, 5_575);
+
+        let mut failing_probe = FakeSwdProbe {
+            current: 4_000,
+            map_speed: |req| req,
+            is_valid: |_| false,
+        };
+        let restored = negotiate_best_swd_speed_with(&mut failing_probe, 4_000, 12_000);
+        assert_eq!(restored, 4_000);
+        assert_eq!(failing_probe.current, 4_000);
     }
 }

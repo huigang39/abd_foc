@@ -2,6 +2,8 @@ use super::*;
 use crate::ui::state::workflow::{ProgressSegments, cycle_progress, segment_view, step_index};
 
 fn cycle_rows(progress: ProgressSegments, labels: &[String]) -> AnyElement {
+    let counter_chars = format!("{0}/{0}", progress.per_row).len() as f32;
+    let counter_width = (counter_chars * 7.5 + 4.0).max(36.0);
     let mut rows = view().w_full().flex().flex_col().gap_1p5();
     for (direction, label) in labels.iter().enumerate() {
         let offset = direction * progress.per_row;
@@ -11,7 +13,7 @@ fn cycle_rows(progress: ProgressSegments, labels: &[String]) -> AnyElement {
             .min(progress.per_row);
         let active =
             progress.scanning && (offset..offset + progress.per_row).contains(&progress.completed);
-        let mut track = view().flex().flex_col().flex_1().gap(px(3.));
+        let mut track = view().flex().flex_col().flex_1().min_w(px(0.)).gap(px(3.));
         for start in (0..progress.per_row).step_by(24) {
             let mut group = view().w_full().flex().flex_row().gap(px(2.));
             for i in start..(start + 24).min(progress.per_row) {
@@ -46,13 +48,28 @@ fn cycle_rows(progress: ProgressSegments, labels: &[String]) -> AnyElement {
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .child(text(label.to_owned()).text_xs().text_color(color))
-                .child(track)
                 .child(
-                    text(format!("{count}/{}", progress.per_row))
-                        .font_family(pal::FONT_MONO)
+                    text(label.to_owned())
+                        .flex_shrink_0()
                         .text_xs()
                         .text_color(color),
+                )
+                .child(track)
+                .child(
+                    view()
+                        .w(px(counter_width))
+                        .flex()
+                        .flex_row()
+                        .justify_end()
+                        .flex_shrink_0()
+                        .child(
+                            text(format!("{count}/{}", progress.per_row))
+                                .font_family(pal::FONT_MONO)
+                                .app_class("tabular-nums")
+                                .whitespace_nowrap()
+                                .text_xs()
+                                .text_color(color),
+                        ),
                 ),
         );
     }
@@ -176,4 +193,69 @@ fn step_row(labels: &[String], stage: usize) -> AnyElement {
             );
     }
     row.into_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nsh_core::{ApproxTextEngine, Core, MountItem, ViewKind, element::Root};
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct CycleProgressProps {}
+
+    #[component]
+    fn CycleProgressFixture(_props: CycleProgressProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+        cycle_rows(
+            ProgressSegments {
+                per_row: 10,
+                completed: 17,
+                scanning: true,
+            },
+            &["正向".into(), "反向".into()],
+        )
+    }
+
+    #[test]
+    fn cycle_rows_align_segments_between_single_and_double_digit_counters() {
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(480.0), px(120.0)));
+        core.mount_root(&Root::new::<CycleProgressFixture>(
+            CycleProgressProps::default,
+        ));
+        let batch = core.commit().unwrap();
+        let mut segs: Vec<(f32, f32, f32)> = batch
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                MountItem::Create {
+                    id,
+                    kind: ViewKind::View,
+                    ..
+                } => core
+                    .measure(*id)
+                    .filter(|b| {
+                        (b.frame.size.height.0 - 8.0).abs() <= 0.5 && b.frame.size.width.0 < 100.0
+                    })
+                    .map(|b| (b.page.y.0, b.page.x.0, b.frame.size.width.0)),
+                _ => None,
+            })
+            .collect();
+        segs.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
+        assert_eq!(segs.len(), 20);
+        let top = &segs[..10];
+        let bottom = &segs[10..];
+        for i in 0..10 {
+            assert!(
+                (top[i].1 - bottom[i].1).abs() <= 0.5,
+                "segment {i} x mismatch: top={} bottom={}",
+                top[i].1,
+                bottom[i].1
+            );
+            assert!(
+                (top[i].2 - bottom[i].2).abs() <= 0.5,
+                "segment {i} width mismatch: top={} bottom={}",
+                top[i].2,
+                bottom[i].2
+            );
+        }
+    }
 }

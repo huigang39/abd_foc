@@ -252,14 +252,16 @@ pub(super) fn handle_with_progress(
                             let restored = if mailbox_hss::verify_swd_speed(&link, mbox_base, spec)
                             {
                                 link.actual_speed_khz().unwrap_or(prev_speed)
+                            } else if let Some(safe) = mailbox_hss::fallback_verified_swd_speed(
+                                &mut link,
+                                mbox_base,
+                                spec,
+                                prev_speed.min(speed),
+                            ) {
+                                safe
                             } else {
-                                mailbox_hss::fallback_verified_swd_speed(
-                                    &mut link,
-                                    mbox_base,
-                                    spec,
-                                    prev_speed.min(speed),
-                                )
-                                .unwrap_or(prev_speed)
+                                let _ = link.set_speed_khz(prev_speed);
+                                link.actual_speed_khz().unwrap_or(prev_speed)
                             };
                             return Err((
                                 restored,
@@ -468,7 +470,7 @@ pub(super) fn handle_with_progress(
                 state.push_log(
                     "info",
                     "connect",
-                    "已连接虚拟执行器 (内存环回 · Seqlock-v4)",
+                    "已连接虚拟执行器 (内存环回 · Seqlock-v1)",
                 );
             } else if state.transport == "jlink" {
                 let selected = state.jlink_probe.parse::<u32>().ok();

@@ -97,7 +97,19 @@ pub(super) fn sample_blocks(
     Ok(count)
 }
 
-fn export_scope(dir: &Path, id: i64) -> Result<PathBuf> {
+fn unique_scope_export_path(target_dir: &Path, id: i64) -> PathBuf {
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%3f");
+    let stem = format!("scope-{id}-{stamp}");
+    let mut path = target_dir.join(format!("{stem}.csv"));
+    let mut seq = 1u32;
+    while path.exists() {
+        path = target_dir.join(format!("{stem}-{seq}.csv"));
+        seq += 1;
+    }
+    path
+}
+
+fn export_scope(dir: &Path, id: i64, output_dir: Option<&Path>) -> Result<PathBuf> {
     let db = read(dir, 3)?;
     let mut q=db.prepare("SELECT channels_json FROM layouts WHERE id IN (SELECT DISTINCT layout_id FROM blocks WHERE session_id=?) ORDER BY id")?;
     let mut columns: Vec<String> = Vec::new();
@@ -111,10 +123,11 @@ fn export_scope(dir: &Path, id: i64) -> Result<PathBuf> {
     if columns.is_empty() {
         return Err("此连接没有示波器数据".into());
     }
-    let path = dir.join(device_sn::SCOPE_DIR).join(format!(
-        "scope-{id}-{}.csv",
-        chrono::Local::now().format("%Y%m%d-%H%M%S-%3f")
-    ));
+    let target_dir = output_dir
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| dir.join(device_sn::SCOPE_DIR));
+    fs::create_dir_all(&target_dir)?;
+    let path = unique_scope_export_path(&target_dir, id);
     let mut out = BufWriter::new(fs::File::create_new(&path)?);
     write!(out, "time_s")?;
     for key in &columns {
@@ -149,7 +162,7 @@ fn export_scope(dir: &Path, id: i64) -> Result<PathBuf> {
     Ok(path)
 }
 
-fn export_curve(dir: &Path, id: i64) -> Result<PathBuf> {
+fn export_curve(dir: &Path, id: i64, output_dir: Option<&Path>) -> Result<PathBuf> {
     let cal = read(dir, 2)?;
     let (session, first, end, report, spec) = cal.query_row(
         "SELECT session_id,first_row,end_row,friction_json,curve_json FROM runs WHERE id=?",
@@ -165,8 +178,10 @@ fn export_curve(dir: &Path, id: i64) -> Result<PathBuf> {
         },
     )?;
     let spec = serde_json::from_str(&spec.ok_or("缺少曲线配置, 请导出对应连接的示波器数据")?)?;
-    let mut curve =
-        archive::Capture::new(&dir.join("calibration"), spec).ok_or("曲线配置缺少通道")?;
+    let target_dir = output_dir
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| dir.join("calibration"));
+    let mut curve = archive::Capture::new(&target_dir, spec).ok_or("曲线配置缺少通道")?;
     let report: Option<Value> = report.map(|s| serde_json::from_str(&s)).transpose()?;
     let count = sample_blocks(&read(dir, 3)?, session, first, end, |keys, block| {
         curve.add_block(keys, block);
@@ -183,10 +198,19 @@ pub fn recordings(
     session: Option<i64>,
     calibration: Option<i64>,
 ) -> std::result::Result<Value, String> {
+    recordings_to(dir, session, calibration, None)
+}
+
+pub fn recordings_to(
+    dir: &Path,
+    session: Option<i64>,
+    calibration: Option<i64>,
+    output_dir: Option<&Path>,
+) -> std::result::Result<Value, String> {
     let result = match (session, calibration) {
         (None, None) => list(dir),
-        (Some(id), None) => export_scope(dir, id).map(|p| json!({"exportedPath":p})),
-        (None, Some(id)) => export_curve(dir, id).map(|p| json!({"exportedPath":p})),
+        (Some(id), None) => export_scope(dir, id, output_dir).map(|p| json!({"exportedPath":p})),
+        (None, Some(id)) => export_curve(dir, id, output_dir).map(|p| json!({"exportedPath":p})),
         _ => return Err("每次请选择一项记录导出".into()),
     };
     result.map_err(|e| format!("读取设备记录失败, {e}"))

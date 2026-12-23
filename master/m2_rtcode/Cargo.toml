@@ -1,8 +1,7 @@
 [package]
 name = "rtcode"
-version = "0.0.1"
+version = "0.0.2"
 edition = "2024"
-license = "MIT OR Apache-2.0"
 description = "Schema-driven embedded firmware configuration server, real-time validator, C code generator, and cross-compiler CLI"
 publish = false
 

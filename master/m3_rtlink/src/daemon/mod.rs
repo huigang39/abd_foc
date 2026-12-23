@@ -14,7 +14,7 @@ mod mic_capture;
 mod motion;
 mod programming;
 mod records;
-pub use records::{recording_history, recordings};
+pub use records::{recording_history, recordings, recordings_to};
 mod rpc;
 mod snapshot;
 mod telemetry;

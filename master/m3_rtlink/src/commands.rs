@@ -15,7 +15,7 @@ use std::time::Duration;
 pub fn schema() -> Vec<Value> {
     vec![
         json!({"name":"history","description":tr("Read recorded samples offline","只读查询设备和历史波形"),"usage":"rtlink history --devices <project/devices> --query <JSON> --compact"}),
-        json!({"name": "records", "description": tr("List device recordings or export a session or calibration", "列出设备记录, 或按编号导出波形 CSV 或校准曲线"), "usage": "rtlink records --dir <project/devices/SN> [--session <id> | --calibration <id>]"}),
+        json!({"name": "records", "description": tr("List device recordings or export a session or calibration", "列出设备记录, 或按编号导出波形 CSV 或校准曲线"), "usage": "rtlink records --dir <project/devices/SN> [--session <id> | --calibration <id>] [--output-dir <dir>]"}),
         json!({"name": "diagnostics", "args": ["[--profile <profile.json>]", "[--port <daemon_port>]", "[--virtual]", "[--profiling]", "[--events]", "[--domain <all|isr|foreground>]", "[--reset-profiling]", "[--clear-events]"], "description": tr("Read firmware module profiling timings and RAM runtime event logs via daemon, J-Link, or virtual actuator", "通过后台服务, J-Link 或虚拟执行器读取固件模块耗时测量与 RAM 运行事件记录")}),
         json!({"name": "daemon", "args": ["[--port <port>]", "[--profile <profile.json>]", "[--scope-port <port>]", "[--virtual]"], "description": tr("Run shared background rtlink JSON-RPC daemon for concurrent rtstudio GUI and CLI access (pass --virtual to default to in-memory loopback actuator)", "启动 rtlink 后台通信服务, 工作台和命令行可同时使用该服务 (传入 --virtual 默认启用内存环回虚拟执行器)")}),
         json!({"name": "sound", "args": ["--file <song.mid>"], "description": tr("Inspect MIDI excitation notes and piano-roll vector canvas preview", "解析 MIDI 激励乐曲音符与钢琴卷帘矢量预览帧")}),
@@ -39,15 +39,17 @@ pub fn run(command: &str, args: &[String]) -> Option<Result<Value, String>> {
 
 fn records(args: &[String]) -> Result<Value, String> {
     let dir = required_option(args, "--dir")?;
+    let output_dir = find_option(args, "--output-dir").map(std::path::PathBuf::from);
     let number = |name: &str| {
         find_option(args, name)
             .map(|s| s.parse::<i64>().map_err(|_| format!("编号无效 {s}")))
             .transpose()
     };
-    crate::daemon::recordings(
+    crate::daemon::recordings_to(
         std::path::Path::new(&dir),
         number("--session")?,
         number("--calibration")?,
+        output_dir.as_deref(),
     )
 }
 

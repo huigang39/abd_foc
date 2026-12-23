@@ -607,7 +607,7 @@ impl ScopeToolbar {
                     .when(!is_history, |bar| {
                         let c_live_csv = c_csv_cb.clone();
                         bar.child(compact_icon_btn("upload", "导出 CSV", false, move || {
-                            c_live_csv.call_rtscope(json!({"action": "export_csv"}));
+                            c_live_csv.export_live_scope_csv_dialog();
                         }))
                         .child(compact_icon_btn(
                             "trash",
@@ -630,12 +630,38 @@ impl ScopeToolbar {
                             };
                             let owner = c_hist_csv.clone();
                             let dir = unit_dir.clone();
+                            let is_curve = flag == "--calibration";
+                            let title = if is_curve {
+                                "选择校准曲线导出文件夹"
+                            } else {
+                                "选择 CSV 导出文件夹"
+                            };
+                            let sub = if is_curve {
+                                dir.join("calibration")
+                            } else {
+                                dir.join(rt_shared::device_sn::SCOPE_DIR)
+                            };
+                            let default_dir = if sub.is_dir() { sub } else { dir.clone() };
                             c_hist_csv.spawn_task(async move {
+                                let out_dir = match crate::connection::records::pick_export_folder(
+                                    title,
+                                    Some(&default_dir),
+                                )
+                                .await
+                                {
+                                    Ok(Some(chosen)) => chosen,
+                                    Ok(None) => return,
+                                    Err(err) => {
+                                        owner.push_toast("danger", "无法选择导出文件夹", err);
+                                        return;
+                                    }
+                                };
                                 let res = nsh_core::element::blocking(move || {
                                     crate::connection::records::read(
                                         &bin,
                                         &dir,
                                         Some((flag, rec_id)),
+                                        Some(&out_dir),
                                     )
                                 })
                                 .await

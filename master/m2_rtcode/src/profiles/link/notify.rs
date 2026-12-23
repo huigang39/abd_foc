@@ -10,7 +10,13 @@ use std::{
 const SCOPE: &str = "rtscope/rtscope-daemon.json";
 const LINK: &str = "rtlink/sessions/rtlink-daemon.json";
 
-fn sync_at(root: &Path, view: impl FnOnce() -> Value, base_dir: &Path) {
+fn sync_at(
+    root: &Path,
+    view: impl FnOnce() -> Value,
+    base_dir: &Path,
+    devices_dir: &Path,
+    project_unsaved: bool,
+) {
     let project = LazyCell::new(view);
     send_daemon_rpc(&root.join(SCOPE), "scope.configure", || {
         background_profile_params(crate::rtscope_profile::build_rtscope_profile(&project))
@@ -18,13 +24,28 @@ fn sync_at(root: &Path, view: impl FnOnce() -> Value, base_dir: &Path) {
     send_daemon_rpc(&root.join(LINK), "device.load_description", || {
         let mut profile = super::build_rtlink_profile(&project, None);
         profile["baseDir"] = json!(base_dir.display().to_string());
+        profile["devicesDir"] = json!(devices_dir.display().to_string());
+        if project_unsaved {
+            profile["projectUnsaved"] = json!(true);
+        }
         background_profile_params(profile)
     });
 }
 
-pub(crate) fn sync_running_daemons(view: impl FnOnce() -> Value, base_dir: &Path) {
+pub(crate) fn sync_running_daemons(
+    view: impl FnOnce() -> Value,
+    base_dir: &Path,
+    devices_dir: &Path,
+    project_unsaved: bool,
+) {
     if !cfg!(test) {
-        sync_at(&std::env::temp_dir(), view, base_dir);
+        sync_at(
+            &std::env::temp_dir(),
+            view,
+            base_dir,
+            devices_dir,
+            project_unsaved,
+        );
     }
 }
 
@@ -109,6 +130,8 @@ mod tests {
             root.path(),
             || panic!("unexpected profile request"),
             root.path(),
+            root.path(),
+            false,
         );
     }
 
@@ -152,6 +175,8 @@ mod tests {
                 project.clone()
             },
             base,
+            base,
+            false,
         );
         let messages = receiver.join().unwrap();
         assert_eq!(calls.get(), 1);
@@ -166,6 +191,7 @@ mod tests {
         assert_eq!(messages[1]["params"]["background"], true);
         let mut link = super::super::build_rtlink_profile(&project, None);
         link["baseDir"] = json!(base.display().to_string());
+        link["devicesDir"] = json!(base.display().to_string());
         assert_eq!(messages[1]["params"]["profile"], link);
     }
 }

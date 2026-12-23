@@ -101,13 +101,14 @@ pub(super) fn render_button_spec_opts(
             let job = job_method.and_then(|_| c.active_job.get());
             let running = job_method
                 .is_some_and(|method| c.job_progress.get().is_some_and(|p| p.method == method));
-            let eff_lbl = if running && job_method != Some("project.build") {
-                job.clone().unwrap_or_else(|| raw_lbl.clone())
-            } else if is_active {
-                active_lbl.clone().unwrap_or_else(|| raw_lbl.clone())
-            } else {
-                raw_lbl.clone()
-            };
+            let eff_lbl =
+                if running && !matches!(job_method, Some("project.build" | "update.transfer")) {
+                    job.clone().unwrap_or_else(|| raw_lbl.clone())
+                } else if is_active {
+                    active_lbl.clone().unwrap_or_else(|| raw_lbl.clone())
+                } else {
+                    raw_lbl.clone()
+                };
             let eff_ic = if is_active {
                 active_icon.as_deref().or(ic.as_deref())
             } else {
@@ -160,4 +161,56 @@ pub(super) fn render_action_row_block(ctx: &StudioCtx, block: &Value) -> AnyElem
         }
     }
     row.into_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root};
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct FlashButtonProps {}
+
+    #[component]
+    fn FlashButtonFixture(_props: FlashButtonProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+        let ctx = StudioCtx::new_headless(json!({}), true);
+        let _ = ctx.start_job("update.transfer", "job:flash", "正在烧录固件...");
+        render_button_spec(
+            &ctx,
+            &json!({
+                "label": "烧录固件",
+                "icon": "download",
+                "tone": "primary",
+                "onClick": {
+                    "action": "rpc",
+                    "service": "rtlink",
+                    "method": "update.transfer",
+                    "params": {}
+                }
+            }),
+        )
+    }
+
+    #[test]
+    fn flash_button_keeps_label_unchanged_while_flashing() {
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(320.0), px(80.0)));
+        core.mount_root(&Root::new::<FlashButtonFixture>(FlashButtonProps::default));
+        let batch = core.commit().unwrap();
+        let texts: Vec<&str> = batch
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                MountItem::Text { text, .. } => Some(text.text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            texts.contains(&"烧录固件"),
+            "expected static flash label, got {texts:?}"
+        );
+        assert!(
+            !texts.iter().any(|t| t.contains("正在烧录")),
+            "flash button label should not change while flashing: {texts:?}"
+        );
+    }
 }

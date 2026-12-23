@@ -181,7 +181,7 @@ pub(super) fn parameter_table(
                     .flex_1()
                     .min_w(px(value_width))
                     .pr_3()
-                    .child(view().w_full().child(ctrl)),
+                    .child(view().w_full().min_w(px(0.0)).child(ctrl)),
             )
             .child(
                 text(range_txt)
@@ -262,14 +262,7 @@ pub(super) fn render_param_table_block(ctx: &StudioCtx, block: &Value) -> AnyEle
                 if item["requiresSdo"] == true && index.is_none() {
                     continue;
                 }
-                let seg_track = item["control"].as_str() == Some("select")
-                    && item["optionsPath"]
-                        .as_str()
-                        .filter(|p| !p.starts_with("$link/connection/"))
-                        .is_some_and(|op| {
-                            binary_choice_eligible(&filter_selectable_options(dc.rows(op)), 0.0)
-                        });
-                out.push((idx, lbl, is_disabled, index, seg_track));
+                out.push((idx, lbl, is_disabled, index));
             }
             out
         })
@@ -279,7 +272,7 @@ pub(super) fn render_param_table_block(ctx: &StudioCtx, block: &Value) -> AnyEle
     dynamic(move || {
         let active_rows = rows_meta.get();
         let mut rows = Vec::with_capacity(active_rows.len());
-        for (idx, lbl, is_disabled, index, _) in active_rows {
+        for (idx, lbl, is_disabled, index) in active_rows {
             let item = &items[idx];
             if item["kind"] == "dynamic_fields" {
                 let code = c.code_state.get();
@@ -327,21 +320,8 @@ pub(super) fn template_parameter_row(
     let mut editor = ctx.clone();
     editor.indexed_field = index.is_some();
     let ctrl = render_field_block(&editor, &bare);
-    let is_seg = control_kind == "select"
-        && !item["optionsPath"]
-            .as_str()
-            .is_some_and(|p| p.starts_with("$link/connection/"))
-        && if let Some(op) = item["optionsPath"].as_str() {
-            ctx.with_data_untracked(|dc| {
-                binary_choice_eligible(&filter_selectable_options(dc.rows(op)), 0.0)
-            })
-        } else {
-            item["options"]
-                .as_array()
-                .is_some_and(|opts| binary_choice_eligible(&filter_selectable_options(opts), 0.0))
-        };
-    let span_range = (control_kind == "multiselect" || is_seg)
-        && item["rangeText"].as_str().is_none_or(str::is_empty);
+    let span_range =
+        control_kind == "multiselect" && item["rangeText"].as_str().is_none_or(str::is_empty);
     ParameterRow {
         index,
         name: lbl,
@@ -367,13 +347,6 @@ pub(super) fn build_schema_param_table<'a>(
         )
     });
     parameter_table(rows, ParameterColumns::Indexed { compact: false }, "数值")
-}
-
-fn is_segmented_select(f: &Value) -> bool {
-    f["type"] == "select"
-        && f["options"]
-            .as_array()
-            .is_some_and(|opts| binary_choice_eligible(&filter_selectable_options(opts), 0.0))
 }
 
 pub(super) fn append_schema_rows<'a>(
@@ -412,7 +385,7 @@ pub(super) fn append_schema_rows<'a>(
             field: ctrl,
             range: range_txt,
             disabled: eff_readonly,
-            span_range: matches!(ty, "multiselect" | "array") || is_segmented_select(f),
+            span_range: matches!(ty, "multiselect" | "array"),
         });
     }
 }
@@ -547,7 +520,7 @@ fn build_reactive_schema_param_table(
             field: ctrl,
             range: range_txt,
             disabled: eff_readonly,
-            span_range: matches!(ty, "multiselect" | "array") || is_segmented_select(f),
+            span_range: matches!(ty, "multiselect" | "array"),
         });
     }
     rows.sort_by_key(|row| {
@@ -623,7 +596,7 @@ fn render_schema_descriptor_control_reactive(
         let cb = Rc::clone(&commit);
         return enable_select_reactive(
             move || val_memo.get().as_bool().unwrap_or(false),
-            360.0,
+            0.0,
             move || readonly,
             move |b| cb(json!(b)),
         );
@@ -720,7 +693,7 @@ pub(super) fn render_schema_descriptor_control(
     match ty {
         "boolean" => {
             let cb = commit.clone();
-            enable_select(val.as_bool().unwrap_or(false), 360.0, readonly, move |b| {
+            enable_select(val.as_bool().unwrap_or(false), 0.0, readonly, move |b| {
                 cb(json!(b))
             })
         }
@@ -967,5 +940,218 @@ mod tests {
             range_left - unit_right < 48.0,
             "input box did not stretch to match value column: unit_right={unit_right}, range_left={range_left}"
         );
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct TorqueAlignmentProps {}
+
+    #[component]
+    fn TorqueAlignmentView(_props: TorqueAlignmentProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+        let model_opts = [
+            json!({"value": "kw", "label": "坤维"}),
+            json!({"value": "xh", "label": "星汇"}),
+            json!({"value": "ld", "label": "蓝点"}),
+            json!({"value": "smh", "label": "三木禾"}),
+        ];
+        let comp_opts = [
+            json!({"value": 0, "label": "关闭"}),
+            json!({"value": 1, "label": "残余力矩记忆"}),
+            json!({"value": 2, "label": "动态滞回"}),
+        ];
+        parameter_table(
+            vec![
+                ParameterRow {
+                    index: Some("0x6300".into()),
+                    name: "型号".into(),
+                    field: choice_or_dropdown_select(
+                        &json!("ld"),
+                        &model_opts,
+                        "-",
+                        0.0,
+                        false,
+                        |_| {},
+                    ),
+                    range: "-".into(),
+                    disabled: false,
+                    span_range: false,
+                },
+                ParameterRow {
+                    index: Some("0x6301".into()),
+                    name: "波特率".into(),
+                    field: num_input_box(
+                        Some(256_000.0),
+                        "bps",
+                        Some(9600.0),
+                        false,
+                        None,
+                        false,
+                        |_| {},
+                    ),
+                    range: "≥ 9600".into(),
+                    disabled: false,
+                    span_range: false,
+                },
+                ParameterRow {
+                    index: Some("0x6302".into()),
+                    name: "增益系数".into(),
+                    field: num_input_box(
+                        Some(-1.1939),
+                        "",
+                        Some(-1000.0),
+                        false,
+                        Some(1000.0),
+                        false,
+                        |_| {},
+                    ),
+                    range: "[-1000, 1000]".into(),
+                    disabled: false,
+                    span_range: false,
+                },
+                ParameterRow {
+                    index: Some("0x6303".into()),
+                    name: "上报补偿".into(),
+                    field: binary_choice_select_reactive(
+                        || json!(0),
+                        &comp_opts,
+                        0.0,
+                        || false,
+                        |_| {},
+                    ),
+                    range: "-".into(),
+                    disabled: false,
+                    span_range: false,
+                },
+                ParameterRow {
+                    index: Some("0x6304".into()),
+                    name: "上报零点噪声带".into(),
+                    field: num_input_box(
+                        Some(0.0),
+                        "N·m",
+                        Some(0.0),
+                        false,
+                        Some(0.1),
+                        false,
+                        |_| {},
+                    ),
+                    range: "[0, 0.1]".into(),
+                    disabled: false,
+                    span_range: false,
+                },
+            ],
+            ParameterColumns::Indexed { compact: false },
+            "数值",
+        )
+    }
+
+    #[test]
+    fn parameter_table_segmented_and_numeric_controls_align_left_and_right() {
+        use nsh_core::ViewKind;
+
+        let drain = |core: &mut Core<ApproxTextEngine>| -> Vec<MountItem> {
+            let mut items = Vec::new();
+            for _ in 0..4 {
+                let mut events = Vec::new();
+                core.take_events(&mut events);
+                if events.is_empty() {
+                    break;
+                }
+                for ev in events {
+                    if let nsh_core::element::JsEvent::Event(id, kind, payload) = ev {
+                        core.component_event(id, kind, &payload);
+                    }
+                }
+                if let Some(batch) = core.commit() {
+                    items.extend(batch.items);
+                }
+            }
+            items
+        };
+
+        for width in [590.0_f32, 900.0, 520.0] {
+            let mut core = Core::new(ApproxTextEngine, Size::new(px(width), px(360.0)));
+            core.mount_root(&Root::new::<TorqueAlignmentView>(
+                TorqueAlignmentProps::default,
+            ));
+            let mount = core.commit().expect("mount torque alignment table");
+            let updates = drain(&mut core);
+            let all_items: Vec<&MountItem> = mount.items.iter().chain(updates.iter()).collect();
+            let mut created_ids = Vec::new();
+            for item in &all_items {
+                if let MountItem::Create {
+                    id,
+                    kind: ViewKind::View,
+                    ..
+                } = item
+                {
+                    created_ids.push(*id);
+                }
+            }
+
+            let mut value_x = None;
+            let mut range_left = None;
+            for item in &all_items {
+                if let MountItem::Text { id, text, .. } = item
+                    && let Some(b) = core.measure(*id)
+                {
+                    match text.text.as_str() {
+                        "数值" => value_x = Some(b.page.x.0),
+                        "[-1000, 1000]" => range_left = Some(b.page.x.0),
+                        _ => {}
+                    }
+                }
+            }
+            let value_x = value_x.expect("value header");
+            let range_left = range_left.expect("range text");
+
+            let mut row_boxes: Vec<(f32, f32, f32)> = Vec::new();
+            for id in created_ids {
+                if let Some(b) = core.measure(id)
+                    && (b.frame.size.height.0 - 30.0).abs() <= 0.5
+                    && (b.page.x.0 - value_x).abs() <= 1.5
+                    && b.frame.size.width.0 > 80.0
+                {
+                    let right = b.page.x.0 + b.frame.size.width.0;
+                    if let Some(slot) = row_boxes
+                        .iter_mut()
+                        .find(|(y, _, _)| (*y - b.page.y.0).abs() < 4.0)
+                    {
+                        *slot = (b.page.y.0, b.page.x.0, right);
+                    } else {
+                        row_boxes.push((b.page.y.0, b.page.x.0, right));
+                    }
+                }
+            }
+            row_boxes.sort_by(|a, b| a.0.total_cmp(&b.0));
+            assert_eq!(
+                row_boxes.len(),
+                5,
+                "width={width}: expected 5 control rows, got {row_boxes:?}"
+            );
+            let (first_left, first_right) = (row_boxes[0].1, row_boxes[0].2);
+            for (y, left, right) in &row_boxes {
+                assert!(
+                    (left - first_left).abs() <= 1.0,
+                    "width={width} y={y}: left {left} != {first_left} ({row_boxes:?})"
+                );
+                assert!(
+                    (right - first_right).abs() <= 1.0,
+                    "width={width} y={y}: right {right} != {first_right} ({row_boxes:?})"
+                );
+                assert!(
+                    *right < range_left - 8.0,
+                    "width={width} y={y}: control right {right} intrudes on range_left {range_left}"
+                );
+            }
+            if width >= 590.0 {
+                assert!(
+                    !updates.iter().any(|item| matches!(
+                        item,
+                        MountItem::ViewProps { props, .. }
+                            if props.accessibility.role == AccessibilityRole::Combobox
+                    )),
+                    "width={width}: segmented rows should fit without falling back to dropdown"
+                );
+            }
+        }
     }
 }

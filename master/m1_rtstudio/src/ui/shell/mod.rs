@@ -155,6 +155,10 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
     } else {
         StartupStage::CheckingTools
     };
+    let initial_design = Rc::new(crate::ui::theme::live::Style::load_initial(
+        loaded_wb.workbench_path.as_deref(),
+    ));
+    crate::ui::theme::live::install(initial_design.clone());
     let ctx = StudioCtx {
         orch: Arc::clone(&orch),
         app_owner: nsh_core::element::Owner::current(),
@@ -163,7 +167,7 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         startup_progress: signal(StartupProgress::for_stage(initial_stage)),
         guide: guide::Guide::new(workbench, developer_mode),
         workbench,
-        design: signal(Rc::new(crate::ui::theme::live::Style::default())),
+        design: signal(initial_design),
         preview_design: signal(None),
         viewport_width: signal((win_w - 56.0).max(960.0)),
         nav_collapsed: signal(std::collections::BTreeSet::new()),

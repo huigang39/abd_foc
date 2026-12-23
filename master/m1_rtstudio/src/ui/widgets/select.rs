@@ -162,24 +162,24 @@ pub(crate) fn binary_choice_eligible(opts: &[Value], max_width: f32) -> bool {
 
 fn render_choice_strip_shell(
     max_width: f32,
-    natural_w: f32,
-    build: impl Fn(Option<Signal<f32>>) -> AnyElement + 'static,
+    min_fill_w: f32,
+    build: impl Fn() -> AnyElement + 'static,
+    fallback: impl Fn() -> AnyElement + 'static,
 ) -> AnyElement {
     let has_max_w = max_width > 0.0 && max_width.is_finite();
-    if has_max_w || natural_w <= 256.0 {
+    if has_max_w {
         return view()
             .flex()
             .flex_row()
             .items_center()
-            .when(has_max_w, |s| s.max_w(px(max_width)))
-            .child(build(None))
+            .max_w(px(max_width))
+            .child(build())
             .into_element();
     }
     let outer_w = signal(0.0_f32);
-    let strip_w = signal(natural_w);
     let overflow = computed(move || {
         let avail = outer_w.get();
-        avail > 0.0 && avail + 1.0 < strip_w.get()
+        avail > 0.0 && avail + 1.0 < min_fill_w
     });
     view()
         .w_full()
@@ -192,30 +192,48 @@ fn render_choice_strip_shell(
                 }
             },
         )
-        .child(dynamic(move || {
-            let inner = build(Some(strip_w));
-            if overflow.get() {
-                scroll()
-                    .horizontal()
-                    .w_full()
-                    .h(px(30.0))
-                    .child(inner)
-                    .into_element()
-            } else {
-                view()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .child(inner)
-                    .into_element()
-            }
-        }))
+        .child(dynamic(
+            move || {
+                if overflow.get() { fallback() } else { build() }
+            },
+        ))
         .into_element()
+}
+
+fn choice_fallback_dropdown(
+    current: &Value,
+    options: &[Value],
+    placeholder: &str,
+    max_width: f32,
+    readonly: bool,
+    on_select: impl Fn(Value) + 'static,
+) -> AnyElement {
+    if readonly {
+        let cur_str = match current {
+            Value::String(s) => s.clone(),
+            Value::Bool(b) => b.to_string(),
+            Value::Number(n) => n.to_string(),
+            _ => String::new(),
+        };
+        readonly_dropdown(
+            current,
+            options,
+            if cur_str.is_empty() {
+                placeholder
+            } else {
+                &cur_str
+            },
+            max_width,
+        )
+    } else {
+        dropdown_select(current, options, placeholder, max_width, on_select)
+    }
 }
 
 fn binary_choice_select_filtered(
     current: &Value,
     opts: &[Value],
+    placeholder: &str,
     max_width: f32,
     readonly: bool,
     on_select: impl Fn(Value) + 'static,
@@ -224,137 +242,167 @@ fn binary_choice_select_filtered(
         .iter()
         .position(|opt| values_loose_eq(&opt["value"], current));
     let chosen_sig = signal(selected_idx);
-    let (pad, min_seg) = binary_choice_layout(opts, max_width).unwrap_or((10.0, 36.0));
-    let natural_w = binary_choice_width(opts, pad, min_seg);
+    let fill = !(max_width > 0.0 && max_width.is_finite());
+    let (pad, min_seg) = if fill {
+        (4.0, 28.0)
+    } else {
+        binary_choice_layout(opts, max_width).unwrap_or((10.0, 36.0))
+    };
+    let min_fill_w = binary_choice_width(opts, pad, min_seg);
     let opts_rc = Rc::new(opts.to_vec());
     let on_sel: Rc<dyn Fn(Value)> = Rc::new(on_select);
+    let initial_cur = current.clone();
+    let placeholder_owned = placeholder.to_owned();
 
-    render_choice_strip_shell(max_width, natural_w, move |strip_w| {
-        let mut strip = tabs()
-            .relative()
-            .flex()
-            .flex_row()
-            .items_center()
-            .h(px(30.0))
-            .flex_shrink_0()
-            .p(px(2.0))
-            .gap(px(1.0))
-            .rounded(px(8.0))
-            .bg(if readonly {
-                pal::MUTED_BG
-            } else {
-                pal::field_bg()
-            })
-            .border_1()
-            .border_color(if readonly {
-                pal::BORDER
-            } else {
-                pal::FIELD_BORDER
-            })
-            .when(readonly, |s| s.opacity(0.65))
-            .when(strip_w.is_some(), |s| {
-                let measured = strip_w.unwrap();
-                s.on_layout(
-                    move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
-                        let w = b.size.width.0;
-                        if w > 0.0 && (w - measured.get_untracked()).abs() >= 1.0 {
-                            measured.set(w);
-                        }
-                    },
-                )
-            })
-            .indicator_class("inset-y-[2px] shadow-2xs")
-            .indicator_style(move |s| s.bg(pal::primary()).rounded(px(6.0)));
+    let opts_strip = Rc::clone(&opts_rc);
+    let on_sel_strip = Rc::clone(&on_sel);
+    let opts_fb = Rc::clone(&opts_rc);
+    let on_sel_fb = Rc::clone(&on_sel);
 
-        for (idx, opt) in opts_rc.iter().enumerate() {
-            let label = opt["label"].as_str().unwrap_or("-").to_owned();
-            let value = opt["value"].clone();
-            let item_disabled = readonly || opt["disabled"].as_bool() == Some(true);
-            let tip = if item_disabled {
-                opt["disabledReason"]
-                    .as_str()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned)
-            } else {
-                None
-            }
-            .or_else(|| {
-                opt["note"]
-                    .as_str()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned)
-            });
-            let selected = move || chosen_sig.get() == Some(idx);
-            let check = selected;
-            let hover = selected;
-            let color = move || {
-                if check() {
-                    pal::primary_fg()
-                } else {
-                    pal::TEXT_MUTED
-                }
-            };
-            let cb = Rc::clone(&on_sel);
-            let button = tab()
-                .selected(selected)
-                .disabled(item_disabled)
+    render_choice_strip_shell(
+        max_width,
+        min_fill_w,
+        move || {
+            let mut strip = tabs()
+                .relative()
                 .flex()
                 .flex_row()
                 .items_center()
-                .justify_center()
-                .h_full()
-                .min_w(px(min_seg))
-                .px(px(pad))
-                .rounded(px(6.0))
-                .flex_shrink_0()
-                .when(item_disabled && !readonly, |s| s.opacity(0.5))
-                .when(tip.is_some(), |s| {
-                    let reason = tip.unwrap_or_default();
-                    s.tooltip(
-                        view()
-                            .px_2()
-                            .py_1()
-                            .rounded(px(5.0))
-                            .bg(pal::POPOVER_BG)
-                            .border_1()
-                            .border_color(pal::control_border())
-                            .child(text(reason).text_xs().text_color(pal::TEXT_PRIMARY)),
-                    )
+                .h(px(30.0))
+                .when(fill, |s| s.w_full().min_w(px(0.0)).overflow_hidden())
+                .when(!fill, |s| s.flex_shrink_0())
+                .p(px(2.0))
+                .gap(px(1.0))
+                .rounded(px(8.0))
+                .bg(if readonly {
+                    pal::MUTED_BG
+                } else {
+                    pal::field_bg()
                 })
-                .when(!item_disabled, |s| {
-                    s.cursor(Cursor::Pointer)
-                        .hover(|h| {
-                            h.bg(move || {
-                                if hover() {
-                                    pal::HOVER_CLEAR
-                                } else {
-                                    pal::HOVER_WHISPER
-                                }
-                            })
-                        })
-                        .active(|a| a.opacity(0.78))
+                .border_1()
+                .border_color(if readonly {
+                    pal::BORDER
+                } else {
+                    pal::FIELD_BORDER
                 })
-                .on_press(move || {
-                    if !item_disabled && chosen_sig.get_untracked() != Some(idx) {
-                        chosen_sig.set(Some(idx));
-                        cb(value.clone());
-                    }
-                })
-                .child(
-                    text(label)
-                        .app_class("transition-colors duration-200 ease-out")
-                        .text_size(px(12.0))
-                        .whitespace_nowrap()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(color),
-                );
-            strip = strip.child(button);
-        }
+                .when(readonly, |s| s.opacity(0.65))
+                .indicator_class("inset-y-[2px] shadow-2xs")
+                .indicator_style(move |s| s.bg(pal::primary()).rounded(px(6.0)));
 
-        strip.into_element()
-    })
+            for (idx, opt) in opts_strip.iter().enumerate() {
+                let label = opt["label"].as_str().unwrap_or("-").to_owned();
+                let value = opt["value"].clone();
+                let item_disabled = readonly || opt["disabled"].as_bool() == Some(true);
+                let tip = if item_disabled {
+                    opt["disabledReason"]
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned)
+                } else {
+                    None
+                }
+                .or_else(|| {
+                    opt["note"]
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned)
+                });
+                let selected = move || chosen_sig.get() == Some(idx);
+                let check = selected;
+                let hover = selected;
+                let color = move || {
+                    if check() {
+                        pal::primary_fg()
+                    } else {
+                        pal::TEXT_MUTED
+                    }
+                };
+                let cb = Rc::clone(&on_sel_strip);
+                let button = tab()
+                    .selected(selected)
+                    .disabled(item_disabled)
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_center()
+                    .h_full()
+                    .min_w(px(min_seg))
+                    .px(px(pad))
+                    .rounded(px(6.0))
+                    .flex_shrink_0()
+                    .when(fill, |s| s.flex_grow(1.0))
+                    .when(item_disabled && !readonly, |s| s.opacity(0.5))
+                    .when(tip.is_some(), |s| {
+                        let reason = tip.unwrap_or_default();
+                        s.tooltip(
+                            view()
+                                .px_2()
+                                .py_1()
+                                .rounded(px(5.0))
+                                .bg(pal::POPOVER_BG)
+                                .border_1()
+                                .border_color(pal::control_border())
+                                .child(text(reason).text_xs().text_color(pal::TEXT_PRIMARY)),
+                        )
+                    })
+                    .when(!item_disabled, |s| {
+                        s.cursor(Cursor::Pointer)
+                            .hover(|h| {
+                                h.bg(move || {
+                                    if hover() {
+                                        pal::HOVER_CLEAR
+                                    } else {
+                                        pal::HOVER_WHISPER
+                                    }
+                                })
+                            })
+                            .active(|a| a.opacity(0.78))
+                    })
+                    .on_press(move || {
+                        if !item_disabled && chosen_sig.get_untracked() != Some(idx) {
+                            chosen_sig.set(Some(idx));
+                            cb(value.clone());
+                        }
+                    })
+                    .child(
+                        text(label)
+                            .app_class("transition-colors duration-200 ease-out")
+                            .text_size(px(12.0))
+                            .whitespace_nowrap()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(color),
+                    );
+                strip = strip.child(button);
+            }
+
+            strip.into_element()
+        },
+        move || {
+            let cur = chosen_sig
+                .get_untracked()
+                .and_then(|i| opts_fb.get(i))
+                .map(|o| o["value"].clone())
+                .unwrap_or_else(|| initial_cur.clone());
+            let cb = Rc::clone(&on_sel_fb);
+            let opts_pick = Rc::clone(&opts_fb);
+            choice_fallback_dropdown(
+                &cur,
+                &opts_fb,
+                &placeholder_owned,
+                0.0,
+                readonly,
+                move |v| {
+                    let next_idx = opts_pick
+                        .iter()
+                        .position(|opt| values_loose_eq(&opt["value"], &v));
+                    chosen_sig.set(next_idx);
+                    cb(v);
+                },
+            )
+        },
+    )
 }
 
 pub fn binary_choice_select_reactive(
@@ -382,157 +430,171 @@ fn binary_choice_select_reactive_filtered(
         let cur = cur_fn();
         vals_idx.iter().position(|v| values_loose_eq(v, &cur))
     });
-    let (pad, min_seg) = binary_choice_layout(opts, max_width).unwrap_or((10.0, 36.0));
-    let natural_w = binary_choice_width(opts, pad, min_seg);
+    let fill = !(max_width > 0.0 && max_width.is_finite());
+    let (pad, min_seg) = if fill {
+        (4.0, 28.0)
+    } else {
+        binary_choice_layout(opts, max_width).unwrap_or((10.0, 36.0))
+    };
+    let min_fill_w = binary_choice_width(opts, pad, min_seg);
     let opts_rc = Rc::new(opts.to_vec());
 
-    render_choice_strip_shell(max_width, natural_w, move |strip_w| {
-        let ro_bg = readonly.clone();
-        let ro_bd = readonly.clone();
-        let ro_op = readonly.clone();
-        let mut strip = tabs()
-            .relative()
-            .flex()
-            .flex_row()
-            .items_center()
-            .h(px(30.0))
-            .flex_shrink_0()
-            .p(px(2.0))
-            .gap(px(1.0))
-            .rounded(px(8.0))
-            .bg(move || {
-                if ro_bg() {
-                    pal::MUTED_BG
-                } else {
-                    pal::field_bg()
-                }
-            })
-            .border_1()
-            .border_color(move || {
-                if ro_bd() {
-                    pal::BORDER
-                } else {
-                    pal::FIELD_BORDER
-                }
-            })
-            .opacity(move || if ro_op() { 0.65_f32 } else { 1.0_f32 })
-            .when(strip_w.is_some(), |s| {
-                let measured = strip_w.unwrap();
-                s.on_layout(
-                    move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
-                        let w = b.size.width.0;
-                        if w > 0.0 && (w - measured.get_untracked()).abs() >= 1.0 {
-                            measured.set(w);
-                        }
-                    },
-                )
-            })
-            .indicator_class("inset-y-[2px] shadow-2xs")
-            .indicator_style(move |s| s.bg(pal::primary()).rounded(px(6.0)));
+    let opts_strip = Rc::clone(&opts_rc);
+    let ro_strip = readonly.clone();
+    let on_sel_strip = on_select.clone();
+    let opts_fb = Rc::clone(&opts_rc);
+    let cur_fb = current;
+    let ro_fb = readonly;
+    let on_sel_fb = on_select;
 
-        for (idx, opt) in opts_rc.iter().enumerate() {
-            let label = opt["label"].as_str().unwrap_or("-").to_owned();
-            let value = opt["value"].clone();
-            let opt_disabled = opt["disabled"].as_bool() == Some(true);
-            let tip = if opt_disabled {
-                opt["disabledReason"]
-                    .as_str()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned)
-            } else {
-                None
-            }
-            .or_else(|| {
-                opt["note"]
-                    .as_str()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned)
-            });
-            let ro_dis = readonly.clone();
-            let ro_op_item = readonly.clone();
-            let ro_cur = readonly.clone();
-            let ro_hov = readonly.clone();
-            let ro_press = readonly.clone();
-            let selected = move || chosen.get() == Some(idx);
-            let check = selected;
-            let hover = selected;
-            let color = move || {
-                if check() {
-                    pal::primary_fg()
-                } else {
-                    pal::TEXT_MUTED
-                }
-            };
-            let cb = on_select.clone();
-            let button = tab()
-                .selected(selected)
-                .disabled(move || opt_disabled || ro_dis())
+    render_choice_strip_shell(
+        max_width,
+        min_fill_w,
+        move || {
+            let ro_bg = ro_strip.clone();
+            let ro_bd = ro_strip.clone();
+            let ro_op = ro_strip.clone();
+            let mut strip = tabs()
+                .relative()
                 .flex()
                 .flex_row()
                 .items_center()
-                .justify_center()
-                .h_full()
-                .min_w(px(min_seg))
-                .px(px(pad))
-                .rounded(px(6.0))
-                .flex_shrink_0()
-                .when(tip.is_some(), |s| {
-                    let reason = tip.unwrap_or_default();
-                    s.tooltip(
-                        view()
-                            .px_2()
-                            .py_1()
-                            .rounded(px(5.0))
-                            .bg(pal::POPOVER_BG)
-                            .border_1()
-                            .border_color(pal::control_border())
-                            .child(text(reason).text_xs().text_color(pal::TEXT_PRIMARY)),
-                    )
-                })
-                .opacity(move || {
-                    if opt_disabled && !ro_op_item() {
-                        0.5_f32
+                .h(px(30.0))
+                .when(fill, |s| s.w_full().min_w(px(0.0)).overflow_hidden())
+                .when(!fill, |s| s.flex_shrink_0())
+                .p(px(2.0))
+                .gap(px(1.0))
+                .rounded(px(8.0))
+                .bg(move || {
+                    if ro_bg() {
+                        pal::MUTED_BG
                     } else {
-                        1.0_f32
+                        pal::field_bg()
                     }
                 })
-                .cursor(move || {
-                    if opt_disabled || ro_cur() {
-                        Cursor::Default
+                .border_1()
+                .border_color(move || {
+                    if ro_bd() {
+                        pal::BORDER
                     } else {
-                        Cursor::Pointer
+                        pal::FIELD_BORDER
                     }
                 })
-                .hover(move |h| {
-                    h.bg(move || {
-                        if opt_disabled || ro_hov() || hover() {
-                            pal::HOVER_CLEAR
+                .opacity(move || if ro_op() { 0.65_f32 } else { 1.0_f32 })
+                .indicator_class("inset-y-[2px] shadow-2xs")
+                .indicator_style(move |s| s.bg(pal::primary()).rounded(px(6.0)));
+
+            for (idx, opt) in opts_strip.iter().enumerate() {
+                let label = opt["label"].as_str().unwrap_or("-").to_owned();
+                let value = opt["value"].clone();
+                let opt_disabled = opt["disabled"].as_bool() == Some(true);
+                let tip = if opt_disabled {
+                    opt["disabledReason"]
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned)
+                } else {
+                    None
+                }
+                .or_else(|| {
+                    opt["note"]
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned)
+                });
+                let ro_dis = ro_strip.clone();
+                let ro_op_item = ro_strip.clone();
+                let ro_cur = ro_strip.clone();
+                let ro_hov = ro_strip.clone();
+                let ro_press = ro_strip.clone();
+                let selected = move || chosen.get() == Some(idx);
+                let check = selected;
+                let hover = selected;
+                let color = move || {
+                    if check() {
+                        pal::primary_fg()
+                    } else {
+                        pal::TEXT_MUTED
+                    }
+                };
+                let cb = on_sel_strip.clone();
+                let button = tab()
+                    .selected(selected)
+                    .disabled(move || opt_disabled || ro_dis())
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_center()
+                    .h_full()
+                    .min_w(px(min_seg))
+                    .px(px(pad))
+                    .rounded(px(6.0))
+                    .flex_shrink_0()
+                    .when(fill, |s| s.flex_grow(1.0))
+                    .when(tip.is_some(), |s| {
+                        let reason = tip.unwrap_or_default();
+                        s.tooltip(
+                            view()
+                                .px_2()
+                                .py_1()
+                                .rounded(px(5.0))
+                                .bg(pal::POPOVER_BG)
+                                .border_1()
+                                .border_color(pal::control_border())
+                                .child(text(reason).text_xs().text_color(pal::TEXT_PRIMARY)),
+                        )
+                    })
+                    .opacity(move || {
+                        if opt_disabled && !ro_op_item() {
+                            0.5_f32
                         } else {
-                            pal::HOVER_WHISPER
+                            1.0_f32
                         }
                     })
-                })
-                .active(|a| a.opacity(0.78))
-                .on_press(move || {
-                    if !opt_disabled && !ro_press() && chosen.get_untracked() != Some(idx) {
-                        cb(value.clone());
-                    }
-                })
-                .child(
-                    text(label)
-                        .app_class("transition-colors duration-200 ease-out")
-                        .text_size(px(12.0))
-                        .whitespace_nowrap()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(color),
-                );
-            strip = strip.child(button);
-        }
+                    .cursor(move || {
+                        if opt_disabled || ro_cur() {
+                            Cursor::Default
+                        } else {
+                            Cursor::Pointer
+                        }
+                    })
+                    .hover(move |h| {
+                        h.bg(move || {
+                            if opt_disabled || ro_hov() || hover() {
+                                pal::HOVER_CLEAR
+                            } else {
+                                pal::HOVER_WHISPER
+                            }
+                        })
+                    })
+                    .active(|a| a.opacity(0.78))
+                    .on_press(move || {
+                        if !opt_disabled && !ro_press() && chosen.get_untracked() != Some(idx) {
+                            cb(value.clone());
+                        }
+                    })
+                    .child(
+                        text(label)
+                            .app_class("transition-colors duration-200 ease-out")
+                            .text_size(px(12.0))
+                            .whitespace_nowrap()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(color),
+                    );
+                strip = strip.child(button);
+            }
 
-        strip.into_element()
-    })
+            strip.into_element()
+        },
+        move || {
+            let cur = cur_fb();
+            let ro = ro_fb();
+            let cb = on_sel_fb.clone();
+            choice_fallback_dropdown(&cur, &opts_fb, "-", 0.0, ro, move |v| cb(v))
+        },
+    )
 }
 
 pub fn binary_choice_select(
@@ -543,7 +605,7 @@ pub fn binary_choice_select(
     on_select: impl Fn(Value) + 'static,
 ) -> AnyElement {
     let opts = filter_selectable_options(options);
-    binary_choice_select_filtered(current, &opts, max_width, readonly, on_select)
+    binary_choice_select_filtered(current, &opts, "-", max_width, readonly, on_select)
 }
 
 pub fn choice_or_dropdown_select(
@@ -556,28 +618,23 @@ pub fn choice_or_dropdown_select(
 ) -> AnyElement {
     let opts_vec = filter_selectable_options(options);
     if binary_choice_eligible(&opts_vec, max_width) {
-        return binary_choice_select_filtered(current, &opts_vec, max_width, readonly, on_select);
-    }
-    if readonly {
-        let cur_str = match current {
-            Value::String(s) => s.clone(),
-            Value::Bool(b) => b.to_string(),
-            Value::Number(n) => n.to_string(),
-            _ => String::new(),
-        };
-        readonly_dropdown(
+        return binary_choice_select_filtered(
             current,
-            options,
-            if cur_str.is_empty() {
-                placeholder
-            } else {
-                &cur_str
-            },
+            &opts_vec,
+            placeholder,
             max_width,
-        )
-    } else {
-        dropdown_select(current, options, placeholder, max_width, on_select)
+            readonly,
+            on_select,
+        );
     }
+    choice_fallback_dropdown(
+        current,
+        options,
+        placeholder,
+        max_width,
+        readonly,
+        on_select,
+    )
 }
 
 pub fn dropdown_select(
@@ -1346,6 +1403,98 @@ mod tests {
             (popup_w - trigger_bounds.frame.size.width.0).abs() <= 1.0,
             "popup width {popup_w} did not align with trigger width {}",
             trigger_bounds.frame.size.width.0
+        );
+    }
+
+    #[test]
+    fn full_width_choice_strip_fills_container_and_falls_back_to_dropdown_when_narrow() {
+        use nsh_core::ViewKind;
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+        struct FillChoiceProps {}
+
+        #[component]
+        fn FillChoice(_props: FillChoiceProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+            let opts = [
+                json!({"value": 0, "label": "关闭"}),
+                json!({"value": 1, "label": "残余力矩记忆"}),
+                json!({"value": 2, "label": "动态滞回"}),
+            ];
+            view()
+                .flex()
+                .flex_col()
+                .w_full()
+                .child(binary_choice_select_reactive(
+                    || json!(0),
+                    &opts,
+                    0.0,
+                    || false,
+                    |_| {},
+                ))
+        }
+
+        let drain = |core: &mut Core<ApproxTextEngine>| -> Vec<MountItem> {
+            let mut items = Vec::new();
+            for _ in 0..4 {
+                let mut events = Vec::new();
+                core.take_events(&mut events);
+                if events.is_empty() {
+                    break;
+                }
+                for ev in events {
+                    if let nsh_core::element::JsEvent::Event(id, kind, payload) = ev {
+                        core.component_event(id, kind, &payload);
+                    }
+                }
+                if let Some(batch) = core.commit() {
+                    items.extend(batch.items);
+                }
+            }
+            items
+        };
+
+        let mut wide = Core::new(ApproxTextEngine, Size::new(px(204.0), px(80.0)));
+        wide.mount_root(&Root::new::<FillChoice>(FillChoiceProps::default));
+        let mount = wide.commit().unwrap();
+        let updates = drain(&mut wide);
+        let all_wide: Vec<&MountItem> = mount.items.iter().chain(updates.iter()).collect();
+        assert!(
+            all_wide.iter().any(|item| matches!(
+                item,
+                MountItem::Text { text, .. } if text.text.as_str() == "动态滞回"
+            )),
+            "expected segmented options at 204px"
+        );
+        let strip_w = all_wide
+            .iter()
+            .filter_map(|item| match item {
+                MountItem::Create {
+                    id,
+                    kind: ViewKind::View,
+                    ..
+                } => wide
+                    .measure(*id)
+                    .filter(|b| (b.frame.size.height.0 - 30.0).abs() <= 0.5)
+                    .map(|b| b.frame.size.width.0),
+                _ => None,
+            })
+            .fold(0.0_f32, f32::max);
+        assert!(
+            (strip_w - 204.0).abs() <= 1.0,
+            "expected segmented strip to fill 204px, got {strip_w}"
+        );
+
+        let mut narrow = Core::new(ApproxTextEngine, Size::new(px(150.0), px(80.0)));
+        narrow.mount_root(&Root::new::<FillChoice>(FillChoiceProps::default));
+        let _ = narrow.commit().unwrap();
+        let fallback = drain(&mut narrow);
+        assert!(
+            fallback.iter().any(|item| matches!(
+                item,
+                MountItem::ViewProps { props, .. }
+                    if props.accessibility.role == AccessibilityRole::Combobox
+            )),
+            "expected dropdown fallback at 150px"
         );
     }
 }

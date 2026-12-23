@@ -1,8 +1,7 @@
 [package]
 name = "rtlink"
-version = "0.0.1"
+version = "0.0.2"
 edition = "2024"
-license = "MIT OR Apache-2.0"
 repository = "https://github.com/huigang39/abd_foc"
 description = "Universal embedded MCU and bus debugger: raw RAM/Flash read/write, unified SDO/PDO data model across J-Link (DMR/HSS/RTT/RTT-Plus) and EtherCAT, Desktop GUI streaming, and interactive TUI"
 keywords = ["jlink", "ethercat", "embedded", "debug", "cli"]

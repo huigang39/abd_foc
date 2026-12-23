@@ -97,9 +97,14 @@ fn handle_request(
         "project.profile" => {
             let name = state.configuration["name"].as_str().unwrap_or("project");
             let out_dir = paths::project_output(name, state.project_path.as_deref());
+            let devices_dir = paths::devices_directory(&state.root);
             let view = state.profile_view();
             let mut prof = rtlink_profile::build_rtlink_profile(&view, None);
             prof["baseDir"] = json!(out_dir.display().to_string());
+            prof["devicesDir"] = json!(devices_dir.display().to_string());
+            if state.project_path.is_none() {
+                prof["projectUnsaved"] = json!(true);
+            }
             Ok(prof)
         }
         "project.scope_profile" => {

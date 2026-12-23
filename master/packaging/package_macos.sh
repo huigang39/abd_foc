@@ -123,18 +123,13 @@ if [ "$REPORTED_VER" != "$VERSION" ]; then
     exit 1
 fi
 
-python3 - "$REPO_ROOT" "$RES_DIR" "$RUST_TARGET" <<'PY'
-import json
-import os
-import re
+python3 - "$REPO_ROOT" "$RES_DIR" <<'PY'
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
 repo = Path(sys.argv[1])
 res_dir = Path(sys.argv[2])
-rust_target = sys.argv[3]
 
 for base in (repo / "master/m2_rtcode/catalog", repo / "master/shared/catalog"):
     for src in base.rglob("*.json"):
@@ -144,82 +139,14 @@ for base in (repo / "master/m2_rtcode/catalog", repo / "master/shared/catalog"):
         shutil.copy2(src, dst)
 shutil.copy2(repo / "master/workbench/ui.json", res_dir / "catalog/ui.json")
 
-metadata = json.loads(
-    subprocess.check_output(
-        [
-            "cargo",
-            "metadata",
-            "--offline",
-            "--locked",
-            "--format-version",
-            "1",
-            "--filter-platform",
-            rust_target,
-        ],
-        cwd=repo,
-    )
-)
-workspace_members = set(metadata["workspace_members"])
-notice_root = res_dir / "licenses"
-notice_root.mkdir(parents=True, exist_ok=True)
-license_re = re.compile(r"^(LICENSE|LICENCE|COPYING|NOTICE|COPYRIGHT|OFL)([._-].*)?$", re.I)
-
-lines = [
-    "# Third-party notices",
-    "",
-    "Dependency metadata and license texts from this build, including build-time dependencies.",
-    "",
-]
-
-for pkg in sorted(metadata["packages"], key=lambda p: (p["name"], p["version"])):
-    if pkg["id"] in workspace_members:
+for proj_dir in sorted((repo / "projects").iterdir()):
+    if not proj_dir.is_dir():
         continue
-    name = f'{pkg["name"]}-{pkg["version"]}'
-    source = Path(pkg["manifest_path"]).parent
-    texts = []
-    if source.is_dir():
-        for f in source.rglob("*"):
-            if f.is_file() and license_re.match(f.name):
-                texts.append(f)
-    if pkg.get("license_file"):
-        lf = source / pkg["license_file"]
-        if lf.is_file() and lf not in texts:
-            texts.append(lf)
-    lines.append(f'- {name}: {pkg.get("license") or ""}')
-    if pkg.get("repository"):
-        lines.append(f'  {pkg["repository"]}')
-    for f in sorted(set(texts)):
-        rel = f.relative_to(source)
-        dst = notice_root / name / rel
+    src = proj_dir / f"{proj_dir.name}.rtcode.json"
+    if src.is_file():
+        dst = res_dir / "catalog/projects" / proj_dir.name / src.name
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(f, dst)
-
-lines.append("")
-lines.append("SOEM: license and corresponding native library source are included in licenses/SOEM.")
-
-lucide = repo / "master/m1_rtstudio/assets/icons/LICENSE"
-if lucide.is_file():
-    shutil.copy2(lucide, notice_root / "Lucide-LICENSE.txt")
-
-soem_src = repo / "master/m3_rtlink/vendor/soem"
-soem_dst = notice_root / "SOEM"
-for f in soem_src.rglob("*"):
-    if f.is_file() and f.suffix.lower() in (".c", ".h"):
-        dst = soem_dst / f.relative_to(soem_src)
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(f, dst)
-for extra in ("SOEM-LICENSE.txt", "GPL-2.0.txt"):
-    p = repo / "master/packaging" / extra
-    if p.is_file():
-        shutil.copy2(p, soem_dst / extra)
-
-sysroot = Path(subprocess.check_output(["rustc", "--print", "sysroot"], text=True).strip())
-rust_notice = sysroot / "share/doc/rust/COPYRIGHT-library.html"
-if rust_notice.is_file():
-    shutil.copy2(rust_notice, notice_root / "Rust-standard-library.html")
-    lines.append("Rust standard library: see licenses/Rust-standard-library.html.")
-
-(res_dir / "THIRD-PARTY-NOTICES.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        shutil.copy2(src, dst)
 PY
 
 if [ -n "$COMPONENTS_MANIFEST" ] && [ -f "$COMPONENTS_MANIFEST" ]; then

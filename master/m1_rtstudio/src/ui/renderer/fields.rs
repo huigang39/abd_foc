@@ -497,9 +497,16 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                 },
             )
         } else {
+            let bool_max_w = if bare_control {
+                max_w
+            } else if max_w > 0.0 {
+                max_w.min(120.0)
+            } else {
+                120.0
+            };
             enable_select_reactive(
                 move || cur_memo.get().as_bool().unwrap_or(false),
-                if max_w > 0.0 { max_w.min(120.0) } else { 120.0 },
+                bool_max_w,
                 move || eff_ro.get(),
                 move |b| {
                     if !eff_ro.get_untracked() {
@@ -666,7 +673,13 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
             ),
             "switch" | "boolean" => enable_select(
                 cur_val.as_bool().unwrap_or(false),
-                if max_w > 0.0 { max_w.min(120.0) } else { 120.0 },
+                if bare_control {
+                    max_w
+                } else if max_w > 0.0 {
+                    max_w.min(120.0)
+                } else {
+                    120.0
+                },
                 eff_readonly,
                 move |b| {
                     if !eff_readonly {

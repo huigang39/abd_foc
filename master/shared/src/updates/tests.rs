@@ -260,3 +260,51 @@ fn remote_switch_reuses_only_matching_verified_files() {
     assert!(s.progress().is_none());
     assert!(s.status().unwrap().pending.is_none());
 }
+
+#[test]
+fn bundled_project_json_passes_release_pack_and_verify_without_licenses() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let key = home.join("private.key");
+    create_key(&key).unwrap();
+    let app = home.join("install");
+    fs::create_dir_all(app.join("catalog/projects/NEO_75H_LD")).unwrap();
+    for name in [
+        "rtstudio.exe",
+        "rtcode.exe",
+        "rtlink.exe",
+        "rtscope.exe",
+        "catalog/project_options.json",
+        "catalog/ui.json",
+        "catalog/projects/NEO_75H_LD/NEO_75H_LD.rtcode.json",
+    ] {
+        fs::write(app.join(name), name.as_bytes()).unwrap();
+    }
+    let repo = "example/ABD-FOC-Releases";
+    publish(&app, &home.join("base"), repo, "0.0.1", &key).unwrap();
+    let store = Store::load(app.clone(), &home.join("local")).unwrap();
+    let next_in = home.join("next_in");
+    fs::create_dir_all(next_in.join("catalog/projects/NEO_75H_LD")).unwrap();
+    for name in [
+        "rtstudio.exe",
+        "rtcode.exe",
+        "rtlink.exe",
+        "rtscope.exe",
+        "catalog/project_options.json",
+        "catalog/ui.json",
+        "catalog/projects/NEO_75H_LD/NEO_75H_LD.rtcode.json",
+    ] {
+        fs::write(next_in.join(name), format!("v2:{name}")).unwrap();
+    }
+    let next_out = home.join("next_out");
+    publish(&next_in, &next_out, repo, "0.0.2", &key).unwrap();
+    let v2 = store.import(&next_out.join(FEED)).unwrap();
+    let unpacked = store.verified(&v2).unwrap();
+    assert!(
+        unpacked
+            .join("catalog/projects/NEO_75H_LD/NEO_75H_LD.rtcode.json")
+            .is_file()
+    );
+    assert!(!unpacked.join("licenses").exists());
+    assert!(!unpacked.join("THIRD-PARTY-NOTICES.md").exists());
+}

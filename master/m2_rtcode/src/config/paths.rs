@@ -356,6 +356,46 @@ pub fn projects_directory(root: &Path) -> PathBuf {
     }
 }
 
+pub fn seed_bundled_projects(root: &Path) {
+    let bundled = root.join("catalog/projects");
+    if !bundled.is_dir() {
+        return;
+    }
+    let target_root = projects_directory(root);
+    let Ok(entries) = std::fs::read_dir(&bundled) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let src_dir = entry.path();
+        if !src_dir.is_dir() {
+            continue;
+        }
+        let Some(name) = src_dir.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let src_file = src_dir.join(format!("{name}.rtcode.json"));
+        if !src_file.is_file() {
+            continue;
+        }
+        let dst_dir = target_root.join(name);
+        let dst_file = dst_dir.join(format!("{name}.rtcode.json"));
+        if dst_file.exists() {
+            continue;
+        }
+        if std::fs::create_dir_all(&dst_dir).is_ok() {
+            let _ = std::fs::copy(&src_file, &dst_file);
+        }
+    }
+}
+
+pub fn devices_directory(root: &Path) -> PathBuf {
+    let projects = projects_directory(root);
+    projects
+        .parent()
+        .map(|parent| parent.join("devices"))
+        .unwrap_or_else(|| root.join("devices"))
+}
+
 pub fn project_output(name: &str, file: Option<&Path>) -> PathBuf {
     match file {
         Some(file) => {

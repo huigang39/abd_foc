@@ -149,7 +149,7 @@ struct Scanner {
 
 fn read_design(file: &Path) -> Result<Style, String> {
     if !file.try_exists().map_err(|e| e.to_string())? {
-        return Ok(Style::default());
+        return Ok(Style::bundled());
     }
     let bytes = fs::read(file).map_err(|e| e.to_string())?;
     Style::parse(serde_json::from_slice(&bytes).map_err(|e| e.to_string())?)
@@ -215,7 +215,11 @@ fn update(ctx: &StudioCtx, change: Update) {
     }
     if let Some(style) = change.style {
         match style {
-            Ok(s) => ctx.design.set(Rc::new(s)),
+            Ok(s) => {
+                if ctx.design.get_untracked().as_ref() != &s {
+                    ctx.design.set(Rc::new(s));
+                }
+            }
             Err(e) => ctx.push_toast("warning", "已保留原配色和布局", e),
         }
     }

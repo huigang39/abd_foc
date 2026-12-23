@@ -106,6 +106,11 @@ impl ProjectService {
             .to_string()
             .trim_start_matches(r"\\?\")
             .to_owned();
+        let devices_dir = paths::devices_directory(&self.root)
+            .display()
+            .to_string()
+            .trim_start_matches(r"\\?\")
+            .to_owned();
         let board_ntc_model =
             self.configuration["instances"]["hw-peripherals"]["parameters"]["resources"]
                 .as_array()
@@ -126,6 +131,7 @@ impl ProjectService {
             "catalogPath": crate::config::catalog::directory(),
             "projectPath": self.project_path.as_ref().map(|p| p.display().to_string().trim_start_matches(r"\\?\").to_owned()),
             "outputDir": out_dir,
+            "devicesDir": devices_dir,
             "dirty": self.saved_fingerprint != fingerprint,
             "rebuildPending": rebuild_pending,
             "lastBuildStatus": match self.last_build_status.as_deref() {

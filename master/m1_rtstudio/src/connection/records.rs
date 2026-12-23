@@ -1,12 +1,37 @@
 use super::*;
-use nsh_core::element::blocking;
+use nsh_core::{
+    element::{blocking, pick_paths},
+    file_dialog::OpenDialog,
+};
 use serde_json::Value;
 
-pub(crate) fn read(bin: &Path, dir: &Path, export: Option<(&str, i64)>) -> Result<Value, String> {
+pub(crate) async fn pick_export_folder(
+    title: &str,
+    default_dir: Option<&Path>,
+) -> Result<Option<PathBuf>, String> {
+    let mut dialog = OpenDialog::folders().title(title);
+    if let Some(dir) = default_dir.filter(|p| p.is_dir()) {
+        dialog = dialog.directory(dir);
+    }
+    pick_paths(dialog)
+        .await
+        .map(|paths| paths.and_then(|mut list| list.drain(..).next()))
+        .map_err(|e| e.to_string())
+}
+
+pub(crate) fn read(
+    bin: &Path,
+    dir: &Path,
+    export: Option<(&str, i64)>,
+    output_dir: Option<&Path>,
+) -> Result<Value, String> {
     let mut cmd = std::process::Command::new(bin);
     cmd.arg("records").arg("--dir").arg(dir).arg("--compact");
     if let Some((flag, id)) = export {
         cmd.arg(flag).arg(id.to_string());
+    }
+    if let Some(out) = output_dir {
+        cmd.arg("--output-dir").arg(out);
     }
     #[cfg(windows)]
     {
@@ -22,7 +47,12 @@ pub(crate) fn read(bin: &Path, dir: &Path, export: Option<(&str, i64)>) -> Resul
     Ok(doc)
 }
 
-fn request(ctx: &StudioCtx, dir: PathBuf, export: Option<(&'static str, i64)>) {
+fn request(
+    ctx: &StudioCtx,
+    dir: PathBuf,
+    export: Option<(&'static str, i64)>,
+    output_dir: Option<PathBuf>,
+) {
     let Some(bin) = ctx.orch.discovered().rtlink_bin else {
         ctx.push_toast("warning", "找不到 RTLink", "请检查工具路径");
         return;
@@ -38,7 +68,7 @@ fn request(ctx: &StudioCtx, dir: PathBuf, export: Option<(&'static str, i64)>) {
     ctx.connection_prompt.set(Some(pending.clone()));
     let owner = ctx.clone();
     ctx.spawn_task(async move {
-        let result = blocking(move || read(&bin, &dir, export))
+        let result = blocking(move || read(&bin, &dir, export, output_dir.as_deref()))
             .await
             .unwrap_or_else(|_| Err("读取任务未完成".into()));
         let current = owner.connection_prompt.get_untracked().as_ref() == Some(&pending);
@@ -56,6 +86,28 @@ fn request(ctx: &StudioCtx, dir: PathBuf, export: Option<(&'static str, i64)>) {
         }
         if current {
             owner.connection_prompt.set(Some(pending));
+        }
+    });
+}
+
+fn export_with_dialog(ctx: &StudioCtx, dir: PathBuf, flag: &'static str, id: i64, curve: bool) {
+    let owner = ctx.clone();
+    let title = if curve {
+        "选择校准曲线导出文件夹"
+    } else {
+        "选择 CSV 导出文件夹"
+    };
+    let sub = if curve {
+        dir.join("calibration")
+    } else {
+        dir.join(device_sn::SCOPE_DIR)
+    };
+    let default_dir = if sub.is_dir() { sub } else { dir.clone() };
+    ctx.spawn_task(async move {
+        match pick_export_folder(title, Some(&default_dir)).await {
+            Ok(Some(out_dir)) => request(&owner, dir, Some((flag, id)), Some(out_dir)),
+            Ok(None) => {}
+            Err(err) => owner.push_toast("danger", "无法选择导出文件夹", err),
         }
     });
 }
@@ -82,7 +134,7 @@ pub(super) fn button_for(
                     p["draft"] = json!(value);
                 }
             });
-            request(&ctx, dir.clone(), None)
+            request(&ctx, dir.clone(), None, None)
         })
     })
     .into_element()
@@ -161,7 +213,7 @@ pub(super) fn render(ctx: &StudioCtx, state: &Value) -> AnyElement {
                         None,
                         BtnTone::Outline,
                         busy,
-                        move || request(&ctx, dir.clone(), Some((flag, id))),
+                        move || export_with_dialog(&ctx, dir.clone(), flag, id, curve),
                     )),
             );
         }

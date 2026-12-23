@@ -5,6 +5,8 @@ use serde_json::Value;
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
+    fs,
+    path::{Path, PathBuf},
     rc::Rc,
 };
 
@@ -110,6 +112,47 @@ fn parse_rgb(s: &str) -> Result<u32, String> {
 }
 
 impl Style {
+    pub fn bundled() -> Self {
+        serde_json::from_str::<Value>(include_str!("../../../../workbench/ui.json"))
+            .ok()
+            .and_then(|value| Self::parse(value).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn load_initial(workbench_path: Option<&Path>) -> Self {
+        let mut candidates: Vec<PathBuf> = Vec::new();
+        if let Some(dir) = workbench_path.and_then(Path::parent) {
+            candidates.push(dir.join("ui.json"));
+        }
+        if let Ok(cwd) = std::env::current_dir() {
+            candidates.push(cwd.join("master/workbench/ui.json"));
+            candidates.push(cwd.join("catalog/ui.json"));
+        }
+        if let Ok(exe) = std::env::current_exe()
+            && let Some(dir) = exe.parent()
+        {
+            candidates.push(dir.join("catalog/ui.json"));
+            if let Some(parent) = dir.parent() {
+                candidates.push(parent.join("Resources/catalog/ui.json"));
+            }
+            for ancestor in dir.ancestors().take(7) {
+                candidates.push(ancestor.join("master/workbench/ui.json"));
+            }
+        }
+        for path in candidates {
+            if !path.is_file() {
+                continue;
+            }
+            if let Ok(bytes) = fs::read(&path)
+                && let Ok(value) = serde_json::from_slice::<Value>(&bytes)
+                && let Ok(style) = Self::parse(value)
+            {
+                return style;
+            }
+        }
+        Self::bundled()
+    }
+
     pub fn parse(value: Value) -> Result<Self, String> {
         let Document {
             schema,
@@ -297,5 +340,21 @@ mod tests {
         assert!(narrow.toc_width < medium.toc_width);
         assert!(medium.toc_width < wide.toc_width);
         assert!(narrow.nav_row_height < wide.nav_row_height);
+
+        let bundled = Style::bundled();
+        assert_eq!(bundled, default_style);
+        assert_eq!(bundled.layout.column_max_width, Some(1680));
+
+        let temp = tempfile::tempdir().unwrap();
+        let wb_file = temp.path().join("workbench.rtstudio.json");
+        fs::write(&wb_file, "{}").unwrap();
+        fs::write(
+            temp.path().join("ui.json"),
+            r#"{"schema":1,"layout":{"columnMaxWidth":1440,"gap":14}}"#,
+        )
+        .unwrap();
+        let loaded = Style::load_initial(Some(&wb_file));
+        assert_eq!(loaded.layout.column_max_width, Some(1440));
+        assert_eq!(loaded.layout.gap, 14);
     }
 }

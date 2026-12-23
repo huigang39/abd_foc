@@ -198,6 +198,48 @@ impl StudioCtx {
         self.scope_gen.update(|v| *v = v.wrapping_add(1));
     }
 
+    pub fn export_live_scope_csv_dialog(&self) {
+        let default_dir = self.link_fast.get_untracked()["sessionDir"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .map(|dir| {
+                let sub = dir.join(rt_shared::device_sn::SCOPE_DIR);
+                if sub.is_dir() { sub } else { dir }
+            })
+            .or_else(|| {
+                self.code_state.get_untracked()["projectPath"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .and_then(|p| Path::new(p).parent())
+                    .map(Path::to_path_buf)
+            });
+        let ctx = self.clone();
+        self.spawn_task(async move {
+            let out_dir = match crate::connection::records::pick_export_folder(
+                "选择 CSV 导出文件夹",
+                default_dir.as_deref(),
+            )
+            .await
+            {
+                Ok(Some(dir)) => dir,
+                Ok(None) => return,
+                Err(err) => {
+                    ctx.push_toast("danger", "无法选择导出文件夹", err);
+                    return;
+                }
+            };
+            let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%3f");
+            let mut path = out_dir.join(format!("scope-{stamp}.csv"));
+            let mut seq = 1u32;
+            while path.exists() {
+                path = out_dir.join(format!("scope-{stamp}-{seq}.csv"));
+                seq += 1;
+            }
+            ctx.call_rtscope(json!({"action": "export_csv", "path": path}));
+        });
+    }
+
     pub fn call_rtscope(&self, mut action_params: Value) {
         if action_params["action"].as_str() == Some("export_csv")
             && !action_params["value"].is_string()

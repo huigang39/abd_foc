@@ -81,6 +81,8 @@ pub(super) fn command_deadline(spec: &MailboxProtocolSpec) -> Duration {
     spec.command_deadline()
 }
 
+pub(super) const PROTOCOL_VERSION: u32 = 1;
+
 pub(super) fn expected_magic(spec: &MailboxProtocolSpec) -> u32 {
     spec.magic
         .as_deref()
@@ -129,7 +131,10 @@ impl RtlinkDaemonState {
             .ok_or("当前配置缺少有效的主邮箱地址")?;
         let mut buf = [0; 256];
         read(base, &mut buf[..12]).map_err(|e| format!("读取主邮箱失败 (0x{base:08X}), {e}"))?;
-        if word(&buf, 0) != expected_magic(&spec) || word(&buf, 4) != 1 || word(&buf, 8) != 256 {
+        if word(&buf, 0) != expected_magic(&spec)
+            || word(&buf, 4) != PROTOCOL_VERSION
+            || word(&buf, 8) != 256
+        {
             return Err(format!(
                 "设备主邮箱不可用 (0x{base:08X}), 请核对工程与设备固件"
             ));
@@ -650,7 +655,7 @@ impl RtlinkDaemonState {
         const STORAGE_BUSY_DEADLINE: Duration = Duration::from_secs(6);
         let (previous, at) = self.last_mbox_feedback.ok_or("尚未确认设备会话")?;
         let header_ok = word(buf, 0) == expected_magic(spec)
-            && word(buf, 4) == 1
+            && word(buf, 4) == PROTOCOL_VERSION
             && word(buf, 8) == 256
             && valid_feedback(buf);
         let frame_storage_busy = header_ok && word(buf, 104) == HOST_STATUS_STORAGE_BUSY;
@@ -753,7 +758,7 @@ impl RtlinkDaemonState {
             return false;
         };
         let header_ok = word(buf, 0) == expected_magic(spec)
-            && word(buf, 4) == 1
+            && word(buf, 4) == PROTOCOL_VERSION
             && word(buf, 8) == 256
             && valid_feedback(buf);
         let pub_seq = word(buf, 100);

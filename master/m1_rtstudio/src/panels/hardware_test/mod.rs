@@ -1392,32 +1392,58 @@ impl HardwareTestState {
 
     pub fn save_report_to_shelf(&self, ctx: &StudioCtx) {
         let code = ctx.code_state.get_untracked();
-        let Some(project_dir) = code["projectPath"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .and_then(|p| std::path::Path::new(p).parent())
-            .map(std::path::Path::to_path_buf)
-        else {
-            ctx.push_toast("warning", "当前工程尚未保存, 无法归档到货架", "");
-            return;
-        };
         let fast = ctx.link_fast.get_untracked();
+        let full = ctx.link_full.get_untracked();
         let raw_sn = fast["deviceSn"].as_str().unwrap_or("");
         let sn = rt_shared::device_sn::normalize(raw_sn)
             .ok()
             .flatten()
             .unwrap_or(rt_shared::device_sn::UNASSIGNED)
             .to_owned();
-        let unit_dir = project_dir.join("devices").join(&sn);
-        let project = code["projectName"]
+        let connected = fast["connected"] == true;
+        let project_bound = full["deviceProjectBound"] != false;
+        let (unit_dir, label) = if connected
+            && let Some(session_dir) = fast["sessionDir"].as_str().filter(|s| !s.is_empty())
+        {
+            let target = if !project_bound {
+                full["deviceTargetName"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("外部设备")
+            } else {
+                code["projectName"].as_str().unwrap_or("当前工程")
+            };
+            (PathBuf::from(session_dir), target.to_owned())
+        } else if !project_bound
+            && let Some(device_root) = full["deviceRoot"].as_str().filter(|s| !s.is_empty())
+        {
+            let target = full["deviceTargetName"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("外部设备");
+            (PathBuf::from(device_root).join(&sn), target.to_owned())
+        } else if let Some(project_dir) = code["projectPath"]
             .as_str()
-            .unwrap_or("当前工程")
-            .to_owned();
+            .filter(|s| !s.is_empty())
+            .and_then(|p| std::path::Path::new(p).parent())
+        {
+            let project = code["projectName"]
+                .as_str()
+                .unwrap_or("当前工程")
+                .to_owned();
+            (project_dir.join("devices").join(&sn), project)
+        } else if let Some(device_root) = full["deviceRoot"].as_str().filter(|s| !s.is_empty()) {
+            let project = code["projectName"].as_str().unwrap_or("New FOC").to_owned();
+            (PathBuf::from(device_root).join(&sn), project)
+        } else {
+            ctx.push_toast("warning", "当前工程尚未保存, 无法归档到货架", "");
+            return;
+        };
         match save_current_report_to_dir(ctx, &unit_dir, &sn) {
             Ok((json_p, _)) => {
                 ctx.push_toast(
                     "success",
-                    format!("测试报告已存入货架 ({project} / {sn})"),
+                    format!("测试报告已存入货架 ({label} / {sn})"),
                     json_p.file_name().and_then(|n| n.to_str()).unwrap_or(""),
                 );
                 super::shelf::ShelfState::get(ctx).refresh(ctx);

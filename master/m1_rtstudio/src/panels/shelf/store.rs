@@ -153,15 +153,20 @@ const MAX_SCOPE_SESSIONS: i64 = 200;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct ModelSeed {
     pub name: String,
-    pub project_path: PathBuf,
+    pub project_path: Option<PathBuf>,
+    pub root_dir: PathBuf,
+    pub units_root: PathBuf,
     pub mcu_hint: String,
+    pub is_external: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct ShelfModel {
     pub name: String,
-    pub project_path: PathBuf,
+    pub project_path: Option<PathBuf>,
     pub project_dir: PathBuf,
+    pub units_root: PathBuf,
+    pub is_external: bool,
     pub actuator_name: String,
     pub mcu: String,
     pub board_model: String,
@@ -440,6 +445,38 @@ pub(super) struct ScopeLayoutRow {
     pub channels: Vec<String>,
 }
 
+pub(super) fn resolve_devices_dir(code_state: &Value) -> Option<PathBuf> {
+    if let Some(dir) = code_state["devicesDir"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+    {
+        return Some(PathBuf::from(dir));
+    }
+    let from_project = |path_str: &str| -> Option<PathBuf> {
+        let project_dir = Path::new(path_str).parent()?;
+        let parent = project_dir.parent()?;
+        if parent.file_name().is_some_and(|n| n == "projects") {
+            return Some(parent.parent()?.join("devices"));
+        }
+        None
+    };
+    if let Some(path_str) = code_state["projectPath"].as_str().filter(|s| !s.is_empty())
+        && let Some(dir) = from_project(path_str)
+    {
+        return Some(dir);
+    }
+    if let Some(items) = code_state["presets"]["workspaceProjects"].as_array() {
+        for item in items {
+            if let Some(path_str) = item["path"].as_str().filter(|s| !s.is_empty())
+                && let Some(dir) = from_project(path_str)
+            {
+                return Some(dir);
+            }
+        }
+    }
+    None
+}
+
 pub(super) fn collect_model_seeds(code_state: &Value) -> Vec<ModelSeed> {
     let mut by_key: BTreeMap<String, ModelSeed> = BTreeMap::new();
     if let Some(items) = code_state["presets"]["workspaceProjects"].as_array() {
@@ -448,6 +485,8 @@ pub(super) fn collect_model_seeds(code_state: &Value) -> Vec<ModelSeed> {
                 continue;
             };
             let path = PathBuf::from(path_str);
+            let root_dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
+            let units_root = root_dir.join("devices");
             let name = item["value"]
                 .as_str()
                 .or_else(|| item["label"].as_str())
@@ -459,14 +498,19 @@ pub(super) fn collect_model_seeds(code_state: &Value) -> Vec<ModelSeed> {
                 name.to_ascii_lowercase(),
                 ModelSeed {
                     name,
-                    project_path: path,
+                    project_path: Some(path),
+                    root_dir,
+                    units_root,
                     mcu_hint,
+                    is_external: false,
                 },
             );
         }
     }
     if let Some(path_str) = code_state["projectPath"].as_str().filter(|s| !s.is_empty()) {
         let path = PathBuf::from(path_str);
+        let root_dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
+        let units_root = root_dir.join("devices");
         let name = code_state["projectName"]
             .as_str()
             .filter(|s| !s.is_empty())
@@ -480,11 +524,61 @@ pub(super) fn collect_model_seeds(code_state: &Value) -> Vec<ModelSeed> {
             .entry(name.to_ascii_lowercase())
             .or_insert(ModelSeed {
                 name,
-                project_path: path,
+                project_path: Some(path),
+                root_dir,
+                units_root,
                 mcu_hint,
+                is_external: false,
             });
     }
     by_key.into_values().collect()
+}
+
+fn discover_external_seeds(devices_dir: &Path, existing_keys: &HashSet<String>) -> Vec<ModelSeed> {
+    let Ok(rd) = fs::read_dir(devices_dir) else {
+        return Vec::new();
+    };
+    let mut dirs: Vec<(String, PathBuf)> = rd
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| {
+            let name = e.file_name().to_str()?.to_owned();
+            if name == SHARED_DOCS_DIR || name.starts_with('.') {
+                return None;
+            }
+            Some((name, e.path()))
+        })
+        .collect();
+    dirs.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut out = Vec::new();
+    let mut seen = existing_keys.clone();
+    for (folder, path) in dirs {
+        let mut display = folder.clone();
+        if seen.contains(&display.to_ascii_lowercase()) {
+            display = format!("{folder} (非工程)");
+        }
+        if !seen.insert(display.to_ascii_lowercase()) {
+            continue;
+        }
+        out.push(ModelSeed {
+            name: display,
+            project_path: None,
+            root_dir: path.clone(),
+            units_root: path,
+            mcu_hint: String::new(),
+            is_external: true,
+        });
+    }
+    out
+}
+
+fn merge_seeds(seeds: &[ModelSeed], devices_dir: Option<&Path>) -> Vec<ModelSeed> {
+    let mut all = seeds.to_vec();
+    if let Some(dir) = devices_dir {
+        let existing: HashSet<String> = all.iter().map(|s| s.name.to_ascii_lowercase()).collect();
+        all.extend(discover_external_seeds(dir, &existing));
+    }
+    all
 }
 
 fn stem_from_project_path(path: &Path) -> String {
@@ -498,7 +592,7 @@ fn stem_from_project_path(path: &Path) -> String {
         .to_owned()
 }
 
-pub(super) fn shelf_fingerprint(seeds: &[ModelSeed]) -> u64 {
+pub(super) fn shelf_fingerprint(seeds: &[ModelSeed], devices_dir: Option<&Path>) -> u64 {
     use std::collections::hash_map::DefaultHasher;
     use std::hash::{Hash, Hasher};
 
@@ -536,19 +630,23 @@ pub(super) fn shelf_fingerprint(seeds: &[ModelSeed]) -> u64 {
 
     let mut h = DefaultHasher::new();
     let mut shared_roots = BTreeSet::new();
-    for seed in seeds {
+    if let Some(dir) = devices_dir {
+        hash_dir_entries(&mut h, dir);
+        shared_roots.insert(dir.to_path_buf());
+    }
+    let all_seeds = merge_seeds(seeds, devices_dir);
+    for seed in &all_seeds {
         seed.name.hash(&mut h);
-        hash_meta(&mut h, &seed.project_path);
-        let Some(project_dir) = seed.project_path.parent() else {
-            continue;
-        };
-        if let Some(root) = project_dir.parent() {
+        seed.is_external.hash(&mut h);
+        if let Some(project_path) = &seed.project_path {
+            hash_meta(&mut h, project_path);
+        }
+        if let Some(root) = seed.root_dir.parent() {
             shared_roots.insert(root.to_path_buf());
         }
-        hash_dir_entries(&mut h, &project_dir.join(DOCS_DIR));
-        let devices_root = project_dir.join("devices");
-        hash_meta(&mut h, &devices_root);
-        let Ok(rd) = fs::read_dir(&devices_root) else {
+        hash_dir_entries(&mut h, &seed.root_dir.join(DOCS_DIR));
+        hash_meta(&mut h, &seed.units_root);
+        let Ok(rd) = fs::read_dir(&seed.units_root) else {
             continue;
         };
         let mut unit_dirs: Vec<(String, PathBuf)> = rd
@@ -585,12 +683,17 @@ pub(super) fn shelf_fingerprint(seeds: &[ModelSeed]) -> u64 {
 }
 
 #[cfg(test)]
-pub(super) fn scan_models(seeds: &[ModelSeed]) -> Vec<ShelfModel> {
-    scan_models_with_prev(seeds, &[])
+pub(super) fn scan_models(seeds: &[ModelSeed], devices_dir: Option<&Path>) -> Vec<ShelfModel> {
+    scan_models_with_prev(seeds, devices_dir, &[])
 }
 
-pub(super) fn scan_models_with_prev(seeds: &[ModelSeed], prev: &[ShelfModel]) -> Vec<ShelfModel> {
-    let mut models: Vec<ShelfModel> = seeds
+pub(super) fn scan_models_with_prev(
+    seeds: &[ModelSeed],
+    devices_dir: Option<&Path>,
+    prev: &[ShelfModel],
+) -> Vec<ShelfModel> {
+    let all_seeds = merge_seeds(seeds, devices_dir);
+    let mut models: Vec<ShelfModel> = all_seeds
         .iter()
         .map(|seed| {
             let prev_units = prev
@@ -635,14 +738,55 @@ fn model_sort_tier(model: &ShelfModel) -> u8 {
     }
 }
 
+fn external_group_meta(folder: &str) -> (&'static str, &'static str, &'static str) {
+    match folder {
+        "FSANeo" => ("FSANeo 关节模组", "EtherCAT", "FSANeo"),
+        "TCHL" => ("TCHL 伺服驱动", "EtherCAT", "TCHL"),
+        "ld_torque" => ("蓝点力矩传感器", "Serial", "串口 / RS-485"),
+        "smh_torque" => ("三木禾力矩传感器", "Serial", "串口 / RS-485"),
+        "serial" => ("串口外部设备", "Serial", "串口"),
+        "ethercat" => ("EtherCAT 从站", "EtherCAT", "EtherCAT"),
+        _ => ("非工程连接设备", "", "未归属工程"),
+    }
+}
+
 fn scan_single_model(seed: &ModelSeed, prev_units: &[ShelfUnitSummary]) -> ShelfModel {
-    let project_dir = seed
+    if seed.is_external {
+        let folder_name = seed
+            .root_dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(&seed.name);
+        let (actuator_name, mcu, board_model) = external_group_meta(folder_name);
+        let units = scan_units(&seed.units_root, true, prev_units);
+        let docs = load_model_docs(&seed.root_dir);
+        return ShelfModel {
+            name: seed.name.clone(),
+            project_path: None,
+            project_dir: seed.root_dir.clone(),
+            units_root: seed.units_root.clone(),
+            is_external: true,
+            actuator_name: actuator_name.to_owned(),
+            mcu: mcu.to_owned(),
+            board_model: board_model.to_owned(),
+            rated_current_a: None,
+            max_current_a: None,
+            reducer_ratio: None,
+            rated_output_torque_nm: None,
+            max_output_torque_nm: None,
+            encoder_name: "—".into(),
+            encoder_detail: String::new(),
+            torque_sensor: None,
+            torque_sensor_range_nm: None,
+            units,
+            docs,
+        };
+    }
+    let project_dir = seed.root_dir.clone();
+    let doc = seed
         .project_path
-        .parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_default();
-    let doc = fs::read(&seed.project_path)
-        .ok()
+        .as_deref()
+        .and_then(|p| fs::read(p).ok())
         .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
         .unwrap_or(Value::Null);
     let actuator_name = doc["actuator"]["name"]
@@ -705,12 +849,14 @@ fn scan_single_model(seed: &ModelSeed, prev_units: &[ShelfUnitSummary]) -> Shelf
                 .or(max_output_torque_nm.filter(|v| v.is_finite() && *v > 0.0))
         })
         .flatten();
-    let units = scan_units(&project_dir.join("devices"), prev_units);
+    let units = scan_units(&seed.units_root, false, prev_units);
     let docs = load_model_docs(&project_dir);
     ShelfModel {
         name: seed.name.clone(),
         project_path: seed.project_path.clone(),
         project_dir,
+        units_root: seed.units_root.clone(),
+        is_external: false,
         actuator_name,
         mcu,
         board_model,
@@ -811,7 +957,11 @@ fn format_torque_sensor_label(raw: &str) -> String {
     }
 }
 
-fn scan_units(devices_root: &Path, prev_units: &[ShelfUnitSummary]) -> Vec<ShelfUnitSummary> {
+fn scan_units(
+    devices_root: &Path,
+    skip_docs_dir: bool,
+    prev_units: &[ShelfUnitSummary],
+) -> Vec<ShelfUnitSummary> {
     let Ok(entries) = fs::read_dir(devices_root) else {
         return Vec::new();
     };
@@ -824,6 +974,13 @@ fn scan_units(devices_root: &Path, prev_units: &[ShelfUnitSummary]) -> Vec<Shelf
         let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
             continue;
         };
+        if skip_docs_dir
+            && (name == SHARED_DOCS_DIR
+                || (name.eq_ignore_ascii_case(DOCS_DIR)
+                    && !path.join("logs/logs.sqlite3").is_file()))
+        {
+            continue;
+        }
         let is_unassigned = name == device_sn::UNASSIGNED;
         if !is_unassigned && !matches!(device_sn::normalize(&name), Ok(Some(sn)) if sn == name) {
             continue;
@@ -1317,9 +1474,18 @@ pub(super) fn load_unit_detail(model_name: &str, dir: &Path, sn: &str) -> UnitDe
     }
 }
 
-pub(super) fn create_unit_dir(project_dir: &Path, raw_sn: &str) -> Result<String, String> {
+pub(super) fn create_unit_dir(
+    units_root: &Path,
+    is_external: bool,
+    raw_sn: &str,
+) -> Result<String, String> {
     let sn = device_sn::normalize(raw_sn)?.ok_or_else(|| "请输入有效的设备编号 (SN)".to_owned())?;
-    let unit_dir = project_dir.join("devices").join(sn);
+    if is_external
+        && (sn.eq_ignore_ascii_case(DOCS_DIR) || sn.eq_ignore_ascii_case(SHARED_DOCS_DIR))
+    {
+        return Err("此名称与资料目录冲突, 请更换设备编号 (SN)".to_owned());
+    }
+    let unit_dir = units_root.join(sn);
     fs::create_dir_all(unit_dir.join(TESTS_DIR))
         .map_err(|e| format!("创建设备编号目录失败: {e}"))?;
     Ok(sn.to_owned())
@@ -2857,7 +3023,7 @@ mod tests {
             }
         });
         let seeds = collect_model_seeds(&code);
-        let models = scan_models(&seeds);
+        let models = scan_models(&seeds, None);
         assert_eq!(models.len(), 2);
         assert_eq!(models[0].name, "NEO_75H_KW");
         assert_eq!(models[0].torque_sensor.as_deref(), Some("坤维"));
@@ -2895,7 +3061,7 @@ mod tests {
     #[test]
     fn creates_unit_dir_and_imports_report() {
         let tmp = tempfile::tempdir().unwrap();
-        let sn = create_unit_dir(tmp.path(), "  SN-009 ").unwrap();
+        let sn = create_unit_dir(&tmp.path().join("devices"), false, "  SN-009 ").unwrap();
         assert_eq!(sn, "SN-009");
         assert!(tmp.path().join("devices/SN-009/tests").is_dir());
 
@@ -2953,10 +3119,13 @@ mod tests {
         let proj_dir = proj_path.parent().unwrap();
         let seeds = vec![ModelSeed {
             name: "NEO_75H_LD".into(),
-            project_path: proj_path.clone(),
+            project_path: Some(proj_path.clone()),
+            root_dir: proj_dir.to_path_buf(),
+            units_root: proj_dir.join("devices"),
             mcu_hint: "STM32H745".into(),
+            is_external: false,
         }];
-        let fp_empty = shelf_fingerprint(&seeds);
+        let fp_empty = shelf_fingerprint(&seeds, None);
 
         let src_dir = tmp.path().join("external");
         fs::create_dir_all(&src_dir).unwrap();
@@ -2980,10 +3149,10 @@ mod tests {
 
         fs::write(proj_dir.join(DOCS_DIR).join("~$temp.docx"), b"lock").unwrap();
 
-        let fp_after = shelf_fingerprint(&seeds);
+        let fp_after = shelf_fingerprint(&seeds, None);
         assert_ne!(fp_empty, fp_after);
 
-        let models = scan_models(&seeds);
+        let models = scan_models(&seeds, None);
         assert_eq!(models.len(), 1);
         assert_eq!(models[0].docs.len(), 4);
         assert!(
@@ -3052,18 +3221,27 @@ mod tests {
         let seeds = vec![
             ModelSeed {
                 name: "NEO_75H_LD".into(),
-                project_path: p_a.clone(),
+                project_path: Some(p_a.clone()),
+                root_dir: dir_a.to_path_buf(),
+                units_root: dir_a.join("devices"),
                 mcu_hint: "STM32H745".into(),
+                is_external: false,
             },
             ModelSeed {
                 name: "NEO_65H_LD".into(),
-                project_path: p_b.clone(),
+                project_path: Some(p_b.clone()),
+                root_dir: dir_b.to_path_buf(),
+                units_root: dir_b.join("devices"),
                 mcu_hint: "STM32H745".into(),
+                is_external: false,
             },
             ModelSeed {
                 name: "NEO_55H_LD".into(),
-                project_path: p_c.clone(),
+                project_path: Some(p_c.clone()),
+                root_dir: dir_c.to_path_buf(),
+                units_root: dir_c.join("devices"),
                 mcu_hint: "STM32H745".into(),
+                is_external: false,
             },
         ];
 
@@ -3111,7 +3289,7 @@ mod tests {
             .collect();
         assert_eq!(shared_files.len(), 3);
 
-        let models = scan_models(&seeds);
+        let models = scan_models(&seeds, None);
         let find_doc = |model: &str, name: &str| {
             models
                 .iter()
@@ -3220,5 +3398,71 @@ mod tests {
         let residual = rows.iter().find(|r| r["index"] == "0x1203").unwrap();
         assert_eq!(residual["label"], "上报补偿");
         assert_eq!(residual["group"], "力矩传感器");
+    }
+
+    #[test]
+    fn scans_external_non_project_devices_and_tracks_fingerprint() {
+        let tmp = tempfile::tempdir().unwrap();
+        let projects_root = tmp.path().join("projects");
+        let devices_root = tmp.path().join("devices");
+        let proj_path = make_project(&projects_root, "NEO_45E", "STM32H745", None);
+        populate_unit_dbs(&devices_root.join("FSANeo/4"), "4", "FSANeo");
+        populate_unit_dbs(
+            &devices_root.join("New FOC/_unassigned"),
+            "_unassigned",
+            "New FOC",
+        );
+        fs::create_dir_all(devices_root.join("FSANeo/docs")).unwrap();
+        fs::create_dir_all(devices_root.join("_docs")).unwrap();
+
+        let code_inferred = json!({
+            "projectName": "NEO_45E",
+            "projectPath": proj_path,
+            "presets": {
+                "workspaceProjects": [
+                    { "value": "NEO_45E", "path": proj_path, "label": "NEO_45E", "note": "STM32H745" }
+                ]
+            }
+        });
+        assert_eq!(
+            resolve_devices_dir(&code_inferred).as_deref(),
+            Some(devices_root.as_path())
+        );
+
+        let code_explicit = json!({
+            "projectName": "New FOC",
+            "devicesDir": devices_root,
+            "presets": { "workspaceProjects": [] }
+        });
+        assert_eq!(
+            resolve_devices_dir(&code_explicit).as_deref(),
+            Some(devices_root.as_path())
+        );
+
+        let seeds = collect_model_seeds(&code_inferred);
+        let fp_before = shelf_fingerprint(&seeds, Some(&devices_root));
+        let models = scan_models(&seeds, Some(&devices_root));
+        assert_eq!(models.len(), 3);
+
+        let fsaneo = models.iter().find(|m| m.name == "FSANeo").unwrap();
+        assert!(fsaneo.is_external);
+        assert!(fsaneo.project_path.is_none());
+        assert_eq!(fsaneo.units_root, devices_root.join("FSANeo"));
+        assert_eq!(fsaneo.units.len(), 1);
+        assert_eq!(fsaneo.units[0].sn, "4");
+        assert_eq!(fsaneo.units[0].session_count, 1);
+
+        let unsaved = models.iter().find(|m| m.name == "New FOC").unwrap();
+        assert!(unsaved.is_external);
+        assert_eq!(unsaved.units.len(), 1);
+        assert!(unsaved.units[0].is_unassigned);
+
+        assert!(create_unit_dir(&fsaneo.units_root, true, "docs").is_err());
+        let added = create_unit_dir(&fsaneo.units_root, true, "5").unwrap();
+        assert_eq!(added, "5");
+        assert!(devices_root.join("FSANeo/5/tests").is_dir());
+
+        let fp_after = shelf_fingerprint(&seeds, Some(&devices_root));
+        assert_ne!(fp_before, fp_after);
     }
 }

@@ -178,7 +178,7 @@ impl StudioCtx {
             startup_progress: signal(StartupProgress::for_stage(StartupStage::Ready)),
             guide: crate::ui::shell::guide::Guide::new(workbench, developer_mode),
             workbench,
-            design: signal(Rc::new(crate::ui::theme::live::Style::default())),
+            design: signal(Rc::new(crate::ui::theme::live::Style::bundled())),
             preview_design: signal(None),
             viewport_width: signal((win_w - 56.0).max(960.0)),
             nav_collapsed: signal(std::collections::BTreeSet::new()),

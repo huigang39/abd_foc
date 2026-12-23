@@ -256,6 +256,10 @@ pub struct DeviceProfile {
     pub custom: ProfileCustomExtensions,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_dir: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub devices_dir: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub project_unsaved: bool,
 }
 
 pub fn parse_hex_or_u32(raw: &str, label: &str) -> Result<u32, String> {

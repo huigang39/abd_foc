@@ -596,3 +596,68 @@ fn track_gw_calibration_report_logs_fault_and_success_details() {
     assert!(cal_logs[1].message.contains("ERR=61"));
     disconnect(&mut s);
 }
+
+#[test]
+fn recordings_to_exports_scope_csv_into_selected_folder() {
+    let root = tempfile::tempdir().unwrap();
+    let custom_out = tempfile::tempdir().unwrap();
+    let mut s = test_state(root.path());
+    connect(&mut s, "007");
+    let channels = vec!["iq_a".into(), "speed_rad_s".into()];
+    s.device_session
+        .as_mut()
+        .unwrap()
+        .sample(&channels, &[0.0, 1.25, -0.5]);
+    s.device_session
+        .as_mut()
+        .unwrap()
+        .sample(&channels, &[0.001, 1.5, -0.25]);
+    disconnect(&mut s);
+
+    let device = root.path().join("devices/007");
+    let listing = recordings(&device, None, None).unwrap();
+    let id = listing["sessions"][0]["id"].as_i64().unwrap();
+    let export = recordings_to(&device, Some(id), None, Some(custom_out.path())).unwrap();
+    let exported = Path::new(export["exportedPath"].as_str().unwrap());
+    assert_eq!(exported.parent(), Some(custom_out.path()));
+    assert!(exported.is_file());
+    let csv = fs::read_to_string(exported).unwrap();
+    let lines: Vec<_> = csv.lines().collect();
+    assert_eq!(lines.len(), 3);
+    assert_eq!(lines[0], "time_s,iq_a,speed_rad_s");
+    assert_eq!(lines[1], "0,1.25,-0.5");
+    assert_eq!(lines[2], "0.001,1.5,-0.25");
+}
+
+#[test]
+fn unsaved_project_and_external_devices_use_workspace_devices_dir() {
+    let ws = tempfile::tempdir().unwrap();
+    let build_dir = ws.path().join("build/firmware/project-New-FOC");
+    let devices_dir = ws.path().join("devices");
+    fs::create_dir_all(&build_dir).unwrap();
+
+    let mut s = RtlinkDaemonState::new(None, None);
+    s.profile.name = "New FOC".into();
+    s.profile.base_dir = Some(build_dir);
+    s.profile.devices_dir = Some(devices_dir.clone());
+    s.profile.project_unsaved = true;
+    s.transport = "jlink".into();
+    assert_eq!(s.device_root(), devices_dir.join("New FOC"));
+    assert!(s.device_project_bound());
+
+    s.transport = "serial".into();
+    assert_eq!(s.device_root(), devices_dir.join("ld_torque"));
+    assert!(!s.device_project_bound());
+
+    s.transport = "ethercat".into();
+    s.ethercat_slave = 1;
+    s.scanned_slaves = vec![json!({
+        "value": 1,
+        "vendor": 0x0000_0001u32,
+        "product": 0x0000_0002u32,
+        "name": "FSANeo",
+        "deviceFamily": "fsaneo"
+    })];
+    assert_eq!(s.device_root(), devices_dir.join("FSANeo"));
+    assert!(!s.device_project_bound());
+}

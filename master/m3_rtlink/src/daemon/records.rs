@@ -14,7 +14,7 @@ mod history;
 pub use history::recording_history;
 #[cfg(test)]
 mod tests;
-pub use export::recordings;
+pub use export::{recordings, recordings_to};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -374,7 +374,23 @@ impl RtlinkDaemonState {
         self.record_parameter_entries(action, source, all);
     }
 
+    fn unsaved_project_folder(&self) -> String {
+        let trimmed = self.profile.name.trim();
+        if !trimmed.is_empty()
+            && rt_shared::fs_util::validate_safe_component(trimmed, "工程名称").is_ok()
+        {
+            trimmed.to_owned()
+        } else {
+            "New FOC".to_owned()
+        }
+    }
+
     pub(super) fn project_device_root(&self) -> PathBuf {
+        if self.profile.project_unsaved {
+            return self
+                .external_devices_base()
+                .join(self.unsaved_project_folder());
+        }
         self.profile
             .base_dir
             .clone()
@@ -383,6 +399,9 @@ impl RtlinkDaemonState {
     }
 
     pub(super) fn external_devices_base(&self) -> PathBuf {
+        if let Some(dir) = &self.profile.devices_dir {
+            return dir.clone();
+        }
         if let Some(base) = &self.profile.base_dir {
             if let Some(parent) = base.parent()
                 && parent.file_name().is_some_and(|n| n == "projects")

@@ -1,8 +1,7 @@
 [package]
 name = "rtscope"
-version = "0.0.1"
+version = "0.0.2"
 edition = "2024"
-license = "MIT OR Apache-2.0"
 repository = "https://github.com/huigang39/abd_foc"
 description = "Real-time Desktop GUI (rtstudio), Daemon, and Terminal TUI oscilloscope, FFT spectrum analyzer, calibration curve fitter, and headless multi-panel SVG/PNG plotter CLI"
 keywords = ["waveform", "fft", "bode", "plot", "cli"]

@@ -842,7 +842,6 @@ pub(in crate::ui::renderer) fn parameter_row(
     let locked = motor_enabled && entry["requiresDisabled"] == true;
     let editable = !offline && is_live_entry(entry) && !locked;
 
-    let mut span_range = false;
     let val_cell = if offline {
         let mut label = if entry["readback"] == true {
             "—".to_owned()
@@ -891,7 +890,6 @@ pub(in crate::ui::renderer) fn parameter_row(
     } else if editable {
         if let Some(map) = opts_obj.filter(|m| !m.is_empty()) {
             let dd_opts = sdo_enum_options(map, notes_obj, min, max);
-            span_range = binary_choice_eligible(&filter_selectable_options(&dd_opts), 0.0);
             let c_wr = c_tbl.clone();
             let k_wr = key.clone();
             choice_or_dropdown_select(cur_val, &dd_opts, "-", 0.0, false, move |v| {
@@ -909,7 +907,6 @@ pub(in crate::ui::renderer) fn parameter_row(
         }
     } else if let Some(map) = opts_obj.filter(|m| !m.is_empty()) {
         let dd_opts = sdo_enum_options(map, notes_obj, min, max);
-        span_range = binary_choice_eligible(&filter_selectable_options(&dd_opts), 0.0);
         choice_or_dropdown_select(cur_val, &dd_opts, "-", 0.0, true, |_| {})
     } else if let Some(num_v) = cur_val.as_f64() {
         num_input_box(Some(num_v), &unit, min, excl, max, true, |_| {})
@@ -942,7 +939,7 @@ pub(in crate::ui::renderer) fn parameter_row(
         field: val_cell,
         range: range_txt,
         disabled: locked,
-        span_range,
+        span_range: false,
     }
 }
 

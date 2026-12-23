@@ -58,14 +58,16 @@ impl ShelfState {
     pub(crate) fn refresh(&self, ctx: &StudioCtx) {
         let code = ctx.code_state.get_untracked();
         let seeds = store::collect_model_seeds(&code);
+        let devices_dir = store::resolve_devices_dir(&code);
         let active_name = code["projectName"].as_str().unwrap_or("").to_owned();
-        self.scan_with_seeds(ctx, seeds, active_name, false);
+        self.scan_with_seeds(ctx, seeds, devices_dir, active_name, false);
     }
 
     fn scan_with_seeds(
         &self,
         ctx: &StudioCtx,
         seeds: Vec<ModelSeed>,
+        devices_dir: Option<PathBuf>,
         active_name: String,
         silent: bool,
     ) {
@@ -77,10 +79,18 @@ impl ShelfState {
         let state = *self;
         let owner = ctx.clone();
         let prev = (*self.models.get_untracked()).clone();
+        let live_device_root = (ctx.link_fast.get_untracked()["connected"] == true)
+            .then(|| {
+                ctx.link_full.get_untracked()["deviceRoot"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(normalize_path_key)
+            })
+            .flatten();
         ctx.spawn_task(async move {
             let (fp, scanned) = blocking(move || {
-                let fp = store::shelf_fingerprint(&seeds);
-                let scanned = store::scan_models_with_prev(&seeds, &prev);
+                let fp = store::shelf_fingerprint(&seeds, devices_dir.as_deref());
+                let scanned = store::scan_models_with_prev(&seeds, devices_dir.as_deref(), &prev);
                 (fp, scanned)
             })
             .await
@@ -92,6 +102,14 @@ impl ShelfState {
             let current_model = state.selected_model.get_untracked();
             let next_model = current_model
                 .filter(|name| scanned.iter().any(|m| &m.name == name))
+                .or_else(|| {
+                    live_device_root.as_deref().and_then(|root| {
+                        scanned
+                            .iter()
+                            .find(|m| normalize_path_key(&m.units_root.to_string_lossy()) == root)
+                            .map(|m| m.name.clone())
+                    })
+                })
                 .or_else(|| {
                     scanned
                         .iter()
@@ -147,7 +165,7 @@ impl ShelfState {
                     .iter()
                     .find(|u| u.sn == sn)
                     .map(|u| u.dir.clone())
-                    .or_else(|| Some(m.project_dir.join("devices").join(&sn)))
+                    .or_else(|| Some(m.units_root.join(&sn)))
             })
         };
         let Some(dir) = dir else {
@@ -219,7 +237,7 @@ impl ShelfState {
                     .get_untracked()
                     .iter()
                     .find(|m| m.name == model_name)
-                    .map(|m| m.project_dir.join("devices").join(&sn))
+                    .map(|m| m.units_root.join(&sn))
             });
         if let Some(dir) = dir {
             self.load_detail(ctx, model_name, dir, sn, false);
@@ -232,16 +250,16 @@ impl ShelfState {
         let Some(model_name) = self.selected_model.get_untracked() else {
             return;
         };
-        let Some(project_dir) = self
+        let Some((units_root, is_external)) = self
             .models
             .get_untracked()
             .iter()
             .find(|m| m.name == model_name)
-            .map(|m| m.project_dir.clone())
+            .map(|m| (m.units_root.clone(), m.is_external))
         else {
             return;
         };
-        match store::create_unit_dir(&project_dir, &raw) {
+        match store::create_unit_dir(&units_root, is_external, &raw) {
             Ok(sn) => {
                 self.new_sn_draft.set(String::new());
                 ctx.push_toast(
@@ -412,12 +430,38 @@ impl ShelfState {
             ctx.push_toast("warning", "找不到 RTLink", "请检查工具路径");
             return;
         };
-        self.busy_action.set(true);
         let state = *self;
         let owner = ctx.clone();
+        let is_curve = flag == "--calibration";
+        let title = if is_curve {
+            "选择校准曲线导出文件夹"
+        } else {
+            "选择 CSV 导出文件夹"
+        };
+        let sub = if is_curve {
+            unit_dir.join("calibration")
+        } else {
+            unit_dir.join(rt_shared::device_sn::SCOPE_DIR)
+        };
+        let default_dir = if sub.is_dir() { sub } else { unit_dir.clone() };
         ctx.spawn_task(async move {
+            let out_dir =
+                match crate::connection::records::pick_export_folder(title, Some(&default_dir))
+                    .await
+                {
+                    Ok(Some(dir)) => dir,
+                    Ok(None) => return,
+                    Err(err) => {
+                        owner.push_toast("danger", "无法选择导出文件夹", err);
+                        return;
+                    }
+                };
+            if state.busy_action.get_untracked() {
+                return;
+            }
+            state.busy_action.set(true);
             let result = blocking(move || {
-                crate::connection::records::read(&bin, &unit_dir, Some((flag, id)))
+                crate::connection::records::read(&bin, &unit_dir, Some((flag, id)), Some(&out_dir))
             })
             .await
             .unwrap_or_else(|_| Err("导出任务未完成".into()));
@@ -724,6 +768,19 @@ impl ShelfState {
     }
 }
 
+pub(super) fn normalize_path_key(raw: &str) -> String {
+    let trimmed = raw.trim().trim_start_matches(r"\\?\").replace('\\', "/");
+    let stripped = trimmed.trim_end_matches('/');
+    #[cfg(windows)]
+    {
+        stripped.to_ascii_lowercase()
+    }
+    #[cfg(not(windows))]
+    {
+        stripped.to_owned()
+    }
+}
+
 pub(super) fn capture_target(ctx: &StudioCtx) -> Option<CaptureTarget> {
     if ctx.active_workspace.get_untracked() == SHELF_WORKSPACE_ID {
         let state = ShelfState::get(ctx);
@@ -742,7 +799,7 @@ pub(super) fn capture_target(ctx: &StudioCtx) -> Option<CaptureTarget> {
                         .get_untracked()
                         .iter()
                         .find(|m| m.name == model)
-                        .map(|m| m.project_dir.join("devices").join(&sn))
+                        .map(|m| m.units_root.join(&sn))
                 });
             if let Some(dir) = unit_dir {
                 let sn_label = if sn == rt_shared::device_sn::UNASSIGNED {
@@ -760,19 +817,9 @@ pub(super) fn capture_target(ctx: &StudioCtx) -> Option<CaptureTarget> {
     }
 
     let code = ctx.code_state.get_untracked();
-    let project_dir = code["projectPath"]
-        .as_str()
-        .filter(|s| !s.is_empty())
-        .and_then(|p| Path::new(p).parent())
-        .map(Path::to_path_buf)?;
-    let project = code["projectName"]
-        .as_str()
-        .filter(|s| !s.is_empty())
-        .unwrap_or("ABD-FOC");
-    let raw_sn = ctx.link_fast.get_untracked()["deviceSn"]
-        .as_str()
-        .unwrap_or("")
-        .to_owned();
+    let fast = ctx.link_fast.get_untracked();
+    let full = ctx.link_full.get_untracked();
+    let raw_sn = fast["deviceSn"].as_str().unwrap_or("").to_owned();
     let sn = rt_shared::device_sn::normalize(&raw_sn)
         .ok()
         .flatten()
@@ -783,9 +830,67 @@ pub(super) fn capture_target(ctx: &StudioCtx) -> Option<CaptureTarget> {
     } else {
         format!("编号 {sn}")
     };
+    let connected = fast["connected"] == true;
+    let project_bound = full["deviceProjectBound"] != false;
+    if connected && let Some(session_dir) = fast["sessionDir"].as_str().filter(|s| !s.is_empty()) {
+        let target = if !project_bound {
+            full["deviceTargetName"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("外部设备")
+        } else {
+            code["projectName"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("ABD-FOC")
+        };
+        return Some(CaptureTarget {
+            dir: PathBuf::from(session_dir).join(store::CAPTURES_DIR),
+            prefix: format!("{target}_{sn}"),
+            label: format!("{target} / {sn_label}"),
+        });
+    }
+    if !project_bound
+        && let Some(device_root) = full["deviceRoot"].as_str().filter(|s| !s.is_empty())
+    {
+        let target = full["deviceTargetName"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("外部设备");
+        return Some(CaptureTarget {
+            dir: PathBuf::from(device_root)
+                .join(&sn)
+                .join(store::CAPTURES_DIR),
+            prefix: format!("{target}_{sn}"),
+            label: format!("{target} / {sn_label}"),
+        });
+    }
+    if let Some(project_dir) = code["projectPath"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .and_then(|p| Path::new(p).parent())
+        .map(Path::to_path_buf)
+    {
+        let project = code["projectName"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("ABD-FOC");
+        return Some(CaptureTarget {
+            dir: project_dir
+                .join("devices")
+                .join(&sn)
+                .join(store::CAPTURES_DIR),
+            prefix: format!("{project}_{sn}"),
+            label: format!("{project} / {sn_label}"),
+        });
+    }
+    let device_root = full["deviceRoot"].as_str().filter(|s| !s.is_empty())?;
+    let project = code["projectName"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("New FOC");
     Some(CaptureTarget {
-        dir: project_dir
-            .join("devices")
+        dir: PathBuf::from(device_root)
             .join(&sn)
             .join(store::CAPTURES_DIR),
         prefix: format!("{project}_{sn}"),
@@ -842,14 +947,15 @@ pub(crate) fn bind(ctx: &StudioCtx) {
         let active = ws_sig.get() == SHELF_WORKSPACE_ID;
         let code = code_sig.get();
         let seeds = store::collect_model_seeds(&code);
+        let devices_dir = store::resolve_devices_dir(&code);
         let active_name = code["projectName"].as_str().unwrap_or("").to_owned();
-        (active, seeds, active_name)
+        (active, seeds, devices_dir, active_name)
     });
     ctx.app_owner.run(|| {
         effect(move || {
-            let (active, seeds, active_name) = trigger.get();
-            if active && !seeds.is_empty() {
-                state.scan_with_seeds(&owner, seeds, active_name, false);
+            let (active, seeds, devices_dir, active_name) = trigger.get();
+            if active && (!seeds.is_empty() || devices_dir.is_some()) {
+                state.scan_with_seeds(&owner, seeds, devices_dir, active_name, false);
             }
         });
     });
@@ -866,17 +972,21 @@ pub(crate) fn bind(ctx: &StudioCtx) {
             }
             let code = poll_ctx.code_state.get_untracked();
             let seeds = store::collect_model_seeds(&code);
-            if seeds.is_empty() {
+            let devices_dir = store::resolve_devices_dir(&code);
+            if seeds.is_empty() && devices_dir.is_none() {
                 continue;
             }
             let active_name = code["projectName"].as_str().unwrap_or("").to_owned();
             let seeds_fp = seeds.clone();
-            let Ok(fp) = blocking(move || store::shelf_fingerprint(&seeds_fp)).await else {
+            let devices_fp = devices_dir.clone();
+            let Ok(fp) =
+                blocking(move || store::shelf_fingerprint(&seeds_fp, devices_fp.as_deref())).await
+            else {
                 continue;
             };
             if fp != state.last_fingerprint.get_untracked() {
                 state.last_fingerprint.set(fp);
-                state.scan_with_seeds(&poll_ctx, seeds, active_name, true);
+                state.scan_with_seeds(&poll_ctx, seeds, devices_dir, active_name, true);
             }
         }
     });
@@ -896,6 +1006,7 @@ pub(crate) fn snapshot(ctx: &StudioCtx) -> Value {
         .map(|m| {
             json!({
                 "name": m.name,
+                "isExternal": m.is_external,
                 "mcu": m.mcu,
                 "torqueSensor": m.torque_sensor,
                 "docCount": m.docs.len(),

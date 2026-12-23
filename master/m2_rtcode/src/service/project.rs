@@ -90,7 +90,13 @@ impl ProjectService {
     pub(super) fn sync_local_daemons(&self) {
         let name = self.configuration["name"].as_str().unwrap_or("project");
         let out_dir = paths::project_output(name, self.project_path.as_deref());
-        rtlink_profile::sync_running_daemons(|| self.profile_view(), &out_dir);
+        let devices_dir = paths::devices_directory(&self.root);
+        rtlink_profile::sync_running_daemons(
+            || self.profile_view(),
+            &out_dir,
+            &devices_dir,
+            self.project_path.is_none(),
+        );
     }
 
     pub fn save_project(&mut self, path_override: Option<&Path>) -> Result<PathBuf, String> {

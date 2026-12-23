@@ -10,7 +10,6 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-. (Join-Path $PSScriptRoot 'notices.ps1')
 Push-Location $repoRoot
 try {
     $target = 'target/release-windows'
@@ -65,12 +64,18 @@ try {
         }
     }
     Copy-Item -LiteralPath (Join-Path $repoRoot 'master/workbench/ui.json') -Destination (Join-Path $payload 'catalog/ui.json') -Force
+    $projectsRoot = Join-Path $repoRoot 'projects'
+    foreach ($projDir in (Get-ChildItem -LiteralPath $projectsRoot -Directory)) {
+        $projFile = Join-Path $projDir.FullName "$($projDir.Name).rtcode.json"
+        if (Test-Path -LiteralPath $projFile) {
+            $dest = Join-Path (Join-Path (Join-Path $payload 'catalog/projects') $projDir.Name) "$($projDir.Name).rtcode.json"
+            New-Item -ItemType Directory -Path (Split-Path -Parent $dest) -Force | Out-Null
+            Copy-Item -LiteralPath $projFile -Destination $dest
+        }
+    }
     python -X utf8 (Join-Path $PSScriptRoot 'public_components.py') $Version $out $publisher $SigningKey
     if ($LASTEXITCODE -ne 0) { throw 'Public component preparation failed' }
     Copy-Item -LiteralPath (Join-Path $out 'components.json') -Destination (Join-Path $payload 'catalog/components.json') -Force
-    $metadata = cargo metadata --offline --locked --format-version 1 --filter-platform x86_64-pc-windows-msvc | ConvertFrom-Json -AsHashtable -Depth 100
-    if ($LASTEXITCODE -ne 0) { throw 'Dependency inventory failed' }
-    Write-DependencyNotices $metadata $payload
     & $publisher pack $payload $out $repo $Version $SigningKey
     if ($LASTEXITCODE -ne 0) { throw 'Signing failed' }
     if (-not (Test-Path -LiteralPath $Iscc)) {

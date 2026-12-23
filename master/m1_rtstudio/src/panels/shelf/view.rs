@@ -1,6 +1,7 @@
 use super::{
     ShelfState,
     detail_views::{empty_box, render_database_tab, verdict_label, verdict_tone},
+    normalize_path_key,
     store::{
         ModelDocKind, ModelDocRecord, ShelfModel, format_bytes, format_compact_count,
         preferred_docs_dir,
@@ -60,11 +61,26 @@ fn render_header() -> AnyElement {
 fn render_model_sidebar(ctx: &StudioCtx, state: ShelfState) -> AnyElement {
     let c_sw = ctx.clone();
     let code_sig = ctx.code_state;
+    let fast_sig = ctx.link_fast;
+    let full_sig = ctx.link_full;
     let active_proj_memo = computed(move || {
-        code_sig.get()["projectName"]
-            .as_str()
-            .unwrap_or("")
-            .to_owned()
+        let code = code_sig.get();
+        let has_path = code["projectPath"].as_str().is_some_and(|s| !s.is_empty());
+        if has_path {
+            code["projectName"].as_str().unwrap_or("").to_owned()
+        } else {
+            String::new()
+        }
+    });
+    let live_root_memo = computed(move || {
+        if fast_sig.get()["connected"] == true {
+            full_sig.get()["deviceRoot"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(normalize_path_key)
+        } else {
+            None
+        }
     });
 
     view()
@@ -139,6 +155,7 @@ fn render_model_sidebar(ctx: &StudioCtx, state: ShelfState) -> AnyElement {
                     let filter = state.model_filter.get();
                     let query = state.search.get().trim().to_lowercase();
                     let active_proj = active_proj_memo.get();
+                    let live_root = live_root_memo.get();
 
                     let visible: Vec<&ShelfModel> = models
                         .iter()
@@ -182,11 +199,13 @@ fn render_model_sidebar(ctx: &StudioCtx, state: ShelfState) -> AnyElement {
 
                     let mut list = view().flex().flex_col().w_full().gap_1();
                     for model in visible {
-                        list = list.child(render_model_nav_item(
-                            state,
-                            model,
-                            model.name == active_proj,
-                        ));
+                        let is_active = (!model.is_external && model.name == active_proj)
+                            || live_root.as_deref()
+                                == Some(
+                                    normalize_path_key(&model.units_root.to_string_lossy())
+                                        .as_str(),
+                                );
+                        list = list.child(render_model_nav_item(state, model, is_active));
                     }
                     scroll()
                         .flex_1()
@@ -310,6 +329,22 @@ fn render_model_nav_item(
                                     }
                                 }),
                         )
+                        .when(model.is_external, |v| {
+                            v.child(
+                                view()
+                                    .px_1p5()
+                                    .rounded_full()
+                                    .bg(pal::MUTED_BG)
+                                    .border_1()
+                                    .border_color(pal::BORDER)
+                                    .child(
+                                        text("非工程")
+                                            .text_size(px(10.0))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(pal::TEXT_MUTED),
+                                    ),
+                            )
+                        })
                         .when(is_active_project, |v| {
                             v.child(
                                 view()
@@ -425,7 +460,10 @@ fn render_main_pane(ctx: &StudioCtx, state: ShelfState) -> AnyElement {
 
 #[derive(Clone, PartialEq)]
 struct ModelOverviewSpec {
-    project_path: std::path::PathBuf,
+    name: String,
+    project_path: Option<std::path::PathBuf>,
+    units_root: std::path::PathBuf,
+    is_external: bool,
     actuator_name: String,
     reducer_ratio: Option<f64>,
     rated_output_torque_nm: Option<f64>,
@@ -437,6 +475,11 @@ struct ModelOverviewSpec {
     encoder_detail: String,
     torque_sensor: Option<String>,
     torque_sensor_range_nm: Option<f64>,
+    unit_count: usize,
+    assigned_unit_count: usize,
+    total_sessions: u64,
+    total_scope_samples: u64,
+    total_bytes: u64,
 }
 
 fn render_model_shelf_view(
@@ -475,12 +518,25 @@ fn render_model_shelf_layout(
     let link_sig = ctx.link_fast;
     let model_name_active = model_name.clone();
     let is_active_memo = computed(move || {
-        code_sig.get()["projectName"].as_str() == Some(model_name_active.as_str())
+        let code = code_sig.get();
+        code["projectPath"].as_str().is_some_and(|s| !s.is_empty())
+            && code["projectName"].as_str() == Some(model_name_active.as_str())
     });
     let live_sn_memo = computed(move || {
         let fast = link_sig.get();
         if fast["connected"] == true {
             Some(fast["deviceSn"].as_str().unwrap_or("").to_owned())
+        } else {
+            None
+        }
+    });
+    let live_session_dir_memo = computed(move || {
+        let fast = link_sig.get();
+        if fast["connected"] == true {
+            fast["sessionDir"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(normalize_path_key)
         } else {
             None
         }
@@ -494,7 +550,10 @@ fn render_model_shelf_layout(
             .iter()
             .find(|m| m.name == m_ov)
             .map(|m| ModelOverviewSpec {
+                name: m.name.clone(),
                 project_path: m.project_path.clone(),
+                units_root: m.units_root.clone(),
+                is_external: m.is_external,
                 actuator_name: m.actuator_name.clone(),
                 reducer_ratio: m.reducer_ratio,
                 rated_output_torque_nm: m.rated_output_torque_nm,
@@ -506,6 +565,11 @@ fn render_model_shelf_layout(
                 encoder_detail: m.encoder_detail.clone(),
                 torque_sensor: m.torque_sensor.clone(),
                 torque_sensor_range_nm: m.torque_sensor_range_nm,
+                unit_count: m.units.len(),
+                assigned_unit_count: m.assigned_unit_count(),
+                total_sessions: m.units.iter().map(|u| u.session_count).sum(),
+                total_scope_samples: m.units.iter().map(|u| u.scope_sample_count).sum(),
+                total_bytes: m.units.iter().map(|u| u.total_bytes).sum(),
             })
     });
 
@@ -519,7 +583,13 @@ fn render_model_shelf_layout(
             .map(|m| {
                 m.units
                     .iter()
-                    .map(|u| (u.sn.clone(), u.is_unassigned))
+                    .map(|u| {
+                        (
+                            u.sn.clone(),
+                            u.is_unassigned,
+                            normalize_path_key(&u.dir.to_string_lossy()),
+                        )
+                    })
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default()
@@ -538,23 +608,41 @@ fn render_model_shelf_layout(
             return view().into_element();
         };
         let c = c_open.clone();
-        let p = ov.project_path;
-        view()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap_2()
-            .when(is_active, |v| v.child(status_badge("当前打开工程", "info")))
-            .when(!is_active, |v| {
-                v.child(action_btn(
-                    "打开此工程",
-                    Some("folder"),
-                    BtnTone::Primary,
-                    false,
-                    move || state.open_model_project(&c, p.clone()),
-                ))
-            })
-            .into_element()
+        match ov.project_path {
+            Some(p) => view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .when(is_active, |v| v.child(status_badge("当前打开工程", "info")))
+                .when(!is_active, |v| {
+                    v.child(action_btn(
+                        "打开此工程",
+                        Some("folder"),
+                        BtnTone::Primary,
+                        false,
+                        move || state.open_model_project(&c, p.clone()),
+                    ))
+                })
+                .into_element(),
+            None => {
+                let reveal_dir = ov.units_root.clone();
+                view()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(status_badge("非工程连接", "neutral"))
+                    .child(action_btn(
+                        "打开目录",
+                        Some("folder"),
+                        BtnTone::Outline,
+                        false,
+                        move || capture::reveal_file(&reveal_dir),
+                    ))
+                    .into_element()
+            }
+        }
     })
     .into_element();
 
@@ -562,6 +650,63 @@ fn render_model_shelf_layout(
         let Some(model) = overview_memo.get() else {
             return empty_box("shelf", "未找到该型号配置");
         };
+        if model.is_external {
+            let folder_name = model
+                .units_root
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or(&model.name);
+            let unassigned = model.unit_count.saturating_sub(model.assigned_unit_count);
+            let unit_sub = (unassigned > 0).then(|| format!("含 {unassigned} 项未填 SN"));
+            let board_sub = (!model.board_model.is_empty()).then(|| model.board_model.clone());
+            let record_sub = Some(format!(
+                "{} 点示波器 · {}",
+                format_compact_count(model.total_scope_samples),
+                format_bytes(model.total_bytes)
+            ));
+            return view()
+                .flex()
+                .flex_col()
+                .w_full()
+                .gap_2p5()
+                .child(
+                    view()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .w_full()
+                        .gap_2p5()
+                        .child(kpi_tile(
+                            "设备类型",
+                            if model.actuator_name.is_empty() {
+                                "非工程连接设备".into()
+                            } else {
+                                model.actuator_name
+                            },
+                            "",
+                            board_sub,
+                        ))
+                        .child(kpi_tile(
+                            "记录位置",
+                            format!("devices/{folder_name}"),
+                            "",
+                            Some("工作区独立设备目录".into()),
+                        ))
+                        .child(kpi_tile(
+                            "已入库编号",
+                            format!("{} 台", model.assigned_unit_count),
+                            "",
+                            unit_sub,
+                        ))
+                        .child(kpi_tile(
+                            "累计会话",
+                            model.total_sessions.to_string(),
+                            "",
+                            record_sub,
+                        )),
+                )
+                .into_element();
+        }
         let mut actuator_parts = Vec::new();
         if let Some(ratio) = model.reducer_ratio {
             actuator_parts.push(format!("减速比 {}:1", format_trim_f64(ratio)));
@@ -675,9 +820,12 @@ fn render_model_shelf_layout(
             return empty_box("shelf", "该型号下暂无已入库编号");
         }
         let mut grid = view().flex().flex_row().flex_wrap().w_full().gap_3();
-        for (unit_sn, unit_unassigned) in keys {
+        for (unit_sn, unit_unassigned, unit_dir_key) in keys {
             let sn_live = unit_sn.clone();
             let is_live = computed(move || {
+                if let Some(session_dir) = live_session_dir_memo.get() {
+                    return session_dir == unit_dir_key;
+                }
                 if !is_active_memo.get() {
                     return false;
                 }

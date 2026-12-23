@@ -48,7 +48,7 @@
     "model.motor_description": "填写实际电机的电气参数, 机械边界和传动关系",
     "model.motor_mechanical_angle": "电机轴机械角",
     "model.motor_title": "电机与负载",
-    "model.new_project_name": "新建 FOC 工程",
+    "model.new_project_name": "New FOC",
     "model.overview_description": "从硬件定义到闭环调试, 在同一个工程中管理配置与结果",
     "model.overview_title": "概览",
     "model.power_description": "定义电流采样标度, PWM 输出, 母线测量和物理接线",

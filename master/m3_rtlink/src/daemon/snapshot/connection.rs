@@ -37,7 +37,7 @@ impl RtlinkDaemonState {
             );
         }
         if self.transport == "virtual" {
-            "虚拟执行器 · 内存环回 (Seqlock-v4)".to_owned()
+            "虚拟执行器 · 内存环回 (Seqlock-v1)".to_owned()
         } else if self.transport == "canfd" {
             let adp_lbl = self
                 .canfd_adapters

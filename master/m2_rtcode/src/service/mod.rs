@@ -64,6 +64,7 @@ impl ProjectService {
         initial_project: Option<&Path>,
         studio: bool,
     ) -> Result<Self, String> {
+        paths::seed_bundled_projects(&root);
         let cached = if studio {
             toolchains::cached(&root)
         } else {
