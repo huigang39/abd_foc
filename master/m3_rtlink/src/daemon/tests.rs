@@ -1302,108 +1302,61 @@ fn persisted_settings_round_trip_across_restart_and_isolate_projects() {
 #[test]
 fn virtual_actuator_pp_mode_requires_setpoint_edge_and_tracks_multiple_targets() {
     let path = yita_rtlink_path();
-    let shared = Arc::new(Mutex::new(RtlinkDaemonState::initialize(Some(&path), None)));
-    let tick_shared = Arc::clone(&shared);
-    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let tick_stop = Arc::clone(&stop);
-    let ticker = thread::spawn(move || {
-        let mut live_jlink = None;
-        let mut live_canfd = None;
-        let mut live_ethercat = None;
-        while !tick_stop.load(std::sync::atomic::Ordering::Relaxed) {
-            if let Ok(mut g) = tick_shared.lock() {
-                g.tick_hardware(&mut live_jlink, &mut live_canfd, &mut live_ethercat);
+    let shared = Mutex::new(RtlinkDaemonState::initialize(Some(&path), None));
+    let call = |method: &str, params: Value| {
+        let req = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+        let mut res = sdo::dispatch(&shared, &req);
+        assert!(res.get("error").is_none(), "{method}: {res}");
+        res["result"].take()
+    };
+    let wait_for = |expected: &str, ready: &dyn Fn(&Value) -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            shared
+                .lock()
+                .unwrap()
+                .tick_hardware(&mut None, &mut None, &mut None);
+            let feedback = call("device.query", json!({"view": "feedback"}));
+            if feedback["feedbackFresh"] == true && ready(&feedback) {
+                return feedback;
             }
+            assert!(
+                Instant::now() < deadline,
+                "waiting for {expected}: {feedback}"
+            );
             thread::sleep(Duration::from_millis(5));
         }
+    };
+    let position = |st: &Value| st["txpdoValues"]["output_position_rad"].as_f64();
+    let in_pp = |st: &Value| st["txpdoValues"]["feedback_mode"] == 1.0;
+
+    call(
+        "device.configure",
+        json!({"transport": "virtual", "sampleHz": 200.0}),
+    );
+    let connected = call("device.connect", json!({"deviceSn": "VIRT-PP"}));
+    assert_eq!(connected["connected"], true, "{connected}");
+
+    wait_for("initial position", &|st| position(st).is_some());
+    call("pdo.write", json!({"writes": {"rxpdo.mode": 1}}));
+    wait_for("PP mode", &in_pp);
+    call("device.enable", json!({}));
+    let enabled = wait_for("PP enable", &|st| st["enabled"] == true && in_pp(st));
+    let start_pos = position(&enabled).expect("missing PP start position");
+
+    call(
+        "pdo.write",
+        json!({"writes": {"rxpdo.target": start_pos + 0.8}}),
+    );
+    wait_for("first PP target", &|st| {
+        position(st).is_some_and(|pos| pos > start_pos + 0.45)
     });
 
-    let call = |method: &str, params: Value| -> Value {
-        let req = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
-        sdo::dispatch(&shared, &req)
-    };
-
-    assert!(
-        call(
-            "device.configure",
-            json!({"transport": "virtual", "sampleHz": 200.0}),
-        )
-        .get("error")
-        .is_none()
+    call(
+        "pdo.write",
+        json!({"writes": {"rxpdo.target": start_pos - 0.6}}),
     );
-    assert!(
-        call("device.connect", json!({"deviceSn": "VIRT-PP"}))
-            .get("error")
-            .is_none()
-    );
-    thread::sleep(Duration::from_millis(40));
-
-    assert!(
-        call("pdo.write", json!({"writes": {"rxpdo.mode": 1}}))
-            .get("error")
-            .is_none()
-    );
-    assert!(call("device.enable", json!({})).get("error").is_none());
-    let mut enabled_pp = false;
-    for _ in 0..40 {
-        thread::sleep(Duration::from_millis(20));
-        let st = call("device.query", json!({"view": "fast"}));
-        if st["result"]["enabled"] == true && st["result"]["txpdoValues"]["feedback_mode"] == 1.0 {
-            enabled_pp = true;
-            break;
-        }
-    }
-    assert!(enabled_pp, "virtual drive did not enable in PP mode");
-
-    let start_pos = call("device.query", json!({"view": "fast"}))["result"]["txpdoValues"]
-        ["output_position_rad"]
-        .as_f64()
-        .unwrap();
-
-    assert!(
-        call(
-            "pdo.write",
-            json!({"writes": {"rxpdo.target": start_pos + 0.8}})
-        )
-        .get("error")
-        .is_none()
-    );
-    let mut moved_fwd = false;
-    for _ in 0..80 {
-        thread::sleep(Duration::from_millis(20));
-        let pos = call("device.query", json!({"view": "fast"}))["result"]["txpdoValues"]
-            ["output_position_rad"]
-            .as_f64()
-            .unwrap_or(0.0);
-        if pos > start_pos + 0.45 {
-            moved_fwd = true;
-            break;
-        }
-    }
-    assert!(moved_fwd, "PP mode failed to move to first target");
-
-    assert!(
-        call(
-            "pdo.write",
-            json!({"writes": {"rxpdo.target": start_pos - 0.6}})
-        )
-        .get("error")
-        .is_none()
-    );
-    let mut moved_back = false;
-    for _ in 0..100 {
-        thread::sleep(Duration::from_millis(20));
-        let pos = call("device.query", json!({"view": "fast"}))["result"]["txpdoValues"]
-            ["output_position_rad"]
-            .as_f64()
-            .unwrap_or(0.0);
-        if pos < start_pos - 0.2 {
-            moved_back = true;
-            break;
-        }
-    }
-    assert!(moved_back, "PP mode failed to move to second target");
-
-    stop.store(true, std::sync::atomic::Ordering::Relaxed);
-    let _ = ticker.join();
+    wait_for("second PP target", &|st| {
+        position(st).is_some_and(|pos| pos < start_pos - 0.2)
+    });
 }
