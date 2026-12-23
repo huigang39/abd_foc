@@ -30,7 +30,7 @@ pub(super) fn append(
             "应用核负载"
         };
 
-        let (base_meta, mut timing_metrics, isr_avg_ratio) = if let Some(t) = timing {
+        let (frequency, mut timing_metrics, isr_avg_ratio) = if let Some(t) = timing {
             let hz_txt = 1_000_000u32
                 .checked_div(t.period_us)
                 .map(|hz| format!("{hz} Hz"))
@@ -84,12 +84,6 @@ pub(super) fn append(
             )
         };
 
-        let timing_meta = if let Some(c) = cpu.filter(|c| c.communication_hz > 0) {
-            format!("{base_meta} · 通信 {} Hz", c.communication_hz)
-        } else {
-            base_meta
-        };
-
         if let Some(c) = cpu {
             let busy = (f64::from(c.background_busy_bp) / 10_000.0).clamp(0.0, 1.0);
             let (bg_ratio, total_ratio) = if same_core {
@@ -131,7 +125,8 @@ pub(super) fn append(
         cards.push(json!({
             "id": "timing",
             "title": timing_title,
-            "meta": timing_meta,
+            "frequency": frequency,
+            "meta": "",
             "badgeLabel": status["shortLabel"],
             "badgeTone": status["tone"],
             "metrics": timing_metrics,

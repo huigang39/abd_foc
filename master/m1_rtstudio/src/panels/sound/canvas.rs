@@ -8,6 +8,12 @@ use nsh_core::{
 pub const MIDI_PIANO_KEY_W: f32 = 46.0;
 pub const MIDI_RULER_H: f32 = 22.0;
 
+pub fn piano_roll_pitch_bounds(min_pitch: u8, max_pitch: u8) -> (u8, u8) {
+    let lo_p = min_pitch.saturating_sub(2).max(21);
+    let hi_p = (max_pitch + 2).min(108).max(lo_p + 12);
+    (lo_p, hi_p)
+}
+
 fn note_name(pitch: u8) -> String {
     let name = [
         "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
@@ -20,6 +26,7 @@ pub fn paint_midi_piano_roll_canvas(
     width: f32,
     height: f32,
     notes: &[(u8, f64, f64, u8)],
+    live_recording_notes: &[(u8, f64, f64)],
     min_pitch: u8,
     max_pitch: u8,
     duration_s: f64,
@@ -27,6 +34,8 @@ pub fn paint_midi_piano_roll_canvas(
     view_start_s: f64,
     view_span_s: f64,
     playing: bool,
+    midi_recording: bool,
+    selected_idx: Option<usize>,
     clip_range: Option<(f64, f64)>,
     is_dark: bool,
 ) -> Painter {
@@ -78,8 +87,7 @@ pub fn paint_midi_piano_roll_canvas(
         [212, 58, 74]
     };
 
-    let lo_p = min_pitch.saturating_sub(2).max(21);
-    let hi_p = (max_pitch + 2).min(108).max(lo_p + 12);
+    let (lo_p, hi_p) = piano_roll_pitch_bounds(min_pitch, max_pitch);
     let pitch_count = usize::from(hi_p - lo_p + 1);
     let grid_x = MIDI_PIANO_KEY_W;
     let grid_y = MIDI_RULER_H;
@@ -285,20 +293,21 @@ pub fn paint_midi_piano_roll_canvas(
         }
     }
 
-    if notes.is_empty() {
+    if notes.is_empty() && live_recording_notes.is_empty() {
+        let hint = if midi_recording {
+            "正在录谱 - 直接按键或点击下方琴键录制音符"
+        } else {
+            "暂无乐谱 - 双击网格添加音符, 或点击下方 录谱 录制演奏"
+        };
         p = p
             .font(&crate::ui::theme::pal::canvas_font_ui(500, 12.0))
             .text_align(CanvasTextAlign::Center)
             .text_baseline(CanvasTextBaseline::Middle)
             .fill_style(rgb_c(text_mut[0], text_mut[1], text_mut[2]))
-            .fill_text(
-                "暂无乐谱, 请加载示例或打开 MIDI / 音频文件",
-                grid_x + grid_w * 0.5,
-                grid_y + grid_h * 0.5,
-            );
+            .fill_text(hint, grid_x + grid_w * 0.5, grid_y + grid_h * 0.5);
     }
 
-    for &(pitch, ns, nd, vel) in notes {
+    for (note_idx, &(pitch, ns, nd, vel)) in notes.iter().enumerate() {
         if pitch < lo_p || pitch > hi_p || ns + nd < start_s || ns > end_s {
             continue;
         }
@@ -309,18 +318,51 @@ pub fn paint_midi_piano_roll_canvas(
         let ny = grid_y + (idx as f32) * row_h + 0.8;
         let nh = (row_h - 1.6).max(2.0);
         let active_now = playing && cursor_s >= ns && cursor_s < ns + nd;
-        let alpha = (0.52 + 0.48 * (f32::from(vel) / 127.0)).clamp(0.45, 1.0);
-        let col = if active_now { note_active } else { note_fill };
+        let selected = selected_idx == Some(note_idx);
+        let alpha = (0.56 + 0.44 * (f32::from(vel) / 127.0)).clamp(0.48, 1.0);
+        let col = if active_now {
+            note_active
+        } else if selected {
+            if is_dark {
+                [172, 224, 92]
+            } else {
+                [96, 152, 22]
+            }
+        } else {
+            note_fill
+        };
+        let radius = (nh * 0.28).min(3.5);
         p = p
             .fill_style(rgba_c(
                 col[0],
                 col[1],
                 col[2],
-                if active_now { 1.0 } else { alpha },
+                if active_now || selected { 1.0 } else { alpha },
             ))
             .begin_path()
-            .round_rect(rect_bounds(x0, ny, nw, nh), px((nh * 0.28).min(3.5)))
+            .round_rect(rect_bounds(x0, ny, nw, nh), px(radius))
             .fill();
+        if selected {
+            let rim = if is_dark {
+                [255, 255, 255]
+            } else {
+                [24, 34, 10]
+            };
+            p = p
+                .stroke_style(rgba_c(rim[0], rim[1], rim[2], 0.92))
+                .line_width(1.6)
+                .begin_path()
+                .round_rect(rect_bounds(x0, ny, nw, nh), px(radius))
+                .stroke();
+            if nw >= 10.0 {
+                let hx = (x0 + nw - 4.0).max(x0 + 2.0);
+                p = p
+                    .fill_style(rgba_c(255, 255, 255, 0.85))
+                    .begin_path()
+                    .round_rect(rect_bounds(hx, ny + 2.0, 2.4, (nh - 4.0).max(2.0)), px(1.0))
+                    .fill();
+            }
+        }
         let name = note_name(pitch);
         let size = ((nw - 2.) / (name.len() as f32 * 0.62))
             .min(nh)
@@ -339,6 +381,23 @@ pub fn paint_midi_piano_roll_canvas(
                 .text_baseline(CanvasTextBaseline::Middle)
                 .fill_text(&name, x0 + nw * 0.5, ny + nh * 0.5);
         }
+    }
+
+    for &(pitch, ns, nd) in live_recording_notes {
+        if pitch < lo_p || pitch > hi_p || ns + nd < start_s || ns > end_s {
+            continue;
+        }
+        let x0 = (grid_x + (((ns - start_s) / span_s) as f32) * grid_w).max(grid_x);
+        let x1 = (grid_x + (((ns + nd - start_s) / span_s) as f32) * grid_w).min(w);
+        let nw = (x1 - x0).max(3.0);
+        let idx = usize::from(hi_p - pitch);
+        let ny = grid_y + (idx as f32) * row_h + 0.8;
+        let nh = (row_h - 1.6).max(2.0);
+        p = p
+            .fill_style(rgba_c(head_col[0], head_col[1], head_col[2], 0.92))
+            .begin_path()
+            .round_rect(rect_bounds(x0, ny, nw, nh), px((nh * 0.28).min(3.5)))
+            .fill();
     }
 
     if cursor_s >= start_s && cursor_s <= end_s {

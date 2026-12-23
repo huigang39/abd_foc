@@ -580,7 +580,7 @@ fn render_catalog_array(p: Palette, arr: &[Value]) -> String {
                 let ratio = fmt_val(&a["reducer"]["ratio"], 3);
                 let rated_i = fmt_val(&a["motor"]["ratedCurrentA"], 2);
                 let max_i = fmt_val(&a["motor"]["maxCurrentA"], 2);
-                let rated_spd = fmt_val(&a["motor"]["ratedSpeedRpm"], 0);
+                let rated_vel = fmt_val(&a["motor"]["ratedVelocityRpm"], 0);
                 let rated_t = fmt_val(
                     a["reducer"]
                         .get("ratedOutputTorqueNm")
@@ -596,10 +596,10 @@ fn render_catalog_array(p: Palette, arr: &[Value]) -> String {
                     fmt_val(&a["motor"]["polePairs"], 0),
                     format!("{ratio}:1"),
                     format!("{rated_i} / {max_i} A"),
-                    if rated_spd == "-" {
+                    if rated_vel == "-" {
                         "-".into()
                     } else {
-                        format!("{rated_spd} rpm")
+                        format!("{rated_vel} rpm")
                     },
                     format!("{rated_t} / {max_t} N·m"),
                 ]
@@ -613,7 +613,7 @@ fn render_catalog_array(p: Palette, arr: &[Value]) -> String {
                 tr("Pole pairs", "极对数"),
                 tr("Gear ratio", "减速比"),
                 tr("Rated/peak current", "额定/峰值电流"),
-                tr("Rated speed", "电机额定速度"),
+                tr("Rated velocity", "电机额定速度"),
                 tr("Rated/peak torque", "额定/峰值输出力矩"),
             ],
             &rows,

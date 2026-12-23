@@ -207,7 +207,7 @@ def run(bin_dir: Path, project: Path, work: Path) -> None:
             rpc("rtlink", "pdo.write", {"writes": {"rxpdo.mode": 9, "rxpdo.target": 2.0}})
             state = until(
                 lambda s: (s.get("scopeSampleRows") or 0) >= 20
-                and (s.get("txpdoValues") or {}).get("output_speed_rad_s", 0.0) > 0.8,
+                and (s.get("txpdoValues") or {}).get("output_velocity_rad_s", 0.0) > 0.8,
                 timeout=10.0,
                 desc="live scope rows & velocity telemetry",
             )
@@ -218,7 +218,7 @@ def run(bin_dir: Path, project: Path, work: Path) -> None:
             assert view["fft"] is True and abs(view["window"] - 1.5) < 1e-4, view
             assert view["trigger"]["mode"] == "normal" and view["trigger"]["channel"] == "iq_a", view
             diag = rpc("rtscope", "scope.read", {"view": "diagnostics"})
-            assert diag["bufferedRows"] > 0 and "output_speed_rad_s" in diag["channelStats"], diag
+            assert diag["bufferedRows"] > 0 and "output_velocity_rad_s" in diag["channelStats"], diag
             rpc("rtlink", "device.disable")
             until(lambda s: s["linkEnabled"] is False, timeout=8.0, desc="disable before test workspace")
             print(

@@ -88,4 +88,33 @@ static inline bool board_frame_overdue(const volatile uint32_t *last_frame_us, u
     return (uint32_t)(board_now_us() - previous) > limit_us && *last_frame_us == previous;
 }
 
+typedef enum {
+    BOARD_ADC_SAMPLE = 0,
+    BOARD_ADC_RESYNC_RESET = 1,
+    BOARD_ADC_RESYNC_WAIT = 2,
+    BOARD_ADC_RESYNC_FAULT = 3
+} BoardAdcResync;
+
+static inline BoardAdcResync board_adc_resync_step(bool gate_on,
+                                                   bool overdue,
+                                                   uint32_t elapsed_us,
+                                                   uint32_t min_interval_us,
+                                                   volatile uint8_t *resync_frames,
+                                                   uint8_t reset_frames) {
+    if (!gate_on && overdue) {
+        *resync_frames = reset_frames;
+        return BOARD_ADC_RESYNC_RESET;
+    }
+    if (*resync_frames) {
+        if (gate_on) {
+            *resync_frames = 0u;
+            return BOARD_ADC_RESYNC_FAULT;
+        }
+        if (elapsed_us < min_interval_us)
+            return BOARD_ADC_RESYNC_RESET;
+        return BOARD_ADC_RESYNC_WAIT;
+    }
+    return BOARD_ADC_SAMPLE;
+}
+
 #endif

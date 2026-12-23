@@ -9,7 +9,7 @@ enum {
 };
 
 typedef struct {
-    float angle_rad, speed_rad_s;
+    float angle_rad, velocity_rad_s;
     uint32_t sample_us;
     bool ready;
     float angle_deltas[CURRENT_ANGLE_FEEDBACK_SAMPLES];

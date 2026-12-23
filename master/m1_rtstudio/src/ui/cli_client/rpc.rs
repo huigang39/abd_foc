@@ -163,6 +163,7 @@ fn is_retryable_read_method(method: &str) -> bool {
         "ping"
             | "daemon.info"
             | "device.query"
+            | "device.identify"
             | "pdo.read"
             | "scope.read"
             | "project.inspect"

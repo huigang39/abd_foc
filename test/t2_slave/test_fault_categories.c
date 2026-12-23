@@ -31,38 +31,38 @@ static void test_fault_categories(void) {
     assert(!drive.previous_output.gate_enabled);
 }
 
-static void test_software_overspeed(void) {
+static void test_software_overvelocity(void) {
     static DriveState drive;
     const DriveMonitor monitor = {0};
     drive.config.selected_fault_policies = true;
-    drive.config.fault_enabled_mask = FAULT_OVERSPEED | FAULT_GW_OVERSPEED;
-    drive.config.overspeed_enabled = true;
-    drive.config.overspeed_latched = true;
-    drive.config.overspeed_limit_rad_s = 10.0f;
-    drive.config.overspeed_duration_us = 2000u;
+    drive.config.fault_enabled_mask = FAULT_OVERVELOCITY | FAULT_GW_OVERVELOCITY;
+    drive.config.overvelocity_enabled = true;
+    drive.config.overvelocity_latched = true;
+    drive.config.overvelocity_limit_rad_s = 10.0f;
+    drive.config.overvelocity_duration_us = 2000u;
     drive.command.mode = CONTROL_MODE_CST;
     drive.command.valid = true;
     drive.command.enable = true;
     drive.previous_output.gate_enabled = true;
 
-    drive.previous_output.speed_rad_s = 10.0f;
+    drive.previous_output.velocity_rad_s = 10.0f;
     fault_update_diagnostics(&drive, &monitor, 1000u, 1000u);
-    assert(drive.overspeed_elapsed_us == 0u);
-    drive.previous_output.speed_rad_s = -11.0f;
+    assert(drive.overvelocity_elapsed_us == 0u);
+    drive.previous_output.velocity_rad_s = -11.0f;
     fault_update_diagnostics(&drive, &monitor, 2000u, 1000u);
     assert(drive.previous_output.faults == 0u);
     assert(drive.previous_output.gate_enabled);
     fault_update_diagnostics(&drive, &monitor, 3000u, 1000u);
-    assert(drive.previous_output.faults == FAULT_OVERSPEED);
+    assert(drive.previous_output.faults == FAULT_OVERVELOCITY);
     assert(!drive.previous_output.gate_enabled);
 
-    drive.previous_output.speed_rad_s = 0.0f;
+    drive.previous_output.velocity_rad_s = 0.0f;
     drive.command.enable = false;
     fault_update_diagnostics(&drive, &monitor, 4000u, 1000u);
-    assert(drive.previous_output.faults == FAULT_OVERSPEED);
+    assert(drive.previous_output.faults == FAULT_OVERVELOCITY);
     drive.reset_pending = true;
     fault_update_diagnostics(&drive, &monitor, 5000u, 1000u);
-    assert(!drive.overspeed_active && drive.overspeed_elapsed_us == 0u);
+    assert(!drive.overvelocity_active && drive.overvelocity_elapsed_us == 0u);
     assert(drive.previous_output.faults == 0u);
     assert(!drive.previous_output.gate_enabled);
 }
@@ -138,7 +138,7 @@ static DriveState encoder_test_state(void) {
     d.previous_output.offset_ready = d.sample.output.offset_ready = true;
     d.config.encoder_calibration_observer = ROTOR_OBSERVER_FLUX;
     d.config.current.current_limit_a = 2;
-    d.config.encoder_calibration_current_a = d.config.encoder_calibration_speed_rad_s = 1;
+    d.config.encoder_calibration_current_a = d.config.encoder_calibration_velocity_rad_s = 1;
     d.config.pole_pairs = d.config.ratio = d.config.calibration.ramp_s = 1;
     d.calibration_time_s = 2;
     return d;
@@ -482,14 +482,14 @@ static void test_stall_protection(void) {
     d.command.valid = true;
     d.command.enable = true;
     d.previous_output.gate_enabled = true;
-    d.previous_output.speed_rad_s = 1.0f;
+    d.previous_output.velocity_rad_s = 1.0f;
     d.sample.output.iq_a = 20.0f;
 
     for (unsigned i = 0u; i < 150u; ++i)
         fault_update_diagnostics(&d, &(DriveMonitor){0}, (i + 1u) * 10000u, 10000u);
     assert((d.policy_faults & FAULT_STALL) == 0u);
 
-    d.previous_output.speed_rad_s = 0.05f;
+    d.previous_output.velocity_rad_s = 0.05f;
     for (unsigned i = 0u; i < 95u; ++i)
         fault_update_diagnostics(&d, &(DriveMonitor){0}, (i + 1u) * 10000u, 10000u);
     assert((d.policy_faults & FAULT_STALL) == 0u);
@@ -508,7 +508,7 @@ static void test_stall_protection(void) {
     d.command.valid = true;
     d.command.enable = true;
     d.previous_output.gate_enabled = true;
-    d.previous_output.speed_rad_s = 0.0f;
+    d.previous_output.velocity_rad_s = 0.0f;
     d.sample.output.iq_a = 30.0f;
     for (unsigned i = 0u; i < 60u; ++i)
         fault_update_diagnostics(&d, &(DriveMonitor){0}, (i + 1u) * 10000u, 10000u);
@@ -516,6 +516,40 @@ static void test_stall_protection(void) {
     assert((d.ignored_faults & FAULT_STALL) != 0u);
     assert((d.previous_output.warning_words[2] & (1u << 6)) != 0u);
     assert(d.previous_output.error_code == 0u);
+}
+
+static void test_phase_overcurrent_decoupled_margin(void) {
+    static DriveState d;
+    memset(&d, 0, sizeof d);
+    d.config.fault_enabled_mask = FAULT_CURRENT;
+    d.config.phase_current_protection_enabled = true;
+    d.config.current.current_limit_a = 8.0f;
+    d.config.adc_current_scale_a[0] = d.config.adc_current_scale_a[1] =
+        d.config.adc_current_scale_a[2] = 165.0f;
+    d.config.adc_rail = 0.002f;
+    d.previous_output.gate_enabled = true;
+
+    const DriveMonitor within_margin = {.sampled = true,
+                                        .bus_min_v = 48.0f,
+                                        .bus_max_v = 48.0f,
+                                        .adc_min = 0.4f,
+                                        .adc_max = 0.6f,
+                                        .phase_peak_a = 9.5f};
+    fault_update_diagnostics(&d, &within_margin, 1000u, 1000u);
+    assert((d.policy_faults & FAULT_CURRENT) == 0u);
+
+    const DriveMonitor over_margin = {.sampled = true,
+                                      .bus_min_v = 48.0f,
+                                      .bus_max_v = 48.0f,
+                                      .adc_min = 0.4f,
+                                      .adc_max = 0.6f,
+                                      .phase_peak_a = 10.2f};
+    fault_update_diagnostics(&d, &over_margin, 2000u, 1000u);
+    assert((d.policy_faults & FAULT_CURRENT) != 0u);
+
+    DriveSetpoint ref;
+    drive_state_setpoint(&d, &ref);
+    assert(fabsf(ref.phase_overcurrent_limit_a - 10.0f) < 1e-4f);
 }
 
 int main(void) {
@@ -527,7 +561,8 @@ int main(void) {
     assert(FAULT_SENSORLESS_CONTROL == (1u << 23));
     assert((FAULT_ALL & FAULT_SENSORLESS_CONTROL) != 0u);
     test_fault_categories();
-    test_software_overspeed();
+    test_phase_overcurrent_decoupled_margin();
+    test_software_overvelocity();
     test_stall_protection();
     test_nan_and_calibration_kind_guards();
     return 0;

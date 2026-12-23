@@ -10,9 +10,9 @@ fn adhoc_entries_preserve_aliases_and_transport_defaults() {
     assert_eq!(bus.index.as_deref(), Some("0x6041:0x00"));
     assert_eq!(bus.data_type, "u32");
     assert!(ObjectEntry::parse_adhoc("0x6041:0x100", None, None).is_err());
-    let symbol = ObjectEntry::parse_adhoc("velocity=axis.speed", None, None).unwrap();
+    let symbol = ObjectEntry::parse_adhoc("velocity=axis.velocity", None, None).unwrap();
     assert_eq!(symbol.key(), "velocity");
-    assert_eq!(symbol.symbol.as_deref(), Some("axis.speed"));
+    assert_eq!(symbol.symbol.as_deref(), Some("axis.velocity"));
     assert_eq!(symbol.data_type, "f32");
 }
 
@@ -20,11 +20,11 @@ fn adhoc_entries_preserve_aliases_and_transport_defaults() {
 fn profile_overrides_replace_by_key_and_append_unnamed_panels() {
     let profile: DeviceProfile = serde_json::from_value(json!({
         "sdo": [{"id":"gain","name":"old"}, {"name":"rate"}],
-        "pdo": {"txpdo":[{"name":"speed"}]},
+        "pdo": {"txpdo":[{"name":"velocity"}]},
         "panels":[{"id":"status"}, {}],
         "custom": {
             "sdo":[{"id":"gain","name":"new"}, {"name":"bias"}],
-            "txpdo":[{"name":"speed","unit":"rad/s"}],
+            "txpdo":[{"name":"velocity","unit":"rad/s"}],
             "rxpdo":[{"name":"target"}],
             "panels":[{"id":"status","revision":2}, {}],
             "workflows":[{"id":"zero"}]

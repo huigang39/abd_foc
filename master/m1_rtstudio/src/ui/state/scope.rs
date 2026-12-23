@@ -199,14 +199,11 @@ impl StudioCtx {
     }
 
     pub fn export_live_scope_csv_dialog(&self) {
-        let default_dir = self.link_fast.get_untracked()["sessionDir"]
+        let default_dir = self.code_state.get_untracked()["devicesDir"]
             .as_str()
             .filter(|s| !s.is_empty())
             .map(PathBuf::from)
-            .map(|dir| {
-                let sub = dir.join(rt_shared::device_sn::SCOPE_DIR);
-                if sub.is_dir() { sub } else { dir }
-            })
+            .filter(|p| p.is_dir())
             .or_else(|| {
                 self.code_state.get_untracked()["projectPath"]
                     .as_str()
@@ -244,15 +241,17 @@ impl StudioCtx {
         if action_params["action"].as_str() == Some("export_csv")
             && !action_params["value"].is_string()
             && !action_params["path"].is_string()
-            && let Some(dir) = self.link_fast.get_untracked()["sessionDir"].as_str()
         {
+            let base = self.code_state.get_untracked()["devicesDir"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(std::env::temp_dir);
             let stamp = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_nanos();
-            let path = std::path::Path::new(dir)
-                .join(rt_shared::device_sn::SCOPE_DIR)
-                .join(format!("scope-{stamp}.csv"));
+            let path = base.join(format!("scope-{stamp}.csv"));
             action_params["path"] = json!(path);
         }
         let ctx = self.clone();
@@ -517,7 +516,7 @@ impl StudioCtx {
             buffer: Rc::new(RefCell::new(buf)),
             initial_channels,
             initial_cursors: [None, None],
-            unit_dir: decoded.unit_dir,
+            records_db: decoded.records_db,
             session_id: decoded.session_id,
             calibration_id: decoded.calibration_id,
         };
@@ -710,7 +709,7 @@ mod tests {
                 channel_labels: BTreeMap::new(),
                 preferred_channels: Vec::new(),
                 flat_rows: vec![0.0, 48.0, 0.1, 0.01, 48.1, 0.2, 0.02, 47.9, 0.3],
-                unit_dir: None,
+                records_db: None,
                 session_id: Some(99),
                 calibration_id: None,
             };

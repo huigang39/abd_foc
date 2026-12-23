@@ -49,7 +49,6 @@ pub fn kpi_tile(
     view()
         .flex()
         .flex_col()
-        .justify_between()
         .flex_1()
         .min_w(px(140.0))
         .px_3()
@@ -388,5 +387,60 @@ mod tests {
                 "expected vertical center ~300, got {cy}; measured={measured:?}"
             );
         }
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct KpiRowDemoProps {}
+
+    #[test]
+    fn kpi_tile_aligns_values_when_sibling_lacks_subtitle() {
+        #[component]
+        fn KpiRowDemo(_props: KpiRowDemoProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+            view()
+                .flex()
+                .flex_row()
+                .w_full()
+                .gap_2p5()
+                .child(kpi_tile(
+                    "执行器",
+                    "NEO_75H",
+                    "",
+                    Some("减速比 101:1 · 额定/峰值 40 / 120 N·m".into()),
+                ))
+                .child(kpi_tile(
+                    "编码器",
+                    "弓望",
+                    "",
+                    Some("电机轴 17 bit · 输出轴 19 bit".into()),
+                ))
+                .child(kpi_tile("力矩传感器", "无", "", None))
+        }
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(720.0), px(200.0)));
+        core.mount_root(&Root::new::<KpiRowDemo>(KpiRowDemoProps::default));
+        let commit = core.commit().unwrap();
+        let text_y = |needle: &str| {
+            commit
+                .items
+                .iter()
+                .find_map(|item| match item {
+                    MountItem::Text { id, text, .. } if text.text.as_str() == needle => {
+                        core.measure(*id).map(|b| b.page.y.0)
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("missing text node {needle:?}"))
+        };
+
+        let actuator_val_y = text_y("NEO_75H");
+        let encoder_val_y = text_y("弓望");
+        let torque_val_y = text_y("无");
+        assert!(
+            (encoder_val_y - torque_val_y).abs() < 0.5,
+            "expected '无' ({torque_val_y}) to align vertically with '弓望' ({encoder_val_y})"
+        );
+        assert!(
+            (actuator_val_y - encoder_val_y).abs() < 0.5,
+            "expected '弓望' ({encoder_val_y}) to align vertically with 'NEO_75H' ({actuator_val_y})"
+        );
     }
 }

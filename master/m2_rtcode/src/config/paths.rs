@@ -211,15 +211,15 @@ pub fn reset_configured_build_paths() -> Result<(), String> {
 }
 
 pub fn resolve_codebase(workspace: &Path) -> PathBuf {
-    if let Some(configured) = BuildPaths::load().codebase
-        && let Ok(valid) = normalize_codebase_dir(&configured)
-    {
-        return valid;
-    }
     if let Some(env_dir) = std::env::var_os("RTCODE_CODEBASE")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         && let Ok(valid) = normalize_codebase_dir(&env_dir)
+    {
+        return valid;
+    }
+    if let Some(configured) = BuildPaths::load().codebase
+        && let Ok(valid) = normalize_codebase_dir(&configured)
     {
         return valid;
     }
@@ -394,6 +394,14 @@ pub fn devices_directory(root: &Path) -> PathBuf {
         .parent()
         .map(|parent| parent.join("devices"))
         .unwrap_or_else(|| root.join("devices"))
+}
+
+pub fn storage_directory(root: &Path) -> PathBuf {
+    let projects = projects_directory(root);
+    projects
+        .parent()
+        .map(|parent| parent.join(rt_shared::device_sn::DATA_DIR))
+        .unwrap_or_else(|| root.join(rt_shared::device_sn::DATA_DIR))
 }
 
 pub fn project_output(name: &str, file: Option<&Path>) -> PathBuf {

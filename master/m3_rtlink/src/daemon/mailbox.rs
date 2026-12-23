@@ -119,7 +119,7 @@ pub(super) enum Request {
 }
 
 impl RtlinkDaemonState {
-    fn claim_mailbox(
+    pub(super) fn claim_mailbox(
         &mut self,
         read: impl Fn(u32, &mut [u8]) -> Result<(), String>,
         write: impl Fn(u32, &[u8]) -> Result<(), String>,
@@ -181,6 +181,7 @@ impl RtlinkDaemonState {
                     self.mbox_request_refreshed_at = None;
                     self.last_mbox_statusword = word(&buf, 124) as u16;
                     self.last_mbox_accepted_commit = word(&buf, 112);
+                    self.record_mbox_comm_state(&spec, &buf);
                     self.record_host_capabilities(&buf);
                     return Ok(());
                 }
@@ -358,27 +359,34 @@ impl RtlinkDaemonState {
             .fault_reset
             .as_ref()
             .and_then(|reset| reset.awaiting_echo.map(|(_, word)| word));
-        let (request_code, eff_ctrl, eff_flags, resend_reset_echo) = if request == Request::Release
-        {
-            (0u32, 0u16, 0u8, false)
-        } else if request == Request::Claim {
-            (1u32, 0u16, 0u8, false)
-        } else if let Some(reset_cw) = awaiting_reset_cw {
-            (1u32, reset_cw, 0u8, true)
-        } else if let Some(&pulse_cw) = self.pending_ctrl_pulses.front() {
-            (1u32, pulse_cw, 0u8, false)
-        } else if let Some(&pulse_fl) = self.pending_flag_pulses.front() {
-            (1u32, 6u16, pulse_fl, false)
+        let (eff_t, eff_v, eff_q) = if request == Request::Command && awaiting_reset_cw.is_none() {
+            self.compute_effective_motion_commands(cur_statusword, now_s)
         } else {
-            let want_cw = self.desired_controlword();
-            let stepped_cw = step_cia402_enable(want_cw, cur_statusword, &spec.enable_sequence);
-            (
-                1u32,
-                self.command_controlword(stepped_cw, cur_statusword),
-                0u8,
-                false,
-            )
+            (0.0, 0.0, 0.0)
         };
+        let (request_code, eff_ctrl, eff_flags, resend_reset_echo, pp_target_override, next_pp) =
+            if request == Request::Release {
+                (0u32, 0u16, 0u8, false, None, None)
+            } else if request == Request::Claim {
+                (1u32, 0u16, 0u8, false, None, None)
+            } else if let Some(reset_cw) = awaiting_reset_cw {
+                (1u32, reset_cw, 0u8, true, None, None)
+            } else if let Some(&pulse_cw) = self.pending_ctrl_pulses.front() {
+                (1u32, pulse_cw, 0u8, false, None, None)
+            } else if let Some(&pulse_fl) = self.pending_flag_pulses.front() {
+                (1u32, 6u16, pulse_fl, false, None, None)
+            } else {
+                let want_cw = self.desired_controlword();
+                let stepped_cw = step_cia402_enable(want_cw, cur_statusword, &spec.enable_sequence);
+                let (pp_cw, pp_target, next_pp) = self.plan_pp_command(
+                    stepped_cw,
+                    cur_statusword,
+                    desired_mode,
+                    eff_t as f32,
+                    Instant::now(),
+                );
+                (1u32, pp_cw, 0u8, false, Some(pp_target), Some(next_pp))
+            };
 
         self.mbox_sequence = self.mbox_sequence.wrapping_add(1);
         let send_tuning = request == Request::Command
@@ -401,12 +409,11 @@ impl RtlinkDaemonState {
         req_buf[36..40].copy_from_slice(&self.mbox_sequence.to_le_bytes());
 
         if request == Request::Command {
-            let (eff_t, eff_v, eff_q) = if resend_reset_echo {
-                (0.0, 0.0, 0.0)
+            let eff_target = if desired_mode == 1 {
+                pp_target_override.unwrap_or(eff_t as f32)
             } else {
-                self.compute_effective_motion_commands(cur_statusword, now_s)
+                eff_t as f32
             };
-            let eff_target = eff_t as f32;
             let vel_ff = eff_v as f32;
             let trq_ff = if matches!(desired_mode, -126 | -125) {
                 0.0f32
@@ -469,7 +476,9 @@ impl RtlinkDaemonState {
                     reset.awaiting_echo = Some((self.mbox_commit, eff_ctrl));
                 }
             } else {
-                self.pp_sent(eff_ctrl);
+                if let Some(next_pp) = next_pp {
+                    self.pp_setpoint = next_pp;
+                }
                 let control = self.pending_ctrl_pulses.pop_front();
                 if let Some(word) = control
                     && let Some(reset) = self.fault_reset.as_mut()
@@ -599,24 +608,32 @@ impl RtlinkDaemonState {
     ) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        let want_cw = self.desired_controlword();
-        let stepped_cw = step_cia402_enable(want_cw, cur_statusword, &spec.enable_sequence);
-        self.command_controlword(stepped_cw, cur_statusword)
-            .hash(&mut h);
-        self.pp_hold.hash(&mut h);
-        self.rxpdo_values
+        let desired_mode = self
+            .rxpdo_values
             .get("mode")
             .and_then(as_f64)
-            .unwrap_or(9.0)
-            .to_bits()
-            .hash(&mut h);
+            .map(|v| v.round() as i64)
+            .unwrap_or(9)
+            .clamp(-128, 127) as i8;
         let now_s = self.started.elapsed().as_secs_f64();
         let (eff_t, eff_v, eff_q) = self.compute_effective_motion_commands(cur_statusword, now_s);
-        eff_t.to_bits().hash(&mut h);
+        let want_cw = self.desired_controlword();
+        let stepped_cw = step_cia402_enable(want_cw, cur_statusword, &spec.enable_sequence);
+        let (pp_cw, pp_target) =
+            self.preview_pp_command(stepped_cw, cur_statusword, desired_mode, eff_t as f32);
+        pp_cw.hash(&mut h);
+        desired_mode.hash(&mut h);
+        let sig_t = if desired_mode == 1 {
+            f64::from(pp_target)
+        } else {
+            eff_t
+        };
+        sig_t.to_bits().hash(&mut h);
         eff_v.to_bits().hash(&mut h);
         eff_q.to_bits().hash(&mut h);
         if (cur_statusword & 0x0004) != 0
             && (self.waveform_running || self.excitation_shape != "none")
+            && !(desired_mode == 1 && self.pp_setpoint.phase != motion::PpPhase::Idle)
         {
             self.started.elapsed().as_micros().hash(&mut h);
         }
@@ -752,7 +769,10 @@ impl RtlinkDaemonState {
                     break;
                 }
                 if attempt < 2 {
-                    thread::sleep(Duration::from_micros(120));
+                    let wait_until = Instant::now() + Duration::from_micros(80);
+                    while Instant::now() < wait_until {
+                        std::hint::spin_loop();
+                    }
                 }
             }
             let need_request = !self.mbox_request_valid
@@ -835,6 +855,7 @@ impl RtlinkDaemonState {
         self.last_mbox_feedback = Some((pub_seq, now));
         self.last_mbox_statusword = word(buf, 124) as u16;
         self.last_mbox_accepted_commit = word(buf, 112);
+        self.record_mbox_comm_state(spec, buf);
         let cmd_sig = self.desired_command_signature(self.last_mbox_statusword, spec);
         let awaiting_reset_echo = self
             .fault_reset
@@ -897,6 +918,240 @@ impl RtlinkDaemonState {
         self.tick_seqlock_mailbox_inner(jl, now_s, true)
     }
 
+    fn log_session_recovery(&mut self, level: &str, message: String) {
+        let should_log = self
+            .last_session_loss_log_at
+            .is_none_or(|t| t.elapsed() >= Duration::from_millis(1500));
+        if should_log {
+            self.last_session_loss_log_at = Some(Instant::now());
+            self.push_log(level, "jlink", message);
+        }
+    }
+
+    pub(super) fn record_mbox_comm_state(&mut self, spec: &MailboxProtocolSpec, buf: &[u8; 256]) {
+        self.last_mbox_status = Some(word(buf, 104));
+        self.last_mbox_source = Some(word(buf, 108));
+        self.last_mbox_echo_flags = word(buf, 236);
+        self.mbox_owned = owned_by(buf, spec.session_id());
+        self.mbox_foreign_owner = (self.last_mbox_echo_flags & 2) != 0 && !self.mbox_owned;
+    }
+
+    fn decode_tx_feedback(
+        &mut self,
+        jl: &Link<'_>,
+        mbox_base: u32,
+        spec: &MailboxProtocolSpec,
+        buf: &mut [u8; 256],
+        now_s: f64,
+        emit_scope_sample: bool,
+    ) {
+        let pub_seq = word(buf, 100);
+        self.last_mbox_statusword = word(buf, 124) as u16;
+        self.last_mbox_accepted_commit = word(buf, 112);
+        self.last_mbox_param_seq = word(buf, 184);
+        self.record_mbox_comm_state(spec, buf);
+        update_value(&mut self.txpdo_values, "valid_flags", f64::from(buf[127]));
+        let mut got_any = false;
+        for entry in &self.profile.pdo.txpdo {
+            if word(buf, 184) != 0 && entry.key() == "completed_calibrations" {
+                continue;
+            }
+            if let Some(off) = entry.effective_mailbox_offset() {
+                let off_usize = off as usize;
+                if off_usize < buf.len()
+                    && let Some(val) = entry.decode_from_slice(&buf[off_usize..])
+                {
+                    update_value(&mut self.txpdo_values, entry.key(), val);
+                    got_any = true;
+                } else {
+                    self.txpdo_values.remove(entry.key());
+                }
+            }
+        }
+        update_value(
+            &mut self.txpdo_values,
+            "error_code",
+            f64::from(feedback_error(buf)),
+        );
+        let request_ok = Self::checked_request(buf, |out| jl.read(mbox_base + 12, out));
+        if request_ok {
+            self.mbox_request_cache.copy_from_slice(&buf[12..100]);
+            self.mbox_request_valid = true;
+        }
+        got_any |= self.decode_mailbox_readback(buf, request_ok);
+        if word(buf, 184) == 0 {
+            for (i, id) in rt_shared::drive_error::FAULT_WORD_SIGNAL_IDS[1..]
+                .iter()
+                .enumerate()
+            {
+                update_value(
+                    &mut self.txpdo_values,
+                    id,
+                    f64::from(word(buf, 192 + i * 4)),
+                );
+            }
+            let angle = f32::from_bits(word(buf, 212));
+            if angle.is_finite() {
+                update_value(
+                    &mut self.txpdo_values,
+                    "electrical_angle_rad",
+                    f64::from(angle),
+                );
+            }
+        } else if (self.last_mbox_statusword & 0x0008) == 0 {
+            for id in &rt_shared::drive_error::FAULT_WORD_SIGNAL_IDS[1..] {
+                if self.txpdo_values.contains_key(*id) {
+                    update_value(&mut self.txpdo_values, id, 0.0);
+                }
+            }
+        }
+        if got_any {
+            self.observe_motion_feedback(Instant::now(), Some(pub_seq));
+            if emit_scope_sample {
+                self.record_hardware_sample();
+                self.queue_scope_sample(now_s);
+            }
+        }
+        self.observe_pp_feedback(
+            self.last_mbox_statusword,
+            Some(buf[126] as i8),
+            Some(u16::from_le_bytes([buf[248], buf[249]])),
+            Instant::now(),
+        );
+        self.revoke_faulted_enable(self.last_mbox_statusword);
+    }
+
+    fn revoke_active_session_on_timeout(&mut self) {
+        self.reset_motion_commands();
+        self.workflow_states.clear();
+        self.workflow_active_variant.clear();
+        self.workflow_scatter.clear();
+        self.archive.cancel();
+        self.finish_fault_reset(Err("控制会话已超时, 已撤销复位并保持在线".into()));
+    }
+
+    fn recover_mailbox_error(
+        &mut self,
+        jl: &Link<'_>,
+        mbox_base: u32,
+        spec: &MailboxProtocolSpec,
+        buf: &mut [u8; 256],
+        now_s: f64,
+        emit_scope_sample: bool,
+        err: String,
+    ) -> Result<bool, String> {
+        let header_ok = word(buf, 0) == expected_magic(spec)
+            && word(buf, 4) == PROTOCOL_VERSION
+            && word(buf, 8) == 256
+            && valid_feedback(buf);
+        if header_ok {
+            self.decode_tx_feedback(jl, mbox_base, spec, buf, now_s, emit_scope_sample);
+        }
+        let foreign_owner =
+            header_ok && (word(buf, 236) & 2) != 0 && !owned_by(buf, spec.session_id());
+        if foreign_owner {
+            if !self.can_auto_reclaim_idle() {
+                self.revoke_active_session_on_timeout();
+            }
+            self.log_session_recovery(
+                "error",
+                "设备已被其他控制会话占用, 已撤销本地使能并保持在线监测".into(),
+            );
+            self.last_mbox_feedback = Some((word(buf, 100), Instant::now()));
+            self.mbox_recovery_since = None;
+            self.mbox_reclaim_needed = false;
+            self.revision += 1;
+            return Ok(false);
+        }
+
+        let lost_owner = header_ok && (word(buf, 236) & 2) == 0;
+        let was_active = !self.can_auto_reclaim_idle();
+        if was_active {
+            self.revoke_active_session_on_timeout();
+        }
+        if lost_owner {
+            let status_code = word(buf, 104);
+            if status_code == 4 {
+                self.comm_timeout_count = self.comm_timeout_count.saturating_add(1);
+                self.last_comm_fault_status = Some(4);
+            } else if status_code == 3 {
+                self.comm_invalid_count = self.comm_invalid_count.saturating_add(1);
+                self.last_comm_fault_status = Some(3);
+            } else {
+                self.last_comm_fault_status = Some(status_code);
+            }
+            let reason = match status_code {
+                4 => "指令超时",
+                3 => "指令无效",
+                0 => "会话复位",
+                _ => "会话失效",
+            };
+            let accepted = word(buf, 112);
+            let age_text = self
+                .last_cmd_write_at
+                .map(|t| format!("{} ms", t.elapsed().as_millis()))
+                .unwrap_or_else(|| "-".into());
+            let (level, msg) = if was_active {
+                (
+                    "error",
+                    format!(
+                        "指令超时或无效 ({reason}, commit {}/{accepted}, 间隔 {age_text}), 已撤销使能并保持连接自动重握",
+                        self.mbox_commit
+                    ),
+                )
+            } else {
+                (
+                    "warn",
+                    format!(
+                        "空闲会话已过期 ({reason}, commit {}/{accepted}, 间隔 {age_text}), 正在自动重新握手",
+                        self.mbox_commit
+                    ),
+                )
+            };
+            self.log_session_recovery(level, msg);
+        } else {
+            self.comm_timeout_count = self.comm_timeout_count.saturating_add(1);
+            self.last_comm_fault_status = Some(4);
+            self.mbox_owned = false;
+            self.log_session_recovery(
+                "error",
+                "设备反馈响应超时, 已保持连接并尝试自动恢复通信".into(),
+            );
+            if let Some((prev, _)) = self.last_mbox_feedback {
+                self.last_mbox_feedback = Some((prev, Instant::now()));
+            }
+        }
+
+        if lost_owner
+            && self
+                .claim_mailbox(
+                    |addr, out| jl.read(addr, out),
+                    |addr, data| jl.write(addr, data),
+                )
+                .is_ok()
+        {
+            self.comm_reclaim_count = self.comm_reclaim_count.saturating_add(1);
+            self.last_cmd_write_at = Some(Instant::now());
+            self.mbox_reclaim_needed = false;
+            self.mbox_recovery_since = None;
+            self.revision += 1;
+            if self.read_mailbox_resilient(jl, mbox_base, buf).is_ok() {
+                return Ok(self
+                    .new_feedback(spec, buf, Instant::now())
+                    .unwrap_or(false));
+            }
+            return Ok(false);
+        }
+
+        self.mbox_reclaim_needed = true;
+        let started = *self.mbox_recovery_since.get_or_insert_with(Instant::now);
+        self.revision += 1;
+        if started.elapsed() >= Duration::from_secs(8) {
+            return Err(err);
+        }
+        Ok(false)
+    }
+
     pub(super) fn tick_seqlock_mailbox_inner(
         &mut self,
         jl: &Link<'_>,
@@ -912,97 +1167,28 @@ impl RtlinkDaemonState {
         let mut buf = [0u8; 256];
         self.read_mailbox_resilient(jl, mbox_base, &mut buf)?;
         let fresh = match self.new_feedback(&spec, &buf, Instant::now()) {
-            Ok(fresh) => fresh,
-            Err(err)
-                if valid_feedback(&buf)
-                    && word(&buf, 236) & 2 == 0
-                    && self.can_auto_reclaim_idle() =>
-            {
-                if self
-                    .claim_mailbox(
-                        |addr, out| jl.read(addr, out),
-                        |addr, data| jl.write(addr, data),
-                    )
-                    .is_ok()
-                {
-                    self.last_cmd_write_at = Some(Instant::now());
-                    self.push_log("info", "jlink", "空闲会话超时后已自动重新握手");
-                    self.read_mailbox_resilient(jl, mbox_base, &mut buf)?;
-                    self.new_feedback(&spec, &buf, Instant::now())?
-                } else {
-                    return Err(err);
+            Ok(fresh) => {
+                if fresh {
+                    self.mbox_recovery_since = None;
+                    self.mbox_reclaim_needed = false;
                 }
+                fresh
             }
-            Err(err) => return Err(err),
+            Err(err) => self.recover_mailbox_error(
+                jl,
+                mbox_base,
+                &spec,
+                &mut buf,
+                now_s,
+                emit_scope_sample,
+                err,
+            )?,
         };
+        if self.mbox_reclaim_needed {
+            return Ok(());
+        }
         if fresh {
-            let pub_seq = word(&buf, 100);
-            self.last_mbox_statusword = word(&buf, 124) as u16;
-            self.last_mbox_accepted_commit = word(&buf, 112);
-            self.last_mbox_param_seq = word(&buf, 184);
-            update_value(&mut self.txpdo_values, "valid_flags", f64::from(buf[127]));
-            let mut got_any = false;
-            for entry in &self.profile.pdo.txpdo {
-                if word(&buf, 184) != 0 && entry.key() == "completed_calibrations" {
-                    continue;
-                }
-                if let Some(off) = entry.effective_mailbox_offset() {
-                    let off_usize = off as usize;
-                    if off_usize < buf.len()
-                        && let Some(val) = entry.decode_from_slice(&buf[off_usize..])
-                    {
-                        update_value(&mut self.txpdo_values, entry.key(), val);
-                        got_any = true;
-                    } else {
-                        self.txpdo_values.remove(entry.key());
-                    }
-                }
-            }
-            update_value(
-                &mut self.txpdo_values,
-                "error_code",
-                f64::from(feedback_error(&buf)),
-            );
-            let request_ok = Self::checked_request(&mut buf, |out| jl.read(mbox_base + 12, out));
-            if request_ok {
-                self.mbox_request_cache.copy_from_slice(&buf[12..100]);
-                self.mbox_request_valid = true;
-            }
-            got_any |= self.decode_mailbox_readback(&buf, request_ok);
-            if word(&buf, 184) == 0 {
-                for (i, id) in rt_shared::drive_error::FAULT_WORD_SIGNAL_IDS[1..]
-                    .iter()
-                    .enumerate()
-                {
-                    update_value(
-                        &mut self.txpdo_values,
-                        id,
-                        f64::from(word(&buf, 192 + i * 4)),
-                    );
-                }
-                let angle = f32::from_bits(word(&buf, 212));
-                if angle.is_finite() {
-                    update_value(
-                        &mut self.txpdo_values,
-                        "electrical_angle_rad",
-                        f64::from(angle),
-                    );
-                }
-            } else if (self.last_mbox_statusword & 0x0008) == 0 {
-                for id in &rt_shared::drive_error::FAULT_WORD_SIGNAL_IDS[1..] {
-                    if self.txpdo_values.contains_key(*id) {
-                        update_value(&mut self.txpdo_values, id, 0.0);
-                    }
-                }
-            }
-            if got_any {
-                self.observe_motion_feedback(Instant::now(), Some(pub_seq));
-                if emit_scope_sample {
-                    self.record_hardware_sample();
-                    self.queue_scope_sample(now_s);
-                }
-            }
-            self.revoke_faulted_enable(self.last_mbox_statusword);
+            self.decode_tx_feedback(jl, mbox_base, &spec, &mut buf, now_s, emit_scope_sample);
         }
 
         let statusword = self.last_mbox_statusword;
@@ -1044,7 +1230,8 @@ impl RtlinkDaemonState {
         {
             let pcm_addr = self.pcm_stream_addr();
             let drive_en = self.is_drive_enabled();
-            let amp_a = self.midi.amplitude_a * self.midi.volume;
+            let sys_vol = self.system_volume.gain();
+            let amp_a = self.midi.amplitude_a * self.midi.volume * sys_vol;
             let axis_mode = self.midi.axis_mode;
             let loop_en = self.midi.loop_enabled;
             let curr_lim = self.midi_current_limit_a();
@@ -1354,7 +1541,8 @@ mod tests {
         assert_eq!(s.txpdo_values["fault_bits"], 2147483648.);
         assert_eq!(s.rxpdo_values["target"], 0.0);
         assert_eq!(s.rxpdo_values["controlword"], 6);
-        let spec = MailboxProtocolSpec::default();
+        let mut spec = MailboxProtocolSpec::default();
+        spec.protocol = "seqlock-v1".into();
         let frame = feedback(2, 4, spec.session_id());
         let buf = std::cell::RefCell::new([0u8; 100]);
         s.last_mbox_feedback = Some((2, Instant::now()));
@@ -1430,7 +1618,8 @@ mod tests {
     #[test]
     fn stale_corrupt_or_foreign_feedback_never_renews_the_session() {
         let mut s = RtlinkDaemonState::initialize(None, None);
-        let spec = MailboxProtocolSpec::default();
+        let mut spec = MailboxProtocolSpec::default();
+        spec.protocol = "seqlock-v1".into();
         let start = Instant::now();
         s.last_mbox_feedback = Some((2, start));
         let now = start + Duration::from_millis(1);
@@ -1522,7 +1711,14 @@ mod tests {
             s.reset_target(&json!({"expectedMode":mode})).unwrap();
             let mut snapshot = feedback(2, 2, spec.session_id());
             snapshot[124..126].copy_from_slice(&39u16.to_le_bytes());
-            for frame in 0..2 {
+            snapshot[126] = mode as u8;
+            snapshot[248..250].copy_from_slice(&15u16.to_le_bytes());
+            for frame in 0..3 {
+                if mode == 1 && frame == 2 {
+                    s.observe_pp_feedback(0x1027, Some(1), Some(0x3f), Instant::now());
+                    snapshot[124..126].copy_from_slice(&0x1027u16.to_le_bytes());
+                    snapshot[248..250].copy_from_slice(&0x3fu16.to_le_bytes());
+                }
                 let packet = RefCell::new([0u8; 100]);
                 s.write_seqlock_mailbox_command(
                     |offset, data| {
@@ -1538,7 +1734,7 @@ mod tests {
                 )
                 .unwrap();
                 let bytes = packet.into_inner();
-                let control: u16 = if mode == 1 && frame == 0 { 0x3f } else { 15 };
+                let control: u16 = if mode == 1 && frame < 2 { 0x3f } else { 15 };
                 assert_eq!(bytes[32..34], control.to_le_bytes());
                 assert_eq!(bytes[34] as i8, mode);
                 assert_eq!(bytes[40..44], (-260.098_f32).to_le_bytes());
@@ -1702,7 +1898,8 @@ mod tests {
         s.txpdo_values.insert("fault_bits".into(), 8.0);
         s.txpdo_values.insert("statusword".into(), 8.0);
         s.begin_fault_reset(None).unwrap();
-        let spec = MailboxProtocolSpec::default();
+        let mut spec = MailboxProtocolSpec::default();
+        spec.protocol = "seqlock-v1".into();
         let frame = feedback(2, 4, spec.session_id());
         let buf = std::cell::RefCell::new([0u8; 100]);
         let start = Instant::now();
@@ -1756,7 +1953,8 @@ mod tests {
         s.rxpdo_values.insert("controlword".into(), json!(15));
         s.rxpdo_values.insert("target".into(), json!(1.5));
         s.rxpdo_values.insert("torque_ff".into(), json!(0.8));
-        let spec = MailboxProtocolSpec::default();
+        let mut spec = MailboxProtocolSpec::default();
+        spec.protocol = "seqlock-v1".into();
         let frame = feedback(2, 4, spec.session_id());
         for mode in [-126i8, -125i8] {
             s.rxpdo_values.insert("mode".into(), json!(mode));
@@ -1786,7 +1984,8 @@ mod tests {
         let frame = [9.0_f32, 14_000_018.0, 440.0, 0.5, 80_000.0];
         s.pending_sound_frame = Some(frame);
         s.sound_frame_dirty = true;
-        let spec = MailboxProtocolSpec::default();
+        let mut spec = MailboxProtocolSpec::default();
+        spec.protocol = "seqlock-v1".into();
         let snap = feedback(2, 4, spec.session_id());
         let written = std::cell::RefCell::new([0u8; 100]);
         let write = |addr: u32, data: &[u8]| {
@@ -1827,7 +2026,8 @@ mod tests {
         let settings_frame = s.midi.step_live_mailbox_sound(0.004, 5.0).unwrap();
         s.pending_sound_frame = Some(settings_frame);
         s.sound_frame_dirty = true;
-        let spec = MailboxProtocolSpec::default();
+        let mut spec = MailboxProtocolSpec::default();
+        spec.protocol = "seqlock-v1".into();
         let snap = feedback(2, 4, spec.session_id());
         let write = |_addr: u32, _data: &[u8]| Ok(());
 
@@ -1857,7 +2057,8 @@ mod tests {
     #[test]
     fn swd_change_sync_refreshes_only_live_owned_feedback() {
         let mut s = RtlinkDaemonState::initialize(None, None);
-        let spec = MailboxProtocolSpec::default();
+        let mut spec = MailboxProtocolSpec::default();
+        spec.protocol = "seqlock-v1".into();
         let stale = Instant::now() - spec.command_deadline() - Duration::from_millis(50);
         s.last_mbox_feedback = Some((2, stale));
         let writes = std::cell::Cell::new(0u32);
@@ -1877,5 +2078,116 @@ mod tests {
         assert!(refreshed_at.elapsed() < spec.command_deadline());
         assert!(s.last_cmd_write_at.is_some());
         assert!(writes.get() >= 1);
+    }
+
+    #[test]
+    fn active_session_timeout_revokes_enable_and_recovers_without_disconnect() {
+        let mut s = RtlinkDaemonState::initialize(None, None);
+        s.connected = true;
+        s.mbox_header_valid = true;
+        s.mbox_header = [0x4B, 0x4E, 0x4C, 0x4A, 1, 0, 0, 0, 0, 1, 0, 0];
+        s.rxpdo_values.insert("controlword".into(), json!(15));
+        s.rxpdo_values.insert("target".into(), json!(1.5));
+        s.txpdo_values.insert("statusword".into(), 0x27 as f64);
+        let mut spec = MailboxProtocolSpec::default();
+        spec.protocol = "seqlock-v1".into();
+        s.profile.connection.mailbox = Some(spec.clone());
+        s.profile.connection.mailbox_address = Some("0x0".into());
+        s.last_mbox_feedback = Some((2, Instant::now()));
+
+        let mut lost = feedback(4, 2, 0);
+        lost[104..108].copy_from_slice(&4u32.to_le_bytes());
+        lost[124..126].copy_from_slice(&0x0008u16.to_le_bytes());
+        lost[190..192].copy_from_slice(&0x0304u16.to_le_bytes());
+        let crc = RtlinkDaemonState::seqlock_crc(&[&lost[104..120], &lost[124..]]);
+        lost[120..124].copy_from_slice(&crc.to_le_bytes());
+
+        let mem = std::cell::RefCell::new(lost);
+        let dev_session = spec.session_id();
+        let read = |addr: u32, out: &mut [u8]| {
+            let off = addr as usize;
+            out.copy_from_slice(&mem.borrow()[off..off + out.len()]);
+            Ok(())
+        };
+        let write = |addr: u32, data: &[u8]| {
+            let off = addr as usize;
+            let mut b = mem.borrow_mut();
+            b[off..off + data.len()].copy_from_slice(data);
+            if off == 12 {
+                let commit = u32::from_le_bytes(b[12..16].try_into().unwrap());
+                let mut claimed = feedback(6, commit, dev_session);
+                claimed[104..108].copy_from_slice(&1u32.to_le_bytes());
+                claimed[124..126].copy_from_slice(&0x0008u16.to_le_bytes());
+                claimed[190..192].copy_from_slice(&0x0304u16.to_le_bytes());
+                claimed[248..250].copy_from_slice(&0u16.to_le_bytes());
+                let c = RtlinkDaemonState::seqlock_crc(&[&claimed[104..120], &claimed[124..]]);
+                claimed[120..124].copy_from_slice(&c.to_le_bytes());
+                *b = claimed;
+            }
+            Ok(())
+        };
+
+        let mut snap = lost;
+        let res = s.recover_mailbox_error(
+            &Link::Virtual(&virtual_device::VirtualActuator::new(0x4000, 0x1000)),
+            0,
+            &spec,
+            &mut snap,
+            0.0,
+            false,
+            "固件已失去本次控制会话, 请重新连接".into(),
+        );
+        assert!(res.is_ok());
+        assert!(s.connected);
+        assert_eq!(s.rxpdo_values["controlword"], 6);
+        assert_eq!(s.rxpdo_values["target"], 0.0);
+        assert_eq!(s.txpdo_values["error_code"], 0x0304 as f64);
+        assert!(s.logs.iter().any(|l| l.message.contains("指令超时")));
+        let comm_before = s.communication_snapshot();
+        assert_eq!(comm_before["statusCode"], 4);
+        assert_eq!(comm_before["timeoutCount"], 1);
+        assert_eq!(comm_before["invalidCount"], 0);
+        assert_eq!(comm_before["reclaimCount"], 0);
+        assert_eq!(comm_before["lastFaultStatus"], 4);
+        assert_eq!(comm_before["owned"], false);
+        assert_eq!(comm_before["reclaiming"], true);
+
+        let mut reclaimed = lost;
+        s.profile.connection.mailbox = Some(spec.clone());
+        s.profile.connection.mailbox_address = Some("0x0".into());
+        s.mbox_reclaim_needed = false;
+        s.mbox_recovery_since = None;
+        s.rxpdo_values.insert("controlword".into(), json!(15));
+        assert!(s.claim_mailbox(read, write).is_ok());
+        assert_eq!(s.last_mbox_feedback.map(|(p, _)| p), Some(6));
+        let comm_after = s.communication_snapshot();
+        assert_eq!(comm_after["statusCode"], 1);
+        assert_eq!(comm_after["owned"], true);
+        assert_eq!(comm_after["reclaiming"], false);
+        assert_eq!(comm_after["lastFaultStatus"], 4);
+        assert_eq!(comm_after["timeoutCount"], 1);
+
+        let mut invalid = feedback(8, 2, 0);
+        invalid[104..108].copy_from_slice(&3u32.to_le_bytes());
+        let invalid_crc = RtlinkDaemonState::seqlock_crc(&[&invalid[104..120], &invalid[124..]]);
+        invalid[120..124].copy_from_slice(&invalid_crc.to_le_bytes());
+        let res_inline = s.recover_mailbox_error(
+            &Link::Virtual(&virtual_device::VirtualActuator::new(0, 0x1000)),
+            0,
+            &spec,
+            &mut invalid,
+            0.0,
+            false,
+            "固件已失去本次控制会话, 请重新连接".into(),
+        );
+        assert!(res_inline.is_ok());
+        let comm_inline = s.communication_snapshot();
+        assert_eq!(comm_inline["statusCode"], 1);
+        assert_eq!(comm_inline["invalidCount"], 1);
+        assert_eq!(comm_inline["reclaimCount"], 1);
+        assert_eq!(comm_inline["lastFaultStatus"], 3);
+        assert_eq!(comm_inline["owned"], true);
+        assert_eq!(comm_inline["reclaiming"], false);
+        let _ = &mut reclaimed;
     }
 }

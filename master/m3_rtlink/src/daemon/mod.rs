@@ -8,15 +8,19 @@ mod external_device;
 mod fault_reset;
 mod flash_progress;
 mod hardware;
+mod identify;
 mod mailbox;
 mod mailbox_hss;
 mod mic_capture;
 mod motion;
+mod prefs;
 mod programming;
 mod records;
 pub use records::{recording_history, recordings, recordings_to};
+mod realtime;
 mod rpc;
 mod snapshot;
+mod system_volume;
 mod telemetry;
 mod virtual_device;
 mod workflow;
@@ -127,6 +131,8 @@ pub struct RtlinkDaemonState {
     profile_revision: u64,
     pub canfd_diag_slice: u8,
     pub configured_sample_hz: f64,
+    pub realtime_mode: realtime::RealtimeMode,
+    pub realtime_core: Option<usize>,
     pub actual_sample_hz: f64,
     pub sample_window_count: u32,
     pub sample_window_started: Instant,
@@ -142,7 +148,7 @@ pub struct RtlinkDaemonState {
     pub(super) host_features: Option<u8>,
     motion_reset_revision: u64,
     jog_deadline: Option<Instant>,
-    pp_hold: motion::PositionEdge,
+    pp_setpoint: motion::PpSetpoint,
     pub waveform_started: Instant,
     pub wave_target: ParametricWaveChannel,
     pub wave_vel_ff: ParametricWaveChannel,
@@ -152,6 +158,7 @@ pub struct RtlinkDaemonState {
     motion_feedback: motion::MotionFeedback,
     pub midi: rt_shared::sound::MidiRuntime,
     pub audio: audio_stream::AudioStreamHost,
+    pub system_volume: system_volume::SystemVolumeMonitor,
     pub midi_preview_auto_disable: bool,
     pub pending_sound_frame: Option<[f32; 5]>,
     pub sound_frame_dirty: bool,
@@ -163,6 +170,8 @@ pub struct RtlinkDaemonState {
     pub workflow_scatter: BTreeMap<String, Vec<[f64; 2]>>,
     archive: archive::Archive,
     device_session: Option<records::DeviceSession>,
+    pub(super) active_mcu_uid: Option<String>,
+    pub(super) active_device_label: Option<String>,
     scope_session_dir: Option<PathBuf>,
     last_recording_error: Option<String>,
     last_device_faults: (
@@ -185,6 +194,9 @@ pub struct RtlinkDaemonState {
     pub mbox_sequence: u32,
     last_mbox_feedback: Option<(u32, Instant)>,
     mbox_storage_busy: bool,
+    pub(super) mbox_reclaim_needed: bool,
+    pub(super) mbox_recovery_since: Option<Instant>,
+    pub(super) last_session_loss_log_at: Option<Instant>,
     mbox_header: [u8; 12],
     mbox_header_valid: bool,
     mbox_request_cache: [u8; 88],
@@ -193,6 +205,15 @@ pub struct RtlinkDaemonState {
     last_mbox_statusword: u16,
     last_mbox_accepted_commit: u32,
     last_mbox_param_seq: u32,
+    pub(super) last_mbox_status: Option<u32>,
+    pub(super) last_mbox_source: Option<u32>,
+    pub(super) last_mbox_echo_flags: u32,
+    pub(super) mbox_owned: bool,
+    pub(super) mbox_foreign_owner: bool,
+    pub(super) comm_timeout_count: u32,
+    pub(super) comm_invalid_count: u32,
+    pub(super) comm_reclaim_count: u32,
+    pub(super) last_comm_fault_status: Option<u32>,
     last_scope_t_s: f64,
     hss_session: Option<mailbox_hss::HssMailboxSession>,
     dmr_fast_session: Option<mailbox_hss::DmrFastSession>,
@@ -213,6 +234,16 @@ pub struct RtlinkDaemonState {
     scope_batch_seq: u64,
     pending_scope_rows: telemetry::batch::Rows,
     pending_scope_rpcs: VecDeque<(&'static str, Value)>,
+    pub(super) prefs_path: Option<PathBuf>,
+    pub(super) prefs: prefs::PersistedSettings,
+    pub(super) prefs_dirty: bool,
+    pub(super) last_prefs_save_at: Option<Instant>,
+}
+
+impl Drop for RtlinkDaemonState {
+    fn drop(&mut self) {
+        self.flush_prefs();
+    }
 }
 
 impl RtlinkDaemonState {
@@ -427,6 +458,14 @@ impl RtlinkDaemonState {
         state
     }
     fn initialize(profile_path: Option<&Path>, scope_port: Option<u16>) -> Self {
+        Self::initialize_with_prefs(profile_path, scope_port, prefs::default_prefs_path())
+    }
+
+    pub(super) fn initialize_with_prefs(
+        profile_path: Option<&Path>,
+        scope_port: Option<u16>,
+        prefs_path: Option<PathBuf>,
+    ) -> Self {
         let mut s = Self {
             revision: 1,
             started: Instant::now(),
@@ -491,6 +530,8 @@ impl RtlinkDaemonState {
             profile_revision: 0,
             canfd_diag_slice: 0,
             configured_sample_hz: 1000.0,
+            realtime_mode: realtime::RealtimeMode::Normal,
+            realtime_core: None,
             actual_sample_hz: 0.0,
             sample_window_count: 0,
             sample_window_started: Instant::now(),
@@ -506,7 +547,7 @@ impl RtlinkDaemonState {
             host_features: None,
             motion_reset_revision: 0,
             jog_deadline: None,
-            pp_hold: Default::default(),
+            pp_setpoint: Default::default(),
             waveform_started: Instant::now(),
             wave_target: ParametricWaveChannel {
                 shape: "sine".into(),
@@ -520,6 +561,11 @@ impl RtlinkDaemonState {
             motion_feedback: motion::MotionFeedback::default(),
             midi: rt_shared::sound::MidiRuntime::default(),
             audio: audio_stream::AudioStreamHost::default(),
+            system_volume: if cfg!(test) {
+                system_volume::SystemVolumeMonitor::fixed(1.0)
+            } else {
+                system_volume::SystemVolumeMonitor::new_live()
+            },
             midi_preview_auto_disable: false,
             pending_sound_frame: None,
             sound_frame_dirty: false,
@@ -531,6 +577,8 @@ impl RtlinkDaemonState {
             workflow_scatter: BTreeMap::new(),
             archive: archive::Archive::default(),
             device_session: None,
+            active_mcu_uid: None,
+            active_device_label: None,
             scope_session_dir: None,
             last_recording_error: None,
             last_device_faults: (
@@ -553,6 +601,9 @@ impl RtlinkDaemonState {
             mbox_sequence: 0,
             last_mbox_feedback: None,
             mbox_storage_busy: false,
+            mbox_reclaim_needed: false,
+            mbox_recovery_since: None,
+            last_session_loss_log_at: None,
             mbox_header: [0u8; 12],
             mbox_header_valid: false,
             mbox_request_cache: [0u8; 88],
@@ -561,6 +612,15 @@ impl RtlinkDaemonState {
             last_mbox_statusword: 0,
             last_mbox_accepted_commit: 0,
             last_mbox_param_seq: 0,
+            last_mbox_status: None,
+            last_mbox_source: None,
+            last_mbox_echo_flags: 0,
+            mbox_owned: false,
+            mbox_foreign_owner: false,
+            comm_timeout_count: 0,
+            comm_invalid_count: 0,
+            comm_reclaim_count: 0,
+            last_comm_fault_status: None,
             last_scope_t_s: 0.0,
             hss_session: None,
             dmr_fast_session: None,
@@ -581,8 +641,13 @@ impl RtlinkDaemonState {
             scope_batch_seq: 0,
             pending_scope_rows: Default::default(),
             pending_scope_rpcs: VecDeque::new(),
+            prefs_path,
+            prefs: prefs::PersistedSettings::default(),
+            prefs_dirty: false,
+            last_prefs_save_at: None,
         };
 
+        s.load_and_apply_global_prefs();
         if let Some(p) = profile_path
             && let Err(e) = s.load_profile_file(p)
         {
@@ -842,6 +907,9 @@ impl RtlinkDaemonState {
         self.midi.stop();
         self.audio.stop();
         self.workflow_states.clear();
+        if !same_live_target {
+            self.apply_prefs_for_loaded_profile(changed_project);
+        }
         self.workflow_active_variant.clear();
         self.workflow_scatter.clear();
         self.archive.cancel();
@@ -983,11 +1051,14 @@ impl RtlinkDaemonState {
     ) -> Result<Arc<virtual_device::VirtualActuator>, String> {
         let mbox_base = self.profile.mailbox_base_address().unwrap_or(0x2000_0000);
         let params_base = sdo::address(&self.profile).unwrap_or(0x2000_0200);
+        let uid_spec = self.profile.uid_spec();
         if let Some(existing) = &self.virtual_device {
             existing.reconfigure(mbox_base, params_base);
+            existing.set_uid_mapping(uid_spec.map(|(a, _)| a), uid_spec.map(|(_, n)| n));
             return Ok(Arc::clone(existing));
         }
         let dev = Arc::new(virtual_device::VirtualActuator::new(mbox_base, params_base));
+        dev.set_uid_mapping(uid_spec.map(|(a, _)| a), uid_spec.map(|(_, n)| n));
         self.virtual_device = Some(Arc::clone(&dev));
         Ok(dev)
     }

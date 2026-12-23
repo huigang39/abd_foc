@@ -132,7 +132,7 @@ impl RtlinkDaemonState {
         if let Some(tchl) = &self.tchl_active {
             let mut out = BTreeMap::new();
             out.insert("cmd_output_position_rad".into(), tchl.last_rx_phys.0);
-            out.insert("cmd_output_speed_rad_s".into(), tchl.last_rx_phys.1);
+            out.insert("cmd_output_velocity_rad_s".into(), tchl.last_rx_phys.1);
             out.insert("cmd_torque_nm".into(), tchl.last_rx_phys.2);
             out.insert("cmd_mode".into(), f64::from(tchl.last_rx.mode));
             out.insert(

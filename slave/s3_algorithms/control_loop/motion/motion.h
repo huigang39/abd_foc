@@ -20,14 +20,14 @@ typedef struct {
 } PositionConfig;
 
 typedef struct {
-    float current_a, volts_per_hz, boost_v, acceleration, speed_limit_rad_s;
+    float current_a, volts_per_hz, boost_v, acceleration, velocity_limit_rad_s;
 } OpenLoopConfig;
 
 typedef struct {
     SCurve curve;
     double position, goal, queued_goal;
     float velocity, effort;
-    float position_integral, forced_speed;
+    float position_integral, forced_velocity;
     uint32_t reached_us, setpoint_sequence;
     bool initialized, busy, queued, acknowledged, homed, homing_error;
 } MotionState;

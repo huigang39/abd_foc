@@ -1,5 +1,5 @@
 use super::{
-    export::{read, sample_blocks},
+    export::{open_ro, sample_blocks},
     *,
 };
 use rusqlite::{OptionalExtension, params};
@@ -9,7 +9,7 @@ mod harmonics;
 pub(in crate::daemon) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value {
     let run = || -> Result<Value> {
         let kind = req["params"]["workflow"].as_str().ok_or("缺少校准项目")?;
-        let (dir, session_id, report, entries, pending) = {
+        let (db_path, model, unit_sn, session_id, report, entries, pending) = {
             let state = shared.lock().map_err(|_| "设备状态不可用")?;
             let s = state.device_session.as_ref().ok_or("设备记录不可用")?;
             if !state.connected || Some(s.id) != req["params"]["deviceSessionId"].as_i64() {
@@ -31,7 +31,9 @@ pub(in crate::daemon) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value
                 state.sdo.friction.clone()
             };
             (
-                s.dir.clone(),
+                s.db_path.clone(),
+                s.model.clone(),
+                s.unit_sn.clone(),
                 s.id,
                 report,
                 entries.to_vec(),
@@ -41,7 +43,15 @@ pub(in crate::daemon) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value
                 ),
             )
         };
-        let result = load(&dir, kind, &report, &entries, pending.then_some(session_id))?;
+        let result = load(
+            &db_path,
+            &model,
+            &unit_sn,
+            kind,
+            &report,
+            &entries,
+            pending.then_some(session_id),
+        )?;
         if shared
             .lock()
             .map_err(|_| "设备状态不可用")?
@@ -78,7 +88,9 @@ const RIPPLE: &[&str] = &[
 const ZERO: &[&str] = &["sdo.1201", "sdo.1202", "sdo.1204", "sdo.1205"];
 
 fn load(
-    dir: &Path,
+    db_path: &Path,
+    model: &str,
+    unit_sn: &str,
     kind: &str,
     report: &Value,
     entries: &[Value],
@@ -90,11 +102,15 @@ fn load(
         "load_torque_zero" => ZERO,
         _ => return Ok(Value::Null),
     };
-    let cal = read(dir, 2)?;
-    let events = read(dir, 0)?;
-    let params_db = read(dir, 1)?;
-    let mut q=cal.prepare("SELECT session_id,first_row,end_row,recorded_at,friction_json FROM runs WHERE workflow=? ORDER BY id DESC")?;
-    let mut rows = q.query([kind])?;
+    let db = open_ro(db_path)?;
+    let mut q = db.prepare(
+        "SELECT r.session_id, r.first_row, r.end_row, r.recorded_at, r.friction_json
+         FROM runs r
+         JOIN sessions s ON s.id = r.session_id
+         WHERE s.model = ?1 AND s.unit_sn = ?2 AND r.workflow = ?3
+         ORDER BY r.id DESC",
+    )?;
+    let mut rows = q.query(params![model, unit_sn, kind])?;
     while let Some(r) = rows.next()? {
         let session: i64 = r.get(0)?;
         let first: i64 = r.get(1)?;
@@ -126,7 +142,7 @@ fn load(
                 continue;
             }
         } else if pending.is_none() {
-            let event: Option<String> = events
+            let event: Option<String> = db
                 .query_row(
                     "SELECT message FROM events WHERE session_id=? AND source='calibration'
                  AND recorded_at>=replace(substr(?,1,23),'T',' ') ORDER BY id LIMIT 1",
@@ -146,9 +162,17 @@ fn load(
             if !matched {
                 continue;
             }
-            let snapshot:Option<String>=params_db.query_row(
-                "SELECT entries_json FROM snapshots WHERE recorded_at>=? AND source='firmware' ORDER BY id LIMIT 1",
-                [&at],|row|row.get(0)).optional()?;
+            let snapshot: Option<String> = db
+                .query_row(
+                    "SELECT sn.entries_json
+                     FROM snapshots sn
+                     JOIN sessions s ON s.id = sn.session_id
+                     WHERE s.model = ?1 AND s.unit_sn = ?2 AND sn.recorded_at >= ?3 AND sn.source = 'firmware'
+                     ORDER BY sn.id LIMIT 1",
+                    params![model, unit_sn, &at],
+                    |row| row.get(0),
+                )
+                .optional()?;
             let Some(saved) = snapshot.and_then(|s| serde_json::from_str::<Vec<Value>>(&s).ok())
             else {
                 continue;
@@ -161,7 +185,7 @@ fn load(
         let friction = kind == "friction_id";
         let ripple = kind == "torque_ripple";
         let mut done = false;
-        sample_blocks(&read(dir, 3)?, session, first, end, |channels, data| {
+        sample_blocks(&db, session, first, end, |channels, data| {
             if done {
                 return Ok(());
             }
@@ -175,7 +199,7 @@ fn load(
             let stage = index("pending_calibration_confirm")?;
             let progress = index("calibration_progress")?;
             let x = index(if friction {
-                "output_speed_rad_s"
+                "output_velocity_rad_s"
             } else if ripple {
                 "motor_position_rad"
             } else {

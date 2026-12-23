@@ -1,5 +1,5 @@
 use super::*;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -32,52 +32,60 @@ fn checked(path: &Path, dir: bool) -> Result<()> {
     }
     Ok(())
 }
-fn database(dir: &Path, index: usize) -> Result<Connection> {
-    let (_, folder, file) = database::FILES[index];
-    let category = dir.join(folder);
-    checked(&category, true)?;
-    checked(&category.join(file), false)?;
-    let db = export::read(dir, index)?;
+
+fn database(db_path: &Path) -> Result<Connection> {
+    if let Some(parent) = db_path.parent() {
+        checked(parent, true)?;
+    }
+    checked(db_path, false)?;
+    let db = export::open_ro(db_path)?;
     db.busy_timeout(std::time::Duration::from_millis(600))?;
-    db.execute_batch("PRAGMA query_only=ON; PRAGMA trusted_schema=OFF;")?;
     Ok(db)
 }
-fn devices(root: &Path, offset: u32) -> Result<Value> {
+
+fn devices(db_path: &Path, model: &str, offset: u32) -> Result<Value> {
     let mut names = Vec::new();
-    if root.try_exists()? {
-        checked(root, true)?;
-        for entry in fs::read_dir(root)? {
-            let entry = entry?;
-            let Ok(name) = entry.file_name().into_string() else {
-                continue;
-            };
-            if name != device_sn::UNASSIGNED
-                && !matches!(device_sn::normalize(&name), Ok(Some(sn)) if sn==name)
+    if db_path.try_exists()? {
+        let db = database(db_path)?;
+        let mut stmt = db.prepare(
+            "SELECT DISTINCT s.unit_sn
+             FROM sessions s
+             WHERE s.model = ?1
+               AND EXISTS (SELECT 1 FROM blocks b WHERE b.session_id = s.id)
+             ORDER BY s.unit_sn",
+        )?;
+        for name in stmt.query_map([model], |r| r.get::<_, String>(0))? {
+            let name = name?;
+            if name == device_sn::UNASSIGNED
+                || matches!(device_sn::normalize(&name), Ok(Some(sn)) if sn == name)
             {
-                continue;
-            }
-            let dir = entry.path();
-            if checked(&dir, true).is_ok()
-                && checked(&dir.join(device_sn::SCOPE_DIR), true).is_ok()
-                && checked(&dir.join("scope/scope.sqlite3"), false).is_ok()
-            {
-                names.push(name)
+                names.push(name);
             }
         }
     }
-    names.sort();
-    Ok(
-        json!({"total":names.len(),"devices":names.into_iter().skip(offset as usize).take(PAGE).collect::<Vec<_>>() }),
-    )
+    Ok(json!({
+        "total": names.len(),
+        "devices": names.into_iter().skip(offset as usize).take(PAGE).collect::<Vec<_>>()
+    }))
 }
 
-fn sessions(dir: &Path, db: &Connection, q: &Query) -> Result<Value> {
-    let logs = database(dir, 0)?;
-    let mut stmt=logs.prepare("SELECT id,started_at,connected_at,ended_at,recording_error IS NOT NULL FROM sessions WHERE ?1=0 OR id=?1 ORDER BY id DESC LIMIT ?2 OFFSET ?3")?;
-    let mut rows = stmt.query(params![q.session, PAGE as i64 + 1, q.offset])?;
+fn sessions(db: &Connection, model: &str, unit_sn: &str, q: &Query) -> Result<Value> {
+    let mut stmt = db.prepare(
+        "SELECT id, started_at, connected_at, ended_at, recording_error IS NOT NULL
+         FROM sessions
+         WHERE model = ?1 AND unit_sn = ?2 AND (?3 = 0 OR id = ?3)
+         ORDER BY id DESC LIMIT ?4 OFFSET ?5",
+    )?;
+    let mut rows = stmt.query(params![
+        model,
+        unit_sn,
+        q.session,
+        PAGE as i64 + 1,
+        q.offset
+    ])?;
     let mut sessions = Vec::new();
     let mut counts = db.prepare(
-        "SELECT coalesce(sum(nrows),0),min(start_s),max(end_s) FROM blocks WHERE session_id=?",
+        "SELECT coalesce(sum(nrows),0), min(start_s), max(end_s) FROM blocks WHERE session_id=?",
     )?;
     let mut next = None;
     while let Some(row) = rows.next()? {
@@ -88,18 +96,36 @@ fn sessions(dir: &Path, db: &Connection, q: &Query) -> Result<Value> {
         let id: i64 = row.get(0)?;
         let (samples, first, last): (i64, Option<f64>, Option<f64>) =
             counts.query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-        sessions.push(json!({"session":id,"startedAt":row.get::<_,String>(1)?,"connectedAt":row.get::<_,Option<String>>(2)?,
-            "endedAt":row.get::<_,Option<String>>(3)?,"recordingError":row.get::<_,bool>(4)?,
-            "samples":samples,"firstTimeS":first,"lastTimeS":last,
-            "durationS":first.zip(last).map(|(a,b)| b-a)}));
+        sessions.push(json!({
+            "session": id,
+            "startedAt": row.get::<_, String>(1)?,
+            "connectedAt": row.get::<_, Option<String>>(2)?,
+            "endedAt": row.get::<_, Option<String>>(3)?,
+            "recordingError": row.get::<_, bool>(4)?,
+            "samples": samples,
+            "firstTimeS": first,
+            "lastTimeS": last,
+            "durationS": first.zip(last).map(|(a, b)| b - a)
+        }));
     }
-    Ok(json!({"sessions":sessions,"nextOffset":next}))
+    Ok(json!({"sessions": sessions, "nextOffset": next}))
 }
 
-fn calibrations(dir: &Path, q: &Query) -> Result<Value> {
-    let db = database(dir, 2)?;
-    let mut stmt = db.prepare("SELECT id, session_id, recorded_at, workflow, variant, first_row, end_row FROM runs WHERE ?1=0 OR session_id=?1 ORDER BY id DESC LIMIT ?2 OFFSET ?3")?;
-    let mut rows = stmt.query(params![q.session, PAGE as i64 + 1, q.offset])?;
+fn calibrations(db: &Connection, model: &str, unit_sn: &str, q: &Query) -> Result<Value> {
+    let mut stmt = db.prepare(
+        "SELECT r.id, r.session_id, r.recorded_at, r.workflow, r.variant, r.first_row, r.end_row
+         FROM runs r
+         JOIN sessions s ON s.id = r.session_id
+         WHERE s.model = ?1 AND s.unit_sn = ?2 AND (?3 = 0 OR r.session_id = ?3)
+         ORDER BY r.id DESC LIMIT ?4 OFFSET ?5",
+    )?;
+    let mut rows = stmt.query(params![
+        model,
+        unit_sn,
+        q.session,
+        PAGE as i64 + 1,
+        q.offset
+    ])?;
     let mut runs = Vec::new();
     let mut next = None;
     while let Some(row) = rows.next()? {
@@ -107,18 +133,25 @@ fn calibrations(dir: &Path, q: &Query) -> Result<Value> {
             next = Some(q.offset.saturating_add(PAGE as u32));
             break;
         }
-        runs.push(
-            json!({"id":row.get::<_,i64>(0)?,"session":row.get::<_,i64>(1)?,
-            "recordedAt":row.get::<_,String>(2)?,"workflow":row.get::<_,String>(3)?,
-            "variant":row.get::<_,Option<String>>(4)?,"firstRow":row.get::<_,i64>(5)?,
-            "endRow":row.get::<_,i64>(6)?}),
-        );
+        runs.push(json!({
+            "id": row.get::<_, i64>(0)?,
+            "session": row.get::<_, i64>(1)?,
+            "recordedAt": row.get::<_, String>(2)?,
+            "workflow": row.get::<_, String>(3)?,
+            "variant": row.get::<_, Option<String>>(4)?,
+            "firstRow": row.get::<_, i64>(5)?,
+            "endRow": row.get::<_, i64>(6)?
+        }));
     }
-    Ok(json!({"calibrations":runs,"nextOffset":next}))
+    Ok(json!({"calibrations": runs, "nextOffset": next}))
 }
 
 fn channels(db: &Connection, session: i64) -> Result<Vec<String>> {
-    let mut stmt=db.prepare("SELECT channels_json FROM layouts WHERE id IN (SELECT DISTINCT layout_id FROM blocks WHERE session_id=?) ORDER BY id")?;
+    let mut stmt = db.prepare(
+        "SELECT channels_json FROM layouts
+         WHERE id IN (SELECT DISTINCT layout_id FROM blocks WHERE session_id=?)
+         ORDER BY id",
+    )?;
     let mut names = Vec::new();
     for layout in stmt.query_map([session], |r| r.get::<_, String>(0))? {
         for key in serde_json::from_str::<Vec<String>>(&layout?)? {
@@ -165,8 +198,11 @@ fn samples(db: &Connection, q: &Query, names: &[String]) -> Result<Value> {
     } else {
         (origin + q.start_s, origin + q.end_s)
     };
-    let (first,end):(Option<i64>,Option<i64>)=db.query_row("SELECT min(first_row),max(first_row+nrows) FROM blocks WHERE session_id=? AND end_s>=? AND start_s<?",
-        params![q.session,start_s,end_s],|r|Ok((r.get(0)?,r.get(1)?)))?;
+    let (first, end): (Option<i64>, Option<i64>) = db.query_row(
+        "SELECT min(first_row), max(first_row+nrows) FROM blocks WHERE session_id=? AND end_s>=? AND start_s<?",
+        params![q.session, start_s, end_s],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
     let (Some(first), Some(end)) = (first, end) else {
         return Err("该时间段没有采样点".into());
     };
@@ -212,15 +248,28 @@ fn samples(db: &Connection, q: &Query, names: &[String]) -> Result<Value> {
             squares += value * value;
         }
         stats[key] = if count == 0 {
-            json!({"count":0})
+            json!({"count": 0})
         } else {
-            json!({"count":count,"min":min,"max":max,"mean":sum/count as f64,"rms":(squares/count as f64).sqrt(),"peakToPeak":max-min})
+            json!({
+                "count": count,
+                "min": min,
+                "max": max,
+                "mean": sum / count as f64,
+                "rms": (squares / count as f64).sqrt(),
+                "peakToPeak": max - min
+            })
         };
     }
     let subsampled = q.action != "plot" && rows.len() > PREVIEW;
-    let mut data = json!({"session":q.session,"originTimeS":origin,"rangeS":[start_s-origin,end_s-origin],"samples":rows.len(),"stats":stats,
-        "columns":std::iter::once("elapsed_s").chain(q.channels.iter().map(String::as_str)).collect::<Vec<_>>(),
-        "subsampled":subsampled});
+    let mut data = json!({
+        "session": q.session,
+        "originTimeS": origin,
+        "rangeS": [start_s - origin, end_s - origin],
+        "samples": rows.len(),
+        "stats": stats,
+        "columns": std::iter::once("elapsed_s").chain(q.channels.iter().map(String::as_str)).collect::<Vec<_>>(),
+        "subsampled": subsampled
+    });
     data["points"] = if subsampled {
         (0..PREVIEW)
             .map(|i| json!(rows[i * (rows.len() - 1) / (PREVIEW - 1)]))
@@ -231,8 +280,7 @@ fn samples(db: &Connection, q: &Query, names: &[String]) -> Result<Value> {
     Ok(data)
 }
 
-fn plot_calibration(dir: &Path, scope_db: &Connection, cal_id: i64) -> Result<Value> {
-    let cal_db = database(dir, 2)?;
+fn plot_calibration(db: &Connection, model: &str, unit_sn: &str, cal_id: i64) -> Result<Value> {
     let (session_id, recorded_at, workflow, first_row, end_row, curve_raw): (
         i64,
         String,
@@ -240,9 +288,12 @@ fn plot_calibration(dir: &Path, scope_db: &Connection, cal_id: i64) -> Result<Va
         i64,
         i64,
         Option<String>,
-    ) = cal_db.query_row(
-        "SELECT session_id, recorded_at, workflow, first_row, end_row, curve_json FROM runs WHERE id=?",
-        [cal_id],
+    ) = db.query_row(
+        "SELECT r.session_id, r.recorded_at, r.workflow, r.first_row, r.end_row, r.curve_json
+         FROM runs r
+         JOIN sessions s ON s.id = r.session_id
+         WHERE r.id = ?1 AND s.model = ?2 AND s.unit_sn = ?3",
+        params![cal_id, model, unit_sn],
         |r| {
             Ok((
                 r.get(0)?,
@@ -257,7 +308,7 @@ fn plot_calibration(dir: &Path, scope_db: &Connection, cal_id: i64) -> Result<Va
     if first_row < 0 || end_row <= first_row {
         return Err("该校准记录缺少有效采样区间".into());
     }
-    let scope_names = channels(scope_db, session_id)?;
+    let scope_names = channels(db, session_id)?;
     let curve_doc = curve_raw
         .as_deref()
         .and_then(|s| serde_json::from_str::<Value>(s).ok());
@@ -291,7 +342,7 @@ fn plot_calibration(dir: &Path, scope_db: &Connection, cal_id: i64) -> Result<Va
             "electrical_angle_rad",
             "motor_position_rad",
             "output_position_rad",
-            "output_speed_rad_s",
+            "output_velocity_rad_s",
             "iq_a",
             "load_torque_nm",
         ] {
@@ -313,7 +364,7 @@ fn plot_calibration(dir: &Path, scope_db: &Connection, cal_id: i64) -> Result<Va
     let mut origin = None::<f64>;
     let mut last_t = 0.0_f64;
     let mut rows = Vec::<Vec<f64>>::new();
-    let count = export::sample_blocks(scope_db, session_id, first_row, end_row, |keys, block| {
+    let count = export::sample_blocks(db, session_id, first_row, end_row, |keys, block| {
         let columns = selected
             .iter()
             .map(|k| keys.iter().position(|c| c == k))
@@ -355,7 +406,14 @@ fn plot_calibration(dir: &Path, scope_db: &Connection, cal_id: i64) -> Result<Va
         stats[key] = if cnt == 0 {
             json!({"count": 0})
         } else {
-            json!({"count": cnt, "min": min, "max": max, "mean": sum / cnt as f64, "rms": (squares / cnt as f64).sqrt(), "peakToPeak": max - min})
+            json!({
+                "count": cnt,
+                "min": min,
+                "max": max,
+                "mean": sum / cnt as f64,
+                "rms": (squares / cnt as f64).sqrt(),
+                "peakToPeak": max - min
+            })
         };
     }
     Ok(json!({
@@ -374,12 +432,12 @@ fn plot_calibration(dir: &Path, scope_db: &Connection, cal_id: i64) -> Result<Va
     }))
 }
 
-fn query(root: &Path, mut q: Query) -> Result<Value> {
+fn query(db_path: &Path, model: &str, mut q: Query) -> Result<Value> {
     if q.action == "devices" {
-        return devices(root, q.offset);
+        return devices(db_path, model, q.offset);
     }
     if q.action == "plot" && q.sn.is_empty() {
-        let list = devices(root, 0)?;
+        let list = devices(db_path, model, 0)?;
         match list["total"].as_u64() {
             Some(1) => q.sn = list["devices"][0].as_str().unwrap().to_owned(),
             Some(0) => return Err("当前工程没有历史录波".into()),
@@ -391,32 +449,44 @@ fn query(root: &Path, mut q: Query) -> Result<Value> {
     } else {
         device_sn::normalize(&q.sn)?.ok_or("请先查询 devices, 未填写 SN 的设备使用 _unassigned")?
     };
-    let dir = root.join(sn);
-    checked(root, true)?;
-    checked(&dir, true)?;
-    let mut db = database(&dir, 3)?;
+    let mut db = database(db_path)?;
     let tx = db.transaction()?;
     if q.action == "plot" && q.calibration > 0 {
-        let mut v = plot_calibration(&dir, &tx, q.calibration)?;
+        let mut v = plot_calibration(&tx, model, sn, q.calibration)?;
         v["sn"] = sn.into();
         return Ok(v);
     }
     if q.action == "plot" && q.session == 0 {
         q.session = tx
             .query_row(
-                "SELECT max(session_id) FROM blocks WHERE nrows>0",
-                [],
+                "SELECT max(b.session_id)
+                 FROM blocks b
+                 JOIN sessions s ON s.id = b.session_id
+                 WHERE s.model = ?1 AND s.unit_sn = ?2 AND b.nrows > 0",
+                params![model, sn],
                 |r| r.get::<_, Option<i64>>(0),
             )?
             .ok_or("该设备没有历史采样点")?;
     }
     let mut v = match q.action.as_str() {
-        "sessions" => sessions(&dir, &tx, &q)?,
-        "calibrations" => calibrations(&dir, &q)?,
+        "sessions" => sessions(&tx, model, sn, &q)?,
+        "calibrations" => calibrations(&tx, model, sn, &q)?,
         "channels" | "samples" | "plot" if q.session > 0 => {
+            let owned: Option<String> = tx
+                .query_row(
+                    "SELECT started_at FROM sessions WHERE id = ?1 AND model = ?2 AND unit_sn = ?3",
+                    params![q.session, model, sn],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let started_at = owned.ok_or("未找到对应设备的连接会话")?;
             let names = channels(&tx, q.session)?;
             if q.action == "channels" {
-                json!({"session":q.session,"total":names.len(),"channels":names.iter().skip(q.offset as usize).take(128).collect::<Vec<_>>()})
+                json!({
+                    "session": q.session,
+                    "total": names.len(),
+                    "channels": names.iter().skip(q.offset as usize).take(128).collect::<Vec<_>>()
+                })
             } else {
                 if q.action == "plot" && q.channels.is_empty() {
                     for key in ["bus_voltage_v", "iq_a", "fault_bits"] {
@@ -430,14 +500,7 @@ fn query(root: &Path, mut q: Query) -> Result<Value> {
                 }
                 let mut data = samples(&tx, &q, &names)?;
                 if q.action == "plot" {
-                    let logs = database(&dir, 0)?;
-                    data["startedAt"] = logs
-                        .query_row(
-                            "SELECT started_at FROM sessions WHERE id=?",
-                            [q.session],
-                            |r| r.get::<_, String>(0),
-                        )?
-                        .into();
+                    data["startedAt"] = started_at.into();
                 }
                 data
             }
@@ -447,7 +510,12 @@ fn query(root: &Path, mut q: Query) -> Result<Value> {
     v["sn"] = sn.into();
     Ok(v)
 }
-pub fn recording_history(root: &Path, input: &str) -> std::result::Result<Value, String> {
+
+pub fn recording_history(
+    db_path: &Path,
+    model: &str,
+    input: &str,
+) -> std::result::Result<Value, String> {
     let q = serde_json::from_str(input).map_err(|_| "历史记录查询格式错误".to_owned())?;
-    query(root, q).map_err(|e| format!("读取历史录波失败, {e}"))
+    query(db_path, model, q).map_err(|e| format!("读取历史录波失败, {e}"))
 }

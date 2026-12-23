@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum ControlMode {
     Current,
-    Speed,
+    Velocity,
     Pd,
     Pp,
     Pv,
@@ -32,7 +32,7 @@ pub(crate) fn profile_smoothing_us(state: &serde_json::Value) -> Result<u32, &'s
 impl ControlMode {
     pub const ALL: &'static [Self] = &[
         Self::Current,
-        Self::Speed,
+        Self::Velocity,
         Self::Pd,
         Self::Pp,
         Self::Pv,
@@ -47,7 +47,7 @@ impl ControlMode {
     pub fn label(self) -> &'static str {
         match self {
             Self::Current => "CST",
-            Self::Speed => "CSV",
+            Self::Velocity => "CSV",
             Self::Pd => "PD",
             Self::Pp => "PP",
             Self::Pv => "PV",
@@ -62,11 +62,11 @@ impl ControlMode {
 
     pub fn chinese_name(self) -> &'static str {
         match self {
-            Self::Pp => "位置规划",
-            Self::Pv => "速度规划",
-            Self::Pt => "力矩规划",
+            Self::Pp => "轮廓位置",
+            Self::Pv => "轮廓速度",
+            Self::Pt => "轮廓力矩",
             Self::Csp => "周期同步位置",
-            Self::Speed => "周期同步速度",
+            Self::Velocity => "周期同步速度",
             Self::Current => "周期同步力矩",
             Self::Pd => "力位混合",
             Self::If => "电流开环",
@@ -79,7 +79,7 @@ impl ControlMode {
     pub fn code(self) -> i8 {
         match self {
             Self::Current => 10,
-            Self::Speed => 9,
+            Self::Velocity => 9,
             Self::Pd => -128,
             Self::Pp => 1,
             Self::Pv => 3,
@@ -99,7 +99,7 @@ impl ControlMode {
     pub fn key(self) -> &'static str {
         match self {
             Self::Current => "cst",
-            Self::Speed => "csv",
+            Self::Velocity => "csv",
             Self::Pd => "pd",
             Self::Pp => "pp",
             Self::Pv => "pv",
@@ -112,8 +112,8 @@ impl ControlMode {
         }
     }
 
-    pub fn speed_target(self) -> bool {
-        matches!(self, Self::Speed | Self::Pv | Self::If | Self::Vf)
+    pub fn velocity_target(self) -> bool {
+        matches!(self, Self::Velocity | Self::Pv | Self::If | Self::Vf)
     }
 
     pub fn effort_target(self) -> bool {
@@ -129,7 +129,7 @@ impl ControlMode {
     }
 
     pub fn target_slot(self) -> usize {
-        if self.speed_target() {
+        if self.velocity_target() {
             1
         } else if self.effort_target() {
             2
@@ -139,7 +139,7 @@ impl ControlMode {
     }
 
     pub fn target_unit(self, modes: ControlModes) -> &'static str {
-        if self.speed_target() {
+        if self.velocity_target() {
             "rpm"
         } else if self.effort_target() {
             modes.effort_unit()
@@ -152,7 +152,7 @@ impl ControlMode {
 
     pub fn design_mode(self) -> &'static str {
         match self {
-            Self::Speed | Self::Pv => "speed",
+            Self::Velocity | Self::Pv => "velocity",
             Self::Pd => "impedance",
             Self::Pp | Self::Csp => "position",
             _ => "current",
@@ -165,7 +165,7 @@ pub struct ControlModes(u32);
 
 impl ControlModes {
     pub const CURRENT_BIT: u32 = 1 << 12;
-    pub const SPEED_BIT: u32 = 1 << 7;
+    pub const VELOCITY_BIT: u32 = 1 << 7;
     pub const PD_BIT: u32 = 1 << 13;
     pub const TORQUE_UNITS_BIT: u32 = 1 << 11;
 
@@ -183,7 +183,7 @@ impl ControlModes {
     pub fn supports(self, mode: ControlMode) -> bool {
         let bit = match mode {
             ControlMode::Current => 12,
-            ControlMode::Speed => 7,
+            ControlMode::Velocity => 7,
             ControlMode::Pd => 13,
             ControlMode::Pp => 14,
             ControlMode::Pv => 15,
@@ -203,7 +203,7 @@ impl ControlModes {
             ControlMode::Pv,
             ControlMode::Pt,
             ControlMode::Csp,
-            ControlMode::Speed,
+            ControlMode::Velocity,
             ControlMode::Current,
             ControlMode::Pd,
             ControlMode::Asc,

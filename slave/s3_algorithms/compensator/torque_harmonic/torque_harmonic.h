@@ -42,9 +42,9 @@ bool torque_harmonic_validate(const TorqueHarmonicConfig *config);
 
 bool torque_harmonic_correction(const TorqueHarmonicConfig *config,
                                 float phase_rad,
-                                float motor_speed_rad_s,
+                                float motor_velocity_rad_s,
                                 float output_phase_rad,
-                                float output_speed_rad_s,
+                                float output_velocity_rad_s,
                                 float sample_dt,
                                 float *correction_nm);
 

@@ -59,7 +59,7 @@ impl RtlinkDaemonState {
                 {
                     return Err("试转要求 CSV 已使能, 目标和前馈均为零".into());
                 }
-                let speed = p["speed"]
+                let velocity = p["velocity"]
                     .as_f64()
                     .filter(|v| v.is_finite() && *v != 0. && v.abs() <= span)
                     .ok_or("试转速度超出当前模式范围")?;
@@ -67,12 +67,12 @@ impl RtlinkDaemonState {
                     .as_u64()
                     .filter(|n| (100..=60000).contains(n))
                     .ok_or("单次试转时长应为 100 至 60000 ms")?;
-                self.apply_neutral_target(mode, speed, false);
+                self.apply_neutral_target(mode, velocity, false);
                 self.jog_deadline = Some(Instant::now() + Duration::from_millis(ms));
                 self.push_log(
                     "info",
                     "control",
-                    format!("限时试转 {speed} rad/s, {ms} ms 后失能"),
+                    format!("限时试转 {velocity} rad/s, {ms} ms 后失能"),
                 );
             }
             _ => return Err("未知运动指令".into()),
@@ -129,7 +129,8 @@ mod tests {
         s.txpdo_values.insert("statusword".into(), 35.);
         s.observe_motion_feedback(Instant::now(), Some(1));
         let id = s.device_session.as_ref().unwrap().id;
-        let mut p = json!({"expectedSessionId":id,"expectedMode":9,"speed":0.01,"durationMs":2000});
+        let mut p =
+            json!({"expectedSessionId":id,"expectedMode":9,"velocity":0.01,"durationMs":2000});
         assert!(s.guarded_motion("pdo.jog", &p).is_err());
         s.guarded_motion("pdo.enable_neutral", &p).unwrap();
         assert_eq!(s.rxpdo_values["target"], 0.);
@@ -139,7 +140,7 @@ mod tests {
             ("expectedMode", json!(8)),
             ("durationMs", json!(0)),
             ("durationMs", json!(60001)),
-            ("speed", json!(-2.0)),
+            ("velocity", json!(-2.0)),
         ] {
             let saved = p[key].clone();
             p[key] = invalid;

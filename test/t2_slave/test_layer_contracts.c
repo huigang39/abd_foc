@@ -185,14 +185,14 @@ static void test_control_step_contract(void) {
     state.command.valid = true;
     state.command.enable = true;
     state.command.mode = CONTROL_MODE_IF;
-    state.command.speed_rad_s = 2.0f;
+    state.command.velocity_rad_s = 2.0f;
     state.config.open_loop.acceleration = 100.0f;
     state.config.ratio = 1.0f;
     state.config.pole_pairs = 7.0f;
     ControlStepInput input = {.elapsed_us = 1000u, .output_permitted = true};
     ControlStepOutput output = {0};
     assert(control_step(&state, &input, &output));
-    assert(output.active && output.forced_speed_rad_s > 0.0f);
+    assert(output.active && output.forced_velocity_rad_s > 0.0f);
     input.output_permitted = false;
     assert(control_step(&state, &input, &output));
     assert(!output.active);
@@ -208,22 +208,26 @@ static void test_position_full_closed_loop_contract(void) {
     state.config.position.kp = 5.0f;
     state.config.position.full_closed_loop = true;
     state.config.torque.zero_output_encoder = true;
-    state.config.speed.kp = 2.0f;
-    state.config.speed.output_limit = 10.0f;
-    state.config.speed.speed_limit_rad_s = 10.0f;
-    state.config.speed_observer.bandwidth_hz = 20.0f;
-    state.config.speed_observer.max_sample_age_s = 0.01f;
-    state.config.speed_observer.max_sample_interval_s = 0.01f;
-    state.config.speed_observer.direction = 1;
-    state.config.speed_observer.resolution_rad = 0.0001f;
-    assert(speed_observer_init(&state.observer, &state.config.speed_observer));
+    state.config.velocity.kp = 2.0f;
+    state.config.velocity.output_limit = 10.0f;
+    state.config.velocity.velocity_limit_rad_s = 10.0f;
+    state.config.velocity_observer.bandwidth_hz = 20.0f;
+    state.config.velocity_observer.max_sample_age_s = 0.01f;
+    state.config.velocity_observer.max_sample_interval_s = 0.01f;
+    state.config.velocity_observer.direction = 1;
+    state.config.velocity_observer.resolution_rad = 0.0001f;
+    assert(velocity_observer_init(&state.observer, &state.config.velocity_observer));
+    assert(velocity_controller_init(&state.config.velocity, &state.velocity));
     state.config.torque_calibration.count = 2;
     state.config.torque_calibration.current_a[0] = 0.0f;
     state.config.torque_calibration.current_a[1] = 10.0f;
     state.config.torque_calibration.torque_nm[0] = 0.0f;
     state.config.torque_calibration.torque_nm[1] = 10.0f;
+    state.config.torque.friction.transition_rad_s = 0.1f;
+    state.config.torque.friction.limit_a = 1.0f;
+    state.config.torque.friction.slew_a_s = 10.0f;
     state.config.loop_dividers.torque = 1u;
-    state.config.loop_dividers.speed = 1u;
+    state.config.loop_dividers.velocity = 1u;
     state.config.loop_dividers.position = 1u;
     state.config.fault_enabled_mask = FAULT_ENCODER_TIMEOUT;
     state.config.fault_latched_mask = FAULT_ENCODER_TIMEOUT;
@@ -250,14 +254,14 @@ static void test_position_full_closed_loop_contract(void) {
     control_loop_step(&state, 1000u);
     assert(state.previous_output.position_valid);
     assert(fabs(state.position_rad - 0.8) < 1e-6);
-    assert(fabsf(state.control_timing.velocity) < 1e-4f);
+    assert(fabsf(state.control_timing.velocity_rad_s) < 1e-4f);
 
     state.sample.frame.now_us = 2000u;
     state.sample.frame.motor_sample_us = 2000u;
     state.command.position_rad = 1.0f;
     control_loop_step(&state, 1000u);
     assert(fabs(state.position_rad - 0.8) < 1e-6);
-    assert(fabsf(state.control_timing.velocity - 1.0f) < 1e-3f);
+    assert(fabsf(state.control_timing.velocity_rad_s - 1.0f) < 1e-3f);
 
     DriveSetpoint ref;
     drive_state_setpoint(&state, &ref);
@@ -280,10 +284,85 @@ static void test_position_full_closed_loop_contract(void) {
     control_loop_step(&state, 1000u);
     assert(state.previous_output.position_valid);
     assert(fabs(state.position_rad - 1.0) < 1e-6);
-    assert(fabsf(state.control_timing.velocity) < 1e-4f);
+    assert(fabsf(state.control_timing.velocity_rad_s) < 1e-4f);
 
     drive_state_setpoint(&state, &ref);
     assert(ref.enabled && !ref.output_feedback_required);
+}
+
+static void test_control_loop_waits_for_velocity_valid_without_numeric_fault(void) {
+    DriveState state;
+    memset(&state, 0, sizeof(state));
+    state.config.ratio = 10.0f;
+    state.config.pole_pairs = 7.0f;
+    state.config.current.current_limit_a = 10.0f;
+    state.config.velocity.kp = 5.0f;
+    state.config.velocity.ki = 10.0f;
+    state.config.velocity.output_limit = 10.0f;
+    state.config.velocity.velocity_limit_rad_s = 10.0f;
+    state.config.pd_enabled = true;
+    state.config.pd_kp = 2.0f;
+    state.config.pd_kd = 0.2f;
+    state.config.velocity_observer.bandwidth_hz = 50.0f;
+    state.config.velocity_observer.max_sample_age_s = 0.0005f;
+    state.config.velocity_observer.max_sample_interval_s = 0.0025f;
+    state.config.velocity_observer.direction = 1;
+    state.config.velocity_observer.resolution_rad = 0.0001f;
+    assert(velocity_observer_init(&state.observer, &state.config.velocity_observer));
+    assert(velocity_controller_init(&state.config.velocity, &state.velocity));
+    state.config.torque_calibration.count = 2;
+    state.config.torque_calibration.current_a[0] = 0.0f;
+    state.config.torque_calibration.current_a[1] = 10.0f;
+    state.config.torque_calibration.torque_nm[0] = 0.0f;
+    state.config.torque_calibration.torque_nm[1] = 10.0f;
+    state.config.torque.friction.transition_rad_s = 0.1f;
+    state.config.torque.friction.limit_a = 1.0f;
+    state.config.torque.friction.slew_a_s = 10.0f;
+    state.config.loop_dividers.torque = 1u;
+    state.config.loop_dividers.velocity = 1u;
+    state.config.loop_dividers.position = 1u;
+    state.config.loop_dividers.pd = 1u;
+    state.config.fault_enabled_mask = FAULT_NUMERIC;
+    state.config.fault_latched_mask = FAULT_NUMERIC;
+    state.aligned = true;
+    state.encoder_direction = 1;
+    state.feedback_direction = 1;
+    state.sample.output.offset_ready = true;
+    state.sample.output.motor_position_valid = true;
+    state.sample.frame.now_us = 1000u;
+    state.sample.frame.motor_sample_us = 1000u;
+    state.sample.frame.motor_valid = true;
+    state.sample.frame.motor_angle_rad = 0.5f;
+    state.sample.motor_position_rad = 5.0;
+    state.command.valid = true;
+    state.command.enable = true;
+    state.command.mode = CONTROL_MODE_CSV;
+    state.command.velocity_rad_s = 1.0f;
+
+    control_loop_step(&state, 1000u);
+    assert(state.previous_output.position_valid);
+    assert(!state.velocity_valid);
+    assert(state.faults == 0u);
+    assert(state.policy_faults == 0u);
+    assert(state.held_iq_a == 0.0f);
+    assert(!state.motion.initialized);
+
+    state.sample.frame.now_us = 2000u;
+    state.sample.frame.motor_sample_us = 2000u;
+    control_loop_step(&state, 1000u);
+    assert(state.velocity_valid);
+    assert(state.faults == 0u);
+    assert(state.held_iq_a > 0.0f);
+
+    state.sample.frame.now_us = 3600u;
+    state.sample.frame.motor_sample_us = 3000u;
+    state.command.mode = CONTROL_MODE_PD;
+    state.command.position_rad = 1.0f;
+    control_loop_step(&state, 1000u);
+    assert(state.previous_output.position_valid);
+    assert(!state.velocity_valid);
+    assert(state.faults == 0u);
+    assert(state.held_iq_a == 0.0f);
 }
 
 int main(void) {
@@ -292,5 +371,6 @@ int main(void) {
     test_sample_pwm_and_io_exchange();
     test_control_step_contract();
     test_position_full_closed_loop_contract();
+    test_control_loop_waits_for_velocity_valid_without_numeric_fault();
     return 0;
 }

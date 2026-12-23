@@ -367,14 +367,14 @@ impl LocalMidi {
     pub(super) fn live_dampen_fading(&self) {
         if let Ok(mut synth) = self.synth.lock() {
             synth.live_dampen_fading();
-            self.state.set(synth.telemetry());
+            self.state.try_set(synth.telemetry());
         }
     }
 
     pub(super) fn live_all_off(&self) {
         if let Ok(mut synth) = self.synth.lock() {
             synth.live_all_off();
-            self.state.set(synth.telemetry());
+            self.state.try_set(synth.telemetry());
         }
     }
 

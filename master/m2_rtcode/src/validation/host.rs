@@ -124,7 +124,7 @@ pub(super) fn bench(value: &Value) -> Result<(), String> {
                 "stopBits",
                 "timeoutMs",
                 "torqueDecimals",
-                "speedDecimals",
+                "velocityDecimals",
             ],
             "DYN200 串口参数",
         )?;
@@ -143,7 +143,7 @@ pub(super) fn bench(value: &Value) -> Result<(), String> {
             ("stopBits", 1., 2.),
             ("timeoutMs", 20., 5000.),
             ("torqueDecimals", 0., 6.),
-            ("speedDecimals", 0., 6.),
+            ("velocityDecimals", 0., 6.),
         ] {
             if !serial[key]
                 .as_f64()
@@ -164,7 +164,7 @@ fn operation(value: &Value) -> Result<(), String> {
         "periodMs",
         "mode",
         "positionRad",
-        "speedRadS",
+        "velocityRadS",
         "torqueNm",
         "kp",
         "kd",
@@ -202,7 +202,7 @@ fn operation(value: &Value) -> Result<(), String> {
         "periodMs",
         "speedKHz",
         "positionRad",
-        "speedRadS",
+        "velocityRadS",
         "currentA",
         "torqueNm",
         "kp",
@@ -222,7 +222,7 @@ fn operation(value: &Value) -> Result<(), String> {
         bench(connection)?;
     }
     if let Some(pid) = value.get("pid") {
-        super::shape::exact(pid, &["position", "speed", "torque"], "PID 环路")?;
+        super::shape::exact(pid, &["position", "velocity", "torque"], "PID 环路")?;
         for gains in pid.as_object().unwrap().values() {
             super::shape::exact(gains, &["kp", "ki", "kd"], "PID 参数")?;
             if gains
@@ -257,11 +257,11 @@ fn operation(value: &Value) -> Result<(), String> {
                     || !matches!(
                         text(v),
                         "joint.positionRad"
-                            | "joint.speedRadS"
+                            | "joint.velocityRadS"
                             | "joint.currentA"
                             | "joint.electromagneticTorqueNm"
                             | "joint.loadTorqueNm"
-                            | "bench.speedRadS"
+                            | "bench.velocityRadS"
                             | "bench.torqueNm"
                     )
                 {
@@ -468,7 +468,7 @@ fn performance(value: &Value) -> Result<(), String> {
         let axis = if record["kind"] == "kt" {
             "currentA"
         } else {
-            "speedRpm"
+            "velocityRpm"
         };
         for sample in samples {
             required(sample, &[axis, "torqueNm", "series"], "测试样本")?;

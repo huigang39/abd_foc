@@ -297,4 +297,55 @@ impl MidiSong {
             beat_times_s,
         })
     }
+
+    pub fn from_notes(name: String, raw_notes: Vec<(u8, f64, f64, u8)>) -> Self {
+        let mut notes: Vec<MidiNote> = raw_notes
+            .into_iter()
+            .filter(|&(_, s, d, _)| s.is_finite() && d.is_finite() && s >= 0.0)
+            .map(|(pitch, start_s, dur_s, vel)| MidiNote {
+                id: 1,
+                pitch: pitch.clamp(21, 108),
+                velocity: vel.clamp(1, 127),
+                start_s: start_s.max(0.0),
+                duration_s: dur_s.clamp(0.04, 30.0),
+            })
+            .collect();
+        notes.sort_by(|a, b| {
+            a.start_s
+                .total_cmp(&b.start_s)
+                .then_with(|| a.pitch.cmp(&b.pitch))
+        });
+        for (idx, n) in notes.iter_mut().enumerate() {
+            n.id = wire_note_id((idx as u16).wrapping_add(1));
+        }
+        let max_end = notes
+            .iter()
+            .map(|n| n.start_s + n.duration_s)
+            .fold(0.0_f64, f64::max);
+        let duration_s = (max_end + 0.5).max(4.0);
+        let min_pitch = notes
+            .iter()
+            .map(|n| n.pitch)
+            .min()
+            .map_or(48, |p| p.min(52));
+        let max_pitch = notes
+            .iter()
+            .map(|n| n.pitch)
+            .max()
+            .map_or(76, |p| p.max(76));
+        let beat_count = ((duration_s / 0.5).ceil() as usize).clamp(2, 8192);
+        let beat_times_s = (0..beat_count).map(|i| i as f64 * 0.5).collect();
+        Self {
+            name,
+            tracks: vec![MidiTrackData {
+                title: format!("编辑轨道 ({} 音符)", notes.len()),
+                duration_s,
+                min_pitch,
+                max_pitch,
+                notes,
+            }],
+            drums: Vec::new(),
+            beat_times_s,
+        }
+    }
 }

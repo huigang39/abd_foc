@@ -2,25 +2,27 @@
 #include <math.h>
 #include <stdatomic.h>
 
+#if defined(__HPM5E3Y__)
+__attribute__((section(".ahb_sram"), aligned(4), used))
+#endif
 volatile SoundPcmStream sound_pcm_stream;
 
 _Static_assert(sizeof(SoundPcmStream) == 64u + SOUND_PCM_RING_SIZE, "sound pcm stream layout");
 
 void sound_pcm_stream_init(void) {
-    if (sound_pcm_stream.magic == SOUND_PCM_MAGIC &&
-        sound_pcm_stream.version == SOUND_PCM_VERSION &&
-        sound_pcm_stream.capacity == SOUND_PCM_RING_SIZE)
-        return;
+    sound_pcm_stream.flags = 0u;
+    atomic_thread_fence(memory_order_release);
     sound_pcm_stream.version = SOUND_PCM_VERSION;
     sound_pcm_stream.capacity = SOUND_PCM_RING_SIZE;
     sound_pcm_stream.sample_rate_hz = 16000u;
-    sound_pcm_stream.flags = 0u;
     sound_pcm_stream.generation = 0u;
     sound_pcm_stream.write_pos = 0u;
     sound_pcm_stream.read_pos = 0u;
     sound_pcm_stream.amplitude_a = 0.0f;
     sound_pcm_stream.underruns = 0u;
     sound_pcm_stream.seek_pos = 0u;
+    for (unsigned i = 0u; i < 5u; ++i)
+        sound_pcm_stream.reserved[i] = 0u;
     atomic_thread_fence(memory_order_release);
     sound_pcm_stream.magic = SOUND_PCM_MAGIC;
 }
@@ -336,9 +338,9 @@ static void drum_step_split(SoundDrumState *d,
     *peak_out += peak;
 }
 
-static float split_axis_q_weight(float omega_rad_s) {
-    const float lo = 1382.3008f;
-    const float hi = 2764.6015f;
+static float split_axis_q_power(float omega_rad_s) {
+    const float lo = 785.3982f;
+    const float hi = 1225.2211f;
     if (omega_rad_s <= lo)
         return 1.0f;
     if (omega_rad_s >= hi)
@@ -425,8 +427,9 @@ void high_frequency_injection_step_axes(HighFrequencyInjection *state,
         const float val = amplitude * sample;
         const float dv = amplitude * voice->omega_rad_s * deriv;
         if (split_axis) {
-            const float qw = split_axis_q_weight(voice->omega_rad_s);
-            const float dw = 1.0f - qw;
+            const float qp = split_axis_q_power(voice->omega_rad_s);
+            const float qw = qp >= 1.0f ? 1.0f : (qp <= 0.0f ? 0.0f : sqrtf(qp));
+            const float dw = qp <= 0.0f ? 1.0f : (qp >= 1.0f ? 0.0f : sqrtf(1.0f - qp));
             output_q += val * qw;
             output_d += val * dw;
             di_dt_q += dv * qw;
@@ -696,10 +699,16 @@ void sound_pcm_step_axes(HighFrequencyInjection *state,
     const float lpf_alpha = w_dt / (1.0f + w_dt);
     p->smooth_out += (ac - p->smooth_out) * lpf_alpha;
 
-    const float xover_w_dt = dt_s * 1884.9556f;
-    const float xover_alpha = xover_w_dt / (1.0f + xover_w_dt);
-    p->xover_lp1 += (p->smooth_out - p->xover_lp1) * xover_alpha;
-    p->xover_lp2 += (p->xover_lp1 - p->xover_lp2) * xover_alpha;
+    const float svf_g = fminf(0.45f, dt_s * 565.4867f);
+    const float svf_k = 1.41421356f;
+    const float svf_a1 = 1.0f / (1.0f + svf_g * (svf_g + svf_k));
+    const float svf_a2 = svf_g * svf_a1;
+    const float svf_a3 = svf_g * svf_a2;
+    const float svf_v3 = p->smooth_out - p->xover_lp2;
+    const float svf_v1 = svf_a1 * p->xover_lp1 + svf_a2 * svf_v3;
+    const float svf_v2 = p->xover_lp2 + svf_a2 * p->xover_lp1 + svf_a3 * svf_v3;
+    p->xover_lp1 = 2.0f * svf_v1 - p->xover_lp1;
+    p->xover_lp2 = 2.0f * svf_v2 - p->xover_lp2;
 
     const float amp =
         fminf(current_limit_a, fmaxf(0.0f, isfinite(amplitude_a) ? amplitude_a : 0.0f));
@@ -708,8 +717,8 @@ void sound_pcm_step_axes(HighFrequencyInjection *state,
     const bool torque_axis = (flags & SOUND_PCM_FLAG_TORQUE_AXIS) != 0u;
 
     if (split_axis) {
-        const float low_sig = p->xover_lp2;
-        const float high_sig = p->smooth_out - 2.0f * p->xover_lp1 + p->xover_lp2;
+        const float low_sig = svf_v2;
+        const float high_sig = -(p->smooth_out - svf_k * svf_v1 - svf_v2);
         const float d_a = soft_limit(high_sig * gain_a, current_limit_a);
         const float q_a = soft_limit(low_sig * gain_a, current_limit_a);
 

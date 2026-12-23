@@ -127,8 +127,8 @@ int main(void) {
     const EncoderSnapshot snap = encoder_snapshot(&state, 120u);
     assert(snap.motor_valid && snap.output_valid);
     assert(snap.motor_count == 1u && snap.output_count == 2u);
-    assert((snap.motor_errors & (ENCODER_GW_OVERSPEED | ENCODER_GW_AIRGAP)) ==
-           (ENCODER_GW_OVERSPEED | ENCODER_GW_AIRGAP));
+    assert((snap.motor_errors & (ENCODER_GW_OVERVELOCITY | ENCODER_GW_AIRGAP)) ==
+           (ENCODER_GW_OVERVELOCITY | ENCODER_GW_AIRGAP));
 
     const EncoderConfig jg_dual = base_config(ENCODER_MODEL_JG, 4u);
     assert(!encoder_init(&state, &jg_dual, 0u));
@@ -146,5 +146,114 @@ int main(void) {
 
     assert(encoder_start(&jg_single, &uart, 100000000u, 0u));
     assert(((encoder_statistics(0u).flags >> 8) & 0xffu) == 2u);
+
+    EncoderConfig gw_9a = base_config(ENCODER_MODEL_GW, 3u);
+    gw_9a.request_byte = 0x9au;
+    gw_9a.header_byte = 0x9au;
+    gw_9a.frame_bytes = 10u;
+    gw_9a.motor_offset = 1u;
+    gw_9a.output_offset = 3u;
+    gw_9a.status_offset = 8u;
+    gw_9a.request_period_us = 64u;
+    gw_9a.response_timeout_us = 500u;
+    gw_9a.motor_fresh_timeout_us = 500u;
+    gw_9a.output_fresh_timeout_us = 500u;
+    assert(encoder_init(&state, &gw_9a, 0u));
+    assert(encoder_poll(&state, 100u, &req) && req == 0x9au);
+    uint8_t frame_9a[10] = {
+        0x9au,
+        0x45u,
+        0x23u,
+        0x19u,
+        0x78u,
+        0x56u,
+        0x34u,
+        0x12u,
+        0x10u,
+        0x00u,
+    };
+    for (unsigned i = 0; i < 9u; ++i)
+        frame_9a[9] ^= frame_9a[i];
+    for (unsigned i = 0; i < 10u; ++i)
+        encoder_receive(&state, frame_9a[i], 140u);
+    const EncoderSnapshot snap_9a = encoder_snapshot(&state, 140u);
+    assert(snap_9a.motor_valid && snap_9a.output_valid);
+    assert(snap_9a.motor_count == 0x12345u);
+    assert(snap_9a.output_count == 0x56789u);
+    assert(snap_9a.device_status == 0x10u);
+    assert(snap_9a.motor_errors == 0u && snap_9a.output_errors == 0u);
+
+    assert(encoder_poll(&state, 200u, &req) && req == 0x9au);
+    uint8_t bad_motor_9a[10] = {
+        0x9au,
+        0x45u,
+        0x23u,
+        0x29u,
+        0x78u,
+        0x56u,
+        0x00u,
+        0x00u,
+        0x00u,
+        0x00u,
+    };
+    for (unsigned i = 0; i < 9u; ++i)
+        bad_motor_9a[9] ^= bad_motor_9a[i];
+    for (unsigned i = 0; i < 10u; ++i)
+        encoder_receive(&state, bad_motor_9a[i], 240u);
+    assert(encoder_snapshot(&state, 240u).sequence == snap_9a.sequence);
+
+    assert(encoder_poll(&state, 300u, &req) && req == 0x9au);
+    uint8_t bad_output_9a[10] = {
+        0x9au,
+        0x00u,
+        0x00u,
+        0x00u,
+        0x00u,
+        0x80u,
+        0x00u,
+        0x00u,
+        0x00u,
+        0x00u,
+    };
+    for (unsigned i = 0; i < 9u; ++i)
+        bad_output_9a[9] ^= bad_output_9a[i];
+    for (unsigned i = 0; i < 10u; ++i)
+        encoder_receive(&state, bad_output_9a[i], 340u);
+    assert(encoder_snapshot(&state, 340u).sequence == snap_9a.sequence);
+
+    EncoderConfig bad_overlap = gw_9a;
+    bad_overlap.request_byte = 0x1au;
+    bad_overlap.header_byte = 0x1au;
+    assert(!encoder_init(&state, &bad_overlap, 0u));
+
+    EncoderConfig bad_bits = gw_9a;
+    bad_bits.output_counts_per_rev = UINT32_C(0x200000);
+    assert(!encoder_init(&state, &bad_bits, 0u));
+
+    EncoderConfig gw_1b = base_config(ENCODER_MODEL_GW, 0u);
+    gw_1b.request_byte = 0x1bu;
+    gw_1b.header_byte = 0x1bu;
+    gw_1b.frame_bytes = 8u;
+    gw_1b.motor_offset = 1u;
+    gw_1b.status_offset = 6u;
+    assert(encoder_init(&state, &gw_1b, 0u));
+    assert(encoder_poll(&state, 100u, &req) && req == 0x1bu);
+    uint8_t frame_1b[8] = {
+        0x1bu,
+        0x45u,
+        0x23u,
+        0x01u,
+        0x00u,
+        0x00u,
+        0x00u,
+        0x00u,
+    };
+    for (unsigned i = 0; i < 7u; ++i)
+        frame_1b[7] ^= frame_1b[i];
+    for (unsigned i = 0; i < 8u; ++i)
+        encoder_receive(&state, frame_1b[i], 130u);
+    const EncoderSnapshot snap_1b = encoder_snapshot(&state, 130u);
+    assert(snap_1b.motor_valid && !snap_1b.output_valid);
+    assert(snap_1b.motor_count == 0x12345u);
     return 0;
 }

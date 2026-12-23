@@ -1,2 +1,2 @@
-        speed_observer_reset(&drive_state->observer);
-        drive_state->speed_valid = false;
+        velocity_observer_reset(&drive_state->observer);
+        drive_state->velocity_valid = false;

@@ -1,9 +1,9 @@
 use super::*;
 
 impl RtlinkDaemonState {
-    fn reset_motion_commands(&mut self) {
+    pub(super) fn reset_motion_commands(&mut self) {
         self.jog_deadline = None;
-        self.pp_hold = Default::default();
+        self.pp_setpoint.reset();
         self.reset_motion_session();
         self.rxpdo_values.insert("controlword".into(), json!(6));
         for key in ["target", "velocity_ff", "torque_ff"] {
@@ -56,6 +56,8 @@ impl RtlinkDaemonState {
 
     pub(super) fn end_link(&mut self) {
         self.connected = false;
+        self.active_mcu_uid = None;
+        self.active_device_label = None;
         self.audio.on_disconnect();
         self.host_capabilities = None;
         self.host_features = None;
@@ -65,11 +67,23 @@ impl RtlinkDaemonState {
         self.sample_window_count = 0;
         self.last_mbox_feedback = None;
         self.mbox_storage_busy = false;
+        self.mbox_reclaim_needed = false;
+        self.mbox_recovery_since = None;
+        self.last_session_loss_log_at = None;
         self.mbox_header_valid = false;
         self.mbox_request_valid = false;
         self.mbox_request_refreshed_at = None;
         self.last_mbox_statusword = 0;
         self.last_mbox_accepted_commit = 0;
+        self.last_mbox_status = None;
+        self.last_mbox_source = None;
+        self.last_mbox_echo_flags = 0;
+        self.mbox_owned = false;
+        self.mbox_foreign_owner = false;
+        self.comm_timeout_count = 0;
+        self.comm_invalid_count = 0;
+        self.comm_reclaim_count = 0;
+        self.last_comm_fault_status = None;
         self.last_scope_t_s = 0.0;
         self.hss_session = None;
         self.dmr_fast_session = None;
@@ -544,10 +558,35 @@ impl RtlinkDaemonState {
                         }
                     }
                     if let Err(e) = self.tick_jlink_hss_or_dmr(jl, now_s) {
+                        let dead = self
+                            .mbox_recovery_since
+                            .is_some_and(|t| t.elapsed() >= Duration::from_secs(8));
                         self.stop_hss_session(Some(jl));
-                        *live_jlink = None;
-                        self.lost_jlink(e);
-                        return;
+                        if dead {
+                            *live_jlink = None;
+                            self.lost_jlink(e);
+                            return;
+                        }
+                        jl.recover_transfer();
+                        if !self.can_auto_reclaim_idle() {
+                            self.reset_motion_commands();
+                            self.workflow_states.clear();
+                            self.archive.cancel();
+                        }
+                        self.mbox_reclaim_needed = true;
+                        self.mbox_recovery_since.get_or_insert_with(Instant::now);
+                        if self
+                            .last_session_loss_log_at
+                            .is_none_or(|t| t.elapsed() >= Duration::from_millis(1500))
+                        {
+                            self.last_session_loss_log_at = Some(Instant::now());
+                            self.push_log(
+                                "warn",
+                                "jlink",
+                                format!("J-Link 通信波动 ({e}), 已保持连接并尝试自动恢复"),
+                            );
+                        }
+                        self.revision += 1;
                     }
                 }
                 self.shared_jlink = shared;

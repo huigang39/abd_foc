@@ -326,7 +326,7 @@ pub fn profiler_module_meta(id: u8) -> (&'static str, &'static str, &'static str
         6 => ("isr.apply", "PWM 输出", "isr"),
         7 => ("isr.total", "FOC 中断总计", "isr"),
         8 => ("task.diagnostics", "故障诊断", "background"),
-        9 => ("task.control", "运动控制", "background"),
+        9 => ("task.control", "控制环", "background"),
         10 => ("task.communication", "通信服务", "background"),
         11 => ("task.calibration", "自动校准", "background"),
         12 => ("task.temperature", "温度采样", "background"),

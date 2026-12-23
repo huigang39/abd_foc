@@ -1,5 +1,5 @@
 if (run_sliding && ref->enabled) {
-    if (realtime->observer_voltage_ready && previous.gate_enabled && !hfi_low_speed_seed) {
+    if (realtime->observer_voltage_ready && previous.gate_enabled && !hfi_low_velocity_seed) {
         const SlidingModeObserverInput observation = {.current_alpha_a = observer_alpha_a,
                                                       .current_beta_a = observer_beta_a,
                                                       .voltage_alpha_v = observer_v_alpha_v,
@@ -22,7 +22,7 @@ if (run_sliding && ref->enabled) {
                                    observer_alpha_a,
                                    observer_beta_a,
                                    seed,
-                                   ref->electrical_speed_rad_s);
+                                   ref->electrical_velocity_rad_s);
         realtime->sample.sliding_mode_observer = (SlidingModeObserverOutput){0};
     }
 }

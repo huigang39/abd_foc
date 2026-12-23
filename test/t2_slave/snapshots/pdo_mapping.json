@@ -617,9 +617,9 @@
       ],
       [
         8964,
-        "command_speed",
+        "command_velocity",
         "f32",
-        "command_echo.speed_rad_s"
+        "command_echo.velocity_rad_s"
       ],
       [
         8965,
@@ -1314,7 +1314,7 @@
               "type": "f32"
             },
             {
-              "id": "motor_speed_rpm",
+              "id": "motor_velocity_rpm",
               "offset": 16,
               "scale": 9.549296585513721,
               "type": "f32"
@@ -1325,7 +1325,7 @@
               "type": "f32"
             },
             {
-              "id": "output_speed_rad_s",
+              "id": "output_velocity_rad_s",
               "offset": 24,
               "type": "f32"
             },
@@ -1383,7 +1383,7 @@
               "type": "f32"
             },
             {
-              "id": "rx_output_speed_rad_s",
+              "id": "rx_output_velocity_rad_s",
               "offset": 56,
               "type": "f32"
             },
@@ -1394,7 +1394,7 @@
               "type": "f32"
             },
             {
-              "id": "rx_motor_speed_rpm",
+              "id": "rx_motor_velocity_rpm",
               "offset": 56,
               "scale": 487.0141258611998,
               "type": "f32"
@@ -1477,7 +1477,7 @@
         {
           "canfd": null,
           "ethercat": null,
-          "id": "rx_output_speed_rad_s",
+          "id": "rx_output_velocity_rad_s",
           "key": "rx_output_velocity_rad_s",
           "mailboxOffset": 240,
           "type": "f32",
@@ -1497,7 +1497,7 @@
         {
           "canfd": null,
           "ethercat": null,
-          "id": "rx_motor_speed_rpm",
+          "id": "rx_motor_velocity_rpm",
           "key": "rx_motor_velocity_rpm",
           "mailboxOffset": 240,
           "type": "f32",
@@ -1708,7 +1708,7 @@
         {
           "canfd": null,
           "ethercat": null,
-          "id": "output_speed_rad_s",
+          "id": "output_velocity_rad_s",
           "key": "output_velocity_rad_s",
           "mailboxOffset": 152,
           "type": "f32",
@@ -1744,7 +1744,7 @@
         {
           "canfd": null,
           "ethercat": null,
-          "id": "motor_speed_rpm",
+          "id": "motor_velocity_rpm",
           "key": "motor_velocity_rpm",
           "mailboxOffset": 144,
           "type": "f32",
@@ -2071,7 +2071,7 @@
               "type": "f32"
             },
             {
-              "id": "motor_speed_rpm",
+              "id": "motor_velocity_rpm",
               "offset": 16,
               "scale": 9.549296585513721,
               "type": "f32"
@@ -2082,7 +2082,7 @@
               "type": "f32"
             },
             {
-              "id": "output_speed_rad_s",
+              "id": "output_velocity_rad_s",
               "offset": 24,
               "type": "f32"
             },
@@ -2140,7 +2140,7 @@
               "type": "f32"
             },
             {
-              "id": "rx_output_speed_rad_s",
+              "id": "rx_output_velocity_rad_s",
               "offset": 56,
               "type": "f32"
             },
@@ -2151,7 +2151,7 @@
               "type": "f32"
             },
             {
-              "id": "rx_motor_speed_rpm",
+              "id": "rx_motor_velocity_rpm",
               "offset": 56,
               "scale": 211.55320669615386,
               "type": "f32"
@@ -2234,7 +2234,7 @@
         {
           "canfd": null,
           "ethercat": null,
-          "id": "rx_output_speed_rad_s",
+          "id": "rx_output_velocity_rad_s",
           "key": "rx_output_velocity_rad_s",
           "mailboxOffset": 240,
           "type": "f32",
@@ -2254,7 +2254,7 @@
         {
           "canfd": null,
           "ethercat": null,
-          "id": "rx_motor_speed_rpm",
+          "id": "rx_motor_velocity_rpm",
           "key": "rx_motor_velocity_rpm",
           "mailboxOffset": 240,
           "type": "f32",
@@ -2465,7 +2465,7 @@
         {
           "canfd": null,
           "ethercat": null,
-          "id": "output_speed_rad_s",
+          "id": "output_velocity_rad_s",
           "key": "output_velocity_rad_s",
           "mailboxOffset": 152,
           "type": "f32",
@@ -2501,7 +2501,7 @@
         {
           "canfd": null,
           "ethercat": null,
-          "id": "motor_speed_rpm",
+          "id": "motor_velocity_rpm",
           "key": "motor_velocity_rpm",
           "mailboxOffset": 144,
           "type": "f32",
@@ -2684,6 +2684,13 @@
           "readyValue": 5,
           "requiresConfirm": null,
           "title": "电角度零位校准"
+        },
+        {
+          "completedMask": 16,
+          "id": "friction_id",
+          "readyValue": 94,
+          "requiresConfirm": null,
+          "title": "摩擦辨识"
         }
       ]
     }

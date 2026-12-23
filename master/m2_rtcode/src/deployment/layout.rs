@@ -31,7 +31,7 @@ impl BootMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::None => "禁用 (直接启动)",
+            Self::None => "禁用",
             Self::Managed => "ABD 生成",
             Self::External => "外部保留",
         }
@@ -1536,6 +1536,7 @@ mod tests {
     #[test]
     fn single_bank_rv32_switches_between_none_external_and_managed_without_overlap() {
         let mut project = sample_rv32_project();
+        set_boot_mode(&mut project, BootMode::None).unwrap();
 
         project["memory"]["placements"]["parameters"] = json!({
             "bankId": "xpi0",

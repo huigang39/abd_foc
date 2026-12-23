@@ -2,7 +2,7 @@ pub mod control_loops {
     use crate::configuration::{items, string};
     use serde_json::{Value, json};
 
-    pub const ORDER: [&str; 4] = ["torque", "speed", "position", "pd"];
+    pub const ORDER: [&str; 4] = ["torque", "velocity", "position", "pd"];
     pub fn selected(project: &Value, id: &str) -> bool {
         let module = &project["instances"]["app-control"];
         module["enabled"] == true
@@ -15,8 +15,8 @@ pub mod control_loops {
     pub fn mode_available(project: &Value, mode: &str) -> bool {
         match mode {
             "cst" | "pt" => true,
-            "csv" | "pv" => selected(project, "speed"),
-            "csp" | "pp" => selected(project, "speed") && selected(project, "position"),
+            "csv" | "pv" => selected(project, "velocity"),
+            "csp" | "pp" => selected(project, "velocity") && selected(project, "position"),
             "pd" => selected(project, "pd"),
             "hm" | "asc" | "none" | "unselected" => true,
             _ => false,
@@ -35,7 +35,7 @@ pub mod control_loops {
                 errors.push(("controlLoops", format!("控制环无效或重复: {}", string(id))));
             }
         }
-        if loops.contains(&json!("position")) && !loops.contains(&json!("speed")) {
+        if loops.contains(&json!("position")) && !loops.contains(&json!("velocity")) {
             errors.push(("controlLoops", "位置环需要速度环".into()));
         }
         if selected(project, "position") && module["parameters"]["positionFullClosedLoop"] == true {
@@ -94,11 +94,11 @@ pub mod control_loops {
             if !loops.contains(&json!(id)) {
                 loops.push(json!(id));
             }
-            if id == "position" && !loops.contains(&json!("speed")) {
-                loops.push(json!("speed"));
+            if id == "position" && !loops.contains(&json!("velocity")) {
+                loops.push(json!("velocity"));
             }
         } else {
-            loops.retain(|v| v != id && !(id == "speed" && v == "position"));
+            loops.retain(|v| v != id && !(id == "velocity" && v == "position"));
         }
         loops.sort_by_key(|v| {
             ORDER
@@ -142,7 +142,7 @@ pub mod control_loops {
         pub current: f64,
         pub scheduler: f64,
         pub torque: f64,
-        pub speed: f64,
+        pub velocity: f64,
         pub position: f64,
         pub pd: f64,
     }
@@ -150,7 +150,7 @@ pub mod control_loops {
         pub fn get(self, id: &str) -> f64 {
             match id {
                 "position" => self.position,
-                "speed" => self.speed,
+                "velocity" => self.velocity,
                 "pd" => self.pd,
                 _ => self.torque,
             }
@@ -181,13 +181,13 @@ pub mod control_loops {
             Ok(hz)
         };
         let torque = divide(scheduler, "torque")?;
-        let speed = divide(torque, "speed")?;
+        let velocity = divide(torque, "velocity")?;
         Ok(Rates {
             current,
             scheduler,
             torque,
-            speed,
-            position: divide(speed, "position")?,
+            velocity,
+            position: divide(velocity, "position")?,
             pd: divide(torque, "pd")?,
         })
     }
@@ -204,7 +204,7 @@ pub mod control_loops {
             ("torqueMeasurementCutoffHz", 200),
             ("torqueRateCutoffHz", 100),
             ("torqueDivider", 1),
-            ("speedDivider", 1),
+            ("velocityDivider", 1),
             ("positionDivider", 1),
             ("pdDivider", 1),
         ] {

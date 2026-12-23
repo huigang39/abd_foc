@@ -7,6 +7,7 @@
 /projects/*/firmware/
 /projects/*/devices/
 /devices/
+/data/
 /projects/*/*.rtlink.json
 /projects/*/*.rtscope.json
 /projects/*/*.rtstudio.json

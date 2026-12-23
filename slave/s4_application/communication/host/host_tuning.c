@@ -25,16 +25,16 @@ static void apply_pdo_tuning(HostState *host_state, DriveState *drive, const Dri
         next.pd_kd = staged[1];
     }
     if (mask & (HOST_TUNING_VELOCITY_KP | HOST_TUNING_VELOCITY_KI)) {
-#ifdef SPEED_CONTROLLER_H
+#ifdef VELOCITY_CONTROLLER_H
         if (mask & HOST_TUNING_VELOCITY_KP) {
             if (!isfinite(staged[2]) || staged[2] < 0.0f || staged[2] > 1000.0f)
                 return;
-            next.speed.kp = staged[2];
+            next.velocity.kp = staged[2];
         }
         if (mask & HOST_TUNING_VELOCITY_KI) {
             if (!isfinite(staged[3]) || staged[3] < 0.0f || staged[3] > 1000.0f)
                 return;
-            next.speed.ki = staged[3];
+            next.velocity.ki = staged[3];
         }
 #else
         return;

@@ -54,9 +54,9 @@
         {
           "label": "额定/峰值转速",
           "prefix": "额定",
-          "formula": "{{$act/motor/ratedSpeedRpm}} / max(1, {{$act/reducer/ratio}})",
+          "formula": "{{$act/motor/ratedVelocityRpm}} / max(1, {{$act/reducer/ratio}})",
           "subPrefix": "峰值",
-          "subFormula": "{{$act/motor/maxSpeedRpm}} / max(1, {{$act/reducer/ratio}})",
+          "subFormula": "{{$act/motor/maxVelocityRpm}} / max(1, {{$act/reducer/ratio}})",
           "decimals": 1,
           "unit": "rpm"
         },
@@ -241,7 +241,7 @@
               "kind": "field",
               "control": "number",
               "label": "额定转速",
-              "valuePath": "$act/motor/ratedSpeedRpm",
+              "valuePath": "$act/motor/ratedVelocityRpm",
               "unit": "rpm",
               "min": 0,
               "exclusiveMin": true,
@@ -251,7 +251,7 @@
                 "method": "project.mutate",
                 "params": {
                   "op": "set_pointer",
-                  "pointer": "{{$actPtr}}/motor/ratedSpeedRpm",
+                  "pointer": "{{$actPtr}}/motor/ratedVelocityRpm",
                   "value": "$value"
                 }
               }
@@ -260,7 +260,7 @@
               "kind": "field",
               "control": "number",
               "label": "峰值转速",
-              "valuePath": "$act/motor/maxSpeedRpm",
+              "valuePath": "$act/motor/maxVelocityRpm",
               "unit": "rpm",
               "min": 0,
               "exclusiveMin": true,
@@ -270,7 +270,7 @@
                 "method": "project.mutate",
                 "params": {
                   "op": "set_pointer",
-                  "pointer": "{{$actPtr}}/motor/maxSpeedRpm",
+                  "pointer": "{{$actPtr}}/motor/maxVelocityRpm",
                   "value": "$value"
                 }
               }

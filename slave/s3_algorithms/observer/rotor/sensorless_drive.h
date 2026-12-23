@@ -12,7 +12,7 @@ typedef struct {
 } SensorlessConfig;
 
 typedef struct {
-    float angle_rad, speed_rad_s, id_a, iq_a, alpha_v, beta_v, seed_iq_a;
+    float angle_rad, velocity_rad_s, id_a, iq_a, alpha_v, beta_v, seed_iq_a;
     float blend;
     double position_rad;
     uint32_t stage, error;
@@ -23,7 +23,7 @@ typedef struct {
 typedef struct {
     SensorlessOutput output;
     HfiObserverState hfi;
-    float low_angle_rad, low_speed_rad_s, blend, last_angle_rad;
+    float low_angle_rad, low_velocity_rad_s, blend, last_angle_rad;
     uint32_t elapsed_us, stable_us, lost_us, startup_us;
     bool position_ready, hfi_active, high_requested, configuration_valid;
     SensorlessConfig configuration;

@@ -112,9 +112,9 @@ pub(crate) fn instantiate_catalog_fault(
                 tpl["detection"]["durationMs"] = json!(50.0);
             }
         }
-        "overspeed" => {
-            if tpl["detection"]["maxSpeedRadS"].is_null() {
-                let default_rad_s = act["motor"]["maxSpeedRpm"]
+        "overvelocity" => {
+            if tpl["detection"]["maxVelocityRadS"].is_null() {
+                let default_rad_s = act["motor"]["maxVelocityRpm"]
                     .as_f64()
                     .zip(act["reducer"]["ratio"].as_f64().filter(|r| *r > 0.0))
                     .map(|(rpm, ratio)| {
@@ -122,7 +122,7 @@ pub(crate) fn instantiate_catalog_fault(
                         ((out_rad_s * 1.15 * 2.0).round() / 2.0).max(1.0)
                     })
                     .unwrap_or(25.0);
-                tpl["detection"]["maxSpeedRadS"] = json!(default_rad_s);
+                tpl["detection"]["maxVelocityRadS"] = json!(default_rad_s);
             }
             if tpl["detection"]["durationMs"].is_null() {
                 tpl["detection"]["durationMs"] = json!(15.0);

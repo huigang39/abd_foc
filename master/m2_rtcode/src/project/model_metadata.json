@@ -40,7 +40,7 @@
       ],
       "defaults": {}
     },
-    "load_torque_motor_speed_notch": {
+    "load_torque_motor_velocity_notch": {
       "group": "固定功能",
       "quantities": [
         "sensor-torque"
@@ -63,7 +63,7 @@
       "defaults": {
         "source": "",
         "angleOutput": "none",
-        "speedOutput": "none"
+        "velocityOutput": "none"
       }
     },
     "low_pass": {
@@ -152,13 +152,13 @@
     },
     "load_torque": {
       "group": "机械状态",
-      "quantity": "motor-speed",
+      "quantity": "motor-velocity",
       "input": "电机侧机械速度, 实际电流对应的电磁转矩, 等效惯量",
       "output": "电机侧估计扰动转矩, 时间戳与有效标志",
       "state": "速度滤波, 转矩估计状态",
       "use": "用于诊断或后续策略; 包含负载, 摩擦与模型误差, 不等同力矩传感器读数, 不自动加入给定",
       "defaults": {
-        "source": "feedback.speed"
+        "source": "feedback.velocity"
       },
       "formula": "$\\hat T_d\\approx T_e-J\\dot\\omega_m$"
     },
@@ -175,28 +175,28 @@
         "method": "weighted"
       }
     },
-    "speed_fusion": {
+    "velocity_fusion": {
       "group": "选择与融合",
-      "quantity": "motor-speed",
+      "quantity": "motor-velocity",
       "input": "同一采样时刻的两路电机侧机械速度与有效标志",
       "output": "融合机械速度, 来源与有效标志",
       "state": "滤波, 切换过渡状态",
       "use": "仅融合电机侧机械速度. 加权时两路均须有效; 主备模式两路都失效则输出无效. 速度源可独立选择, 但不用于恢复机械位置",
       "defaults": {
-        "source": "feedback.speed",
-        "secondary": "encoder_tracking_motor.speed",
+        "source": "feedback.velocity",
+        "secondary": "encoder_tracking_motor.velocity",
         "method": "weighted"
       }
     },
     "friction": {
       "group": "转矩补偿",
-      "quantity": "motor-speed",
+      "quantity": "motor-velocity",
       "input": "电机侧机械速度, 摩擦辨识参数",
       "output": "受限电机侧补偿转矩与有效标志",
       "state": "过零平滑与限幅状态",
       "use": "叠加到电机侧转矩给定, 合成后总限幅, 再换算 Iq",
       "defaults": {
-        "source": "feedback.speed"
+        "source": "feedback.velocity"
       },
       "formula": "$T_f=T_c\\tanh(\\omega_m/\\omega_s)+B\\omega_m$"
     },
@@ -239,10 +239,10 @@
       "fixedFunction": "motor_pll"
     },
     {
-      "id": "motor_pll.speed",
-      "port": "speed",
+      "id": "motor_pll.velocity",
+      "port": "velocity",
       "label": "电机轴速度锁相环 · 速度",
-      "quantity": "motor-speed",
+      "quantity": "motor-velocity",
       "unit": "rad/s",
       "type": "f32",
       "count": 1,
@@ -263,10 +263,10 @@
       "fixedFunction": "output_pll"
     },
     {
-      "id": "output_pll.speed",
-      "port": "speed",
+      "id": "output_pll.velocity",
+      "port": "velocity",
       "label": "输出轴速度锁相环 · 速度",
-      "quantity": "output-speed",
+      "quantity": "output-velocity",
       "unit": "rad/s",
       "type": "f32",
       "count": 1,
@@ -299,7 +299,7 @@
       "fixedFunction": "load_torque_notch"
     },
     {
-      "id": "load_torque_motor_speed_notch.output",
+      "id": "load_torque_motor_velocity_notch.output",
       "port": "output",
       "label": "动态陷波后的负载力矩",
       "quantity": "sensor-torque",
@@ -307,8 +307,8 @@
       "type": "f32",
       "count": 1,
       "module": "algo-filter",
-      "child": "load_torque_motor_speed_notch",
-      "fixedFunction": "load_torque_motor_speed_notch"
+      "child": "load_torque_motor_velocity_notch",
+      "fixedFunction": "load_torque_motor_velocity_notch"
     },
     {
       "id": "sensor.motor_angle",
@@ -335,9 +335,9 @@
       "sensorRole": "motor"
     },
     {
-      "id": "feedback.speed",
+      "id": "feedback.velocity",
       "label": "电机轴机械速度",
-      "quantity": "motor-speed",
+      "quantity": "motor-velocity",
       "unit": "rad/s",
       "module": "algo-current",
       "sensorRole": "motor"
@@ -402,9 +402,9 @@
       "child": "encoder_tracking_motor"
     },
     {
-      "id": "encoder_tracking_motor.speed",
+      "id": "encoder_tracking_motor.velocity",
       "label": "跟踪后的电机轴机械速度",
-      "quantity": "motor-speed",
+      "quantity": "motor-velocity",
       "unit": "rad/s",
       "child": "encoder_tracking_motor"
     },
@@ -416,9 +416,9 @@
       "child": "encoder_tracking_output"
     },
     {
-      "id": "encoder_tracking_output.speed",
+      "id": "encoder_tracking_output.velocity",
       "label": "跟踪后的输出轴机械速度",
-      "quantity": "output-speed",
+      "quantity": "output-velocity",
       "unit": "rad/s",
       "child": "encoder_tracking_output"
     },
@@ -430,9 +430,9 @@
       "child": "smo"
     },
     {
-      "id": "smo.speed",
+      "id": "smo.velocity",
       "label": "滑模速度 (按转子极对数换算)",
-      "quantity": "motor-speed",
+      "quantity": "motor-velocity",
       "unit": "rad/s",
       "child": "smo"
     },
@@ -444,9 +444,9 @@
       "child": "flux"
     },
     {
-      "id": "flux.speed",
+      "id": "flux.velocity",
       "label": "磁链速度 (按转子极对数换算)",
-      "quantity": "motor-speed",
+      "quantity": "motor-velocity",
       "unit": "rad/s",
       "child": "flux"
     },
@@ -458,11 +458,11 @@
       "child": "angle_fusion"
     },
     {
-      "id": "speed_fusion.speed",
+      "id": "velocity_fusion.velocity",
       "label": "融合机械速度",
-      "quantity": "motor-speed",
+      "quantity": "motor-velocity",
       "unit": "rad/s",
-      "child": "speed_fusion"
+      "child": "velocity_fusion"
     }
   ],
   "observerOutputs": [
@@ -472,9 +472,9 @@
       "electrical-angle"
     ],
     [
-      "speedOutput",
+      "velocityOutput",
       "发布电机侧机械速度",
-      "motor-speed"
+      "motor-velocity"
     ],
     [
       "motorAngleOutput",
@@ -487,9 +487,9 @@
       "output-angle"
     ],
     [
-      "outputSpeedOutput",
+      "outputVelocityOutput",
       "发布输出轴侧机械速度",
-      "output-speed"
+      "output-velocity"
     ],
     [
       "torqueOutput",
@@ -514,14 +514,14 @@
     },
     {
       "moduleId": "app-control",
-      "paramKey": "speedFeedbackSignal",
+      "paramKey": "velocityFeedbackSignal",
       "label": "速度反馈",
       "quantities": [
-        "motor-speed",
-        "output-speed"
+        "motor-velocity",
+        "output-velocity"
       ],
       "requiredModes": [
-        "speed",
+        "velocity",
         "position",
         "impedance"
       ],
@@ -3938,7 +3938,7 @@
     {
       "value": "pp",
       "code": 1,
-      "label": "PP · 位置规划",
+      "label": "PP · 轮廓位置",
       "custom": false,
       "standard": true,
       "controlMode": "position",
@@ -3950,19 +3950,19 @@
     {
       "value": "pv",
       "code": 3,
-      "label": "PV · 速度规划",
+      "label": "PV · 轮廓速度",
       "custom": false,
       "standard": true,
-      "controlMode": "speed",
+      "controlMode": "velocity",
       "controlModes": [
-        "speed"
+        "velocity"
       ],
       "firmwareEnum": "CIA402_MODE_PV"
     },
     {
       "value": "pt",
       "code": 4,
-      "label": "PT · 力矩规划",
+      "label": "PT · 轮廓力矩",
       "custom": false,
       "standard": true,
       "controlMode": "current",
@@ -3999,9 +3999,9 @@
       "label": "CSV · 周期同步速度",
       "custom": false,
       "standard": true,
-      "controlMode": "speed",
+      "controlMode": "velocity",
       "controlModes": [
-        "speed"
+        "velocity"
       ],
       "firmwareEnum": "CIA402_MODE_CSV"
     },
@@ -4125,7 +4125,7 @@
       "requested_velocity": "本地或通信输出轴转速给定",
       "motor_velocity": "方向修正后的电机编码器速度",
       "dt": "应用控制周期",
-      "speed_mode": "运行模式仲裁",
+      "velocity_mode": "运行模式仲裁",
       "feedback_valid": "编码器速度有效性"
     },
     "app-communication": {

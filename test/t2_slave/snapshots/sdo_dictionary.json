@@ -43,14 +43,14 @@
           "profile": "actuator.ratedCurrentA"
         },
         {
-          "field": "$act/motor/ratedSpeedRpm",
+          "field": "$act/motor/ratedVelocityRpm",
           "index": "1109",
-          "profile": "actuator.ratedSpeedRpm"
+          "profile": "actuator.ratedVelocityRpm"
         },
         {
-          "field": "$act/motor/maxSpeedRpm",
+          "field": "$act/motor/maxVelocityRpm",
           "index": "110A",
-          "profile": "actuator.maxSpeedRpm"
+          "profile": "actuator.maxVelocityRpm"
         },
         {
           "field": "$act/motor/ntcModel",
@@ -423,15 +423,15 @@
     {
       "items": [
         {
-          "field": "speedFeedbackMethod",
+          "field": "velocityFeedbackMethod",
           "index": "4101"
         },
         {
-          "field": "speedFeedbackBandwidthHz",
+          "field": "velocityFeedbackBandwidthHz",
           "index": "4102"
         },
         {
-          "field": "speedFeedbackFilterHz",
+          "field": "velocityFeedbackFilterHz",
           "index": "4103"
         }
       ],
@@ -521,23 +521,23 @@
     {
       "items": [
         {
-          "field": "speedDivider",
+          "field": "velocityDivider",
           "index": "4401"
         },
         {
-          "field": "speedKp",
+          "field": "velocityKp",
           "index": "4402"
         },
         {
-          "field": "speedKi",
+          "field": "velocityKi",
           "index": "4403"
         },
         {
-          "field": "speedKp",
+          "field": "velocityKp",
           "index": "4404"
         },
         {
-          "field": "speedKi",
+          "field": "velocityKi",
           "index": "4405"
         }
       ],
@@ -697,39 +697,39 @@
     {
       "items": [
         {
-          "field": "load_torque_motor_speed_notch.multiplier1",
+          "field": "load_torque_motor_velocity_notch.multiplier1",
           "index": "7201"
         },
         {
-          "field": "load_torque_motor_speed_notch.multiplier2",
+          "field": "load_torque_motor_velocity_notch.multiplier2",
           "index": "7202"
         },
         {
-          "field": "load_torque_motor_speed_notch.multiplier3",
+          "field": "load_torque_motor_velocity_notch.multiplier3",
           "index": "7203"
         },
         {
-          "field": "load_torque_motor_speed_notch.multiplier4",
+          "field": "load_torque_motor_velocity_notch.multiplier4",
           "index": "7204"
         },
         {
-          "field": "load_torque_motor_speed_notch.multiplier5",
+          "field": "load_torque_motor_velocity_notch.multiplier5",
           "index": "7205"
         },
         {
-          "field": "load_torque_motor_speed_notch.multiplier6",
+          "field": "load_torque_motor_velocity_notch.multiplier6",
           "index": "7206"
         },
         {
-          "field": "load_torque_motor_speed_notch.multiplier7",
+          "field": "load_torque_motor_velocity_notch.multiplier7",
           "index": "7207"
         },
         {
-          "field": "load_torque_motor_speed_notch.multiplier8",
+          "field": "load_torque_motor_velocity_notch.multiplier8",
           "index": "7208"
         },
         {
-          "field": "load_torque_motor_speed_notch.q",
+          "field": "load_torque_motor_velocity_notch.q",
           "index": "7209"
         }
       ],
@@ -885,7 +885,7 @@
           "index": "9102"
         },
         {
-          "field": "nonlinearSpeedRadS",
+          "field": "nonlinearVelocityRadS",
           "index": "9103"
         }
       ],
@@ -916,7 +916,7 @@
           "index": "9302"
         },
         {
-          "field": "frictionSpeedRadS",
+          "field": "frictionVelocityRadS",
           "index": "9303"
         },
         {
@@ -942,7 +942,7 @@
           "index": "9401"
         },
         {
-          "field": "rippleSpeedRadS",
+          "field": "rippleVelocityRadS",
           "index": "9402"
         },
         {
@@ -996,27 +996,27 @@
     {
       "items": [
         {
-          "field": "$sched/communication/priority",
+          "field": "$sched/diagnostics/priority",
           "index": "A201"
         },
         {
-          "field": "$sched/diagnostics/priority",
+          "field": "$sched/communication/priority",
           "index": "A202"
         },
         {
-          "field": "$sched/calibration/priority",
+          "field": "$sched/control/priority",
           "index": "A203"
         },
         {
-          "field": "$sched/control/priority",
+          "field": "$sched/calibration/priority",
           "index": "A204"
         },
         {
-          "field": "$sched/sound/priority",
+          "field": "$sched/temperature/priority",
           "index": "A205"
         },
         {
-          "field": "$sched/temperature/priority",
+          "field": "$sched/sound/priority",
           "index": "A206"
         }
       ],
@@ -1026,34 +1026,34 @@
     {
       "items": [
         {
-          "field": "$sched/communication/frequencyHz",
-          "index": "A301",
-          "profile": "app-scheduler.taskCommunicationHz"
-        },
-        {
           "field": "$sched/diagnostics/frequencyHz",
-          "index": "A302",
+          "index": "A301",
           "profile": "app-scheduler.taskDiagnosticsHz"
         },
         {
-          "field": "$sched/calibration/frequencyHz",
-          "index": "A303",
-          "profile": "app-scheduler.taskCalibrationHz"
+          "field": "$sched/communication/frequencyHz",
+          "index": "A302",
+          "profile": "app-scheduler.taskCommunicationHz"
         },
         {
           "field": "$sched/control/frequencyHz",
-          "index": "A304",
+          "index": "A303",
           "profile": "app-scheduler.taskControlHz"
         },
         {
-          "field": "$sched/sound/frequencyHz",
-          "index": "A305",
-          "profile": "app-scheduler.taskSoundHz"
+          "field": "$sched/calibration/frequencyHz",
+          "index": "A304",
+          "profile": "app-scheduler.taskCalibrationHz"
         },
         {
           "field": "$sched/temperature/frequencyHz",
-          "index": "A306",
+          "index": "A305",
           "profile": "app-scheduler.taskTemperatureHz"
+        },
+        {
+          "field": "$sched/sound/frequencyHz",
+          "index": "A306",
+          "profile": "app-scheduler.taskSoundHz"
         }
       ],
       "page": "app-scheduler",
@@ -1240,11 +1240,11 @@
     {
       "items": [
         {
-          "field": "overspeed.maxSpeedRadS",
+          "field": "overvelocity.maxVelocityRadS",
           "index": "D401"
         },
         {
-          "field": "overspeed.durationMs",
+          "field": "overvelocity.durationMs",
           "index": "D402"
         }
       ],
@@ -1372,11 +1372,11 @@
           "index": "D703"
         },
         {
-          "field": "calibration_0308.sensorSpeedRatio",
+          "field": "calibration_0308.sensorVelocityRatio",
           "index": "D704"
         },
         {
-          "field": "calibration_0308.sensorSpeedFloor",
+          "field": "calibration_0308.sensorVelocityFloor",
           "index": "D705"
         },
         {
@@ -1396,7 +1396,7 @@
           "index": "D709"
         },
         {
-          "field": "calibration_0309.encoderOverspeedFactor",
+          "field": "calibration_0309.encoderOvervelocityFactor",
           "index": "D70A"
         },
         {
@@ -1486,7 +1486,7 @@
           "index": "DA01"
         },
         {
-          "field": "calibration_0601.frictionIdleSpeed",
+          "field": "calibration_0601.frictionIdleVelocity",
           "index": "DA02"
         },
         {
@@ -1510,11 +1510,11 @@
           "index": "DA07"
         },
         {
-          "field": "calibration_0603.frictionSpeedFactor",
+          "field": "calibration_0603.frictionVelocityFactor",
           "index": "DA08"
         },
         {
-          "field": "calibration_0603.frictionSpeedMargin",
+          "field": "calibration_0603.frictionVelocityMargin",
           "index": "DA09"
         },
         {
@@ -1522,7 +1522,7 @@
           "index": "DA0A"
         },
         {
-          "field": "calibration_0603.frictionStallSpeed",
+          "field": "calibration_0603.frictionStallVelocity",
           "index": "DA0B"
         },
         {
@@ -1546,7 +1546,7 @@
           "index": "DA10"
         },
         {
-          "field": "calibration_0605.frictionSpeedTolerance",
+          "field": "calibration_0605.frictionVelocityTolerance",
           "index": "DA11"
         },
         {
@@ -1574,7 +1574,7 @@
           "index": "DA17"
         },
         {
-          "field": "calibration_0608.frictionStartSpeed",
+          "field": "calibration_0608.frictionStartVelocity",
           "index": "DA18"
         },
         {
@@ -1644,7 +1644,7 @@
           "index": "DB06"
         },
         {
-          "field": "calibration_050e.rippleSpeedRatio",
+          "field": "calibration_050e.rippleVelocityRatio",
           "index": "DB07"
         },
         {
@@ -1678,11 +1678,11 @@
     {
       "items": [
         {
-          "field": "calibration_0501.zeroSpeed",
+          "field": "calibration_0501.zeroVelocity",
           "index": "DC01"
         },
         {
-          "field": "calibration_0501.zeroSpeedPeak",
+          "field": "calibration_0501.zeroVelocityPeak",
           "index": "DC02"
         },
         {
@@ -1826,9 +1826,9 @@
           "writable": true
         },
         {
-          "id": "actuator.ratedSpeedRpm",
+          "id": "actuator.ratedVelocityRpm",
           "index": "0x1109",
-          "key": "actuator.ratedSpeedRpm",
+          "key": "actuator.ratedVelocityRpm",
           "max": null,
           "min": 0.0,
           "subindex": "0x00",
@@ -1836,9 +1836,9 @@
           "writable": true
         },
         {
-          "id": "actuator.maxSpeedRpm",
+          "id": "actuator.maxVelocityRpm",
           "index": "0x110A",
-          "key": "actuator.maxSpeedRpm",
+          "key": "actuator.maxVelocityRpm",
           "max": null,
           "min": 0.0,
           "subindex": "0x00",
@@ -2506,9 +2506,9 @@
           "writable": true
         },
         {
-          "id": "app-control.speedFeedbackMethod",
+          "id": "app-control.velocityFeedbackMethod",
           "index": "0x4101",
-          "key": "app-control.speedFeedbackMethod",
+          "key": "app-control.velocityFeedbackMethod",
           "max": 1.0,
           "min": 0.0,
           "subindex": "0x00",
@@ -2516,9 +2516,9 @@
           "writable": false
         },
         {
-          "id": "app-control.speedFeedbackBandwidthHz",
+          "id": "app-control.velocityFeedbackBandwidthHz",
           "index": "0x4102",
-          "key": "app-control.speedFeedbackBandwidthHz",
+          "key": "app-control.velocityFeedbackBandwidthHz",
           "max": 500.0,
           "min": 0.001,
           "subindex": "0x00",
@@ -2676,9 +2676,9 @@
           "writable": true
         },
         {
-          "id": "app-control.speedDivider",
+          "id": "app-control.velocityDivider",
           "index": "0x4401",
-          "key": "speedDivider",
+          "key": "velocityDivider",
           "max": 65535.0,
           "min": 1.0,
           "subindex": "0x00",
@@ -2686,9 +2686,9 @@
           "writable": true
         },
         {
-          "id": "app-control.speedKp",
+          "id": "app-control.velocityKp",
           "index": "0x4404",
-          "key": "speedKp",
+          "key": "velocityKp",
           "max": null,
           "min": 0.0,
           "subindex": "0x00",
@@ -2696,9 +2696,9 @@
           "writable": true
         },
         {
-          "id": "app-control.speedKi",
+          "id": "app-control.velocityKi",
           "index": "0x4405",
-          "key": "speedKi",
+          "key": "velocityKi",
           "max": null,
           "min": 0.0,
           "subindex": "0x00",
@@ -2926,7 +2926,7 @@
           "writable": true
         },
         {
-          "id": "algo-filter.load_torque_motor_speed_notch.multiplier1",
+          "id": "algo-filter.load_torque_motor_velocity_notch.multiplier1",
           "index": "0x7201",
           "key": "multiplier1",
           "max": null,
@@ -2936,7 +2936,7 @@
           "writable": true
         },
         {
-          "id": "algo-filter.load_torque_motor_speed_notch.multiplier2",
+          "id": "algo-filter.load_torque_motor_velocity_notch.multiplier2",
           "index": "0x7202",
           "key": "multiplier2",
           "max": null,
@@ -2946,7 +2946,7 @@
           "writable": true
         },
         {
-          "id": "algo-filter.load_torque_motor_speed_notch.multiplier3",
+          "id": "algo-filter.load_torque_motor_velocity_notch.multiplier3",
           "index": "0x7203",
           "key": "multiplier3",
           "max": null,
@@ -2956,7 +2956,7 @@
           "writable": true
         },
         {
-          "id": "algo-filter.load_torque_motor_speed_notch.multiplier4",
+          "id": "algo-filter.load_torque_motor_velocity_notch.multiplier4",
           "index": "0x7204",
           "key": "multiplier4",
           "max": null,
@@ -2966,7 +2966,7 @@
           "writable": true
         },
         {
-          "id": "algo-filter.load_torque_motor_speed_notch.multiplier5",
+          "id": "algo-filter.load_torque_motor_velocity_notch.multiplier5",
           "index": "0x7205",
           "key": "multiplier5",
           "max": null,
@@ -2976,9 +2976,9 @@
           "writable": true
         },
         {
-          "id": "algo-filter.load_torque_motor_speed_notch.multiplier6",
+          "id": "algo-filter.load_torque_motor_velocity_notch.multiplier6",
           "index": "0x7206",
-          "key": "algo-filter.load_torque_motor_speed_notch.multiplier6",
+          "key": "algo-filter.load_torque_motor_velocity_notch.multiplier6",
           "max": 1000.0,
           "min": 0.0,
           "subindex": "0x00",
@@ -2986,9 +2986,9 @@
           "writable": false
         },
         {
-          "id": "algo-filter.load_torque_motor_speed_notch.multiplier7",
+          "id": "algo-filter.load_torque_motor_velocity_notch.multiplier7",
           "index": "0x7207",
-          "key": "algo-filter.load_torque_motor_speed_notch.multiplier7",
+          "key": "algo-filter.load_torque_motor_velocity_notch.multiplier7",
           "max": 1000.0,
           "min": 0.0,
           "subindex": "0x00",
@@ -2996,9 +2996,9 @@
           "writable": false
         },
         {
-          "id": "algo-filter.load_torque_motor_speed_notch.multiplier8",
+          "id": "algo-filter.load_torque_motor_velocity_notch.multiplier8",
           "index": "0x7208",
-          "key": "algo-filter.load_torque_motor_speed_notch.multiplier8",
+          "key": "algo-filter.load_torque_motor_velocity_notch.multiplier8",
           "max": 1000.0,
           "min": 0.0,
           "subindex": "0x00",
@@ -3006,7 +3006,7 @@
           "writable": false
         },
         {
-          "id": "algo-filter.load_torque_motor_speed_notch.q",
+          "id": "algo-filter.load_torque_motor_velocity_notch.q",
           "index": "0x7209",
           "key": "q",
           "max": null,
@@ -3176,9 +3176,9 @@
           "writable": true
         },
         {
-          "id": "app-calibration.nonlinearSpeedRadS",
+          "id": "app-calibration.nonlinearVelocityRadS",
           "index": "0x9103",
-          "key": "nonlinearSpeedRadS",
+          "key": "nonlinearVelocityRadS",
           "max": null,
           "min": 0.0,
           "subindex": "0x00",
@@ -3226,9 +3226,9 @@
           "writable": true
         },
         {
-          "id": "app-calibration.frictionSpeedRadS",
+          "id": "app-calibration.frictionVelocityRadS",
           "index": "0x9303",
-          "key": "frictionSpeedRadS",
+          "key": "frictionVelocityRadS",
           "max": null,
           "min": 0.02,
           "subindex": "0x00",
@@ -3286,9 +3286,9 @@
           "writable": true
         },
         {
-          "id": "app-calibration.rippleSpeedRadS",
+          "id": "app-calibration.rippleVelocityRadS",
           "index": "0x9402",
-          "key": "rippleSpeedRadS",
+          "key": "rippleVelocityRadS",
           "max": null,
           "min": 0.01,
           "subindex": "0x00",
@@ -3416,18 +3416,8 @@
           "writable": false
         },
         {
-          "id": "app-scheduler.taskCommunicationHz",
-          "index": "0xA301",
-          "key": "taskCommunicationHz",
-          "max": 50000.0,
-          "min": 1.0,
-          "subindex": "0x00",
-          "type": "f32",
-          "writable": false
-        },
-        {
           "id": "app-scheduler.taskDiagnosticsHz",
-          "index": "0xA302",
+          "index": "0xA301",
           "key": "taskDiagnosticsHz",
           "max": 50000.0,
           "min": 1.0,
@@ -3436,9 +3426,9 @@
           "writable": false
         },
         {
-          "id": "app-scheduler.taskCalibrationHz",
-          "index": "0xA303",
-          "key": "taskCalibrationHz",
+          "id": "app-scheduler.taskCommunicationHz",
+          "index": "0xA302",
+          "key": "taskCommunicationHz",
           "max": 50000.0,
           "min": 1.0,
           "subindex": "0x00",
@@ -3447,7 +3437,7 @@
         },
         {
           "id": "app-scheduler.taskControlHz",
-          "index": "0xA304",
+          "index": "0xA303",
           "key": "taskControlHz",
           "max": 50000.0,
           "min": 1.0,
@@ -3456,21 +3446,31 @@
           "writable": false
         },
         {
-          "id": "app-scheduler.taskSoundHz",
-          "index": "0xA305",
-          "key": "taskSoundHz",
-          "max": 2000.0,
-          "min": 100.0,
+          "id": "app-scheduler.taskCalibrationHz",
+          "index": "0xA304",
+          "key": "taskCalibrationHz",
+          "max": 50000.0,
+          "min": 1.0,
           "subindex": "0x00",
           "type": "f32",
           "writable": false
         },
         {
           "id": "app-scheduler.taskTemperatureHz",
-          "index": "0xA306",
+          "index": "0xA305",
           "key": "taskTemperatureHz",
           "max": 1000.0,
           "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.taskSoundHz",
+          "index": "0xA306",
+          "key": "taskSoundHz",
+          "max": 2000.0,
+          "min": 100.0,
           "subindex": "0x00",
           "type": "f32",
           "writable": false
@@ -3776,9 +3776,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.overspeed.maxSpeedRadS",
+          "id": "app-fault.overvelocity.maxVelocityRadS",
           "index": "0xD401",
-          "key": "app-fault.overspeed.maxSpeedRadS",
+          "key": "app-fault.overvelocity.maxVelocityRadS",
           "max": 10000.0,
           "min": 0.1,
           "subindex": "0x00",
@@ -3786,9 +3786,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.overspeed.durationMs",
+          "id": "app-fault.overvelocity.durationMs",
           "index": "0xD402",
-          "key": "app-fault.overspeed.durationMs",
+          "key": "app-fault.overvelocity.durationMs",
           "max": 10000.0,
           "min": 1.0,
           "subindex": "0x00",
@@ -3956,9 +3956,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.calibration_0308.sensorSpeedRatio",
+          "id": "app-fault.calibration_0308.sensorVelocityRatio",
           "index": "0xD704",
-          "key": "app-fault.calibration_0308.sensorSpeedRatio",
+          "key": "app-fault.calibration_0308.sensorVelocityRatio",
           "max": 0.5,
           "min": 0.01,
           "subindex": "0x00",
@@ -3966,9 +3966,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.calibration_0308.sensorSpeedFloor",
+          "id": "app-fault.calibration_0308.sensorVelocityFloor",
           "index": "0xD705",
-          "key": "app-fault.calibration_0308.sensorSpeedFloor",
+          "key": "app-fault.calibration_0308.sensorVelocityFloor",
           "max": 50.0,
           "min": 0.1,
           "subindex": "0x00",
@@ -4016,9 +4016,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.calibration_0309.encoderOverspeedFactor",
+          "id": "app-fault.calibration_0309.encoderOvervelocityFactor",
           "index": "0xD70A",
-          "key": "app-fault.calibration_0309.encoderOverspeedFactor",
+          "key": "app-fault.calibration_0309.encoderOvervelocityFactor",
           "max": 2.0,
           "min": 1.01,
           "subindex": "0x00",
@@ -4196,9 +4196,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.calibration_0601.frictionIdleSpeed",
+          "id": "app-fault.calibration_0601.frictionIdleVelocity",
           "index": "0xDA02",
-          "key": "app-fault.calibration_0601.frictionIdleSpeed",
+          "key": "app-fault.calibration_0601.frictionIdleVelocity",
           "max": 0.02,
           "min": 0.0001,
           "subindex": "0x00",
@@ -4256,9 +4256,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.calibration_0603.frictionSpeedFactor",
+          "id": "app-fault.calibration_0603.frictionVelocityFactor",
           "index": "0xDA08",
-          "key": "app-fault.calibration_0603.frictionSpeedFactor",
+          "key": "app-fault.calibration_0603.frictionVelocityFactor",
           "max": 1.5,
           "min": 1.0,
           "subindex": "0x00",
@@ -4266,9 +4266,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.calibration_0603.frictionSpeedMargin",
+          "id": "app-fault.calibration_0603.frictionVelocityMargin",
           "index": "0xDA09",
-          "key": "app-fault.calibration_0603.frictionSpeedMargin",
+          "key": "app-fault.calibration_0603.frictionVelocityMargin",
           "max": 0.02,
           "min": 0.0,
           "subindex": "0x00",
@@ -4286,9 +4286,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.calibration_0603.frictionStallSpeed",
+          "id": "app-fault.calibration_0603.frictionStallVelocity",
           "index": "0xDA0B",
-          "key": "app-fault.calibration_0603.frictionStallSpeed",
+          "key": "app-fault.calibration_0603.frictionStallVelocity",
           "max": 0.2,
           "min": 0.01,
           "subindex": "0x00",
@@ -4346,9 +4346,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.calibration_0605.frictionSpeedTolerance",
+          "id": "app-fault.calibration_0605.frictionVelocityTolerance",
           "index": "0xDA11",
-          "key": "app-fault.calibration_0605.frictionSpeedTolerance",
+          "key": "app-fault.calibration_0605.frictionVelocityTolerance",
           "max": 0.5,
           "min": 0.001,
           "subindex": "0x00",
@@ -4416,9 +4416,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.calibration_0608.frictionStartSpeed",
+          "id": "app-fault.calibration_0608.frictionStartVelocity",
           "index": "0xDA18",
-          "key": "app-fault.calibration_0608.frictionStartSpeed",
+          "key": "app-fault.calibration_0608.frictionStartVelocity",
           "max": 0.02,
           "min": 0.0001,
           "subindex": "0x00",
@@ -4576,9 +4576,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.calibration_050e.rippleSpeedRatio",
+          "id": "app-fault.calibration_050e.rippleVelocityRatio",
           "index": "0xDB07",
-          "key": "app-fault.calibration_050e.rippleSpeedRatio",
+          "key": "app-fault.calibration_050e.rippleVelocityRatio",
           "max": 0.5,
           "min": 0.001,
           "subindex": "0x00",
@@ -4646,9 +4646,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.calibration_0501.zeroSpeed",
+          "id": "app-fault.calibration_0501.zeroVelocity",
           "index": "0xDC01",
-          "key": "app-fault.calibration_0501.zeroSpeed",
+          "key": "app-fault.calibration_0501.zeroVelocity",
           "max": 0.1,
           "min": 1e-06,
           "subindex": "0x00",
@@ -4656,9 +4656,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.calibration_0501.zeroSpeedPeak",
+          "id": "app-fault.calibration_0501.zeroVelocityPeak",
           "index": "0xDC02",
-          "key": "app-fault.calibration_0501.zeroSpeedPeak",
+          "key": "app-fault.calibration_0501.zeroVelocityPeak",
           "max": 10.0,
           "min": 1.0,
           "subindex": "0x00",
@@ -4881,9 +4881,9 @@
           "writable": true
         },
         {
-          "id": "actuator.ratedSpeedRpm",
+          "id": "actuator.ratedVelocityRpm",
           "index": "0x1109",
-          "key": "actuator.ratedSpeedRpm",
+          "key": "actuator.ratedVelocityRpm",
           "max": null,
           "min": 0.0,
           "subindex": "0x00",
@@ -4891,9 +4891,9 @@
           "writable": true
         },
         {
-          "id": "actuator.maxSpeedRpm",
+          "id": "actuator.maxVelocityRpm",
           "index": "0x110A",
-          "key": "actuator.maxSpeedRpm",
+          "key": "actuator.maxVelocityRpm",
           "max": null,
           "min": 0.0,
           "subindex": "0x00",
@@ -4994,7 +4994,7 @@
           "id": "board.adcOffsetDurationMs",
           "index": "0x210A",
           "key": "board.adcOffsetDurationMs",
-          "max": 3276.8,
+          "max": 4194.304,
           "min": 0.001,
           "subindex": "0x00",
           "type": "f32",
@@ -5131,9 +5131,9 @@
           "writable": true
         },
         {
-          "id": "app-control.speedFeedbackMethod",
+          "id": "app-control.velocityFeedbackMethod",
           "index": "0x4101",
-          "key": "app-control.speedFeedbackMethod",
+          "key": "app-control.velocityFeedbackMethod",
           "max": 1.0,
           "min": 0.0,
           "subindex": "0x00",
@@ -5141,11 +5141,31 @@
           "writable": false
         },
         {
-          "id": "app-control.speedFeedbackBandwidthHz",
+          "id": "app-control.velocityFeedbackBandwidthHz",
           "index": "0x4102",
-          "key": "app-control.speedFeedbackBandwidthHz",
-          "max": 2000.0,
+          "key": "app-control.velocityFeedbackBandwidthHz",
+          "max": 500.0,
           "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-control.torqueVelocityCutoffHz",
+          "index": "0x420A",
+          "key": "app-control.torqueVelocityCutoffHz",
+          "max": 200.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-control.torqueOutputVelocityCutoffHz",
+          "index": "0x420B",
+          "key": "app-control.torqueOutputVelocityCutoffHz",
+          "max": 200.0,
+          "min": 0.0,
           "subindex": "0x00",
           "type": "f32",
           "writable": false
@@ -5181,9 +5201,9 @@
           "writable": true
         },
         {
-          "id": "app-control.speedDivider",
+          "id": "app-control.velocityDivider",
           "index": "0x4401",
-          "key": "speedDivider",
+          "key": "velocityDivider",
           "max": 65535.0,
           "min": 1.0,
           "subindex": "0x00",
@@ -5191,9 +5211,9 @@
           "writable": true
         },
         {
-          "id": "app-control.speedKp",
+          "id": "app-control.velocityKp",
           "index": "0x4402",
-          "key": "speedKp",
+          "key": "velocityKp",
           "max": null,
           "min": 0.0,
           "subindex": "0x00",
@@ -5201,9 +5221,9 @@
           "writable": true
         },
         {
-          "id": "app-control.speedKi",
+          "id": "app-control.velocityKi",
           "index": "0x4403",
-          "key": "speedKi",
+          "key": "velocityKi",
           "max": null,
           "min": 0.0,
           "subindex": "0x00",
@@ -5281,6 +5301,46 @@
           "writable": true
         },
         {
+          "id": "algo-compensator.friction.gain",
+          "index": "0x8201",
+          "key": "gain",
+          "max": 100.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-compensator.friction.limitA",
+          "index": "0x8202",
+          "key": "limitA",
+          "max": 1000000.0,
+          "min": 1e-06,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "sdo.820A",
+          "index": "0x820A",
+          "key": "sdo.820A",
+          "max": 1000000.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "sdo.820B",
+          "index": "0x820B",
+          "key": "sdo.820B",
+          "max": 1000000.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
           "id": "app-calibration.nonlinearSource",
           "index": "0x9101",
           "key": "app-calibration.nonlinearSource",
@@ -5301,9 +5361,9 @@
           "writable": true
         },
         {
-          "id": "app-calibration.nonlinearSpeedRadS",
+          "id": "app-calibration.nonlinearVelocityRadS",
           "index": "0x9103",
-          "key": "nonlinearSpeedRadS",
+          "key": "nonlinearVelocityRadS",
           "max": null,
           "min": 0.0,
           "subindex": "0x00",
@@ -5326,6 +5386,76 @@
           "key": "sdo.9202",
           "max": 3.0387492248248216,
           "min": 0.0010129164082749405,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-calibration.frictionModel",
+          "index": "0x9301",
+          "key": "frictionModel",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": true
+        },
+        {
+          "id": "app-calibration.frictionCurrentA",
+          "index": "0x9302",
+          "key": "frictionCurrentA",
+          "max": null,
+          "min": 0.01,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "app-calibration.frictionVelocityRadS",
+          "index": "0x9303",
+          "key": "frictionVelocityRadS",
+          "max": null,
+          "min": 0.02,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "sdo.9304",
+          "index": "0x9304",
+          "key": "sdo.9304",
+          "max": 200.0,
+          "min": 0.01,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "sdo.9305",
+          "index": "0x9305",
+          "key": "sdo.9305",
+          "max": 200.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "sdo.9306",
+          "index": "0x9306",
+          "key": "sdo.9306",
+          "max": 22.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "sdo.9307",
+          "index": "0x9307",
+          "key": "sdo.9307",
+          "max": 0.45,
+          "min": 0.04,
           "subindex": "0x00",
           "type": "f32",
           "writable": false
@@ -5411,18 +5541,8 @@
           "writable": false
         },
         {
-          "id": "app-scheduler.taskCommunicationHz",
-          "index": "0xA301",
-          "key": "taskCommunicationHz",
-          "max": 50000.0,
-          "min": 1.0,
-          "subindex": "0x00",
-          "type": "f32",
-          "writable": false
-        },
-        {
           "id": "app-scheduler.taskDiagnosticsHz",
-          "index": "0xA302",
+          "index": "0xA301",
           "key": "taskDiagnosticsHz",
           "max": 50000.0,
           "min": 1.0,
@@ -5431,9 +5551,9 @@
           "writable": false
         },
         {
-          "id": "app-scheduler.taskCalibrationHz",
-          "index": "0xA303",
-          "key": "taskCalibrationHz",
+          "id": "app-scheduler.taskCommunicationHz",
+          "index": "0xA302",
+          "key": "taskCommunicationHz",
           "max": 50000.0,
           "min": 1.0,
           "subindex": "0x00",
@@ -5442,7 +5562,7 @@
         },
         {
           "id": "app-scheduler.taskControlHz",
-          "index": "0xA304",
+          "index": "0xA303",
           "key": "taskControlHz",
           "max": 50000.0,
           "min": 1.0,
@@ -5451,21 +5571,31 @@
           "writable": false
         },
         {
-          "id": "app-scheduler.taskSoundHz",
-          "index": "0xA305",
-          "key": "taskSoundHz",
-          "max": 2000.0,
-          "min": 100.0,
+          "id": "app-scheduler.taskCalibrationHz",
+          "index": "0xA304",
+          "key": "taskCalibrationHz",
+          "max": 50000.0,
+          "min": 1.0,
           "subindex": "0x00",
           "type": "f32",
           "writable": false
         },
         {
           "id": "app-scheduler.taskTemperatureHz",
-          "index": "0xA306",
+          "index": "0xA305",
           "key": "taskTemperatureHz",
           "max": 1000.0,
           "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-scheduler.taskSoundHz",
+          "index": "0xA306",
+          "key": "taskSoundHz",
+          "max": 2000.0,
+          "min": 100.0,
           "subindex": "0x00",
           "type": "f32",
           "writable": false
@@ -5571,6 +5701,26 @@
           "writable": true
         },
         {
+          "id": "app-state.homingMethod",
+          "index": "0xB10C",
+          "key": "homingMethod",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": true
+        },
+        {
+          "id": "app-state.homeOffsetRad",
+          "index": "0xB10D",
+          "key": "homeOffsetRad",
+          "max": null,
+          "min": null,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
           "id": "app-state.profileVelocityRadS",
           "index": "0xB10E",
           "key": "profileVelocityRadS",
@@ -5615,7 +5765,7 @@
           "index": "0xD101",
           "key": "app-fault.bus_undervoltage.thresholdV",
           "max": 60.0,
-          "min": 18.0,
+          "min": 24.0,
           "subindex": "0x00",
           "type": "f32",
           "writable": false
@@ -5625,7 +5775,7 @@
           "index": "0xD102",
           "key": "app-fault.bus_overvoltage.thresholdV",
           "max": 60.0,
-          "min": 18.0,
+          "min": 24.0,
           "subindex": "0x00",
           "type": "f32",
           "writable": false
@@ -5781,9 +5931,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.overspeed.maxSpeedRadS",
+          "id": "app-fault.overvelocity.maxVelocityRadS",
           "index": "0xD401",
-          "key": "app-fault.overspeed.maxSpeedRadS",
+          "key": "app-fault.overvelocity.maxVelocityRadS",
           "max": 10000.0,
           "min": 0.1,
           "subindex": "0x00",
@@ -5791,9 +5941,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.overspeed.durationMs",
+          "id": "app-fault.overvelocity.durationMs",
           "index": "0xD402",
-          "key": "app-fault.overspeed.durationMs",
+          "key": "app-fault.overvelocity.durationMs",
           "max": 10000.0,
           "min": 1.0,
           "subindex": "0x00",
@@ -5996,6 +6146,336 @@
           "key": "app-fault.calibration_0413.angleWaitMs",
           "max": 100.0,
           "min": 0.1,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0601.frictionReadyMs",
+          "index": "0xDA01",
+          "key": "app-fault.calibration_0601.frictionReadyMs",
+          "max": 10000.0,
+          "min": 10.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0601.frictionIdleVelocity",
+          "index": "0xDA02",
+          "key": "app-fault.calibration_0601.frictionIdleVelocity",
+          "max": 0.02,
+          "min": 0.0001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0601.frictionIdleCurrent",
+          "index": "0xDA03",
+          "key": "app-fault.calibration_0601.frictionIdleCurrent",
+          "max": 0.1,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0602.frictionTimeS",
+          "index": "0xDA04",
+          "key": "app-fault.calibration_0602.frictionTimeS",
+          "max": 2000.0,
+          "min": 10.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0602.frictionStepMs",
+          "index": "0xDA05",
+          "key": "app-fault.calibration_0602.frictionStepMs",
+          "max": 20.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0602.frictionReleaseMs",
+          "index": "0xDA06",
+          "key": "app-fault.calibration_0602.frictionReleaseMs",
+          "max": 10000.0,
+          "min": 10.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0602.frictionIdleMs",
+          "index": "0xDA07",
+          "key": "app-fault.calibration_0602.frictionIdleMs",
+          "max": 120000.0,
+          "min": 500.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0603.frictionVelocityFactor",
+          "index": "0xDA08",
+          "key": "app-fault.calibration_0603.frictionVelocityFactor",
+          "max": 1.5,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0603.frictionVelocityMargin",
+          "index": "0xDA09",
+          "key": "app-fault.calibration_0603.frictionVelocityMargin",
+          "max": 0.02,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0603.frictionStallMs",
+          "index": "0xDA0A",
+          "key": "app-fault.calibration_0603.frictionStallMs",
+          "max": 1500.0,
+          "min": 100.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0603.frictionStallVelocity",
+          "index": "0xDA0B",
+          "key": "app-fault.calibration_0603.frictionStallVelocity",
+          "max": 0.2,
+          "min": 0.01,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0603.frictionTopupMax",
+          "index": "0xDA0C",
+          "key": "app-fault.calibration_0603.frictionTopupMax",
+          "max": 0.77,
+          "min": 0.1,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0604.frictionFeedbackMs",
+          "index": "0xDA0D",
+          "key": "app-fault.calibration_0604.frictionFeedbackMs",
+          "max": 20.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0605.frictionSettleMs",
+          "index": "0xDA0E",
+          "key": "app-fault.calibration_0605.frictionSettleMs",
+          "max": 10000.0,
+          "min": 100.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0605.frictionSampleMs",
+          "index": "0xDA0F",
+          "key": "app-fault.calibration_0605.frictionSampleMs",
+          "max": 10000.0,
+          "min": 500.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0605.frictionMinSamples",
+          "index": "0xDA10",
+          "key": "app-fault.calibration_0605.frictionMinSamples",
+          "max": 10000.0,
+          "min": 10.0,
+          "subindex": "0x00",
+          "type": "i32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0605.frictionVelocityTolerance",
+          "index": "0xDA11",
+          "key": "app-fault.calibration_0605.frictionVelocityTolerance",
+          "max": 0.5,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0605.frictionDeviationFactor",
+          "index": "0xDA12",
+          "key": "app-fault.calibration_0605.frictionDeviationFactor",
+          "max": 5.0,
+          "min": 0.1,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0605.frictionAdjustS",
+          "index": "0xDA13",
+          "key": "app-fault.calibration_0605.frictionAdjustS",
+          "max": 120.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0606.frictionPeakFactor",
+          "index": "0xDA14",
+          "key": "app-fault.calibration_0606.frictionPeakFactor",
+          "max": 10.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0607.frictionResidualA",
+          "index": "0xDA15",
+          "key": "app-fault.calibration_0607.frictionResidualA",
+          "max": 5.0,
+          "min": 0.0001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0608.frictionRampS",
+          "index": "0xDA16",
+          "key": "app-fault.calibration_0608.frictionRampS",
+          "max": 12.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0608.frictionStartRad",
+          "index": "0xDA17",
+          "key": "app-fault.calibration_0608.frictionStartRad",
+          "max": 0.01,
+          "min": 1e-05,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0608.frictionStartVelocity",
+          "index": "0xDA18",
+          "key": "app-fault.calibration_0608.frictionStartVelocity",
+          "max": 0.02,
+          "min": 0.0001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0609.frictionSpread",
+          "index": "0xDA19",
+          "key": "app-fault.calibration_0609.frictionSpread",
+          "max": 1.0,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_0609.frictionSpreadFactor",
+          "index": "0xDA1A",
+          "key": "app-fault.calibration_0609.frictionSpreadFactor",
+          "max": 5.0,
+          "min": 0.1,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_060a.frictionHeatS",
+          "index": "0xDA1B",
+          "key": "app-fault.calibration_060a.frictionHeatS",
+          "max": 1800.0,
+          "min": 30.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_060a.frictionOverC",
+          "index": "0xDA1C",
+          "key": "app-fault.calibration_060a.frictionOverC",
+          "max": 8.0,
+          "min": 0.5,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_060d.frictionSoakS",
+          "index": "0xDA1D",
+          "key": "app-fault.calibration_060d.frictionSoakS",
+          "max": 600.0,
+          "min": 21.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_060d.frictionSoakMinS",
+          "index": "0xDA1E",
+          "key": "app-fault.calibration_060d.frictionSoakMinS",
+          "max": 300.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_060d.frictionStableS",
+          "index": "0xDA1F",
+          "key": "app-fault.calibration_060d.frictionStableS",
+          "max": 60.0,
+          "min": 1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_060d.frictionSoakRate",
+          "index": "0xDA20",
+          "key": "app-fault.calibration_060d.frictionSoakRate",
+          "max": 0.2,
+          "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": false
+        },
+        {
+          "id": "app-fault.calibration_060e.frictionBandC",
+          "index": "0xDA21",
+          "key": "app-fault.calibration_060e.frictionBandC",
+          "max": 10.0,
+          "min": 1.0,
           "subindex": "0x00",
           "type": "f32",
           "writable": false

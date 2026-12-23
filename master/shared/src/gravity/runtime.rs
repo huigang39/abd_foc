@@ -18,7 +18,7 @@ pub struct GravityRuntime {
     pub mode: GravityIdMode,
     pub reference_rad: Option<f64>,
     pub swing_deg: f64,
-    pub ramp_speed_rad_s: f64,
+    pub ramp_velocity_rad_s: f64,
     pub hold_s: f64,
     pub damping: f64,
     pub max_effort: f64,
@@ -36,7 +36,7 @@ impl Default for GravityRuntime {
             mode: GravityIdMode::FullTurn,
             reference_rad: None,
             swing_deg: 45.0,
-            ramp_speed_rad_s: 0.25,
+            ramp_velocity_rad_s: 0.25,
             hold_s: 1.2,
             damping: 0.15,
             max_effort: 10.0,
@@ -79,8 +79,8 @@ impl GravityRuntime {
         if let Some(v) = params.get("swingDeg").and_then(crate::json_number) {
             self.swing_deg = v.clamp(10.0, 150.0);
         }
-        if let Some(v) = params.get("rampSpeedRadS").and_then(crate::json_number) {
-            self.ramp_speed_rad_s = v.clamp(0.05, 1.5);
+        if let Some(v) = params.get("rampVelocityRadS").and_then(crate::json_number) {
+            self.ramp_velocity_rad_s = v.clamp(0.05, 1.5);
         }
         if let Some(v) = params.get("holdSeconds").and_then(crate::json_number) {
             self.hold_s = v.clamp(0.5, 5.0);
@@ -106,12 +106,12 @@ impl GravityRuntime {
     ) -> Result<GravityIdRunner, String> {
         let mut runner = match self.mode {
             GravityIdMode::FullTurn => {
-                GravityIdRunner::full_turn(reference.unwrap_or(position), self.ramp_speed_rad_s)
+                GravityIdRunner::full_turn(reference.unwrap_or(position), self.ramp_velocity_rad_s)
             }
             GravityIdMode::Swing => GravityIdRunner::new(
                 reference.unwrap_or(position),
                 self.swing_deg,
-                self.ramp_speed_rad_s,
+                self.ramp_velocity_rad_s,
                 self.hold_s,
             ),
         };
@@ -146,12 +146,12 @@ impl GravityRuntime {
         &mut self,
         dt: f64,
         position: f64,
-        speed: f64,
+        velocity: f64,
         feedback: Option<f64>,
     ) -> Result<GravityStep, String> {
         if let Task::Identifying(runner) = &mut self.task {
             let previous = runner.waypoint_index();
-            return match runner.step(dt, Some(position), speed, feedback) {
+            return match runner.step(dt, Some(position), velocity, feedback) {
                 IdStepOutcome::Running(target) => Ok(GravityStep::Command {
                     target,
                     waypoint_changed: runner.waypoint_index() != previous,
@@ -174,7 +174,7 @@ impl GravityRuntime {
             self.damping,
             self.max_effort,
             Some(position),
-            speed,
+            velocity,
         )?;
         self.current_effort = target;
         Ok(GravityStep::Command {
@@ -238,7 +238,7 @@ impl GravityRuntime {
             "referenceRad": self.reference_rad,
             "zeroAngleRad": shown_model.map(GravityModel::zero_angle_rad),
             "swingDeg": self.swing_deg,
-            "rampSpeedRadS": self.ramp_speed_rad_s,
+            "rampVelocityRadS": self.ramp_velocity_rad_s,
             "holdSeconds": self.hold_s,
             "progressPct": progress_pct,
             "sweptDeg": swept_deg,

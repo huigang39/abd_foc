@@ -51,7 +51,7 @@ static DriveSetpoint prepare(CurrentLoopState *state) {
                          .pole_pairs = config.pole_pairs,
                          .iq_a = 2.f,
                          .electrical_offset_rad = .4f,
-                         .electrical_speed_rad_s = 400.f,
+                         .electrical_velocity_rad_s = 400.f,
                          .voltage_v = 4.f};
     const DriveFrame initial = frame();
     current_loop_step(state, &initial, &ref);
@@ -220,8 +220,8 @@ static void replay(bool voltage, bool deadtime, bool benchmark) {
         if (!benchmark) {
             const float predicted =
                 state.sample.angle_rad + (voltage ? 0.f
-                                                  : state.encoder_feedback.speed_rad_s * 50.e-6f *
-                                                        ref.current.angle_delay_cycles);
+                                                  : state.encoder_feedback.velocity_rad_s *
+                                                        50.e-6f * ref.current.angle_delay_cycles);
             const float *phase = state.sample.phase_a;
             const float alpha = (2 * phase[0] - phase[1] - phase[2]) / 3;
             const float beta = (phase[1] - phase[2]) * .577350269f;
@@ -248,11 +248,92 @@ static void replay(bool voltage, bool deadtime, bool benchmark) {
     }
 }
 
+static void check_idle_pause_recovery(void) {
+    CurrentLoopState state;
+    DriveSetpoint ref = prepare(&state);
+    ref.enabled = false;
+
+    DriveFrame next = frame();
+    next.now_us = next.motor_sample_us = 50;
+    current_loop_step(&state, &next, &ref);
+    assert(!state.pending_faults && !state.monitor.events && !state.sample.output.gate_enabled);
+
+    next.now_us = next.motor_sample_us = 150050;
+    next.source_faults = FAULT_TIMING;
+    next.inverter_temperature_valid = false;
+    next.motor_temperature_valid = false;
+    current_loop_step(&state, &next, &ref);
+    assert(!state.pending_faults && !state.monitor.events && !state.sample.output.gate_enabled);
+
+    next.now_us = next.motor_sample_us = 150100;
+    next.source_faults = 0;
+    next.inverter_temperature_valid = true;
+    next.motor_temperature_valid = true;
+    current_loop_step(&state, &next, &ref);
+    assert(!state.pending_faults && !state.monitor.events && !state.sample.output.gate_enabled);
+
+    ref.enabled = true;
+    next.now_us = next.motor_sample_us = 150150;
+    current_loop_step(&state, &next, &ref);
+    assert(!state.pending_faults && state.sample.output.gate_enabled);
+
+    ref.enabled = false;
+    next.now_us = next.motor_sample_us = 150200;
+    current_loop_step(&state, &next, &ref);
+    assert(!state.sample.output.gate_enabled);
+
+    next.now_us = next.motor_sample_us = 150250;
+    next.phase_adc[0] = NAN;
+    current_loop_step(&state, &next, &ref);
+    assert((state.pending_faults & FAULT_ADC) && !state.sample.output.gate_enabled);
+}
+
+static void check_overcurrent_margin(void) {
+    CurrentLoopState state;
+    DriveSetpoint ref = prepare(&state);
+    DriveFrame next = frame();
+    next.now_us = next.motor_sample_us = 50;
+    next.phase_adc[0] = .5f + 13.5f / 80.f;
+    next.phase_adc[1] = .5f - 6.75f / 80.f;
+    next.phase_adc[2] = .5f - 6.75f / 80.f;
+    current_loop_step(&state, &next, &ref);
+    assert(!state.pending_faults && state.sample.output.gate_enabled);
+
+    next.now_us = next.motor_sample_us = 100;
+    next.phase_adc[0] = .5f + 15.5f / 80.f;
+    current_loop_step(&state, &next, &ref);
+    assert((state.pending_faults & FAULT_CURRENT) && !state.sample.output.gate_enabled);
+
+    CurrentLoopConfig high_limit = config;
+    high_limit.current.current_limit_a = 38.f;
+    high_limit.adc_rail = .002f;
+    assert(current_loop_init(&state, &high_limit));
+    const float expected_ceiling = 80.f * (.5f - .002f);
+    assert(fabsf(current_phase_protection_limit_a(high_limit.current.current_limit_a,
+                                                  high_limit.adc_current_scale_a,
+                                                  high_limit.adc_rail) -
+                 expected_ceiling) < 1e-4f);
+
+    ref = prepare(&state);
+    ref.phase_overcurrent_limit_a = 10.f;
+    next = frame();
+    next.now_us = next.motor_sample_us = 50;
+    next.phase_adc[0] = .5f + 9.5f / 80.f;
+    current_loop_step(&state, &next, &ref);
+    assert(!state.pending_faults && state.sample.output.gate_enabled);
+    next.now_us = next.motor_sample_us = 100;
+    next.phase_adc[0] = .5f + 10.5f / 80.f;
+    current_loop_step(&state, &next, &ref);
+    assert((state.pending_faults & FAULT_CURRENT) && !state.sample.output.gate_enabled);
+}
+
 int main(int argc, char **argv) {
     const bool benchmark = argc == 2 && strcmp(argv[1], "--benchmark") == 0;
     check_angles();
     check_limiter();
     check_faults();
+    check_overcurrent_margin();
+    check_idle_pause_recovery();
     populate();
     replay(false, false, benchmark);
     replay(false, true, benchmark);

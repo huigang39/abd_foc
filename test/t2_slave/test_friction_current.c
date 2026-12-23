@@ -107,10 +107,10 @@ int main(void) {
 
     FrictionIdentificationConfig id_cfg = {
         .current_a = 1.5f,
-        .speed_rad_s = 5.0f,
+        .velocity_rad_s = 5.0f,
         .acceleration_rad_s2 = 12.0f,
-        .speed_kp = 0.8f,
-        .speed_ki = 4.0f,
+        .velocity_kp = 0.8f,
+        .velocity_ki = 4.0f,
         .residual_a = 0.12f,
         .settle_us = 120000u,
         .sample_us = 500000u,
@@ -133,7 +133,7 @@ int main(void) {
         .sequence = seq,
         .position_sample_us = now_us,
         .position_rad = pos,
-        .speed_rad_s = vel,
+        .velocity_rad_s = vel,
         .id_a = 0.0f,
         .iq_a = 0.0f,
         .limit_a = 3.0f,
@@ -210,7 +210,7 @@ int main(void) {
         in.sequence = seq;
         in.position_sample_us = now_us;
         in.position_rad = pos;
-        in.speed_rad_s = vel;
+        in.velocity_rad_s = vel;
         in.iq_a = iq;
         (void)friction_identification_step(&id_cfg, &id_state, &in);
 
@@ -272,7 +272,7 @@ int main(void) {
             .sequence = mseq,
             .position_sample_us = mnow,
             .position_rad = mpos,
-            .speed_rad_s = mvel,
+            .velocity_rad_s = mvel,
             .id_a = 0.0f,
             .iq_a = 0.0f,
             .limit_a = 3.0f,
@@ -280,7 +280,7 @@ int main(void) {
         };
         assert(friction_identification_begin(&mcfg, &mst, &minp));
         if (m == FRICTION_MODEL_COULOMB_VISCOUS)
-            assert(mst.phase == FRICTION_SPEED);
+            assert(mst.phase == FRICTION_VELOCITY);
         else
             assert(mst.phase == FRICTION_REST);
         for (unsigned step = 0; step < 250000 && mst.active; ++step) {
@@ -290,7 +290,7 @@ int main(void) {
             minp.sequence = mseq;
             minp.position_sample_us = mnow;
             minp.position_rad = mpos;
-            minp.speed_rad_s = mvel;
+            minp.velocity_rad_s = mvel;
             minp.iq_a = miq;
             (void)friction_identification_step(&mcfg, &mst, &minp);
 

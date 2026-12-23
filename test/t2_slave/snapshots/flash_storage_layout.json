@@ -72,46 +72,47 @@
       "flashLayout": {
         "backup": {
           "fault-records": {
-            "address": 2148528128,
+            "address": 2147532800,
             "maxBytes": 4096
           },
           "motion-calibration": {
-            "address": 2148524032,
+            "address": 2147528704,
             "maxBytes": 4096
           },
           "parameters": {
-            "address": 2148519936,
+            "address": 2147524608,
             "maxBytes": 4096
           }
         },
-        "layers": {
-          "algo": {
-            "address": 2147946496,
-            "maxBytes": 286720
-          },
-          "app": {
-            "address": 2148233216,
-            "maxBytes": 286720
-          },
-          "hw": {
+        "bootloader": {
+          "journalA": {
             "address": 2147516416,
-            "maxBytes": 430080
+            "maxBytes": 4096
+          },
+          "journalB": {
+            "address": 2147520512,
+            "maxBytes": 4096
+          },
+          "loader": {
+            "address": 2147483648,
+            "maxBytes": 32768
+          },
+          "packageA": {
+            "address": 2147868672,
+            "maxBytes": 331776
+          },
+          "packageB": {
+            "address": 2148200448,
+            "maxBytes": 331776
           }
         },
         "parameters": {
-          "address": 2148519936,
+          "address": 2147524608,
           "maxBytes": 4096
         },
-        "preserved": [
-          {
-            "address": 2147483648,
-            "maxBytes": 32768,
-            "name": "external Bootloader"
-          }
-        ],
         "rv32": {
-          "address": 2147516416,
-          "maxBytes": 1003520
+          "address": 2147536896,
+          "maxBytes": 331776
         }
       },
       "mcu": "HPM5E3Y"

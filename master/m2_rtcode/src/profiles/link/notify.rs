@@ -15,6 +15,7 @@ fn sync_at(
     view: impl FnOnce() -> Value,
     base_dir: &Path,
     devices_dir: &Path,
+    data_dir: &Path,
     project_unsaved: bool,
 ) {
     let project = LazyCell::new(view);
@@ -25,6 +26,7 @@ fn sync_at(
         let mut profile = super::build_rtlink_profile(&project, None);
         profile["baseDir"] = json!(base_dir.display().to_string());
         profile["devicesDir"] = json!(devices_dir.display().to_string());
+        profile["dataDir"] = json!(data_dir.display().to_string());
         if project_unsaved {
             profile["projectUnsaved"] = json!(true);
         }
@@ -36,6 +38,7 @@ pub(crate) fn sync_running_daemons(
     view: impl FnOnce() -> Value,
     base_dir: &Path,
     devices_dir: &Path,
+    data_dir: &Path,
     project_unsaved: bool,
 ) {
     if !cfg!(test) {
@@ -44,6 +47,7 @@ pub(crate) fn sync_running_daemons(
             view,
             base_dir,
             devices_dir,
+            data_dir,
             project_unsaved,
         );
     }
@@ -131,6 +135,7 @@ mod tests {
             || panic!("unexpected profile request"),
             root.path(),
             root.path(),
+            root.path(),
             false,
         );
     }
@@ -176,6 +181,7 @@ mod tests {
             },
             base,
             base,
+            base,
             false,
         );
         let messages = receiver.join().unwrap();
@@ -192,6 +198,7 @@ mod tests {
         let mut link = super::super::build_rtlink_profile(&project, None);
         link["baseDir"] = json!(base.display().to_string());
         link["devicesDir"] = json!(base.display().to_string());
+        link["dataDir"] = json!(base.display().to_string());
         assert_eq!(messages[1]["params"]["profile"], link);
     }
 }

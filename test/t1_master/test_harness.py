@@ -217,7 +217,7 @@ class HilAcceptanceTests(unittest.TestCase):
                 "inverter_temp_c": 34.0,
                 "feedback_mode": 9,
                 "output_position_rad": 1.25,
-                "output_speed_rad_s": 0.0,
+                "output_velocity_rad_s": 0.0,
             },
         }
 
@@ -244,12 +244,12 @@ class HilAcceptanceTests(unittest.TestCase):
             acceptance.check_feedback(nan_vbus, board, 11)
 
         over_iq = self.make_state()
-        over_iq["txpdoValues"]["iq_a"] = board.max_low_speed_current_a + 1.0
+        over_iq["txpdoValues"]["iq_a"] = board.max_low_velocity_current_a + 1.0
         with self.assertRaises(RuntimeError):
             acceptance.check_feedback(over_iq, board, 11)
 
         over_id = self.make_state()
-        over_id["txpdoValues"]["id_a"] = board.max_low_speed_current_a * 1.5
+        over_id["txpdoValues"]["id_a"] = board.max_low_velocity_current_a * 1.5
         with self.assertRaises(RuntimeError):
             acceptance.check_feedback(over_id, board, 11)
 
@@ -269,7 +269,7 @@ class HilAcceptanceTests(unittest.TestCase):
             zero_hold_s=0.5,
             motion_s=0.5,
             stability_s=0.5,
-            low_speed_rad_s=0.5,
+            low_velocity_rad_s=0.5,
             sample_hz=200.0,
             transport="virtual",
             node_id=1,

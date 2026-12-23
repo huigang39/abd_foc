@@ -89,11 +89,11 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
         .filter(|r| *r > 0.0)
         .unwrap_or(1.0);
     let rated_motor_rpm = act
-        .pointer("/motor/ratedSpeedRpm")
+        .pointer("/motor/ratedVelocityRpm")
         .and_then(Value::as_f64)
         .filter(|v| v.is_finite() && *v > 0.0)
         .or_else(|| {
-            act.pointer("/motor/maxSpeedRpm")
+            act.pointer("/motor/maxVelocityRpm")
                 .and_then(Value::as_f64)
                 .filter(|v| v.is_finite() && *v > 0.0)
                 .map(|v| v * 0.5)
@@ -165,7 +165,7 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "binding": { "mailboxOffset": 148, "index": "0x6064:0x00" }
         }),
         json!({
-            "id": "output_speed_rad_s", "name": "output_velocity_rad_s", "label": "输出轴速度",
+            "id": "output_velocity_rad_s", "name": "output_velocity_rad_s", "label": "输出轴速度",
             "group": "输出轴", "type": "f32", "unit": "rad/s", "writable": false,
             "binding": { "mailboxOffset": 152, "index": "0x606C:0x00" }
         }),
@@ -185,7 +185,7 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "binding": { "mailboxOffset": 140, "index": "0x2600:0x01" }
         }),
         json!({
-            "id": "motor_speed_rpm", "name": "motor_velocity_rpm", "label": "电机轴速度",
+            "id": "motor_velocity_rpm", "name": "motor_velocity_rpm", "label": "电机轴速度",
             "group": "电机轴", "type": "f32", "unit": "rpm", "scale": rad_s_to_rpm, "writable": false,
             "binding": { "mailboxOffset": 144, "index": "0x2600:0x02" }
         }),
@@ -289,7 +289,7 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "binding": { "mailboxOffset": 40, "index": "0x607A:0x00" }
         }),
         json!({
-            "id": "rx_output_speed_rad_s", "name": "rx_output_velocity_rad_s", "label": "输出轴目标速度",
+            "id": "rx_output_velocity_rad_s", "name": "rx_output_velocity_rad_s", "label": "输出轴目标速度",
             "group": "输出轴", "type": "f32", "unit": "rad/s", "defaultValue": 0.0, "writable": false,
             "binding": { "mailboxOffset": 240, "index": "0x60FF:0x00" }
         }),
@@ -299,7 +299,7 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "binding": { "mailboxOffset": 40, "index": "0x2710:0x01" }
         }),
         json!({
-            "id": "rx_motor_speed_rpm", "name": "rx_motor_velocity_rpm", "label": "电机轴目标速度",
+            "id": "rx_motor_velocity_rpm", "name": "rx_motor_velocity_rpm", "label": "电机轴目标速度",
             "group": "电机轴", "type": "f32", "unit": "rpm", "scale": reducer_ratio * rad_s_to_rpm, "defaultValue": 0.0, "writable": false,
             "binding": { "mailboxOffset": 240, "index": "0x2710:0x02" }
         }),
@@ -344,7 +344,7 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "binding": { "mailboxOffset": 40, "index": "0x607A:0x00" }
         }),
         json!({
-            "id": "cmd_output_speed_rad_s", "name": "cmd_output_velocity_rad_s", "label": "输出轴目标速度",
+            "id": "cmd_output_velocity_rad_s", "name": "cmd_output_velocity_rad_s", "label": "输出轴目标速度",
             "group": "输出轴", "type": "f32", "unit": "rad/s", "defaultValue": 0.0, "writable": false,
             "binding": { "mailboxOffset": 44, "index": "0x60FF:0x00" }
         }),
@@ -354,7 +354,7 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "binding": { "mailboxOffset": 40, "index": "0x2720:0x01" }
         }),
         json!({
-            "id": "cmd_motor_speed_rpm", "name": "cmd_motor_velocity_rpm", "label": "电机轴目标速度",
+            "id": "cmd_motor_velocity_rpm", "name": "cmd_motor_velocity_rpm", "label": "电机轴目标速度",
             "group": "电机轴", "type": "f32", "unit": "rpm", "scale": reducer_ratio * rad_s_to_rpm, "defaultValue": 0.0, "writable": false,
             "binding": { "mailboxOffset": 44, "index": "0x2720:0x02" }
         }),
@@ -530,6 +530,11 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
 
     let supports_storage =
         crate::platforms::for_project(project).is_none_or(|p| p.supports("sdoStorage"));
+    let firmware_image = if project["build"]["bootloader"]["enabled"] == true {
+        "build/foc.hex".to_owned()
+    } else {
+        format!("build/{}", rt_shared::project::SLAVE_BIN_FILE)
+    };
     let mut profile = json!({
         "schema": SCHEMA_RTLINK_V1,
         "schemaVersion": 1,
@@ -537,7 +542,7 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
         "name": name,
         "description": format!("{name} ({mcu}) 自动生成的通用设备运行描述包"),
         "companionScope": format!("{safe_name}.rtscope.json"),
-        "firmwareImage": format!("build/{}", rt_shared::project::SLAVE_BIN_FILE),
+        "firmwareImage": firmware_image,
         "capabilities": {
             "canPdoRead": true,
             "canPdoWrite": true,
@@ -613,9 +618,9 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
                         { "id": "fault_bits", "offset": 4, "type": "u32" },
                         { "id": "sample_us", "offset": 8, "type": "u32" },
                         { "id": "motor_position_rad", "offset": 12, "type": "f32" },
-                        { "id": "motor_speed_rpm", "offset": 16, "type": "f32", "scale": rad_s_to_rpm },
+                        { "id": "motor_velocity_rpm", "offset": 16, "type": "f32", "scale": rad_s_to_rpm },
                         { "id": "output_position_rad", "offset": 20, "type": "f32" },
-                        { "id": "output_speed_rad_s", "offset": 24, "type": "f32" },
+                        { "id": "output_velocity_rad_s", "offset": 24, "type": "f32" },
                         { "id": "iq_a", "offset": 28, "type": "f32" },
                         { "id": "em_torque_nm", "offset": 32, "type": "f32" },
                         { "id": "load_torque_nm", "offset": 36, "type": "f32" },
@@ -626,9 +631,9 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
                         { "id": "calibration_progress", "offset": 52, "type": "u16", "scale": 0.1 },
                         { "id": "pending_calibration_confirm", "offset": 54, "type": "u8" },
                         { "id": "rx_output_position_rad", "offset": 56, "type": "f32" },
-                        { "id": "rx_output_speed_rad_s", "offset": 56, "type": "f32" },
+                        { "id": "rx_output_velocity_rad_s", "offset": 56, "type": "f32" },
                         { "id": "rx_motor_position_rad", "offset": 56, "type": "f32", "scale": reducer_ratio },
-                        { "id": "rx_motor_speed_rpm", "offset": 56, "type": "f32", "scale": reducer_ratio * rad_s_to_rpm },
+                        { "id": "rx_motor_velocity_rpm", "offset": 56, "type": "f32", "scale": reducer_ratio * rad_s_to_rpm },
                         { "id": "rx_iq_a", "offset": 56, "type": "f32" },
                         { "id": "rx_controlword", "offset": 60, "type": "u16" },
                         { "id": "rx_mode", "offset": 62, "type": "i8" },

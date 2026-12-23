@@ -267,6 +267,23 @@ pub struct CanFdScannedNode {
     pub statusword: u16,
     pub mode: i8,
     pub build_prefix_hex: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcu_uid: Option<String>,
+}
+
+pub fn decode_handshake_uid(data: &[u8]) -> Option<String> {
+    if data.len() < 48 || data[0] != 0x81 {
+        return None;
+    }
+    let len = usize::from(data[15]);
+    if !(1..=16).contains(&len) || 32 + len > data.len() {
+        return None;
+    }
+    let bytes = &data[32..32 + len];
+    if bytes.iter().all(|&b| b == 0) || bytes.iter().all(|&b| b == 0xff) {
+        return None;
+    }
+    Some(bytes.iter().map(|b| format!("{b:02X}")).collect())
 }
 
 impl CanFdScannedNode {
@@ -868,6 +885,7 @@ mod win_zlg {
                             .iter()
                             .map(|b| format!("{b:02x}"))
                             .collect();
+                        let mcu_uid = decode_handshake_uid(&f.data);
                         by_id.insert(
                             nid,
                             CanFdScannedNode {
@@ -878,6 +896,7 @@ mod win_zlg {
                                 statusword: sw,
                                 mode,
                                 build_prefix_hex: hex,
+                                mcu_uid,
                             },
                         );
                     } else if f.id > 0x180 && f.id <= 0x180 + 31 && f.data.len() >= 16 {
@@ -895,12 +914,52 @@ mod win_zlg {
                                 statusword: sw,
                                 mode,
                                 build_prefix_hex: String::new(),
+                                mcu_uid: None,
                             }
                         });
                     }
                 }
             }
             by_id.into_values().collect()
+        }
+
+        pub fn probe_node_uid(
+            &mut self,
+            node_id: u8,
+            sdo_req_base: u16,
+            sdo_resp_base: u16,
+        ) -> Option<String> {
+            let brs = self.data_bps > self.nominal_bps;
+            let mut req = [0u8; 8];
+            req[0] = 0x01;
+            req[1] = 0x00;
+            if let Some(cob) = sdo_req_base.checked_add(u16::from(node_id)) {
+                let _ = self.send_fd(u32::from(cob), false, brs, &req);
+            }
+            let _ = self.send_fd(u32::from(sdo_req_base), false, brs, &req);
+            let target_resp = u32::from(sdo_resp_base).saturating_add(u32::from(node_id));
+            let resp_max = u32::from(sdo_resp_base).saturating_add(31);
+            let mut fallback = None;
+            let deadline = std::time::Instant::now() + std::time::Duration::from_millis(45);
+            while std::time::Instant::now() < deadline {
+                let Ok(frames) = self.receive_batch(8) else {
+                    break;
+                };
+                for f in frames {
+                    if f.id > u32::from(sdo_resp_base)
+                        && f.id <= resp_max
+                        && let Some(uid) = decode_handshake_uid(&f.data)
+                    {
+                        if f.id == target_resp || f.data[1] == node_id {
+                            return Some(uid);
+                        }
+                        if fallback.is_none() {
+                            fallback = Some(uid);
+                        }
+                    }
+                }
+            }
+            fallback
         }
 
         pub fn request_diagnostics_slice(
@@ -1020,6 +1079,15 @@ impl ZlgCanFdChannel {
         _sdo_resp_base: u16,
     ) -> Vec<CanFdScannedNode> {
         Vec::new()
+    }
+
+    pub fn probe_node_uid(
+        &mut self,
+        _node_id: u8,
+        _sdo_req_base: u16,
+        _sdo_resp_base: u16,
+    ) -> Option<String> {
+        None
     }
 
     pub fn request_diagnostics_slice(

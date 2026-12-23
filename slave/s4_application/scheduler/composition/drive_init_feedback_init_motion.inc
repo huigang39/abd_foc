@@ -1,3 +1,3 @@
-    if (!speed_observer_init(&drive_state->observer, &drive_config->speed_observer) ||
-        !speed_controller_init(&drive_config->speed, &drive_state->speed))
+    if (!velocity_observer_init(&drive_state->observer, &drive_config->velocity_observer) ||
+        !velocity_controller_init(&drive_config->velocity, &drive_state->velocity))
         return false;

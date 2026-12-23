@@ -21,6 +21,12 @@ void canfd_port_software_reboot(void) {
     assert(false);
 }
 
+uint32_t canfd_port_uid(uint8_t output[16]) {
+    for (unsigned i = 0u; i < 16u; ++i)
+        output[i] = (uint8_t)(0x10u + i);
+    return 16u;
+}
+
 bool canfd_port_poll_rx(CanFdRawFrame *frame) {
     if (!incoming.length)
         return false;
@@ -91,7 +97,9 @@ static void release_after_motion(CanFdTransport *state) {
 static void sdo_bridge(CanFdTransport *state, SdoService *sdo) {
     incoming = (CanFdRawFrame){.id = 0x600, .length = 8, .data = {1}};
     canfd_transport_poll(state, sdo, NULL, 10);
-    assert(outgoing.id == 0x582 && outgoing.data[0] == 0x81 && outgoing.data[16] == 0xa5);
+    assert(outgoing.id == 0x582 && outgoing.length == 48 && outgoing.data[0] == 0x81 &&
+           outgoing.data[15] == 16 && outgoing.data[16] == 0xa5 && outgoing.data[32] == 0x10 &&
+           outgoing.data[47] == 0x1f);
     incoming = (CanFdRawFrame){.id = 0x600, .length = 64, .data = {0x20, [4] = 7}};
     canfd_transport_poll(state, sdo, NULL, 11);
     assert(!state->sdo_reply_pending);

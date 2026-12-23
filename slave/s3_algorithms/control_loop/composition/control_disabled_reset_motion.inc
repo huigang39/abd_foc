@@ -1,1 +1,1 @@
-        speed_controller_reset(&drive_state->speed);
+        velocity_controller_reset(&drive_state->velocity);

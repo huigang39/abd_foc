@@ -55,11 +55,13 @@ bool board_uart_binding(const UartConfig *config, HpmUartBinding *binding) {
 
 static FAST_DATA BoardConfig config;
 static FAST_DATA uint32_t period_ticks;
+static FAST_DATA uint32_t period_us;
 static FAST_DATA uint32_t half_period_u;
 static FAST_DATA float half_period_f;
 static FAST_DATA float bus_v_scale;
 static FAST_DATA volatile uint32_t last_frame, sequence, pending, sticky_faults;
-static FAST_DATA bool initialized, running, short_active;
+static FAST_DATA volatile bool initialized, running, short_active, gate_on;
+static FAST_DATA volatile uint8_t resync_frames;
 static const uint8_t channels[2][3] = {{5, 6, 2}, {4, 7, 3}};
 __attribute__((section(".ahb_dma"),
                aligned(32))) static volatile adc16_pmt_dma_data_t samples[2][16];
@@ -95,6 +97,7 @@ PLATFORM_RAMFUNC void board_gate_off(void) {
     pwmv2_shadow_register_lock(HPM_PWM0);
     HPM_PWM0->GLB_CTRL |= PWMV2_GLB_CTRL_SW_FORCE_SET(0x3fu);
     short_active = false;
+    gate_on = false;
     if (gate_driver_ready())
         gate_driver_set_enabled(false);
     else
@@ -195,6 +198,7 @@ static bool adc_init_unit(ADC16_Type *adc, unsigned index) {
 
 static bool pwm_init(void) {
     period_ticks = 200000000u / config.pwm_hz;
+    period_us = 1000000u / config.pwm_hz;
     half_period_u = period_ticks >> 1;
     half_period_f = (float)period_ticks * 0.5f;
     bus_v_scale = config.adc_reference_v * config.bus_voltage_scale * (1.0f / 65535.0f);
@@ -242,6 +246,8 @@ bool board_init(const BoardConfig *board_config) {
     initialized = false;
     running = false;
     short_active = false;
+    gate_on = false;
+    resync_frames = 0u;
     clock_add_to_group(clock_gpio, 0);
     if (!gpio_output_start(6, 6, !gate_driver_config.enable_high)) {
         platform_irq_restore(irq);
@@ -294,6 +300,8 @@ bool board_start(void) {
     if (!initialized)
         return false;
     short_active = false;
+    gate_on = false;
+    resync_frames = 0u;
     const float scale = hardware_runtime_bus_scale();
     bus_v_scale = config.adc_reference_v * (scale > 0.0f ? scale : config.bus_voltage_scale) *
                   (1.0f / 65535.0f);
@@ -319,8 +327,8 @@ bool board_start(void) {
 }
 
 PLATFORM_RAMFUNC void board_apply(const float duty[3], bool enable, bool short_circuit) {
-    if (!running || !sequence || (sticky_faults & (BOARD_FAULT_MASK | FAULT_ADC)) || !duty ||
-        !enable) {
+    if (!running || !sequence || resync_frames ||
+        (sticky_faults & (BOARD_FAULT_MASK | FAULT_ADC)) || !duty || !enable) {
         board_gate_off();
         return;
     }
@@ -347,7 +355,11 @@ PLATFORM_RAMFUNC void board_apply(const float duty[3], bool enable, bool short_c
         return;
     }
     if (short_circuit) {
-        gate_driver_set_enabled(true);
+        if (!gate_driver_set_enabled(true)) {
+            board_gate_off();
+            return;
+        }
+        gate_on = true;
         return;
     }
     if (!board_duty_valid(&config, duty)) {
@@ -369,60 +381,141 @@ PLATFORM_RAMFUNC void board_apply(const float duty[3], bool enable, bool short_c
     pwmv2_shadow_register_lock(HPM_PWM0);
     if (HPM_PWM0->GLB_CTRL & PWMV2_GLB_CTRL_SW_FORCE_MASK)
         HPM_PWM0->GLB_CTRL &= ~PWMV2_GLB_CTRL_SW_FORCE_SET(0x3fu);
-    gate_driver_set_enabled(true);
+    if (!gate_driver_set_enabled(true)) {
+        board_gate_off();
+        return;
+    }
+    gate_on = true;
 }
 
-static inline void consume_adc_flags(ADC16_Type *adc, unsigned index) {
-    const uint32_t flags = adc16_get_status_flags(adc);
-    if (!flags)
-        return;
-    adc16_clear_status_flags(adc, flags);
-    if (flags & (adc16_event_trig_hw_conflict | adc16_event_dma_fifo_full)) {
-        sticky_faults |= FAULT_ADC;
-        board_gate_off();
+static inline void clear_adc_samples(void) {
+    const adc16_pmt_dma_data_t zero = {0};
+    for (unsigned a = 0; a < 2; ++a) {
+        for (unsigned i = 0; i < 3; ++i)
+            samples[a][i] = zero;
     }
+}
+
+static inline void resync_adc(uint32_t now, uint8_t remaining) {
+    board_gate_off();
+    pending = 0;
+    sticky_faults = 0;
+    clear_adc_samples();
+    platform_fence();
+    adc16_clear_status_flags(HPM_ADC0, UINT32_MAX);
+    adc16_clear_status_flags(HPM_ADC1, UINT32_MAX);
+    last_frame = now;
+    resync_frames = remaining;
+}
+
+static inline uint32_t adc_flags_and_faults(uint32_t flags, unsigned index, uint32_t *faults) {
+    if (flags & (adc16_event_trig_hw_conflict | adc16_event_dma_fifo_full))
+        *faults |= FAULT_ADC;
     if (flags & adc16_event_trig_complete) {
-        if (pending & (1u << index)) {
-            sticky_faults |= FAULT_ADC;
-            board_gate_off();
-        }
-        pending |= 1u << index;
+        if (pending & (1u << index))
+            *faults |= FAULT_ADC;
+        return 1u << index;
     }
+    return 0u;
 }
 
 PLATFORM_RAMFUNC static void adc_irq(ADC16_Type *adc, unsigned index) {
     const uint32_t interrupt_started_ticks = platform_counter_read();
-    consume_adc_flags(adc, index);
-    if (pending != 3u) {
-        const unsigned other = index ^ 1u;
-        consume_adc_flags(other ? HPM_ADC1 : HPM_ADC0, other);
-    }
-    if (pending != 3u)
+    const uint32_t now = board_now_us();
+    const uint32_t elapsed = sequence ? (uint32_t)(now - last_frame) : 0u;
+    const bool overdue = sequence && elapsed > BOARD_FRAME_TIMEOUT_US;
+    const BoardAdcResync action =
+        board_adc_resync_step(gate_on, overdue, elapsed, period_us / 4u, &resync_frames, 1u);
+    if (action == BOARD_ADC_RESYNC_RESET) {
+        resync_adc(now, resync_frames);
         return;
+    }
+    if (action == BOARD_ADC_RESYNC_WAIT) {
+        const unsigned other = index ^ 1u;
+        ADC16_Type *const other_adc = other ? HPM_ADC1 : HPM_ADC0;
+        const uint32_t flags = adc16_get_status_flags(adc);
+        if (flags) {
+            adc16_clear_status_flags(adc, flags);
+            if (flags & adc16_event_trig_complete)
+                pending |= 1u << index;
+        }
+        if (pending != 3u) {
+            const uint32_t other_flags = adc16_get_status_flags(other_adc);
+            if (other_flags) {
+                adc16_clear_status_flags(other_adc, other_flags);
+                if (other_flags & adc16_event_trig_complete)
+                    pending |= 1u << other;
+            }
+        }
+        if (pending == 3u)
+            resync_adc(now, (uint8_t)(resync_frames - 1u));
+        return;
+    }
+    if (action == BOARD_ADC_RESYNC_FAULT) {
+        sticky_faults |= FAULT_ADC;
+        board_gate_off();
+    }
+    const unsigned other = index ^ 1u;
+    ADC16_Type *const other_adc = other ? HPM_ADC1 : HPM_ADC0;
+    const uint32_t flags = adc16_get_status_flags(adc);
+    uint32_t frame_faults = 0u;
+    uint32_t ready = pending;
+    if (flags)
+        ready |= adc_flags_and_faults(flags, index, &frame_faults);
+    uint32_t other_flags = 0u;
+    if (ready != 3u) {
+        other_flags = adc16_get_status_flags(other_adc);
+        if (other_flags)
+            ready |= adc_flags_and_faults(other_flags, other, &frame_faults);
+    }
+    if (ready != 3u) {
+        if (flags)
+            adc16_clear_status_flags(adc, flags);
+        if (other_flags)
+            adc16_clear_status_flags(other_adc, other_flags);
+        if (frame_faults) {
+            sticky_faults |= frame_faults;
+            board_gate_off();
+        }
+        pending = ready;
+        return;
+    }
     pending = 0;
     platform_fence();
-    const uint32_t previous_faults = sticky_faults;
+    adc16_pmt_dma_data_t snapshot[2][3];
+    const adc16_pmt_dma_data_t zero = {0};
+    for (unsigned a = 0; a < 2; ++a) {
+        for (unsigned i = 0; i < 3; ++i) {
+            snapshot[a][i] = samples[a][i];
+            samples[a][i] = zero;
+        }
+    }
+    platform_fence();
+    if (flags)
+        adc16_clear_status_flags(adc, flags);
+    if (other_flags)
+        adc16_clear_status_flags(other_adc, other_flags);
+    const uint32_t previous_faults = sticky_faults | frame_faults;
     sticky_faults = 0;
     for (unsigned a = 0; a < 2; ++a) {
         for (unsigned i = 0; i < 3; ++i) {
-            if (samples[a][i].adc_ch != channels[a][i] || samples[a][i].trig_ch != 0 ||
-                samples[a][i].seq_num != i || samples[a][i].cycle_bit != 1u)
+            if (snapshot[a][i].adc_ch != channels[a][i] || snapshot[a][i].trig_ch != 0 ||
+                snapshot[a][i].seq_num != i || snapshot[a][i].cycle_bit != 1u)
                 sticky_faults |= FAULT_ADC;
         }
     }
-    uint32_t now = board_now_us();
-    if (sequence && (uint32_t)(now - last_frame) > BOARD_FRAME_TIMEOUT_US)
+    if (overdue)
         sticky_faults |= FAULT_TIMING;
     last_frame = now;
-    temperatures[0] = samples[0][2].result;
-    temperatures[1] = samples[1][2].result;
+    temperatures[0] = snapshot[0][2].result;
+    temperatures[1] = snapshot[1][2].result;
     temperature_sample_time = now;
     const float inv_full = 1.0f / 65535.0f;
     BoardFrame frame = {
-        .phase_adc = {(float)samples[0][0].result * inv_full,
-                      (float)samples[1][0].result * inv_full,
-                      (float)samples[0][1].result * inv_full},
-        .bus_v = (float)samples[1][1].result * bus_v_scale,
+        .phase_adc = {(float)snapshot[0][0].result * inv_full,
+                      (float)snapshot[1][0].result * inv_full,
+                      (float)snapshot[0][1].result * inv_full},
+        .bus_v = (float)snapshot[1][1].result * bus_v_scale,
         .now_us = now,
         .sequence = board_record_frame(&sequence),
         .source_faults = (previous_faults | sticky_faults) & BOARD_FAULT_MASK,
@@ -432,16 +525,12 @@ PLATFORM_RAMFUNC static void adc_irq(ADC16_Type *adc, unsigned index) {
             temperature_valid[0] && (uint32_t)(now - temperature_time) <= TEMPERATURE_FRESH_US,
         .motor_temperature_valid =
             temperature_valid[1] && (uint32_t)(now - temperature_time) <= TEMPERATURE_FRESH_US};
-    for (unsigned a = 0; a < 2; ++a) {
-        for (unsigned i = 0; i < 3; ++i)
-            samples[a][i].cycle_bit = 0u;
-    }
     if ((previous_faults | sticky_faults) & FAULT_ADC) {
         frame.phase_adc[0] = NAN;
         frame.inverter_temperature_valid = false;
         frame.motor_temperature_valid = false;
     }
-    if (sticky_faults)
+    if (previous_faults | sticky_faults)
         board_gate_off();
     board_control_frame(&frame);
     board_control_timing(interrupt_started_ticks);
@@ -462,7 +551,8 @@ void board_poll(void) {
         board_frame_overdue(&last_frame, BOARD_FRAME_TIMEOUT_US)) {
         const uint32_t key = platform_irq_save();
         if (running && board_frame_overdue(&last_frame, BOARD_FRAME_TIMEOUT_US)) {
-            sticky_faults |= FAULT_TIMING;
+            if (gate_on)
+                sticky_faults |= FAULT_TIMING;
             board_gate_off();
         }
         platform_irq_restore(key);

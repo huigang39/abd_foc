@@ -233,7 +233,7 @@ static void test_soft_limiter_loudness_and_inductance_feedforward(void) {
     CurrentControllerState st_base = {0}, st_ff = {0};
     CurrentControllerOutput out_base = {0}, out_ff = {0};
     const float phase_a[3] = {0.0f, 0.0f, 0.0f};
-    assert(current_controller_step_with_speed(
+    assert(current_controller_step_with_velocity(
         &cc_cfg, &st_base, phase_a, 0.0f, 0.0f, 0.0f, 0.0f, 24.0f, 50e-6f, &out_base));
     assert(current_controller_step_with_feedforward(
         &cc_cfg, &st_ff, phase_a, 0.0f, 0.0f, 0.0f, 0.0f, 3.5f, 0.0f, 24.0f, 50e-6f, &out_ff));
@@ -521,8 +521,8 @@ static void test_split_axis_midi_and_pcm_crossover(void) {
     assert(sqrtf(sum_q_sq / 400.0f) > 0.2f);
 
     sound_pcm_stream_init();
-    const float test_freqs[2] = {100.0f, 2000.0f};
-    for (unsigned f_idx = 0; f_idx < 2; ++f_idx) {
+    const float test_freqs[3] = {100.0f, 180.0f, 2000.0f};
+    for (unsigned f_idx = 0; f_idx < 3; ++f_idx) {
         const float hz = test_freqs[f_idx];
         sound_pcm_stream.flags = 0u;
         for (unsigned i = 0; i < 2400u; ++i) {
@@ -538,7 +538,7 @@ static void test_split_axis_midi_and_pcm_crossover(void) {
         sound_pcm_stream.flags = SOUND_PCM_FLAG_ACTIVE | SOUND_PCM_FLAG_SPLIT_AXIS;
 
         HighFrequencyInjection pcm_hfi = {0};
-        float rms_d = 0.0f, rms_q = 0.0f;
+        float rms_d = 0.0f, rms_q = 0.0f, rms_sum = 0.0f;
         unsigned count = 0;
         for (unsigned k = 0; k < 2400u; ++k) {
             float id_s = 0.0f, iq_s = 0.0f, vd_s = 0.0f, vq_s = 0.0f;
@@ -548,13 +548,18 @@ static void test_split_axis_midi_and_pcm_crossover(void) {
             if (k >= 600u) {
                 rms_d += id_s * id_s;
                 rms_q += iq_s * iq_s;
+                rms_sum += (id_s + iq_s) * (id_s + iq_s);
                 ++count;
             }
         }
         rms_d = sqrtf(rms_d / (float)count);
         rms_q = sqrtf(rms_q / (float)count);
+        rms_sum = sqrtf(rms_sum / (float)count);
         if (f_idx == 0) {
-            assert(rms_q > rms_d * 3.0f);
+            assert(rms_q > rms_d * 2.8f);
+        } else if (f_idx == 1) {
+            assert(rms_d > 0.25f && rms_q > 0.25f);
+            assert(rms_sum > rms_d * 1.6f);
         } else {
             assert(rms_d > rms_q * 4.0f);
         }

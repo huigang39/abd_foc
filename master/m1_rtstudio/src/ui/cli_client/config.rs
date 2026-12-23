@@ -85,6 +85,65 @@ impl StudioPreferences {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct WorkspaceViewState {
+    #[serde(default)]
+    pub active_workspace: Option<String>,
+    #[serde(default)]
+    pub active_pages: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub nav_collapsed: Vec<String>,
+    #[serde(default)]
+    pub pdo_group: Option<String>,
+    #[serde(default)]
+    pub pdo_collapsed: Vec<String>,
+    #[serde(default)]
+    pub sdo_layer: Option<String>,
+    #[serde(default)]
+    pub sdo_group: Option<String>,
+    #[serde(default)]
+    pub fault_expanded: Vec<String>,
+    #[serde(default)]
+    pub motion_input_mode: Option<String>,
+    #[serde(default)]
+    pub motion_wave_channel: Option<String>,
+}
+
+impl WorkspaceViewState {
+    pub fn load() -> Self {
+        if cfg!(test) {
+            return Self::default();
+        }
+        Self::load_from(&ToolPathsConfig::view_state_file())
+    }
+
+    pub fn load_from(path: &Path) -> Self {
+        fs::read(path)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save_to(&self, path: &Path) {
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let Ok(bytes) = serde_json::to_vec_pretty(self) else {
+            return;
+        };
+        let tmp = path.with_extension(format!("json.tmp.{}", std::process::id()));
+        if fs::write(&tmp, &bytes).is_ok() {
+            if fs::rename(&tmp, path).is_err() {
+                let _ = fs::remove_file(&tmp);
+                let _ = fs::write(path, &bytes);
+            }
+        } else {
+            let _ = fs::write(path, &bytes);
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ToolPathsConfig {
     pub rtcode: Option<String>,
     pub rtlink: Option<String>,
@@ -126,6 +185,10 @@ impl ToolPathsConfig {
 
     pub fn preferences_file() -> PathBuf {
         Self::config_dir().join("preferences.json")
+    }
+
+    pub fn view_state_file() -> PathBuf {
+        Self::config_dir().join("view_state.json")
     }
 
     pub fn load() -> Self {
@@ -227,5 +290,31 @@ mod tests {
         };
         saved.save_to(&file);
         assert_eq!(StudioPreferences::load_from(&file), saved);
+    }
+
+    #[test]
+    fn workspace_view_state_round_trips_all_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("view_state.json");
+        assert_eq!(
+            WorkspaceViewState::load_from(&file),
+            WorkspaceViewState::default()
+        );
+        let mut active_pages = std::collections::BTreeMap::new();
+        active_pages.insert("configure".into(), "delivery".into());
+        let saved = WorkspaceViewState {
+            active_workspace: Some("configure".into()),
+            active_pages,
+            nav_collapsed: vec!["hw".into()],
+            pdo_group: Some("电流电压".into()),
+            pdo_collapsed: vec!["输出轴".into()],
+            sdo_layer: Some("应用层".into()),
+            sdo_group: Some("保护".into()),
+            fault_expanded: vec!["0x0304".into()],
+            motion_input_mode: Some("waveform".into()),
+            motion_wave_channel: Some("torqueFf".into()),
+        };
+        saved.save_to(&file);
+        assert_eq!(WorkspaceViewState::load_from(&file), saved);
     }
 }

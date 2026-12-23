@@ -1,11 +1,199 @@
 use super::*;
 
+const PP_ACK_FALLBACK_TIMEOUT: Duration = Duration::from_millis(120);
+
+fn canonical_f32_bits(value: f32) -> u32 {
+    if value == 0.0 {
+        0.0_f32.to_bits()
+    } else {
+        value.to_bits()
+    }
+}
+
 #[derive(Clone, Copy, Default, PartialEq, Eq, Hash, Debug)]
-pub(in crate::daemon) enum PositionEdge {
+pub(in crate::daemon) enum PpPhase {
     #[default]
     Idle,
-    Lower,
-    Raise,
+    Lowering,
+    Raising {
+        target_bits: u32,
+    },
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub(in crate::daemon) struct PpFeedback {
+    pub statusword: u16,
+    pub mode: Option<i8>,
+    pub echo_controlword: Option<u16>,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub(in crate::daemon) struct PpSetpoint {
+    pub phase: PpPhase,
+    pub delivered_bits: Option<u32>,
+    pub force_trigger: bool,
+    pub phase_started_at: Option<Instant>,
+    pub last_feedback: Option<PpFeedback>,
+}
+
+impl PpSetpoint {
+    pub(in crate::daemon) fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    pub(in crate::daemon) fn clear_pending(&mut self) {
+        self.phase = PpPhase::Idle;
+        self.delivered_bits = None;
+        self.force_trigger = false;
+        self.phase_started_at = None;
+    }
+
+    pub(in crate::daemon) fn request_trigger(&mut self) {
+        self.force_trigger = true;
+    }
+
+    pub(in crate::daemon) fn require_lower_before_raise(&mut self, now: Instant) {
+        if self.phase == PpPhase::Idle {
+            self.phase = PpPhase::Lowering;
+            self.phase_started_at = Some(now);
+        }
+    }
+
+    pub(in crate::daemon) fn handshake_active(&self) -> bool {
+        self.phase != PpPhase::Idle || self.force_trigger
+    }
+
+    pub(in crate::daemon) fn take_tchl_raise(&mut self) -> bool {
+        if self.phase == PpPhase::Lowering {
+            self.phase = PpPhase::Idle;
+            self.phase_started_at = None;
+            return false;
+        }
+        std::mem::take(&mut self.force_trigger)
+    }
+
+    pub(in crate::daemon) fn observe_feedback(
+        &mut self,
+        fb: PpFeedback,
+        desired_mode: i8,
+        desired_cw: u16,
+        now: Instant,
+    ) {
+        self.last_feedback = Some(fb);
+        let faulted = (fb.statusword & 0x0008) != 0;
+        if desired_mode != 1 || faulted || desired_cw != 15 {
+            self.clear_pending();
+            return;
+        }
+        let enabled = (fb.statusword & 0x006f) == 0x0027;
+        let fb_is_pp = fb.mode.is_none_or(|m| m == 1);
+        if !enabled || !fb_is_pp {
+            self.phase = PpPhase::Idle;
+            self.delivered_bits = None;
+            self.phase_started_at = None;
+            return;
+        }
+        let sw_ack = (fb.statusword & 0x1000) != 0;
+        let echo_high = fb.echo_controlword.map(|w| (w & 0x0010) != 0);
+        let timed_out = self
+            .phase_started_at
+            .is_some_and(|t| now.saturating_duration_since(t) >= PP_ACK_FALLBACK_TIMEOUT);
+        match self.phase {
+            PpPhase::Raising { target_bits } => {
+                let acked = sw_ack && echo_high.unwrap_or(true);
+                if acked || timed_out {
+                    self.delivered_bits = Some(target_bits);
+                    self.phase = PpPhase::Lowering;
+                    self.phase_started_at = Some(now);
+                }
+            }
+            PpPhase::Lowering => {
+                let cleared = !sw_ack && !echo_high.unwrap_or(false);
+                if cleared || timed_out {
+                    self.phase = PpPhase::Idle;
+                    self.phase_started_at = None;
+                }
+            }
+            PpPhase::Idle => {}
+        }
+    }
+
+    pub(in crate::daemon) fn plan(
+        &self,
+        stepped_cw: u16,
+        statusword: u16,
+        desired_mode: i8,
+        desired_cw: u16,
+        eff_target: f32,
+        now: Instant,
+    ) -> (u16, f32, Self) {
+        let mut next = *self;
+        let faulted = (statusword & 0x0008) != 0;
+        if desired_mode != 1 || faulted || desired_cw != 15 {
+            next.clear_pending();
+            return (stepped_cw, eff_target, next);
+        }
+        let enabled = (statusword & 0x006f) == 0x0027;
+        let fb_is_pp = self
+            .last_feedback
+            .and_then(|fb| fb.mode)
+            .is_none_or(|m| m == 1);
+        if !enabled || stepped_cw != 15 || !fb_is_pp || !eff_target.is_finite() {
+            next.phase = PpPhase::Idle;
+            next.delivered_bits = None;
+            next.phase_started_at = None;
+            return (stepped_cw, eff_target, next);
+        }
+        let timed_out = self
+            .phase_started_at
+            .is_some_and(|t| now.saturating_duration_since(t) >= PP_ACK_FALLBACK_TIMEOUT);
+        match self.phase {
+            PpPhase::Raising { target_bits } => {
+                if timed_out {
+                    next.delivered_bits = Some(target_bits);
+                    next.phase = PpPhase::Lowering;
+                    next.phase_started_at = Some(now);
+                    return (stepped_cw, eff_target, next);
+                }
+                return (stepped_cw | 0x0030, f32::from_bits(target_bits), next);
+            }
+            PpPhase::Lowering => {
+                if timed_out {
+                    next.phase = PpPhase::Idle;
+                    next.phase_started_at = None;
+                } else {
+                    return (stepped_cw, eff_target, next);
+                }
+            }
+            PpPhase::Idle => {}
+        }
+
+        let target_bits = canonical_f32_bits(eff_target);
+        if next.delivered_bits.is_none() && !next.force_trigger {
+            next.delivered_bits = Some(target_bits);
+            return (stepped_cw, eff_target, next);
+        }
+        let needs_trigger = next.force_trigger || next.delivered_bits != Some(target_bits);
+        if !needs_trigger {
+            return (stepped_cw, eff_target, next);
+        }
+
+        let sw_ack = (statusword & 0x1000) != 0;
+        let echo_high = self
+            .last_feedback
+            .and_then(|fb| fb.echo_controlword)
+            .is_some_and(|w| (w & 0x0010) != 0);
+        if sw_ack || echo_high {
+            next.phase = PpPhase::Lowering;
+            next.phase_started_at = Some(now);
+            return (stepped_cw, eff_target, next);
+        }
+
+        next.phase = PpPhase::Raising { target_bits };
+        next.force_trigger = false;
+        next.phase_started_at = Some(now);
+        (stepped_cw | 0x0030, eff_target, next)
+    }
 }
 
 impl RtlinkDaemonState {
@@ -62,9 +250,9 @@ impl RtlinkDaemonState {
         {
             return Err("请先停止正在执行的控制或校准流程".into());
         }
-        if self.midi.speed_link == rt_shared::sound::SpeedLinkMode::MusicToSpeed {
+        if self.midi.velocity_link == rt_shared::sound::VelocityLinkMode::MusicToVelocity {
             self.midi
-                .set_speed_link(rt_shared::sound::SpeedLinkMode::Off);
+                .set_velocity_link(rt_shared::sound::VelocityLinkMode::Off);
         }
         let mode = if params["mode"].is_null() {
             self.motion_mode()
@@ -121,7 +309,8 @@ impl RtlinkDaemonState {
         writes.insert("rxpdo.target".into(), json!(target));
         writes.insert("rxpdo.velocity_ff".into(), json!(0.));
         writes.insert("rxpdo.torque_ff".into(), json!(0.));
-        let mut edge = PositionEdge::Idle;
+        let mut arm_pp = false;
+        let mut need_lower = false;
         if mode == 1 && self.active_motion_catalog().position_target(mode) {
             let word = self
                 .rxpdo_values
@@ -138,36 +327,77 @@ impl RtlinkDaemonState {
                     .get("rx_controlword")
                     .copied()
                     .unwrap_or(0.) as u16;
-                edge = if (last | word) & 0x10 != 0 {
-                    PositionEdge::Lower
-                } else {
-                    PositionEdge::Raise
-                };
+                arm_pp = true;
+                need_lower = (last | word) & 0x10 != 0;
             }
         }
         self.waveform_running = false;
         self.excitation_shape = "none".into();
         self.apply_declarative_writes(&writes);
-        self.pp_hold = edge;
-    }
-
-    pub(in crate::daemon) fn pp_controlword(&self, word: u16, status: u16) -> u16 {
-        if self.pp_hold == PositionEdge::Raise
-            && self.motion_mode() == 1
-            && word == 15
-            && status & 0x006f == 0x27
-        {
-            word | 0x30
+        if arm_pp {
+            self.pp_setpoint.request_trigger();
+            if need_lower {
+                self.pp_setpoint.require_lower_before_raise(Instant::now());
+            }
         } else {
-            word
+            self.pp_setpoint.clear_pending();
         }
     }
 
-    pub(in crate::daemon) fn pp_sent(&mut self, word: u16) {
-        self.pp_hold = match (self.pp_hold, word) {
-            (PositionEdge::Lower, 15) => PositionEdge::Raise,
-            _ => PositionEdge::Idle,
-        };
+    pub(in crate::daemon) fn observe_pp_feedback(
+        &mut self,
+        statusword: u16,
+        mode: Option<i8>,
+        echo_controlword: Option<u16>,
+        now: Instant,
+    ) {
+        let desired_mode = self.motion_mode().clamp(-128, 127) as i8;
+        let desired_cw = self.desired_controlword();
+        self.pp_setpoint.observe_feedback(
+            PpFeedback {
+                statusword,
+                mode,
+                echo_controlword,
+            },
+            desired_mode,
+            desired_cw,
+            now,
+        );
+    }
+
+    pub(in crate::daemon) fn plan_pp_command(
+        &self,
+        stepped_cw: u16,
+        statusword: u16,
+        desired_mode: i8,
+        eff_target: f32,
+        now: Instant,
+    ) -> (u16, f32, PpSetpoint) {
+        self.pp_setpoint.plan(
+            stepped_cw,
+            statusword,
+            desired_mode,
+            self.desired_controlword(),
+            eff_target,
+            now,
+        )
+    }
+
+    pub(in crate::daemon) fn preview_pp_command(
+        &self,
+        stepped_cw: u16,
+        statusword: u16,
+        desired_mode: i8,
+        eff_target: f32,
+    ) -> (u16, f32) {
+        let (cw, target, _) = self.plan_pp_command(
+            stepped_cw,
+            statusword,
+            desired_mode,
+            eff_target,
+            Instant::now(),
+        );
+        (cw, target)
     }
 }
 
@@ -297,21 +527,32 @@ mod tests {
     #[test]
     fn pp_hold_sets_immediate_absolute_edge_and_never_queues_enable() {
         let mut s = fixture(1);
+        let now = Instant::now();
         s.rxpdo_values.insert("controlword".into(), json!(0x5f));
-        s.observe_motion_feedback(Instant::now(), None);
+        s.observe_motion_feedback(now, None);
         s.reset_target(&json!({"expectedMode":1})).unwrap();
         assert_eq!(s.rxpdo_values["controlword"], 15);
-        assert_eq!(s.pp_controlword(15, 39), 15);
-        s.pp_sent(15);
-        assert_eq!(s.pp_controlword(15, 39), 0x3f);
-        assert_eq!(s.pp_controlword(6, 39), 6);
-        assert_eq!(s.pp_controlword(15, 33), 15);
-        s.pp_sent(0x3f);
-        assert_eq!(s.pp_controlword(15, 39), 15);
+        let target = s.rxpdo_values["target"].as_f64().unwrap() as f32;
+        let (cw, _, next) = s.plan_pp_command(15, 39, 1, target, now);
+        assert_eq!(cw, 15);
+        s.pp_setpoint = next;
+        s.observe_pp_feedback(0x0027, Some(1), Some(15), now);
+        let (cw, _, next) = s.plan_pp_command(15, 39, 1, target, now);
+        assert_eq!(cw, 0x3f);
+        assert_eq!(s.preview_pp_command(6, 39, 1, target).0, 6);
+        assert_eq!(s.preview_pp_command(15, 33, 1, target).0, 15);
+        s.pp_setpoint = next;
+        s.observe_pp_feedback(0x1027, Some(1), Some(0x3f), now);
+        let (cw, _, next) = s.plan_pp_command(15, 0x1027, 1, target, now);
+        assert_eq!(cw, 15);
+        s.pp_setpoint = next;
+        s.observe_pp_feedback(0x0027, Some(1), Some(15), now);
+        assert_eq!(s.preview_pp_command(15, 39, 1, target).0, 15);
         assert!(s.pending_ctrl_pulses.is_empty());
         s.reset_target(&json!({"expectedMode":1})).unwrap();
         s.apply_declarative_writes(json!({"rxpdo.controlword":6}).as_object().unwrap());
-        assert_eq!(s.pp_hold, PositionEdge::Idle);
+        assert_eq!(s.pp_setpoint.phase, PpPhase::Idle);
+        assert!(!s.pp_setpoint.force_trigger);
     }
 
     #[test]
@@ -337,12 +578,12 @@ mod tests {
     }
 
     #[test]
-    fn zero_works_during_midi_and_disengages_music_to_speed() {
+    fn zero_works_during_midi_and_disengages_music_to_velocity() {
         let mut s = fixture(9);
         s.midi.playing = true;
         s.midi
-            .set_speed_link(rt_shared::sound::SpeedLinkMode::MusicToSpeed);
-        s.midi.linked_speed_rad_s = 1.8;
+            .set_velocity_link(rt_shared::sound::VelocityLinkMode::MusicToVelocity);
+        s.midi.linked_velocity_rad_s = 1.8;
         let (eff_t, _, _) = s.compute_effective_motion_commands(39, 0.0);
         assert!(eff_t > 1.0);
         let reply = handle_rpc_request(
@@ -351,7 +592,10 @@ mod tests {
         );
         assert!(reply["error"].is_null(), "{reply}");
         assert!(s.midi.playing, "zeroing target must not stop MIDI playback");
-        assert_eq!(s.midi.speed_link, rt_shared::sound::SpeedLinkMode::Off);
+        assert_eq!(
+            s.midi.velocity_link,
+            rt_shared::sound::VelocityLinkMode::Off
+        );
         assert_eq!(s.rxpdo_values["target"], 0.);
         assert_eq!(s.compute_effective_motion_commands(39, 0.0), (0., 0., 0.));
     }
@@ -385,5 +629,141 @@ mod tests {
                 ..Default::default()
             });
         assert!((s.midi_current_limit_a() - 22.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn pp_pdo_write_triggers_echo_confirmed_handshake_and_retargets_cleanly() {
+        let mut s = fixture(1);
+        let t0 = Instant::now();
+        s.observe_pp_feedback(0x0027, Some(1), Some(0x000f), t0);
+        let (cw, target, next) = s.plan_pp_command(15, 0x0027, 1, 2.5, t0);
+        assert_eq!(cw, 0x000f);
+        assert_eq!(target, 2.5);
+        s.pp_setpoint = next;
+
+        let res = handle_rpc_request(
+            &mut s,
+            &json!({"method":"pdo.write","params":{"writes":{"rxpdo.target":1.25}}}),
+        );
+        assert!(res["error"].is_null(), "{res}");
+
+        let (cw, target, next) = s.plan_pp_command(15, 0x0027, 1, 1.25, t0);
+        assert_eq!(cw, 0x003f);
+        assert_eq!(target, 1.25);
+        s.pp_setpoint = next;
+
+        let res = handle_rpc_request(
+            &mut s,
+            &json!({"method":"pdo.write","params":{"writes":{"rxpdo.target":-0.75}}}),
+        );
+        assert!(res["error"].is_null(), "{res}");
+        let (cw, target, next) =
+            s.plan_pp_command(15, 0x0027, 1, -0.75, t0 + Duration::from_millis(2));
+        assert_eq!(cw, 0x003f);
+        assert_eq!(target, 1.25);
+        s.pp_setpoint = next;
+
+        s.observe_pp_feedback(0x1027, Some(1), Some(0x003f), t0 + Duration::from_millis(4));
+        let (cw, target, next) =
+            s.plan_pp_command(15, 0x1027, 1, -0.75, t0 + Duration::from_millis(4));
+        assert_eq!(cw, 0x000f);
+        assert_eq!(target, -0.75);
+        s.pp_setpoint = next;
+
+        s.observe_pp_feedback(0x0027, Some(1), Some(0x000f), t0 + Duration::from_millis(6));
+        let (cw, target, next) =
+            s.plan_pp_command(15, 0x0027, 1, -0.75, t0 + Duration::from_millis(6));
+        assert_eq!(cw, 0x003f);
+        assert_eq!(target, -0.75);
+        s.pp_setpoint = next;
+
+        s.observe_pp_feedback(0x1027, Some(1), Some(0x003f), t0 + Duration::from_millis(8));
+        let (cw, _, next) = s.plan_pp_command(15, 0x1027, 1, -0.75, t0 + Duration::from_millis(8));
+        assert_eq!(cw, 0x000f);
+        s.pp_setpoint = next;
+        s.observe_pp_feedback(
+            0x0027,
+            Some(1),
+            Some(0x000f),
+            t0 + Duration::from_millis(10),
+        );
+        let (cw, _, next) = s.plan_pp_command(15, 0x0027, 1, -0.75, t0 + Duration::from_millis(10));
+        assert_eq!(cw, 0x000f);
+        s.pp_setpoint = next;
+
+        let res = handle_rpc_request(
+            &mut s,
+            &json!({"method":"pdo.write","params":{"writes":{"rxpdo.target":-0.75}}}),
+        );
+        assert!(res["error"].is_null(), "{res}");
+        let (cw, target, _) =
+            s.plan_pp_command(15, 0x0027, 1, -0.75, t0 + Duration::from_millis(12));
+        assert_eq!(cw, 0x003f);
+        assert_eq!(target, -0.75);
+    }
+
+    #[test]
+    fn pp_waits_for_mode_switch_and_recovers_on_ack_timeout() {
+        let mut s = fixture(8);
+        let t0 = Instant::now();
+        s.observe_pp_feedback(0x1027, Some(8), Some(0x000f), t0);
+        let res = handle_rpc_request(
+            &mut s,
+            &json!({"method":"pdo.write","params":{"writes":{"rxpdo.mode":1,"rxpdo.target":0.6}}}),
+        );
+        assert!(res["error"].is_null(), "{res}");
+
+        let (cw, _, next) = s.plan_pp_command(15, 0x1027, 1, 0.6, t0);
+        assert_eq!(cw, 0x000f);
+        s.pp_setpoint = next;
+
+        s.observe_pp_feedback(0x0027, Some(1), Some(0x000f), t0 + Duration::from_millis(5));
+        let (cw, target, next) =
+            s.plan_pp_command(15, 0x0027, 1, 0.6, t0 + Duration::from_millis(5));
+        assert_eq!(cw, 0x003f);
+        assert_eq!(target, 0.6);
+        s.pp_setpoint = next;
+
+        let (cw, _, next) = s.plan_pp_command(
+            15,
+            0x0027,
+            1,
+            0.6,
+            t0 + Duration::from_millis(5) + PP_ACK_FALLBACK_TIMEOUT,
+        );
+        assert_eq!(cw, 0x000f);
+        s.pp_setpoint = next;
+
+        let (cw, _, next) = s.plan_pp_command(
+            15,
+            0x0027,
+            1,
+            0.9,
+            t0 + Duration::from_millis(5) + PP_ACK_FALLBACK_TIMEOUT * 2,
+        );
+        assert_eq!(cw, 0x003f);
+        s.pp_setpoint = next;
+        assert!(matches!(s.pp_setpoint.phase, PpPhase::Raising { .. }));
+    }
+
+    #[test]
+    fn pp_neutral_enable_does_not_pulse_until_explicit_target_or_waveform() {
+        let mut s = fixture(1);
+        let t0 = Instant::now();
+        s.rxpdo_values.insert("controlword".into(), json!(6));
+        s.txpdo_values.insert("statusword".into(), 0x0021 as f64);
+        s.observe_motion_feedback(t0, Some(1));
+        let res = handle_rpc_request(&mut s, &json!({"method":"device.enable"}));
+        assert!(res["error"].is_null(), "{res}");
+        s.txpdo_values.insert("statusword".into(), 0x0027 as f64);
+        s.observe_pp_feedback(0x0027, Some(1), Some(0x000f), t0);
+        let neutral = s.rxpdo_values["target"].as_f64().unwrap() as f32;
+        let (cw, _, next) = s.plan_pp_command(15, 0x0027, 1, neutral, t0);
+        assert_eq!(cw, 0x000f);
+        s.pp_setpoint = next;
+
+        let (cw, target, _) = s.plan_pp_command(15, 0x0027, 1, neutral + 0.2, t0);
+        assert_eq!(cw, 0x003f);
+        assert_eq!(target, neutral + 0.2);
     }
 }

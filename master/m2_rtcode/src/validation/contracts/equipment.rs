@@ -10,8 +10,8 @@ const MOTOR: &[&str] = &[
     "torqueConstantNmA",
     "ratedCurrentA",
     "maxCurrentA",
-    "ratedSpeedRpm",
-    "maxSpeedRpm",
+    "ratedVelocityRpm",
+    "maxVelocityRpm",
     "ntcModel",
     "inertiaKgM2",
     "ratedTorqueNm",
@@ -139,7 +139,7 @@ pub(super) fn check_shape(project: &Value) -> Result<(), String> {
                 MOTOR,
                 &[
                     "statorSlots",
-                    "ratedSpeedRpm",
+                    "ratedVelocityRpm",
                     "ntcModel",
                     "inertiaKgM2",
                     "ratedTorqueNm",
@@ -282,15 +282,15 @@ pub(super) fn check_shape(project: &Value) -> Result<(), String> {
                 "id",
                 "name",
                 "torqueRangeNm",
-                "maxSpeedRpm",
+                "maxVelocityRpm",
                 "notes",
                 "connection",
             ],
             "台架",
         )?;
         strings(bench, &["name", "notes"], "台架")?;
-        numbers(bench, &["torqueRangeNm", "maxSpeedRpm"])?;
-        if ["torqueRangeNm", "maxSpeedRpm"]
+        numbers(bench, &["torqueRangeNm", "maxVelocityRpm"])?;
+        if ["torqueRangeNm", "maxVelocityRpm"]
             .iter()
             .any(|key| bench[*key].as_f64().is_some_and(|n| n < 0.0))
         {
@@ -447,7 +447,12 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 "torque-rating",
             ),
             ("motor", "ratedCurrentA", "maxCurrentA", "current"),
-            ("motor", "ratedSpeedRpm", "maxSpeedRpm", "speed-rating"),
+            (
+                "motor",
+                "ratedVelocityRpm",
+                "maxVelocityRpm",
+                "velocity-rating",
+            ),
         ] {
             if positive(&actuator[group][lower])
                 && positive(&actuator[group][upper])

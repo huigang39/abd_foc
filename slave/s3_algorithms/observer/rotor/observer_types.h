@@ -10,7 +10,7 @@ typedef enum {
 } RotorObserverSource;
 
 typedef struct {
-    float angle_rad, speed_rad_s;
+    float angle_rad, velocity_rad_s;
     bool valid;
 } RotorObserverFeedback;
 

@@ -256,7 +256,7 @@ fn completed_mask(items: &[&Value]) -> Option<u16> {
 }
 
 const STATUS_ROWS: [(&str, u16, &str, &str); 6] = [
-    ("编码器", 6, "已标定", "未标定"),
+    ("编码器", 6, "已校准", "未校准"),
     ("电角度零位", 1, "已校准", "未校准"),
     ("摩擦辨识", 16, "已辨识", "未辨识"),
     ("负载力矩倍频辨识", 32, "已辨识", "未辨识"),
@@ -315,9 +315,9 @@ pub(super) fn summary(items: &[&Value]) -> AnyElement {
             _ if flag == 6 => {
                 let axes = mask.unwrap_or(0) & 6;
                 match axes {
-                    6 => ("已标定".to_owned(), "success"),
-                    2 | 4 => ("已标定 1/2".to_owned(), "info"),
-                    _ => ("未标定".to_owned(), ""),
+                    6 => ("已校准".to_owned(), "success"),
+                    2 | 4 => ("已校准 1/2".to_owned(), "info"),
+                    _ => ("未校准".to_owned(), ""),
                 }
             }
             _ if flag == 16 && points != 0 => (
@@ -335,7 +335,7 @@ pub(super) fn summary(items: &[&Value]) -> AnyElement {
             for (axis, bit) in [("电机轴", 2u16), ("输出轴", 4u16)] {
                 let calibrated = bits & bit != 0;
                 status = status.child(status_badge(
-                    format!("{axis} {}", if calibrated { "已标定" } else { "未标定" }),
+                    format!("{axis} {}", if calibrated { "已校准" } else { "未校准" }),
                     if calibrated { "success" } else { "" },
                 ));
             }

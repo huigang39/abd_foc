@@ -63,7 +63,7 @@ void canfd_sdo_receive(CanFdTransport *state,
     if (op == 0x01u) {
         if (data[1] != 0u)
             state->streaming_active = true;
-        uint8_t resp[32] = {0};
+        uint8_t resp[48] = {0};
         resp[0] = 0x81u;
         resp[1] = state->node_id;
         byte_order_write_u16_le(resp + 2, 0x0001u);
@@ -71,10 +71,17 @@ void canfd_sdo_receive(CanFdTransport *state,
         byte_order_write_u32_le(resp + 8, state->mailbox.feedback.faults);
         byte_order_write_u16_le(resp + 12, state->mailbox.feedback.statusword);
         resp[14] = (uint8_t)state->mailbox.feedback.mode;
+        uint8_t uid[16] = {0};
+        uint32_t uid_len = canfd_port_uid(uid);
+        if (uid_len > 16u)
+            uid_len = 16u;
+        resp[15] = (uint8_t)uid_len;
         uint8_t build[32] = {0};
         firmware_build_identity(build);
         memcpy(resp + 16, build, 16u);
-        (void)canfd_port_send((uint16_t)(0x580u + state->node_id), resp, 32u, state->use_brs);
+        if (uid_len > 0u)
+            memcpy(resp + 32, uid, uid_len);
+        (void)canfd_port_send((uint16_t)(0x580u + state->node_id), resp, 48u, state->use_brs);
         return;
     }
 

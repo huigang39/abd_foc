@@ -212,33 +212,33 @@ mod tests {
                 "firstStage": 1,
                 "perRow": 8,
                 "waiting": "等待编码器反馈",
-                "finishing": "正在读取标定结果",
+                "finishing": "正在读取校准结果",
                 "rows": [
-                    {"variant": "motor", "label": "电机轴", "status": "电机轴标定中"},
-                    {"variant": "output", "label": "输出轴", "status": "输出轴标定中"}
+                    {"variant": "motor", "label": "电机轴", "status": "电机轴校准中"},
+                    {"variant": "output", "label": "输出轴", "status": "输出轴校准中"}
                 ]
             }
         });
         let view = segment_view(&wf).unwrap();
-        assert_eq!(view.status, Some("输出轴标定中"));
+        assert_eq!(view.status, Some("输出轴校准中"));
         assert_eq!(view.progress.completed, 0);
         assert!(view.progress.scanning);
 
         wf["stage"] = json!(3);
         let view = segment_view(&wf).unwrap();
-        assert_eq!(view.status, Some("输出轴标定中"));
+        assert_eq!(view.status, Some("输出轴校准中"));
         assert_eq!(view.progress.completed, 2);
         assert!(view.progress.scanning);
 
         wf["stage"] = json!(11);
         let view = segment_view(&wf).unwrap();
-        assert_eq!(view.status, Some("输出轴标定中"));
+        assert_eq!(view.status, Some("输出轴校准中"));
         assert_eq!(view.progress.completed, 2);
         assert!(view.progress.scanning);
 
         wf["stage"] = json!(17);
         let view = segment_view(&wf).unwrap();
-        assert_eq!(view.status, Some("正在读取标定结果"));
+        assert_eq!(view.status, Some("正在读取校准结果"));
         assert_eq!(view.progress.completed, 8);
         assert!(!view.progress.scanning);
     }

@@ -1,14 +1,15 @@
+use super::MidiRecState;
 use super::local::LocalMidi;
 use super::*;
 use crate::ui::{
     canvas_plot::{rect_bounds, rgb_c, rgba_c},
     theme::{dark, pal},
-    widgets::compact_btn,
+    widgets::{compact_btn, compact_btn_with_icon, status_badge},
 };
 use nsh_core::{
     KeyEvent,
     canvas::{CanvasTextAlign, CanvasTextBaseline},
-    element::{ClaimRequest, Painter, ResponderEvent, TouchClaim, canvas, element_ref},
+    element::{ClaimRequest, Painter, ResponderEvent, TouchClaim, canvas},
     geometry::px,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -417,19 +418,26 @@ fn dispatch_all_off(ctx: &StudioCtx, local: &LocalMidi, is_conn: bool) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn render(
     ctx: &StudioCtx,
     is_conn: bool,
+    audio_loaded: bool,
     local: LocalMidi,
     live_pitches: Signal<BTreeSet<u8>>,
+    octave: Signal<i32>,
+    sustain: Signal<bool>,
+    midi_rec: MidiRecState,
+    on_delete_selected: Rc<dyn Fn()>,
+    on_clear_notes: Rc<dyn Fn()>,
 ) -> AnyElement {
-    let octave = signal(4i32);
-    let sustain = signal(false);
-    let focused = signal(true);
     let pressed = signal(BTreeSet::<u8>::new());
     let fading = signal(BTreeMap::<u8, Instant>::new());
     let fade_tick = signal(0_u64);
     let fade_ticker_running = Rc::new(std::cell::Cell::new(false));
+    let kb_alive = Rc::new(std::cell::Cell::new(true));
+    let kb_alive_drop = Rc::clone(&kb_alive);
+    cleanup(move || kb_alive_drop.set(false));
     effect(move || {
         let _ = fade_tick.get();
         let mut active = pressed.get();
@@ -439,43 +447,49 @@ pub(super) fn render(
                 active.insert(pitch);
             }
         }
-        live_pitches.set(active);
+        live_pitches.try_set(active);
     });
     let kb_size = signal((640.0_f32, 92.0_f32));
     let code_map = Rc::new(std::cell::RefCell::new(HashMap::<String, u8>::new()));
     let mouse_pitch = Rc::new(std::cell::Cell::new(None::<u8>));
-    let focus_ref = element_ref();
-
-    {
-        let fr = focus_ref;
-        ctx.spawn_task(async move {
-            nsh_core::element::timer(Duration::from_millis(20)).await;
-            fr.focus();
-        });
-    }
 
     let ensure_fade_ticker = {
         let c = ctx.clone();
         let running = fade_ticker_running.clone();
+        let alive = Rc::clone(&kb_alive);
         move || {
-            if running.replace(true) {
+            if !alive.get() || running.replace(true) {
                 return;
             }
             let r = running.clone();
+            let a = Rc::clone(&alive);
             c.spawn_task(async move {
                 loop {
                     nsh_core::element::timer(Duration::from_millis(40)).await;
+                    if !a.get() {
+                        r.set(false);
+                        break;
+                    }
+                    let Some(mut cur) = nsh_core::element::untracked(|| fading.try_get()) else {
+                        r.set(false);
+                        break;
+                    };
                     let now = Instant::now();
-                    let mut cur = fading.get_untracked();
                     let before = cur.len();
                     cur.retain(|_, started| {
                         now.duration_since(*started).as_secs_f64() < SUSTAIN_FADE_S
                     });
-                    if cur.len() != before {
-                        fading.set(cur.clone());
+                    if cur.len() != before && !fading.try_set(cur.clone()) {
+                        r.set(false);
+                        break;
                     }
-                    fade_tick.set(fade_tick.get_untracked().wrapping_add(1));
-                    if cur.is_empty() {
+                    let Some(next_tick) = nsh_core::element::untracked(|| fade_tick.try_get())
+                        .map(|t| t.wrapping_add(1))
+                    else {
+                        r.set(false);
+                        break;
+                    };
+                    if !fade_tick.try_set(next_tick) || cur.is_empty() {
                         r.set(false);
                         break;
                     }
@@ -487,6 +501,7 @@ pub(super) fn render(
     let note_on = {
         let c = ctx.clone();
         let l = local.clone();
+        let rec = midi_rec.clone();
         move |pitch: u8| {
             let mut pset = pressed.get_untracked();
             if pset.insert(pitch) {
@@ -496,6 +511,9 @@ pub(super) fn render(
             if fmap.remove(&pitch).is_some() {
                 fading.set(fmap);
             }
+            if rec.is_active() {
+                rec.record_note_on(pitch, 108);
+            }
             dispatch_live_note(&c, &l, is_conn, pitch, true, false);
         }
     };
@@ -504,10 +522,14 @@ pub(super) fn render(
         let c = ctx.clone();
         let l = local.clone();
         let start_tick = ensure_fade_ticker.clone();
+        let rec = midi_rec.clone();
         move |pitch: u8| {
             let mut pset = pressed.get_untracked();
             pset.remove(&pitch);
             pressed.set(pset);
+            if rec.is_active() {
+                rec.record_note_off(pitch);
+            }
             if sustain.get_untracked() {
                 let mut fmap = fading.get_untracked();
                 fmap.insert(pitch, Instant::now());
@@ -531,31 +553,43 @@ pub(super) fn render(
         }
     };
 
-    let blur_all_off = {
+    let release_all = {
         let c = ctx.clone();
         let l = local.clone();
         let cmap = code_map.clone();
         let mp = mouse_pitch.clone();
+        let rec = midi_rec.clone();
         move || {
-            cmap.borrow_mut().clear();
+            let held: Vec<u8> = cmap.borrow_mut().drain().map(|(_, p)| p).collect();
+            if rec.is_active() {
+                for p in held {
+                    rec.record_note_off(p);
+                }
+            }
             mp.set(None);
-            pressed.set(BTreeSet::new());
-            fading.set(BTreeMap::new());
-            sustain.set(false);
+            pressed.try_set(BTreeSet::new());
+            fading.try_set(BTreeMap::new());
             dispatch_all_off(&c, &l, is_conn);
         }
     };
 
     let on_down = {
+        let c_space = ctx.clone();
         let cmap = code_map.clone();
         let n_on = note_on.clone();
         let damp = dampen_fading.clone();
+        let del_fn = on_delete_selected.clone();
+        let alive = Rc::clone(&kb_alive);
         move |e: &KeyEvent| {
-            if e.modifiers.ctrl || e.modifiers.alt || e.modifiers.cmd || e.repeat {
+            if !alive.get() || e.modifiers.ctrl || e.modifiers.alt || e.modifiers.cmd || e.repeat {
                 return;
             }
             let code = e.code.as_ref();
             let key = e.key.as_ref();
+            if code == "Delete" || code == "Backspace" || key == "Delete" || key == "Backspace" {
+                del_fn();
+                return;
+            }
             if is_sustain_toggle_key(code, key) {
                 let next = !sustain.get_untracked();
                 sustain.set(next);
@@ -573,7 +607,7 @@ pub(super) fn render(
                 return;
             }
             if code == "Space" || key == " " {
-                sustain.set(true);
+                super::toggle(&c_space);
                 return;
             }
             if let Some(off) = key_to_offset(code, key) {
@@ -593,15 +627,13 @@ pub(super) fn render(
     let on_up = {
         let cmap = code_map.clone();
         let n_off = note_off.clone();
-        let damp = dampen_fading.clone();
+        let alive = Rc::clone(&kb_alive);
         move |e: &KeyEvent| {
-            let code = e.code.as_ref();
-            let key = e.key.as_ref();
-            if code == "Space" || key == " " {
-                sustain.set(false);
-                damp();
+            if !alive.get() {
                 return;
             }
+            let code = e.code.as_ref();
+            let key = e.key.as_ref();
             let id = if !code.is_empty() {
                 code.to_owned()
             } else {
@@ -609,27 +641,18 @@ pub(super) fn render(
             };
             if let Some(pitch) = cmap.borrow_mut().remove(&id) {
                 n_off(pitch);
-            } else if let Some(off) = key_to_offset(code, key) {
-                let base = ((octave.get_untracked() + 1) * 12) as u8;
-                let pitch = base.saturating_add(off).clamp(21, 108);
-                n_off(pitch);
             }
         }
     };
 
-    let on_blur_fn = {
-        let clear_all = blur_all_off.clone();
-        move || {
-            focused.set(false);
-            clear_all();
-        }
-    };
+    ctx.piano_keys.install(on_down, on_up, release_all);
 
-    let fr_click = focus_ref;
-    let fr_oct_down = focus_ref;
-    let fr_oct_up = focus_ref;
-    let fr_sust = focus_ref;
     let damp_btn = dampen_fading.clone();
+    let rec_hdr = midi_rec.clone();
+    let rec_btn_state = midi_rec.clone();
+    let c_rec = ctx.clone();
+    let l_rec = local.clone();
+    let clear_fn = on_clear_notes.clone();
 
     let header = view()
         .flex()
@@ -647,6 +670,28 @@ pub(super) fn render(
         .border_color(pal::BORDER)
         .child(dynamic(move || {
             let _ = fade_tick.get();
+            let rec_on = rec_hdr.active.get();
+            if rec_on {
+                let _ = rec_hdr.tick.get();
+                let s = rec_hdr.elapsed_s();
+                let mins = (s / 60.0).floor() as u64;
+                let secs = s - (mins as f64) * 60.0;
+                let cnt = rec_hdr.recorded.with(|v| v.len()) + rec_hdr.held.with(|v| v.len());
+                return view()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(status_badge("录谱中", "danger"))
+                    .child(
+                        text(format!("{mins}:{secs:04.1} · {cnt} 音符"))
+                            .app_class("tabular-nums")
+                            .text_size(px(11.0))
+                            .font_family(pal::FONT_MONO)
+                            .text_color(pal::TEXT_PRIMARY),
+                    )
+                    .into_element();
+            }
             let mut active = pressed.get();
             let now = Instant::now();
             for (&p, &started) in &fading.get() {
@@ -654,24 +699,19 @@ pub(super) fn render(
                     active.insert(p);
                 }
             }
-            let txt = if active.is_empty() {
-                "Z-M 低音 · Q-] 高音 · CapsLock 延音 · ←/→ 八度".to_owned()
-            } else {
-                active
-                    .iter()
-                    .map(|&p| note_label(p))
-                    .collect::<Vec<_>>()
-                    .join(" · ")
-            };
+            if active.is_empty() {
+                return view().into_element();
+            }
+            let txt = active
+                .iter()
+                .map(|&p| note_label(p))
+                .collect::<Vec<_>>()
+                .join(" · ");
             text(txt)
                 .app_class("tabular-nums")
                 .text_size(px(11.0))
                 .font_family(pal::FONT_MONO)
-                .text_color(if active.is_empty() {
-                    pal::TEXT_MUTED
-                } else {
-                    pal::TEXT_PRIMARY
-                })
+                .text_color(pal::TEXT_PRIMARY)
                 .into_element()
         }))
         .child(
@@ -682,8 +722,6 @@ pub(super) fn render(
                 .gap_1p5()
                 .child(compact_btn("−", false, move || {
                     octave.set((octave.get_untracked() - 1).clamp(MIN_OCTAVE, MAX_OCTAVE));
-                    fr_oct_down.focus();
-                    focused.set(true);
                 }))
                 .child(dynamic(move || {
                     let oct = octave.get();
@@ -696,8 +734,6 @@ pub(super) fn render(
                 }))
                 .child(compact_btn("+", false, move || {
                     octave.set((octave.get_untracked() + 1).clamp(MIN_OCTAVE, MAX_OCTAVE));
-                    fr_oct_up.focus();
-                    focused.set(true);
                 }))
                 .child(dynamic(move || {
                     let on = sustain.get();
@@ -708,9 +744,32 @@ pub(super) fn render(
                         if !next {
                             db();
                         }
-                        fr_sust.focus();
-                        focused.set(true);
                     })
+                }))
+                .child(dynamic(move || {
+                    let on = rec_btn_state.active.get();
+                    let rs = rec_btn_state.clone();
+                    let cr = c_rec.clone();
+                    let lr = l_rec.clone();
+                    compact_btn_with_icon(
+                        if on { "完成录谱" } else { "录谱" },
+                        Some(if on { "check" } else { "music" }),
+                        on,
+                        move || {
+                            if on {
+                                rs.finish(&cr);
+                            } else {
+                                rs.start(&cr, &lr, is_conn, audio_loaded);
+                            }
+                        },
+                    )
+                }))
+                .child(dynamic(move || {
+                    if midi_rec.active.get() {
+                        return view().into_element();
+                    }
+                    let cf = clear_fn.clone();
+                    compact_btn("清空", false, move || cf())
                 })),
         );
 
@@ -747,8 +806,6 @@ pub(super) fn render(
         }))
         .keep_touches(true)
         .on_responder_grant(move |e: &ResponderEvent| {
-            fr_click.focus();
-            focused.set(true);
             let (w, h) = kb_size.get_untracked();
             let base = ((octave.get_untracked() + 1) * 12) as u8;
             if let Some(pitch) = hit_test_key(e.location.x.0, e.location.y.0, w, h, base) {
@@ -802,11 +859,6 @@ pub(super) fn render(
         );
 
     view()
-        .element_ref(&focus_ref)
-        .focusable(true)
-        .on_key_down(on_down)
-        .on_key_up(on_up)
-        .on_blur(on_blur_fn)
         .flex()
         .flex_col()
         .size_full()

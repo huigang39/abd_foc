@@ -1,4 +1,5 @@
 mod channel;
+mod communication;
 mod events;
 mod faults;
 mod format;
@@ -12,7 +13,7 @@ use serde_json::{Value, json};
 pub(crate) use status::decorate;
 
 pub(crate) fn changed(previous: &Value, next: &Value) -> bool {
-    ["connected", "statusSummary", "diagnostics"]
+    ["connected", "statusSummary", "diagnostics", "communication"]
         .iter()
         .any(|&key| previous[key] != next[key])
 }
@@ -72,14 +73,6 @@ pub(crate) fn build(data: &Value, diag_cfg: &Value) -> Value {
                 .unwrap_or_else(|| format!("子系统运行异常 (诊断码 {})", alert.code))
         });
     let mut cards = Vec::new();
-    timing::append(
-        &mut cards,
-        &diag_cfg["timing"],
-        sample.as_ref().and_then(|d| d.timing.as_ref()),
-        sample.as_ref().and_then(|d| d.cpu.as_ref()),
-        connected,
-        status_summary,
-    );
     let error = if connected {
         status_summary["errorCode"].as_u64().unwrap_or_default() as u16
     } else {
@@ -92,6 +85,20 @@ pub(crate) fn build(data: &Value, diag_cfg: &Value) -> Value {
         &eff_warnings,
         error,
         rt_shared::drive_error::identity(diag_cfg, error),
+    );
+    timing::append(
+        &mut cards,
+        &diag_cfg["timing"],
+        sample.as_ref().and_then(|d| d.timing.as_ref()),
+        sample.as_ref().and_then(|d| d.cpu.as_ref()),
+        connected,
+        status_summary,
+    );
+    communication::append(
+        &mut cards,
+        &data["communication"],
+        sample.as_ref().and_then(|d| d.cpu.as_ref()),
+        connected,
     );
     channel::append(
         &mut cards,

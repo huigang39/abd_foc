@@ -97,9 +97,40 @@ static void check_duty(void) {
     assert(!board_duty_valid(&limits, pwm));
 }
 
+static void check_adc_resync(void) {
+    volatile uint8_t resync = 0u;
+    assert(board_adc_resync_step(false, false, 64u, 16u, &resync, 1u) == BOARD_ADC_SAMPLE);
+    assert(resync == 0u);
+
+    assert(board_adc_resync_step(false, true, 50000u, 16u, &resync, 1u) == BOARD_ADC_RESYNC_RESET);
+    assert(resync == 1u);
+
+    assert(board_adc_resync_step(false, false, 2u, 16u, &resync, 1u) == BOARD_ADC_RESYNC_RESET);
+    assert(resync == 1u);
+
+    assert(board_adc_resync_step(false, false, 64u, 16u, &resync, 1u) == BOARD_ADC_RESYNC_WAIT);
+    resync--;
+    assert(resync == 0u);
+
+    assert(board_adc_resync_step(false, false, 64u, 16u, &resync, 1u) == BOARD_ADC_SAMPLE);
+    assert(resync == 0u);
+
+    assert(board_adc_resync_step(true, true, 50000u, 16u, &resync, 1u) == BOARD_ADC_SAMPLE);
+    assert(resync == 0u);
+
+    resync = 1u;
+    assert(board_adc_resync_step(true, false, 64u, 16u, &resync, 1u) == BOARD_ADC_RESYNC_FAULT);
+    assert(resync == 0u);
+
+    assert(board_adc_resync_step(false, true, 50000u, 0u, &resync, 1u) == BOARD_ADC_RESYNC_RESET);
+    assert(resync == 1u);
+    assert(board_adc_resync_step(false, false, 1u, 0u, &resync, 1u) == BOARD_ADC_RESYNC_WAIT);
+}
+
 int main(void) {
     check_counter();
     check_timing();
     check_duty();
+    check_adc_resync();
     return 0;
 }

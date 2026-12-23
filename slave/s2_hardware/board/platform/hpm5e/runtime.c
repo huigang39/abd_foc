@@ -1,5 +1,6 @@
 #include "hpm_clock_drv.h"
 #include "hpm_ewdg_drv.h"
+#include "hpm_otp_table.h"
 #include "hpm_soc.h"
 #include "platform.h"
 #include "board_protection.h"
@@ -8,6 +9,21 @@ extern uint32_t _start[];
 
 uint32_t platform_entry(void) {
     return (uint32_t)(uintptr_t)_start;
+}
+
+uint32_t platform_uid(uint8_t output[16]) {
+    for (unsigned i = 0u; i < 4u; ++i) {
+        const uint32_t word = HPM_OTP->SHADOW[OTP_TABLE_UUID_OFFSET + i];
+        output[4u * i + 0u] = (uint8_t)(word & 0xffu);
+        output[4u * i + 1u] = (uint8_t)((word >> 8) & 0xffu);
+        output[4u * i + 2u] = (uint8_t)((word >> 16) & 0xffu);
+        output[4u * i + 3u] = (uint8_t)((word >> 24) & 0xffu);
+    }
+    return 16u;
+}
+
+const void *platform_boot_handoff(void) {
+    return (const void *)(uintptr_t)0xF0207F00u;
 }
 
 uint32_t platform_clock_hz(void) {

@@ -36,7 +36,7 @@ void torque_control_reset_output(TorqueControlState *state) {
     state->damping_nm = 0;
     state->report_harmonics = (ReportHarmonics){0};
     state->motion_reference_valid = false;
-    state->reference_speed_rad_s = 0;
+    state->reference_velocity_rad_s = 0;
     state->last_effort_nm = 0;
     state->last_requested_nm = 0;
     state->last_effort_valid = false;
@@ -70,12 +70,13 @@ static float prepare_measurement(DriveState *drive, TorqueMotion motion) {
     const float skew =
         (float)(int32_t)(frame->load_torque_sample_us - frame->motor_sample_us) * 1e-6f;
     const float phase =
-        frame->motor_angle_rad * drive->encoder_direction + state->motor_speed * skew;
+        frame->motor_angle_rad * drive->encoder_direction + state->motor_velocity * skew;
     const float output_phase =
         motion.output_ready && !fault_encoder_flags(frame->output_valid,
                                                     frame->output_angle_rad,
                                                     frame->output_encoder_faults)
-            ? frame->output_angle_rad * drive->output_encoder_direction + state->output_speed * skew
+            ? frame->output_angle_rad * drive->output_encoder_direction +
+                  state->output_velocity * skew
             : NAN;
     state->feedback_error =
         (!elapsed || elapsed >= 0x80000000u ? TORQUE_FEEDBACK_TIME : 0u) |
@@ -84,9 +85,9 @@ static float prepare_measurement(DriveState *drive, TorqueMotion motion) {
     if (!sensorless && !state->feedback_error &&
         !algorithm_harmonic_correction(&config->harmonic,
                                        phase,
-                                       state->motor_speed,
+                                       state->motor_velocity,
                                        output_phase,
-                                       state->output_speed,
+                                       state->output_velocity,
                                        state->sample_dt,
                                        &state->harmonic_nm))
         state->feedback_error = TORQUE_FEEDBACK_HARMONIC;
@@ -105,15 +106,18 @@ static void process_measurement(DriveState *drive, TorqueMotion motion, float ph
     state->filtered_nm = state->corrected_nm;
     float reported_raw_nm = state->corrected_nm;
     if (!sensorless && !state->feedback_error && config->harmonic.gain > 0 && motion.motor_ready) {
-        reported_raw_nm = report_harmonics_step(
-            &state->report_harmonics, phase, state->motor_speed, state->sample_dt, reported_raw_nm);
+        reported_raw_nm = report_harmonics_step(&state->report_harmonics,
+                                                phase,
+                                                state->motor_velocity,
+                                                state->sample_dt,
+                                                reported_raw_nm);
     } else {
         state->report_harmonics = (ReportHarmonics){0};
     }
     if (!state->feedback_error && !algorithm_filter_step(&config->filter,
                                                          &state->report_filter,
                                                          reported_raw_nm,
-                                                         state->motor_speed,
+                                                         state->motor_velocity,
                                                          state->sample_dt,
                                                          &state->uncompensated_nm))
         state->feedback_error = TORQUE_FEEDBACK_FILTER;
@@ -154,7 +158,7 @@ static void update_disturbance(DriveState *drive, TorqueMotion motion) {
                                  actual,
                                  state->corrected_nm,
                                  motion.motor_at_output_rad_s,
-                                 state->motor_speed,
+                                 state->motor_velocity,
                                  0.0f,
                                  fminf(maximum, -minimum),
                                  limited,
@@ -245,8 +249,8 @@ bool torque_control_effort(DriveState *drive, float effort, float dt, float *cur
     }
     if (!algorithm_friction_step(&model,
                                  &state->friction,
-                                 state->motor_speed / drive_config->ratio,
-                                 state->reference_speed_rad_s,
+                                 state->motor_velocity / drive_config->ratio,
+                                 state->reference_velocity_rad_s,
                                  state->motion_reference_valid,
                                  dt,
                                  &friction_a))
@@ -269,7 +273,8 @@ bool torque_control_effort(DriveState *drive, float effort, float dt, float *cur
         if (!torque_controller_step(&config->controller,
                                     &state->controller,
                                     effort,
-                                    state->motor_speed / drive_config->ratio - state->output_speed,
+                                    state->motor_velocity / drive_config->ratio -
+                                        state->output_velocity,
                                     state->compensation_nm,
                                     minimum,
                                     maximum,

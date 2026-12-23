@@ -83,11 +83,11 @@ impl MidiRuntime {
             "nativeDrumCount": self.song.drums.len(),
             "drums": drums_json,
             "transpose": self.transpose,
-            "speedLink": self.speed_link.as_str(),
-            "speedLinkMaxRadS": self.speed_link_max_rad_s,
-            "speedLinkRefRadS": self.speed_link_ref_rad_s,
-            "speedLinkDirection": if self.speed_link_bidirectional { "bidirectional" } else { "unidirectional" },
-            "linkedSpeedRadS": self.linked_speed_rad_s,
+            "velocityLink": self.velocity_link.as_str(),
+            "velocityLinkMaxRadS": self.velocity_link_max_rad_s,
+            "velocityLinkRefRadS": self.velocity_link_ref_rad_s,
+            "velocityLinkDirection": if self.velocity_link_bidirectional { "bidirectional" } else { "unidirectional" },
+            "linkedVelocityRadS": self.linked_velocity_rad_s,
             "minPitch": min_p,
             "maxPitch": max_p,
             "notes": notes_json
@@ -123,11 +123,11 @@ impl MidiRuntime {
             "drumMode": self.drum_mode.as_str(),
             "drumVolumePct": (self.drum_volume * 100.0).round(),
             "transpose": self.transpose,
-            "speedLink": self.speed_link.as_str(),
-            "speedLinkMaxRadS": self.speed_link_max_rad_s,
-            "speedLinkRefRadS": self.speed_link_ref_rad_s,
-            "speedLinkDirection": if self.speed_link_bidirectional { "bidirectional" } else { "unidirectional" },
-            "linkedSpeedRadS": self.linked_speed_rad_s
+            "velocityLink": self.velocity_link.as_str(),
+            "velocityLinkMaxRadS": self.velocity_link_max_rad_s,
+            "velocityLinkRefRadS": self.velocity_link_ref_rad_s,
+            "velocityLinkDirection": if self.velocity_link_bidirectional { "bidirectional" } else { "unidirectional" },
+            "linkedVelocityRadS": self.linked_velocity_rad_s
         })
     }
 }

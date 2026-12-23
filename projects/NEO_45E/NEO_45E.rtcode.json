@@ -14,7 +14,7 @@
     "mcu": "STM32H745",
     "power": {
       "busVoltageV": 48.0,
-      "busVoltageMinV": 18.0,
+      "busVoltageMinV": 24.0,
       "busVoltageMaxV": 60.0,
       "ratedCurrentA": 2.97,
       "maxCurrentA": 8.91,
@@ -195,7 +195,7 @@
           "sampleCycles": 32.5,
           "trigger": "",
           "currentGain": null,
-          "dividerOhm": 10000,
+          "dividerOhm": 30000,
           "ntcModel": "PT5_25E2"
         },
         "preset": "temperature"
@@ -250,10 +250,10 @@
       "gateDriverModel": "DRV8353S",
       "gateDriverEnablePin": "PE1",
       "gateDriverEnableLevel": "high",
-      "gateDriverSourceHighMa": "1000",
-      "gateDriverSinkHighMa": "2000",
-      "gateDriverSourceLowMa": "1000",
-      "gateDriverSinkLowMa": "2000",
+      "gateDriverSourceHighMa": "100",
+      "gateDriverSinkHighMa": "300",
+      "gateDriverSourceLowMa": "100",
+      "gateDriverSinkLowMa": "300",
       "gateDriverInterface": "spi",
       "gateDriverBitrate": 1562500,
       "gateDriverDeadtimeNs": "100",
@@ -278,8 +278,8 @@
       "fluxWb": 0.005716,
       "ratedCurrentA": 2.97,
       "maxCurrentA": 8.91,
-      "ratedSpeedRpm": 3000.0,
-      "maxSpeedRpm": 8000.0,
+      "ratedVelocityRpm": 3000.0,
+      "maxVelocityRpm": 8000.0,
       "ntcModel": "PT5_25E2",
       "inertiaKgM2": 2.1e-06,
       "ratedTorqueNm": 0.13,
@@ -419,18 +419,18 @@
         "enabled": true,
         "parameters": {
           "controlLoops": [
-            "speed",
+            "velocity",
             "position",
             "pd"
           ],
-          "speedKp": 5.0,
-          "speedKi": 10.0,
+          "velocityKp": 5.0,
+          "velocityKi": 10.0,
           "positionKp": 5.0,
           "pdKp": 2.0,
           "pdKd": 0.2,
           "positionFeedback": "motor_reduction",
           "controlLoopSchemaVersion": 2,
-          "speedFeedback": {
+          "velocityFeedback": {
             "motor_reduction": {
               "method": "pll",
               "bandwidthHz": 50,
@@ -441,7 +441,7 @@
           "torqueMeasurementCutoffHz": 200,
           "torqueRateCutoffHz": 100,
           "torqueDivider": 1,
-          "speedDivider": 1,
+          "velocityDivider": 1,
           "positionDivider": 1,
           "pdDivider": 1
         }
@@ -478,9 +478,9 @@
           "electricalZeroCurrentA": 1.34,
           "nonlinearSource": "observer:flux:flux.angle",
           "nonlinearCurrentA": 1.34,
-          "nonlinearSpeedRadS": 0.3,
+          "nonlinearVelocityRadS": 0.3,
           "frictionCurrentA": 1.93,
-          "frictionSpeedRadS": 0.5
+          "frictionVelocityRadS": 5.0
         }
       },
       "app-sdo": {
@@ -570,7 +570,7 @@
               "compiled": true,
               "enabled": true,
               "routing": {
-                "source": "feedback.speed"
+                "source": "feedback.velocity"
               },
               "parameters": {
                 "gain": 0.85,
@@ -631,8 +631,27 @@
     "schedule": {
       "tasks": [
         {
+          "id": "current",
+          "name": "电流环",
+          "trigger": "current",
+          "frequencyHz": null,
+          "priority": 0,
+          "budgetUs": null,
+          "entries": [
+            "peripherals.sample",
+            "feedback.step",
+            "modulation.transform",
+            "observer.step",
+            "friction.step",
+            "control.step",
+            "current.step",
+            "modulation.update",
+            "peripherals.apply"
+          ]
+        },
+        {
           "id": "diagnostics",
-          "name": "故障检测",
+          "name": "故障",
           "trigger": "diagnostics",
           "frequencyHz": 1000,
           "priority": 1,
@@ -642,15 +661,37 @@
           ]
         },
         {
-          "id": "control",
-          "name": "控制环",
-          "trigger": "control",
+          "id": "communication",
+          "name": "通信",
+          "trigger": "periodic",
           "frequencyHz": 1000,
           "priority": 2,
           "budgetUs": null,
           "entries": [
+            "commands.step"
+          ]
+        },
+        {
+          "id": "control",
+          "name": "控制环",
+          "trigger": "control",
+          "frequencyHz": 1000,
+          "priority": 3,
+          "budgetUs": null,
+          "entries": [
             "state_machine.step",
             "motion.step"
+          ]
+        },
+        {
+          "id": "calibration",
+          "name": "校准",
+          "trigger": "periodic",
+          "frequencyHz": 1000,
+          "priority": 4,
+          "budgetUs": null,
+          "entries": [
+            "zeroing.step"
           ]
         }
       ]

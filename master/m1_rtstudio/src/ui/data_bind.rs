@@ -409,7 +409,7 @@ mod tests {
                     ]
                 },
                 "instances": {
-                    "app-control": { "parameters": { "controlLoops": ["speed", "pd"] } }
+                    "app-control": { "parameters": { "controlLoops": ["velocity", "pd"] } }
                 }
             }
         });

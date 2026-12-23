@@ -1001,7 +1001,7 @@ fn render_capture_buttons(ctx: &StudioCtx) -> AnyElement {
                 .rounded(px(7.0))
                 .cursor(Cursor::Pointer)
                 .hover(|h| h.bg(pal::HOVER_SURFACE))
-                .tooltip(topbar_tooltip("截屏 (默认复制到剪贴板, 可确认存入货架)"))
+                .tooltip(topbar_tooltip("截屏 (默认复制到剪贴板, 可确认存入数据库)"))
                 .on_press(move || capture::take_screenshot(&c_shot))
                 .child(icon_svg("camera", 15.0).text_color(pal::TEXT_SECONDARY)),
         )
@@ -1019,7 +1019,7 @@ fn render_capture_buttons(ctx: &StudioCtx) -> AnyElement {
                     .rounded(px(7.0))
                     .cursor(Cursor::Pointer)
                     .hover(|h| h.bg(pal::HOVER_SURFACE))
-                    .tooltip(topbar_tooltip("录屏 (默认复制到剪贴板, 可确认存入货架)"))
+                    .tooltip(topbar_tooltip("录屏 (默认复制到剪贴板, 可确认存入数据库)"))
                     .on_press(move || capture::toggle_recording(&c_toggle))
                     .child(icon_svg("video", 15.0).text_color(pal::TEXT_SECONDARY))
                     .into_element(),

@@ -41,7 +41,7 @@ fn project_rtstudio_json_inherits_template_and_resolves_four_companion_files() {
     assert_eq!(workspaces[2]["kind"], "single_page");
     assert_eq!(workspaces[2]["block"]["kind"], "hardware_test_panel");
     assert_eq!(workspaces[3]["id"], "shelf");
-    assert_eq!(workspaces[3]["title"], "货架");
+    assert_eq!(workspaces[3]["title"], "数据库");
     assert_eq!(workspaces[3]["kind"], "single_page");
     assert_eq!(workspaces[3]["block"]["kind"], "shelf_panel");
     assert_eq!(workspaces[4]["id"], "assistant");
@@ -83,6 +83,7 @@ fn every_declarative_rpc_in_workbench_template_uses_supported_backend_methods() 
         "ping",
         "daemon.info",
         "device.query",
+        "device.identify",
         "device.configure",
         "device.toggle",
         "device.connect",

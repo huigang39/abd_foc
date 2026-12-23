@@ -50,13 +50,13 @@ typedef struct DriveConfig {
     uint32_t task_period_us[TASK_COUNT];
     uint8_t task_priority[TASK_COUNT];
     float adc_rail;
-    bool calibration_enabled, default_speed_mode;
+    bool calibration_enabled, default_velocity_mode;
     bool output_zero_enabled;
     bool position_output_axis;
     float position_offset_rad;
     bool encoder_calibration_enabled;
     RotorObserverSource encoder_calibration_observer;
-    float encoder_calibration_current_a, encoder_calibration_speed_rad_s;
+    float encoder_calibration_current_a, encoder_calibration_velocity_rad_s;
     bool default_pd_mode, pd_enabled;
     uint32_t state_machine;
     uint32_t supported_modes;
@@ -85,7 +85,7 @@ typedef struct DriveConfig {
     uint32_t torque_uart_instance, torque_uart_tx, torque_uart_rx, torque_uart_de;
     uint32_t board_ntc_model, motor_fresh_timeout_us, output_fresh_timeout_us;
     uint32_t checksum_failure_us, torque_fresh_us, torque_checksum_us;
-    float actuator_rated_current_a, motor_rated_speed_rpm, motor_max_speed_rpm;
+    float actuator_rated_current_a, motor_rated_velocity_rpm, motor_max_velocity_rpm;
     float rated_output_torque_nm, max_output_torque_nm;
     uint32_t motor_ntc_model, encoder_model, encoder_baud, torque_sensor_model, torque_sensor_baud;
     FluxObserverConfig flux_observer;
@@ -112,9 +112,9 @@ typedef struct DriveConfig {
     bool offset_fault_enabled, offset_fault_latched;
     bool phase_loss_enabled, phase_loss_latched, electrical_fault_enabled, electrical_fault_latched;
     uint32_t phase_loss_duration_us;
-    bool overspeed_enabled, overspeed_latched;
-    float overspeed_limit_rad_s;
-    uint32_t overspeed_duration_us;
+    bool overvelocity_enabled, overvelocity_latched;
+    float overvelocity_limit_rad_s;
+    uint32_t overvelocity_duration_us;
     bool oscillation_enabled, oscillation_latched;
     float oscillation_amplitude_a;
     uint32_t oscillation_cycles, oscillation_window_us;
@@ -130,7 +130,7 @@ typedef struct DriveCommand {
     bool sensorless;
     uint8_t calibration_kind, friction_points;
     ControlMode mode;
-    float id_a, iq_a, speed_rad_s, forced_angle_rad;
+    float id_a, iq_a, velocity_rad_s, forced_angle_rad;
     float position_rad, effort, pd_kp, pd_kd;
     bool pd_override;
     uint16_t controlword;
@@ -178,9 +178,9 @@ typedef struct DriveState {
     float phase_previous_angle, phase_span, phase_direction;
     double phase_square[3], phase_weighted[3], phase_sum[3], phase_weight;
     uint32_t phase_samples, phase_elapsed_us, phase_suspect_us, phase_candidate;
-    bool overspeed_active, overspeed_have_angle;
-    float overspeed_prev_angle, overspeed_filtered_rad_s;
-    uint32_t overspeed_elapsed_us;
+    bool overvelocity_active, overvelocity_have_angle;
+    float overvelocity_prev_angle, overvelocity_filtered_rad_s;
+    uint32_t overvelocity_elapsed_us;
     bool oscillation_active;
     OscillationTracker oscillation_cmd, oscillation_meas;
     bool stall_active;
@@ -197,7 +197,7 @@ typedef struct DriveState {
     bool position_zero_requested, position_origin_ready;
     uint32_t position_zero_wait_us;
     double position_rad, position_turn_offset_rad;
-    float held_iq_a, forced_speed_rad_s;
+    float held_iq_a, forced_velocity_rad_s;
     uint32_t control_mode_sequence;
 #include "composition/drive_feedback_state.inc"
 } DriveState;

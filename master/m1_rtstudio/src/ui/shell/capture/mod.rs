@@ -342,7 +342,7 @@ pub fn confirm_archive(ctx: &StudioCtx, capture_id: u64) {
         return;
     }
     let Some(target) = entry.target.clone() else {
-        ctx.push_toast("warning", "当前没有可归档的货架样品", "请先打开工程");
+        ctx.push_toast("warning", "当前没有可归档的数据库样品", "请先打开工程");
         return;
     };
     let staged = entry.staged_path.clone();
@@ -358,9 +358,9 @@ pub fn confirm_archive(ctx: &StudioCtx, capture_id: u64) {
                 return Err("暂存文件已不存在, 请重新采集".to_owned());
             }
             std::fs::create_dir_all(&target_dir)
-                .map_err(|e| format!("无法创建货架截屏录屏目录: {e}"))?;
+                .map_err(|e| format!("无法创建数据库截屏录屏目录: {e}"))?;
             let dest = unique_destination(&target_dir, &file_name);
-            std::fs::copy(&staged, &dest).map_err(|e| format!("写入货架样品目录失败: {e}"))?;
+            std::fs::copy(&staged, &dest).map_err(|e| format!("写入数据库样品目录失败: {e}"))?;
             Ok(dest)
         })
         .await;
@@ -379,11 +379,11 @@ pub fn confirm_archive(ctx: &StudioCtx, capture_id: u64) {
                 task_ctx.finish_keyed_toast(
                     &key,
                     "success",
-                    format!("{kind}已存入货架 ({label})"),
+                    format!("{kind}已存入数据库 ({label})"),
                     saved.to_string_lossy().into_owned(),
                 );
             }
-            Ok(Err(err)) => task_ctx.push_toast("danger", "存入货架失败", err),
+            Ok(Err(err)) => task_ctx.push_toast("danger", "存入数据库失败", err),
             Err(_) => task_ctx.push_toast("danger", "归档任务异常退出", ""),
         }
     });
@@ -451,7 +451,7 @@ pub fn take_screenshot(ctx: &StudioCtx) {
                 let item =
                     register_pending_capture(&task_ctx, false, saved, file_name, target.clone());
                 let detail = match &target {
-                    Some(t) => format!("确认后存入货架: {}", t.label),
+                    Some(t) => format!("确认后存入数据库: {}", t.label),
                     None => item.staged_path.to_string_lossy().into_owned(),
                 };
                 task_ctx.push_keyed_toast(
@@ -579,7 +579,7 @@ fn finish_recording(ctx: &StudioCtx, quit_after: bool) {
                         format!("录屏已完成 ({})", format_elapsed(secs))
                     };
                     let detail = match &target {
-                        Some(t) => format!("确认后存入货架: {}", t.label),
+                        Some(t) => format!("确认后存入数据库: {}", t.label),
                         None => item.staged_path.to_string_lossy().into_owned(),
                     };
                     task_ctx.push_keyed_toast(

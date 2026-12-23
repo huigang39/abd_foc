@@ -308,7 +308,7 @@ impl CoreDeployment {
         }
         if algorithm {
             if application {
-                source += "const CurrentRuntimeOverrides current_overrides = { .adc_current_scale_a = {boot_config->adc_current_scale_a[0], boot_config->adc_current_scale_a[1], boot_config->adc_current_scale_a[2]}, .offset_samples = boot_config->offset_samples, .sample_period_us = boot_config->sample_period_us, .current_divider = boot_config->current_divider, .control_interval_limit_us = boot_config->control_interval_limit_us, .adc_offset_tolerance = boot_config->adc_offset_tolerance, .deadtime_fraction = boot_config->deadtime_fraction };\n";
+                source += "const CurrentRuntimeOverrides current_overrides = { .adc_current_scale_a = {boot_config->adc_current_scale_a[0], boot_config->adc_current_scale_a[1], boot_config->adc_current_scale_a[2]}, .offset_samples = boot_config->offset_samples, .sample_period_us = boot_config->sample_period_us, .current_divider = boot_config->current_divider, .control_interval_limit_us = boot_config->control_interval_limit_us, .adc_offset_tolerance = boot_config->adc_offset_tolerance, .adc_rail = boot_config->adc_rail, .deadtime_fraction = boot_config->deadtime_fraction };\n";
                 source += "if (!current_runtime_init(&core_shared.current, boot_config->control_budget_us, boot_config->control_budget_us, platform_time_us, &current_overrides)) return false;\n";
             } else {
                 source += &format!(

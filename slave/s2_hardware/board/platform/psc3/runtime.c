@@ -8,6 +8,17 @@ uint32_t platform_entry(void) {
     return (uint32_t)(uintptr_t)Reset_Handler;
 }
 
+uint32_t platform_uid(uint8_t output[16]) {
+    const volatile uint8_t *die = (const volatile uint8_t *)(CY_SFLASH_NS_SBUS_BASE + 0x0600u);
+    for (unsigned i = 0u; i < 11u; ++i)
+        output[i] = die[i];
+    return 11u;
+}
+
+const void *platform_boot_handoff(void) {
+    return (const void *)0;
+}
+
 uint32_t platform_clock_hz(void) {
     return SystemCoreClock;
 }

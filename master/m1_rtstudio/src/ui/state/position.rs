@@ -74,7 +74,7 @@ mod tests {
         assert!(view.single("cmd_motor_position_rad"));
         assert!(!view.single("rx_output_position_rad"));
         assert!(!view.set("voltage", true));
-        assert!(!view.single("motor_speed_rad_s"));
+        assert!(!view.single("motor_velocity_rad_s"));
         assert_eq!(single_turn(-std::f64::consts::TAU), 0.);
         assert_eq!(single_turn(-0.25), std::f64::consts::TAU - 0.25);
         assert!(single_turn(f64::NAN).is_nan());

@@ -49,11 +49,11 @@ void control_loop_step(DriveState *drive_state, uint32_t elapsed_us) {
         const bool homed = motion_state->homed;
         *motion_state = (MotionState){.homed = homed};
         drive_state->control_mode_sequence = drive_state->mode_sequence;
-#include "composition/control_speed_reset.inc"
+#include "composition/control_velocity_reset.inc"
     }
     drive_state->previous_output.mode_status = drive_state->control_timing.mode_status;
     if (!drive_state->calibrating)
-        drive_state->forced_speed_rad_s = 0;
+        drive_state->forced_velocity_rad_s = 0;
     const bool halt = (cmd->controlword & 0x100u) != 0;
 #include "composition/control_motion_request.inc"
     const uint32_t blocking =
@@ -63,13 +63,12 @@ void control_loop_step(DriveState *drive_state, uint32_t elapsed_us) {
               : 0u);
 #include "composition/control_homing.inc"
     if (!cmd->valid || !cmd->enable || drive_state->calibrating || blocking ||
-        (control_mode_requires_feedback(cmd->mode) &&
-         !drive_state->previous_output.position_valid)) {
+        (control_mode_requires_feedback(cmd->mode) && !feedback_ready)) {
         drive_state->control_timing = (ControlTiming){0};
         drive_state->held_iq_a = 0;
         motion_state->initialized = false;
         drive_state->motion_requested = false;
-        motion_state->velocity = motion_state->effort = motion_state->forced_speed =
+        motion_state->velocity = motion_state->effort = motion_state->forced_velocity =
             motion_state->position_integral = 0;
         motion_state->busy = motion_state->queued = motion_state->acknowledged = false;
         torque_control_reset_output(&drive_state->torque);
@@ -79,18 +78,18 @@ void control_loop_step(DriveState *drive_state, uint32_t elapsed_us) {
     if (!motion_state->initialized) {
         motion_state->curve.count = 0;
         motion_state->position = motion_state->goal = drive_state->previous_output.position_rad;
-        motion_state->velocity = drive_state->previous_output.speed_rad_s;
+        motion_state->velocity = drive_state->previous_output.velocity_rad_s;
         motion_state->initialized = true;
     }
     if (cmd->mode == CONTROL_MODE_IF || cmd->mode == CONTROL_MODE_VF) {
-        motion_state->forced_speed = motion_ramp(motion_state->forced_speed,
-                                                 halt ? 0 : cmd->speed_rad_s,
-                                                 drive_config->open_loop.acceleration,
-                                                 drive_config->open_loop.acceleration,
-                                                 dt);
-        drive_state->forced_speed_rad_s =
-            motion_state->forced_speed * drive_config->ratio * drive_config->pole_pairs;
-        if (!isfinite(drive_state->forced_speed_rad_s))
+        motion_state->forced_velocity = motion_ramp(motion_state->forced_velocity,
+                                                    halt ? 0 : cmd->velocity_rad_s,
+                                                    drive_config->open_loop.acceleration,
+                                                    drive_config->open_loop.acceleration,
+                                                    dt);
+        drive_state->forced_velocity_rad_s =
+            motion_state->forced_velocity * drive_config->ratio * drive_config->pole_pairs;
+        if (!isfinite(drive_state->forced_velocity_rad_s))
             fault_trip(drive_state, FAULT_NUMERIC, &drive_state->previous_output);
         return;
     }

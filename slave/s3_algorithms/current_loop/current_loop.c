@@ -54,7 +54,8 @@ bool current_loop_init(CurrentLoopState *state, const CurrentLoopConfig *config)
         !isfinite(config->pole_pairs) || config->pole_pairs < 1 || config->pole_pairs > 65535 ||
         floorf(config->pole_pairs) != config->pole_pairs ||
         !isfinite(config->adc_offset_tolerance) || config->adc_offset_tolerance < 0 ||
-        config->adc_offset_tolerance >= 0.5f || !config->offset_samples ||
+        config->adc_offset_tolerance >= 0.5f || !isfinite(config->adc_rail) ||
+        config->adc_rail < 0.0f || config->adc_rail >= 0.5f || !config->offset_samples ||
         config->offset_samples > 65536u || !config->sample_period_us ||
         config->sample_period_us > 1000000u || !config->current_divider ||
         config->current_divider > 65536u)
@@ -177,6 +178,9 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
         if (ref->pole_pairs >= 1 && ref->pole_pairs <= 65535 &&
             ref->pole_pairs == floorf(ref->pole_pairs))
             runtime->pole_pairs = ref->pole_pairs;
+        if (!ref->friction_calibration && isfinite(ref->current.current_limit_a) &&
+            ref->current.current_limit_a > 0.0f)
+            runtime->current.current_limit_a = ref->current.current_limit_a;
         if (runtime->flux_observer_enabled)
             runtime->flux_observer.pll_bandwidth_hz = ref->flux_pll_hz;
         if (runtime->sliding_mode_observer_enabled) {
@@ -374,6 +378,12 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
         profiler_isr_end(PROFILER_ISR_FEEDBACK, feedback_started);
         return;
     }
+    const float phase_trip_limit_a =
+        ref->phase_overcurrent_limit_a > 0.0f
+            ? ref->phase_overcurrent_limit_a
+            : current_phase_protection_limit_a(drive_config->current.current_limit_a,
+                                               drive_config->adc_current_scale_a,
+                                               drive_config->adc_rail);
     for (unsigned i = 0; i < 3; ++i) {
         const float phase = (sample_frame->phase_adc[i] - realtime->offset[i]) *
                             drive_config->adc_current_scale_a[i];
@@ -385,8 +395,7 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
             return;
         }
         if (drive_config->phase_current_protection_enabled && (action_mask & FAULT_CURRENT) &&
-            drive_config->current.current_limit_a > 0.0f &&
-            fabsf(phase) > drive_config->current.current_limit_a) {
+            phase_trip_limit_a > 0.0f && fabsf(phase) > phase_trip_limit_a) {
             invalid(realtime, FAULT_CURRENT);
             profiler_isr_end(PROFILER_ISR_FEEDBACK, feedback_started);
             return;
@@ -398,13 +407,13 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
     float observer_alpha_a = phase_current.alpha_a;
     float observer_beta_a = phase_current.beta_a;
     float observer_v_alpha_v = 0.0f, observer_v_beta_v = 0.0f;
-    const bool hfi_low_speed_seed =
+    const bool hfi_low_velocity_seed =
         ref->sensorless && ref->sensorless_config.startup && realtime->sensorless.hfi_active &&
         realtime->sensorless.blend <= 0.0f &&
         (!realtime->sensorless.output.valid ||
-         (fabsf(realtime->sensorless.hfi.speed_rad_s) <
+         (fabsf(realtime->sensorless.hfi.velocity_rad_s) <
               ref->sensorless_config.switch_rad_s * 0.15f &&
-          fabsf(ref->sensorless_speed_rad_s) < ref->sensorless_config.switch_rad_s * 0.8f));
+          fabsf(ref->sensorless_velocity_rad_s) < ref->sensorless_config.switch_rad_s * 0.8f));
     const RotorObserverSource active_observer = active_rotor_observer(drive_config, ref);
     const bool run_flux =
         drive_config->flux_observer_enabled && active_observer == ROTOR_OBSERVER_FLUX;
@@ -486,13 +495,13 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
                                     realtime->observer_v_dc_beta_v));
                 realtime->observer_v_err_alpha_v = v_err_alpha;
                 realtime->observer_v_err_beta_v = v_err_beta;
-                const float obs_speed_abs =
-                    fabsf(run_sliding ? realtime->sliding_mode_observer.speed_rad_s
-                                      : realtime->flux_observer.speed_rad_s);
-                const float term_weight = obs_speed_abs <= 250.0f ? 1.0f
-                                          : obs_speed_abs >= 500.0f
+                const float obs_velocity_abs =
+                    fabsf(run_sliding ? realtime->sliding_mode_observer.velocity_rad_s
+                                      : realtime->flux_observer.velocity_rad_s);
+                const float term_weight = obs_velocity_abs <= 250.0f ? 1.0f
+                                          : obs_velocity_abs >= 500.0f
                                               ? 0.0f
-                                              : (500.0f - obs_speed_abs) * 0.004f;
+                                              : (500.0f - obs_velocity_abs) * 0.004f;
                 observer_v_alpha_v += term_weight * v_err_alpha;
                 observer_v_beta_v += term_weight * v_err_beta;
             }
@@ -502,7 +511,7 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
     (void)observer_beta_a;
     (void)observer_v_alpha_v;
     (void)observer_v_beta_v;
-    (void)hfi_low_speed_seed;
+    (void)hfi_low_velocity_seed;
     (void)run_flux;
     (void)run_sliding;
 #include "composition/current_observer_step.inc"
@@ -528,11 +537,11 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
         if (!friction->tracking) {
             friction->count = 0;
             friction->peak_squared_a = 0;
-            friction->speed_rad_s = ref->electrical_speed_rad_s;
+            friction->velocity_rad_s = ref->electrical_velocity_rad_s;
             friction->tracking = true;
         }
-        friction->speed_rad_s += (float)control_elapsed / (8000.f + control_elapsed) *
-                                 (ref->electrical_speed_rad_s - friction->speed_rad_s);
+        friction->velocity_rad_s += (float)control_elapsed / (8000.f + control_elapsed) *
+                                    (ref->electrical_velocity_rad_s - friction->velocity_rad_s);
         friction->peak_squared_a = fmaxf(friction->peak_squared_a, squared);
         friction->samples[friction->count++ % FRICTION_HISTORY] =
             (FrictionCurrentSample){sample_frame->now_us,
@@ -541,8 +550,8 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
                                     beta,
                                     ref->iq_a,
                                     sample_frame->motor_angle_rad,
-                                    ref->electrical_speed_rad_s,
-                                    friction->speed_rad_s,
+                                    ref->electrical_velocity_rad_s,
+                                    friction->velocity_rad_s,
                                     previous.duty[0],
                                     previous.duty[1],
                                     previous.duty[2],
@@ -608,7 +617,7 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
         realtime->forced_angle_rad = 0;
     } else {
         realtime->forced_angle_rad =
-            angle_wrap_signed(realtime->forced_angle_rad + ref->electrical_speed_rad_s * dt);
+            angle_wrap_signed(realtime->forced_angle_rad + ref->electrical_velocity_rad_s * dt);
     }
     const float forced_angle = ref->angle_rad + realtime->forced_angle_rad;
     float angle = ref->sensorless ? realtime->sensorless.output.angle_rad
@@ -661,7 +670,7 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
         return;
     }
     if (ref->friction_calibration) {
-        const float omega = friction->speed_rad_s;
+        const float omega = friction->velocity_rad_s;
         const uint32_t raw_age_us = sample_frame->now_us - sample_frame->motor_sample_us;
         const float age = raw_age_us < 0x80000000u ? (float)raw_age_us * 1e-6f : 0.0f;
         const float observed = realtime->encoder_feedback.angle_rad + omega * age;
@@ -690,7 +699,7 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
         angle_sincos(angle, &sine, &cosine);
         measure_current(realtime, phase_current, sine, cosine);
         if (drive_config->phase_current_protection_enabled && (action_mask & FAULT_CURRENT) &&
-            diagnostic_monitor->phase_peak_a > ref->current.current_limit_a) {
+            phase_trip_limit_a > 0.0f && diagnostic_monitor->phase_peak_a > phase_trip_limit_a) {
             invalid(realtime, FAULT_CURRENT);
             profiler_isr_end(PROFILER_ISR_CURRENT, current_started);
             return;
@@ -746,15 +755,15 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
     const float voltage_limit = modulation_voltage_limit(&ref->modulation, sample_frame->bus_v);
     float sound_vd_ff_v = 0.0f, sound_vq_ff_v = 0.0f;
 #include "composition/current_sound_step.inc"
-    const float electrical_speed = ref->friction_calibration ? friction->speed_rad_s
-                                   : ref->forced             ? ref->electrical_speed_rad_s
-                                   : ref->sensorless ? realtime->sensorless.output.speed_rad_s
-                                                     : realtime->encoder_feedback.speed_rad_s;
+    const float electrical_velocity = ref->friction_calibration ? friction->velocity_rad_s
+                                      : ref->forced             ? ref->electrical_velocity_rad_s
+                                      : ref->sensorless ? realtime->sensorless.output.velocity_rad_s
+                                                        : realtime->encoder_feedback.velocity_rad_s;
     const bool controlled = current_controller_step_ab(&ref->current,
                                                        &realtime->current,
                                                        controller_phase,
                                                        angle,
-                                                       electrical_speed,
+                                                       electrical_velocity,
                                                        id_a,
                                                        iq_a,
                                                        sound_vd_ff_v,

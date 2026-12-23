@@ -259,8 +259,8 @@ pub mod actuator {
         };
         for field in fields.as_array_mut().into_iter().flatten() {
             field["unit"] = match field["key"].as_str().unwrap_or("") {
-                "speedKp" | "pdKd" => format!("{unit}/(rad/s)"),
-                "speedKi" | "pdKp" => format!("{unit}/rad"),
+                "velocityKp" | "pdKd" => format!("{unit}/(rad/s)"),
+                "velocityKi" | "pdKp" => format!("{unit}/rad"),
                 "profileTorqueSlopeNmS" => format!("{unit}/s"),
                 "profileTorqueWindowNm" => unit.to_owned(),
                 _ => continue,

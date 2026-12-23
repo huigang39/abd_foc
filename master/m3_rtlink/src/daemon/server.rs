@@ -104,9 +104,17 @@ pub fn run_daemon_with_options(
     );
     let _ = std::io::stdout().flush();
 
-    let mut initial_state = RtlinkDaemonState::initialize(profile_path, scope_port);
     let env_virtual = std::env::var_os("RTLINK_VIRTUAL")
         .is_some_and(|v| matches!(v.to_str(), Some("1" | "true" | "yes")));
+    let prefs_path = if virtual_mode || env_virtual {
+        std::env::var_os("RTLINK_PREFS_PATH")
+            .map(PathBuf::from)
+            .filter(|p| !p.as_os_str().is_empty())
+    } else {
+        prefs::default_prefs_path()
+    };
+    let mut initial_state =
+        RtlinkDaemonState::initialize_with_prefs(profile_path, scope_port, prefs_path);
     if virtual_mode || env_virtual {
         initial_state.transport = "virtual".into();
         initial_state.transport_user_set = true;
@@ -135,6 +143,8 @@ pub fn run_daemon_with_options(
         let mut live_canfd: Option<crate::canfd::ZlgCanFdChannel> = None;
         let scope_tx = scope_stream::spawn(Arc::clone(&tick_state));
         let waiter = crate::transport::duration::DeadlineWaiter::new();
+        let mut rt_sched = realtime::RealtimeScheduler::new();
+        let mut busy_spin = false;
         let mut last_scope_flush = Instant::now();
         let mut last_owner_check = Instant::now();
         let mut next_deadline = Instant::now();
@@ -150,12 +160,18 @@ pub fn run_daemon_with_options(
             }
             if last_owner_check.elapsed() >= Duration::from_millis(450) {
                 last_owner_check = Instant::now();
+                if let Ok(mut state) = tick_state.lock()
+                    && state.prefs_dirty
+                {
+                    state.save_prefs(true);
+                }
                 if let Ok(bytes) = fs::read(&disc_watch)
                     && let Ok(doc) = serde_json::from_slice::<Value>(&bytes)
                     && let Some(owner_pid) = doc["pid"].as_u64()
                     && owner_pid != u64::from(my_pid)
                 {
                     if let Ok(mut state) = tick_state.lock() {
+                        state.flush_prefs();
                         state.live_jlink = None;
                         let mut live_ecat = state.live_ethercat.take();
                         state.close_ethercat_session(&mut live_ecat);
@@ -170,11 +186,15 @@ pub fn run_daemon_with_options(
             if next_deadline > now {
                 let rem = next_deadline - now;
                 if idle {
+                    let _ = rt_sched.apply(realtime::RealtimeMode::Normal, false);
+                    busy_spin = false;
                     if tick_wake_loop.wait_idle(&mut wake_seen, rem.min(Duration::from_millis(20)))
                     {
                         next_deadline = Instant::now();
                         idle = false;
                     }
+                } else if busy_spin {
+                    rt_sched.wait_until(next_deadline, &tick_shutdown);
                 } else {
                     waiter.wait(rem.min(Duration::from_millis(10)));
                 }
@@ -184,6 +204,19 @@ pub fn run_daemon_with_options(
             let mut target_hz = 100.0_f64;
             if let Ok(mut guard) = tick_state.lock() {
                 idle = !guard.connected;
+                let pinned = rt_sched.apply(guard.realtime_mode, guard.connected);
+                busy_spin = rt_sched.is_busy_spin();
+                if guard.realtime_core != pinned {
+                    guard.realtime_core = pinned;
+                    if let Some(core) = pinned {
+                        guard.push_log(
+                            "info",
+                            "rtlink",
+                            format!("高性能运行模式已生效 (绑定 CPU 核心 #{core})"),
+                        );
+                    }
+                    guard.revision += 1;
+                }
                 let mut live_jlink = guard.live_jlink.take();
                 let mut live_ethercat = guard.live_ethercat.take();
                 guard.tick_hardware(&mut live_jlink, &mut live_canfd, &mut live_ethercat);
@@ -366,6 +399,7 @@ fn handle_client(
                         let mut live_ecat = guard.live_ethercat.take();
                         guard.close_ethercat_session(&mut live_ecat);
                         guard.finish_records();
+                        guard.flush_prefs();
                     }
                     let ack = json!({"jsonrpc": "2.0", "id": req["id"], "result": {"ok": true}});
                     let _ = writeln!(writer, "{ack}");

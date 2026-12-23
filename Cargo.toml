@@ -5,6 +5,7 @@ members = [
     "master/m2_rtcode",
     "master/m3_rtlink",
     "master/m4_rtscope",
+    "master/m5_rtcloud",
 ]
 default-members = ["master/m1_rtstudio"]
 resolver = "2"

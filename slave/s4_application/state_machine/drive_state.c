@@ -58,9 +58,9 @@ void drive_state_disable(DriveState *drive_state, DriveOutput *out) {
     out->duty[0] = out->duty[1] = out->duty[2] = 0.5f;
     drive_state->held_iq_a = 0;
     drive_state->control_timing = (ControlTiming){0};
-    drive_state->forced_speed_rad_s = 0;
+    drive_state->forced_velocity_rad_s = 0;
     torque_control_reset_output(&drive_state->torque);
-#include "composition/drive_state_speed_reset.inc"
+#include "composition/drive_state_velocity_reset.inc"
 }
 
 void drive_state_update(DriveState *drive_state, DriveOutput *out) {
@@ -100,9 +100,9 @@ void drive_state_update(DriveState *drive_state, DriveOutput *out) {
 }
 
 void drive_state_capture(DriveState *drive_state, const DriveSample *sample) {
-    const float speed = drive_state->previous_output.speed_rad_s;
+    const float velocity = drive_state->previous_output.velocity_rad_s;
     drive_state->sample = *sample;
     drive_state->previous_output = sample->output;
-    drive_state->previous_output.speed_rad_s = speed;
+    drive_state->previous_output.velocity_rad_s = velocity;
     drive_state_update(drive_state, &drive_state->previous_output);
 }

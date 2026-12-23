@@ -42,11 +42,11 @@ FAST_FUNC bool current_feedback_predict(CurrentAngleFeedback *state,
         float distance_rad = 0;
         for (unsigned i = 0; i < state->history_count; ++i)
             distance_rad += state->angle_deltas[i];
-        state->speed_rad_s = distance_rad * (1e6f / (float)duration_us);
+        state->velocity_rad_s = distance_rad * (1e6f / (float)duration_us);
         state->angle_rad = angle_rad;
         state->sample_us = sample_us;
     }
     *predicted_angle_rad =
-        state->angle_rad + state->speed_rad_s * ((float)(now_us - sample_us) * 1e-6f);
-    return isfinite(state->speed_rad_s) && isfinite(*predicted_angle_rad);
+        state->angle_rad + state->velocity_rad_s * ((float)(now_us - sample_us) * 1e-6f);
+    return isfinite(state->velocity_rad_s) && isfinite(*predicted_angle_rad);
 }

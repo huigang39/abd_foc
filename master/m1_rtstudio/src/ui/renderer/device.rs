@@ -103,6 +103,7 @@ fn diagnostic_card(
     pending: bool,
 ) -> AnyElement {
     let title = card["title"].as_str().unwrap_or("").to_owned();
+    let frequency = card["frequency"].as_str().unwrap_or("").to_owned();
     let meta = card["meta"].as_str().unwrap_or("").to_owned();
     let c_badge_lbl = card["badgeLabel"].as_str().unwrap_or("").to_owned();
     let c_badge_tone = card["badgeTone"].as_str().unwrap_or("neutral");
@@ -133,38 +134,14 @@ fn diagnostic_card(
         .bg(pal::card_bg())
         .border_1()
         .border_color(card_border)
-        .child(
-            view()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .child(
-                    view()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            text(title)
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(pal::TEXT_PRIMARY),
-                        )
-                        .when(columns == 3 && !meta.is_empty(), |r| {
-                            r.child(
-                                text(meta)
-                                    .font_family(pal::FONT_MONO)
-                                    .text_xs()
-                                    .text_color(pal::TEXT_FAINT),
-                            )
-                        }),
-                )
-                .when(!c_badge_lbl.is_empty(), |r| {
-                    r.child(status_badge(c_badge_lbl, c_badge_tone))
-                }),
-        );
+        .child(diagnostic_card_header(
+            title,
+            frequency,
+            meta,
+            c_badge_lbl,
+            c_badge_tone,
+            columns,
+        ));
 
     if !metrics.is_empty() {
         for chunk in metrics.chunks(columns) {
@@ -452,6 +429,78 @@ fn diagnostic_card(
     card_el.into_element()
 }
 
+fn frequency_pill(label: impl Into<String>) -> AnyElement {
+    view()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .px_2()
+        .py_0p5()
+        .rounded_full()
+        .bg(pal::MUTED_BG)
+        .border_1()
+        .border_color(pal::BORDER)
+        .child(
+            text(label.into())
+                .app_class("tabular-nums")
+                .font_family(pal::FONT_MONO)
+                .text_xs()
+                .whitespace_nowrap()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(pal::TEXT_SECONDARY),
+        )
+        .into_element()
+}
+
+fn diagnostic_card_header(
+    title: String,
+    frequency: String,
+    meta: String,
+    badge_label: String,
+    badge_tone: &str,
+    columns: usize,
+) -> AnyElement {
+    view()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(
+            view()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .min_w(px(0.0))
+                .flex_1()
+                .child(
+                    text(title)
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(pal::TEXT_PRIMARY),
+                )
+                .when(!frequency.is_empty(), |r| {
+                    r.child(frequency_pill(frequency))
+                })
+                .when(columns == 3 && !meta.is_empty(), |r| {
+                    r.child(
+                        text(meta)
+                            .font_family(pal::FONT_MONO)
+                            .text_xs()
+                            .text_color(pal::TEXT_FAINT),
+                    )
+                }),
+        )
+        .when(!badge_label.is_empty(), |r| {
+            r.child(status_badge(badge_label, badge_tone))
+        })
+        .into_element()
+}
+
 fn can_clear_faults(card: &Value, connected: bool) -> bool {
     connected
         && card["id"] == "faults"
@@ -463,6 +512,44 @@ fn can_clear_faults(card: &Value, connected: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root};
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct HeaderDemoProps {}
+
+    #[component]
+    fn HeaderDemo(_props: HeaderDemoProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+        view()
+            .flex()
+            .flex_col()
+            .w_full()
+            .gap_2()
+            .child(diagnostic_card_header(
+                "FOC".into(),
+                "15625 Hz".into(),
+                String::new(),
+                "故障".into(),
+                "danger",
+                2,
+            ))
+            .child(diagnostic_card_header(
+                "通信".into(),
+                "1000 Hz".into(),
+                "J-Link · HSS · 11941 kHz".into(),
+                "正常".into(),
+                "success",
+                2,
+            ))
+            .child(diagnostic_card_header(
+                "弓望编码器".into(),
+                "20000 Hz".into(),
+                String::new(),
+                "反馈正常".into(),
+                "success",
+                2,
+            ))
+    }
+
     #[test]
     fn clear_is_available_only_for_connected_faults() {
         let fault = json!({"id":"faults","items":[{"text":"fault"}]});
@@ -473,5 +560,54 @@ mod tests {
             &json!({"id":"warnings","items":[{}]}),
             true
         ));
+    }
+
+    #[test]
+    fn frequency_pill_renders_right_of_title_in_two_column_dock() {
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(340.0), px(200.0)));
+        core.mount_root(&Root::new::<HeaderDemo>(HeaderDemoProps::default));
+        let mount = core.commit().expect("mount diagnostic card headers");
+        let mut boxes = std::collections::HashMap::<String, (f32, f32, f32)>::new();
+        for item in &mount.items {
+            if let MountItem::Text { id, text, .. } = item
+                && let Some(b) = core.measure(*id)
+            {
+                boxes.insert(
+                    text.text.clone(),
+                    (b.page.x.0, b.page.y.0, b.frame.size.width.0),
+                );
+            }
+        }
+        assert!(
+            !boxes.contains_key("J-Link · HSS · 11941 kHz"),
+            "wide meta should stay hidden in 2-column dock"
+        );
+        for (title, freq, badge) in [
+            ("FOC", "15625 Hz", "故障"),
+            ("通信", "1000 Hz", "正常"),
+            ("弓望编码器", "20000 Hz", "反馈正常"),
+        ] {
+            let (tx, ty, tw) = boxes[title];
+            let (fx, fy, fw) = boxes[freq];
+            let (bx, by, _) = boxes[badge];
+            assert!(
+                fx > tx + tw,
+                "{title} freq {fx} should be right of title {}",
+                tx + tw
+            );
+            assert!(
+                (fy - ty).abs() < 6.0,
+                "{title} freq y={fy} should align with title y={ty}"
+            );
+            assert!(
+                bx > fx + fw,
+                "{title} badge {bx} should be right of freq {}",
+                fx + fw
+            );
+            assert!(
+                (by - ty).abs() < 6.0,
+                "{title} badge y={by} should align with title y={ty}"
+            );
+        }
     }
 }

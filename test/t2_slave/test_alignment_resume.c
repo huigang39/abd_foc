@@ -109,9 +109,9 @@ static void guards(void) {
     d.sample.frame.output_valid = true;
     d.sample.frame.motor_encoder_faults = FAULT_ENCODER_TIMEOUT;
     assert(!drive_state_resume_feedback(&d, &cmd, true, &pending));
-    d.config.fault_enabled_mask = FAULT_GW_OVERSPEED;
-    d.config.fault_warning_mask = FAULT_GW_OVERSPEED;
-    d.sample.frame.motor_encoder_faults = FAULT_GW_OVERSPEED;
+    d.config.fault_enabled_mask = FAULT_GW_OVERVELOCITY;
+    d.config.fault_warning_mask = FAULT_GW_OVERVELOCITY;
+    d.sample.frame.motor_encoder_faults = FAULT_GW_OVERVELOCITY;
     assert(drive_state_resume_feedback(&d, &cmd, true, &pending));
     d.config.fault_warning_mask = 0;
     assert(!drive_state_resume_feedback(&d, &cmd, true, &pending));

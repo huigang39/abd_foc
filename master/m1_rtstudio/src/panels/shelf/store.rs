@@ -1,13 +1,12 @@
 use rt_shared::device_sn;
-use rusqlite::{Connection, OpenFlags};
-use serde::{Deserialize, Serialize};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use serde_json::Value;
 use std::{
     cmp::Ordering,
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     fs,
     io::Read,
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
     sync::OnceLock,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -141,9 +140,6 @@ pub(super) fn snapshot_to_sdo_rows(snap: &ParamSnapshotRow) -> Vec<Value> {
 pub(super) const TESTS_DIR: &str = "tests";
 pub(super) const BACKUPS_DIR: &str = "backups";
 pub(super) const CAPTURES_DIR: &str = "captures";
-pub(super) const DOCS_DIR: &str = "docs";
-pub(super) const SHARED_DOCS_DIR: &str = "_docs";
-const DOC_REFS_FILE: &str = "_refs.json";
 const MAX_SESSIONS: i64 = 200;
 const MAX_EVENTS: i64 = 500;
 const MAX_SNAPSHOTS: i64 = 100;
@@ -181,6 +177,7 @@ pub(super) struct ShelfModel {
     pub torque_sensor_range_nm: Option<f64>,
     pub units: Vec<ShelfUnitSummary>,
     pub docs: Vec<ModelDocRecord>,
+    pub records_db_path: PathBuf,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -200,19 +197,20 @@ pub(super) enum ModelDocKind {
 pub(super) struct ModelDocRecord {
     pub file_name: String,
     pub ext: String,
-    pub path: PathBuf,
+    pub sha256: String,
     pub kind: ModelDocKind,
     pub bytes: u64,
     pub modified_epoch_sec: u64,
     pub formatted_time: String,
-    pub sha256: Option<String>,
     pub shared_ref_count: usize,
+    pub blob_cached: bool,
+    pub uploaded_by: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct ImportedModelDoc {
     pub file_name: String,
-    pub path: PathBuf,
+    pub sha256: String,
     pub shared_reused: bool,
 }
 
@@ -240,6 +238,8 @@ impl ShelfModel {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct ShelfUnitSummary {
     pub sn: String,
+    pub mcu_uid: Option<String>,
+    pub label: Option<String>,
     pub is_unassigned: bool,
     pub dir: PathBuf,
     pub session_count: u64,
@@ -264,8 +264,11 @@ pub(super) struct ShelfUnitSummary {
 pub(super) struct UnitDetail {
     pub model_name: String,
     pub sn: String,
+    pub mcu_uid: Option<String>,
+    pub label: Option<String>,
     pub is_unassigned: bool,
     pub dir: PathBuf,
+    pub records_db_path: PathBuf,
     pub total_bytes: u64,
     pub last_activity: String,
     pub test_reports: Vec<SavedTestReport>,
@@ -348,6 +351,8 @@ pub(super) struct CalibrationRow {
     pub samples: i64,
     pub columns: Vec<String>,
     pub friction_summary: Option<String>,
+    pub blocks_local_cached: bool,
+    pub blocks_remote_ready: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -395,6 +400,7 @@ pub(super) struct SessionRow {
     pub ended_at: Option<String>,
     pub samples: i64,
     pub recording_error: Option<String>,
+    pub uploaded_by: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -437,6 +443,9 @@ pub(super) struct ScopeSessionRow {
     pub end_s: Option<f64>,
     pub duration_s: Option<f64>,
     pub channels: Vec<String>,
+    pub blocks_local_cached: bool,
+    pub blocks_remote_ready: bool,
+    pub uploaded_by: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -534,21 +543,76 @@ pub(super) fn collect_model_seeds(code_state: &Value) -> Vec<ModelSeed> {
     by_key.into_values().collect()
 }
 
-fn discover_external_seeds(devices_dir: &Path, existing_keys: &HashSet<String>) -> Vec<ModelSeed> {
-    let Ok(rd) = fs::read_dir(devices_dir) else {
+fn discover_db_model_names(db_path: &Path) -> Vec<String> {
+    if !db_path.is_file() {
+        return Vec::new();
+    }
+    let Ok(db) = open_ro_db(db_path) else {
         return Vec::new();
     };
-    let mut dirs: Vec<(String, PathBuf)> = rd
-        .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-        .filter_map(|e| {
-            let name = e.file_name().to_str()?.to_owned();
-            if name == SHARED_DOCS_DIR || name.starts_with('.') {
-                return None;
+    let mut names = BTreeMap::<String, String>::new();
+    for sql in [
+        "SELECT DISTINCT model FROM units WHERE deleted_at IS NULL",
+        "SELECT DISTINCT model FROM sessions WHERE deleted_at IS NULL",
+        "SELECT DISTINCT model_name FROM model_docs WHERE deleted_at IS NULL",
+    ] {
+        let Ok(mut stmt) = db.prepare(sql) else {
+            continue;
+        };
+        let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) else {
+            continue;
+        };
+        for name in rows.flatten() {
+            let trimmed = name.trim();
+            if !trimmed.is_empty() {
+                names
+                    .entry(trimmed.to_ascii_lowercase())
+                    .or_insert_with(|| trimmed.to_owned());
             }
-            Some((name, e.path()))
-        })
-        .collect();
+        }
+    }
+    names.into_values().collect()
+}
+
+fn discover_external_seeds(
+    devices_dir: Option<&Path>,
+    existing_keys: &HashSet<String>,
+    db_path: Option<&Path>,
+) -> Vec<ModelSeed> {
+    let mut candidates: BTreeMap<String, (String, PathBuf)> = BTreeMap::new();
+    let fallback_base = devices_dir
+        .map(Path::to_path_buf)
+        .or_else(|| db_path.and_then(|p| p.parent().map(Path::to_path_buf)));
+    if let Some(dir) = devices_dir
+        && let Ok(rd) = fs::read_dir(dir)
+    {
+        for e in rd.flatten() {
+            if !e.file_type().is_ok_and(|t| t.is_dir()) {
+                continue;
+            }
+            let Some(name) = e.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            if name.starts_with('.') {
+                continue;
+            }
+            candidates.insert(name.to_ascii_lowercase(), (name, e.path()));
+        }
+    }
+    if let Some(db) = db_path {
+        for model in discover_db_model_names(db) {
+            let key = model.to_ascii_lowercase();
+            if existing_keys.contains(&key) || candidates.contains_key(&key) {
+                continue;
+            }
+            let path = fallback_base
+                .as_ref()
+                .map(|base| base.join(&model))
+                .unwrap_or_else(|| PathBuf::from(&model));
+            candidates.insert(key, (model, path));
+        }
+    }
+    let mut dirs: Vec<(String, PathBuf)> = candidates.into_values().collect();
     dirs.sort_by(|a, b| a.0.cmp(&b.0));
     let mut out = Vec::new();
     let mut seen = existing_keys.clone();
@@ -572,12 +636,14 @@ fn discover_external_seeds(devices_dir: &Path, existing_keys: &HashSet<String>) 
     out
 }
 
-fn merge_seeds(seeds: &[ModelSeed], devices_dir: Option<&Path>) -> Vec<ModelSeed> {
+fn merge_seeds(
+    seeds: &[ModelSeed],
+    devices_dir: Option<&Path>,
+    db_path: Option<&Path>,
+) -> Vec<ModelSeed> {
     let mut all = seeds.to_vec();
-    if let Some(dir) = devices_dir {
-        let existing: HashSet<String> = all.iter().map(|s| s.name.to_ascii_lowercase()).collect();
-        all.extend(discover_external_seeds(dir, &existing));
-    }
+    let existing: HashSet<String> = all.iter().map(|s| s.name.to_ascii_lowercase()).collect();
+    all.extend(discover_external_seeds(devices_dir, &existing, db_path));
     all
 }
 
@@ -629,22 +695,17 @@ pub(super) fn shelf_fingerprint(seeds: &[ModelSeed], devices_dir: Option<&Path>)
     }
 
     let mut h = DefaultHasher::new();
-    let mut shared_roots = BTreeSet::new();
     if let Some(dir) = devices_dir {
         hash_dir_entries(&mut h, dir);
-        shared_roots.insert(dir.to_path_buf());
     }
-    let all_seeds = merge_seeds(seeds, devices_dir);
+    let db_path = resolve_records_db_path(seeds, devices_dir);
+    let all_seeds = merge_seeds(seeds, devices_dir, db_path.as_deref());
     for seed in &all_seeds {
         seed.name.hash(&mut h);
         seed.is_external.hash(&mut h);
         if let Some(project_path) = &seed.project_path {
             hash_meta(&mut h, project_path);
         }
-        if let Some(root) = seed.root_dir.parent() {
-            shared_roots.insert(root.to_path_buf());
-        }
-        hash_dir_entries(&mut h, &seed.root_dir.join(DOCS_DIR));
         hash_meta(&mut h, &seed.units_root);
         let Ok(rd) = fs::read_dir(&seed.units_root) else {
             continue;
@@ -659,25 +720,51 @@ pub(super) fn shelf_fingerprint(seeds: &[ModelSeed], devices_dir: Option<&Path>)
         for (sn, udir) in unit_dirs {
             sn.hash(&mut h);
             hash_meta(&mut h, &udir);
-            for rel in [
-                "logs/logs.sqlite3",
-                "logs/logs.sqlite3-wal",
-                "parameters/parameters.sqlite3",
-                "parameters/parameters.sqlite3-wal",
-                "calibration/calibration.sqlite3",
-                "calibration/calibration.sqlite3-wal",
-                "scope/scope.sqlite3",
-                "scope/scope.sqlite3-wal",
-            ] {
-                hash_meta(&mut h, &udir.join(rel));
-            }
             hash_dir_entries(&mut h, &udir.join(TESTS_DIR));
             hash_dir_entries(&mut h, &udir.join(CAPTURES_DIR));
             hash_dir_entries(&mut h, &udir.join(BACKUPS_DIR));
         }
     }
-    for root in shared_roots {
-        hash_dir_entries(&mut h, &root.join(SHARED_DOCS_DIR));
+    if let Some(db_path) = db_path {
+        hash_meta(&mut h, &db_path);
+        hash_meta(&mut h, &db_path.with_extension("sqlite3-wal"));
+        if db_path.is_file()
+            && let Ok(db) = open_ro_db(&db_path)
+        {
+            for sql in [
+                "SELECT COUNT(*), COALESCE(MAX(id), 0) FROM model_docs WHERE deleted_at IS NULL",
+                "SELECT COUNT(*), COALESCE(MAX(updated_at), 0) FROM units WHERE deleted_at IS NULL",
+                "SELECT COUNT(*), COALESCE(MAX(id), 0) FROM sessions WHERE deleted_at IS NULL",
+                "SELECT COUNT(*), COALESCE(MAX(id), 0) FROM events",
+                "SELECT COUNT(*), COALESCE(MAX(id), 0) FROM snapshots",
+                "SELECT COUNT(*), COALESCE(MAX(id), 0) FROM runs",
+                "SELECT COUNT(*), COALESCE(SUM(nrows), 0) FROM blocks",
+            ] {
+                if let Ok((a, b)) = db.query_row(sql, [], |row| {
+                    Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+                }) {
+                    a.hash(&mut h);
+                    b.hash(&mut h);
+                }
+            }
+            if let Ok((a, b)) = db.query_row(
+                "SELECT COUNT(*), COALESCE(MAX(updated_at), '') FROM device_uids",
+                [],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+            ) {
+                a.hash(&mut h);
+                b.hash(&mut h);
+            }
+            for key in ["last_sync_at", "last_pull_seq", "username", "server_url"] {
+                if let Ok(val) =
+                    db.query_row("SELECT value FROM sync_state WHERE key = ?1", [key], |r| {
+                        r.get::<_, String>(0)
+                    })
+                {
+                    val.hash(&mut h);
+                }
+            }
+        }
     }
     h.finish()
 }
@@ -692,7 +779,16 @@ pub(super) fn scan_models_with_prev(
     devices_dir: Option<&Path>,
     prev: &[ShelfModel],
 ) -> Vec<ShelfModel> {
-    let all_seeds = merge_seeds(seeds, devices_dir);
+    let shared_db = resolve_records_db_path(seeds, devices_dir);
+    let all_seeds = merge_seeds(seeds, devices_dir, shared_db.as_deref());
+    let mut docs_by_model = shared_db
+        .as_deref()
+        .map(load_all_model_docs)
+        .unwrap_or_default();
+    let mut units_by_model = shared_db
+        .as_deref()
+        .map(load_all_unit_db_summaries)
+        .unwrap_or_default();
     let mut models: Vec<ShelfModel> = all_seeds
         .iter()
         .map(|seed| {
@@ -701,25 +797,17 @@ pub(super) fn scan_models_with_prev(
                 .find(|m| m.name == seed.name)
                 .map(|m| m.units.as_slice())
                 .unwrap_or(&[]);
-            scan_single_model(seed, prev_units)
+            let key = seed.name.to_ascii_lowercase();
+            let docs = docs_by_model.remove(&key).unwrap_or_default();
+            let db_units = units_by_model.remove(&key).unwrap_or_default();
+            let records_db_path = shared_db.clone().unwrap_or_else(|| {
+                seed.root_dir
+                    .join(device_sn::DATA_DIR)
+                    .join(device_sn::DB_FILE)
+            });
+            scan_single_model(seed, prev_units, docs, &db_units, records_db_path)
         })
         .collect();
-    let mut blob_counts: HashMap<PathBuf, usize> = HashMap::new();
-    for model in &models {
-        let mut seen_in_model: HashSet<PathBuf> = HashSet::new();
-        for doc in &model.docs {
-            if doc.sha256.is_some() && seen_in_model.insert(doc.path.clone()) {
-                *blob_counts.entry(doc.path.clone()).or_insert(0) += 1;
-            }
-        }
-    }
-    for model in &mut models {
-        for doc in &mut model.docs {
-            if doc.sha256.is_some() {
-                doc.shared_ref_count = blob_counts.get(&doc.path).copied().unwrap_or(1);
-            }
-        }
-    }
     models.sort_by(|a, b| {
         let a_tier = model_sort_tier(a);
         let b_tier = model_sort_tier(b);
@@ -750,7 +838,13 @@ fn external_group_meta(folder: &str) -> (&'static str, &'static str, &'static st
     }
 }
 
-fn scan_single_model(seed: &ModelSeed, prev_units: &[ShelfUnitSummary]) -> ShelfModel {
+fn scan_single_model(
+    seed: &ModelSeed,
+    prev_units: &[ShelfUnitSummary],
+    docs: Vec<ModelDocRecord>,
+    db_units: &BTreeMap<String, UnitDbSummary>,
+    records_db_path: PathBuf,
+) -> ShelfModel {
     if seed.is_external {
         let folder_name = seed
             .root_dir
@@ -758,8 +852,7 @@ fn scan_single_model(seed: &ModelSeed, prev_units: &[ShelfUnitSummary]) -> Shelf
             .and_then(|s| s.to_str())
             .unwrap_or(&seed.name);
         let (actuator_name, mcu, board_model) = external_group_meta(folder_name);
-        let units = scan_units(&seed.units_root, true, prev_units);
-        let docs = load_model_docs(&seed.root_dir);
+        let units = scan_units(&seed.units_root, db_units, prev_units);
         return ShelfModel {
             name: seed.name.clone(),
             project_path: None,
@@ -780,6 +873,7 @@ fn scan_single_model(seed: &ModelSeed, prev_units: &[ShelfUnitSummary]) -> Shelf
             torque_sensor_range_nm: None,
             units,
             docs,
+            records_db_path,
         };
     }
     let project_dir = seed.root_dir.clone();
@@ -849,8 +943,7 @@ fn scan_single_model(seed: &ModelSeed, prev_units: &[ShelfUnitSummary]) -> Shelf
                 .or(max_output_torque_nm.filter(|v| v.is_finite() && *v > 0.0))
         })
         .flatten();
-    let units = scan_units(&seed.units_root, false, prev_units);
-    let docs = load_model_docs(&project_dir);
+    let units = scan_units(&seed.units_root, db_units, prev_units);
     ShelfModel {
         name: seed.name.clone(),
         project_path: seed.project_path.clone(),
@@ -871,6 +964,7 @@ fn scan_single_model(seed: &ModelSeed, prev_units: &[ShelfUnitSummary]) -> Shelf
         torque_sensor_range_nm,
         units,
         docs,
+        records_db_path,
     }
 }
 
@@ -957,36 +1051,305 @@ fn format_torque_sensor_label(raw: &str) -> String {
     }
 }
 
+#[derive(Default)]
+struct UnitDbSummary {
+    mcu_uid: Option<String>,
+    label: Option<String>,
+    session_count: u64,
+    event_count: u64,
+    error_event_count: u64,
+    param_snapshot_count: u64,
+    calibration_count: u64,
+    scope_block_count: u64,
+    scope_sample_count: u64,
+    db_bytes: u64,
+    last_activity: String,
+    has_db_rows: bool,
+}
+
+fn load_all_unit_db_summaries(db_path: &Path) -> HashMap<String, BTreeMap<String, UnitDbSummary>> {
+    let mut by_model: HashMap<String, BTreeMap<String, UnitDbSummary>> = HashMap::new();
+    if !db_path.is_file() {
+        return by_model;
+    }
+    let Ok(db) = open_ro_db(db_path) else {
+        return by_model;
+    };
+
+    if let Ok(mut stmt) =
+        db.prepare("SELECT model, unit_sn, created_at FROM units WHERE deleted_at IS NULL")
+        && let Ok(rows) = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+            ))
+        })
+    {
+        for (model, sn, created_at) in rows.flatten() {
+            let entry = by_model
+                .entry(model.to_ascii_lowercase())
+                .or_default()
+                .entry(sn)
+                .or_default();
+            entry.has_db_rows = true;
+            if !created_at.is_empty() {
+                update_latest_ts(&mut entry.last_activity, &format_iso_ts(&created_at));
+            }
+        }
+    }
+
+    if let Ok(mut stmt) = db.prepare(
+        "SELECT model, unit_sn, COUNT(*), MAX(started_at),
+                COALESCE(SUM(CASE WHEN blocks_local_cached = 0 AND blocks_total > 0 THEN blocks_total ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN blocks_local_cached = 0 AND blocks_total > 0 THEN samples ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN blocks_local_cached = 0 AND blocks_total > 0 THEN blocks_bytes ELSE 0 END), 0)
+         FROM sessions
+         WHERE deleted_at IS NULL
+         GROUP BY model, unit_sn",
+    ) && let Ok(rows) = stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, i64>(2)?.max(0) as u64,
+            r.get::<_, Option<String>>(3)?,
+            r.get::<_, i64>(4)?.max(0) as u64,
+            r.get::<_, i64>(5)?.max(0) as u64,
+            r.get::<_, i64>(6)?.max(0) as u64,
+        ))
+    }) {
+        for (model, sn, count, latest, rem_blocks, rem_samples, rem_bytes) in rows.flatten() {
+            let entry = by_model
+                .entry(model.to_ascii_lowercase())
+                .or_default()
+                .entry(sn)
+                .or_default();
+            entry.session_count = count;
+            entry.scope_block_count = entry.scope_block_count.saturating_add(rem_blocks);
+            entry.scope_sample_count = entry.scope_sample_count.saturating_add(rem_samples);
+            entry.db_bytes = entry.db_bytes.saturating_add(rem_bytes);
+            entry.has_db_rows = true;
+            if let Some(ts) = latest {
+                update_latest_ts(&mut entry.last_activity, &format_iso_ts(&ts));
+            }
+        }
+    }
+
+    if let Ok(mut stmt) = db.prepare(
+        "SELECT s.model, s.unit_sn, COUNT(*),
+                COALESCE(SUM(CASE WHEN e.level IN ('error','danger') THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(LENGTH(COALESCE(e.message, ''))), 0)
+         FROM events e
+         JOIN sessions s ON s.id = e.session_id
+         WHERE s.deleted_at IS NULL
+         GROUP BY s.model, s.unit_sn",
+    ) && let Ok(rows) = stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, i64>(2)?.max(0) as u64,
+            r.get::<_, i64>(3)?.max(0) as u64,
+            r.get::<_, i64>(4)?.max(0) as u64,
+        ))
+    }) {
+        for (model, sn, events, errors, bytes) in rows.flatten() {
+            let entry = by_model
+                .entry(model.to_ascii_lowercase())
+                .or_default()
+                .entry(sn)
+                .or_default();
+            entry.event_count = events;
+            entry.error_event_count = errors;
+            entry.db_bytes = entry.db_bytes.saturating_add(bytes);
+            entry.has_db_rows = true;
+        }
+    }
+
+    if let Ok(mut stmt) = db.prepare(
+        "SELECT s.model, s.unit_sn, COUNT(*), COALESCE(SUM(LENGTH(sn.entries_json)), 0)
+         FROM snapshots sn
+         JOIN sessions s ON s.id = sn.session_id
+         WHERE s.deleted_at IS NULL
+         GROUP BY s.model, s.unit_sn",
+    ) && let Ok(rows) = stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, i64>(2)?.max(0) as u64,
+            r.get::<_, i64>(3)?.max(0) as u64,
+        ))
+    }) {
+        for (model, sn, count, bytes) in rows.flatten() {
+            let entry = by_model
+                .entry(model.to_ascii_lowercase())
+                .or_default()
+                .entry(sn)
+                .or_default();
+            entry.param_snapshot_count = count;
+            entry.db_bytes = entry.db_bytes.saturating_add(bytes);
+            entry.has_db_rows = true;
+        }
+    }
+
+    if let Ok(mut stmt) = db.prepare(
+        "SELECT s.model, s.unit_sn, COUNT(*), MAX(r.recorded_at),
+                COALESCE(SUM(LENGTH(COALESCE(r.friction_json, '')) + LENGTH(COALESCE(r.curve_json, ''))), 0)
+         FROM runs r
+         JOIN sessions s ON s.id = r.session_id
+         WHERE s.deleted_at IS NULL
+         GROUP BY s.model, s.unit_sn",
+    ) && let Ok(rows) = stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, i64>(2)?.max(0) as u64,
+            r.get::<_, Option<String>>(3)?,
+            r.get::<_, i64>(4)?.max(0) as u64,
+        ))
+    }) {
+        for (model, sn, count, latest, bytes) in rows.flatten() {
+            let entry = by_model
+                .entry(model.to_ascii_lowercase())
+                .or_default()
+                .entry(sn)
+                .or_default();
+            entry.calibration_count = count;
+            entry.db_bytes = entry.db_bytes.saturating_add(bytes);
+            entry.has_db_rows = true;
+            if let Some(ts) = latest {
+                update_latest_ts(&mut entry.last_activity, &format_iso_ts(&ts));
+            }
+        }
+    }
+
+    if let Ok(mut stmt) = db.prepare(
+        "SELECT s.model, s.unit_sn, COUNT(*), COALESCE(SUM(b.nrows), 0), COALESCE(SUM(b.payload_bytes), 0)
+         FROM blocks b
+         JOIN sessions s ON s.id = b.session_id
+         WHERE s.deleted_at IS NULL
+         GROUP BY s.model, s.unit_sn",
+    ) && let Ok(rows) = stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, i64>(2)?.max(0) as u64,
+            r.get::<_, i64>(3)?.max(0) as u64,
+            r.get::<_, i64>(4)?.max(0) as u64,
+        ))
+    }) {
+        for (model, sn, blocks, samples, bytes) in rows.flatten() {
+            let entry = by_model
+                .entry(model.to_ascii_lowercase())
+                .or_default()
+                .entry(sn)
+                .or_default();
+            entry.scope_block_count = entry.scope_block_count.saturating_add(blocks);
+            entry.scope_sample_count = entry.scope_sample_count.saturating_add(samples);
+            entry.db_bytes = entry.db_bytes.saturating_add(bytes);
+            entry.has_db_rows = true;
+        }
+    }
+
+    let uid_rows: Vec<(String, String, String, String, String)> = if let Ok(mut stmt) = db.prepare(
+        "SELECT model, unit_sn, mcu_uid, label, updated_at
+         FROM device_uids
+         ORDER BY updated_at DESC",
+    ) {
+        stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+            ))
+        })
+        .ok()
+        .map(|it| it.flatten().collect())
+        .unwrap_or_default()
+    } else if let Ok(mut stmt) = db.prepare(
+        "SELECT model, unit_sn, mcu_uid, updated_at
+         FROM device_uids
+         ORDER BY updated_at DESC",
+    ) {
+        stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                String::new(),
+                r.get::<_, String>(3)?,
+            ))
+        })
+        .ok()
+        .map(|it| it.flatten().collect())
+        .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    for (model, sn, mcu_uid, raw_label, updated_at) in uid_rows {
+        let entry = by_model
+            .entry(model.to_ascii_lowercase())
+            .or_default()
+            .entry(sn)
+            .or_default();
+        if entry.mcu_uid.is_none() && !mcu_uid.trim().is_empty() {
+            entry.mcu_uid = Some(mcu_uid);
+        }
+        if entry.label.is_none() {
+            entry.label = device_sn::normalize(&raw_label)
+                .ok()
+                .flatten()
+                .map(str::to_owned);
+        }
+        entry.has_db_rows = true;
+        if !updated_at.is_empty() {
+            update_latest_ts(&mut entry.last_activity, &format_iso_ts(&updated_at));
+        }
+    }
+
+    by_model
+}
+
 fn scan_units(
     devices_root: &Path,
-    skip_docs_dir: bool,
+    db_units: &BTreeMap<String, UnitDbSummary>,
     prev_units: &[ShelfUnitSummary],
 ) -> Vec<ShelfUnitSummary> {
-    let Ok(entries) = fs::read_dir(devices_root) else {
-        return Vec::new();
-    };
+    let mut sn_set = BTreeSet::new();
+    for sn in db_units.keys() {
+        let is_unassigned = sn == device_sn::UNASSIGNED;
+        if is_unassigned || matches!(device_sn::normalize(sn), Ok(Some(norm)) if norm == sn) {
+            sn_set.insert(sn.clone());
+        }
+    }
+    if let Ok(entries) = fs::read_dir(devices_root) {
+        for entry in entries.flatten() {
+            if !entry.file_type().is_ok_and(|t| t.is_dir()) {
+                continue;
+            }
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            let is_unassigned = name == device_sn::UNASSIGNED;
+            if is_unassigned || matches!(device_sn::normalize(&name), Ok(Some(sn)) if sn == name) {
+                sn_set.insert(name);
+            }
+        }
+    }
     let mut units = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !entry.file_type().is_ok_and(|t| t.is_dir()) {
-            continue;
-        }
-        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
-            continue;
-        };
-        if skip_docs_dir
-            && (name == SHARED_DOCS_DIR
-                || (name.eq_ignore_ascii_case(DOCS_DIR)
-                    && !path.join("logs/logs.sqlite3").is_file()))
-        {
-            continue;
-        }
+    for name in sn_set {
         let is_unassigned = name == device_sn::UNASSIGNED;
-        if !is_unassigned && !matches!(device_sn::normalize(&name), Ok(Some(sn)) if sn == name) {
-            continue;
-        }
+        let path = devices_root.join(&name);
+        let db_summary = db_units.get(&name);
         let prev = prev_units.iter().find(|u| u.sn == name);
-        units.push(scan_unit_summary(&path, &name, is_unassigned, prev));
+        units.push(scan_unit_summary(
+            &path,
+            &name,
+            is_unassigned,
+            db_summary,
+            prev,
+        ));
     }
     units.sort_by(|a, b| compare_unit_sn(&a.sn, a.is_unassigned, &b.sn, b.is_unassigned));
     units
@@ -996,78 +1359,34 @@ fn scan_unit_summary(
     dir: &Path,
     sn: &str,
     is_unassigned: bool,
-    prev: Option<&ShelfUnitSummary>,
+    db_summary: Option<&UnitDbSummary>,
+    _prev: Option<&ShelfUnitSummary>,
 ) -> ShelfUnitSummary {
-    let logs_path = dir.join("logs").join("logs.sqlite3");
-    let params_path = dir.join("parameters").join("parameters.sqlite3");
-    let cal_path = dir.join("calibration").join("calibration.sqlite3");
-    let scope_path = dir.join(device_sn::SCOPE_DIR).join("scope.sqlite3");
-    let db_file_count = [&logs_path, &params_path, &cal_path, &scope_path]
-        .iter()
-        .filter(|p| p.is_file())
-        .count();
-
-    let mut session_count = 0u64;
-    let mut event_count = 0u64;
-    let mut error_event_count = 0u64;
-    let mut last_activity = String::new();
-
-    if logs_path.is_file() {
-        if let Ok(db) = open_ro_db(&logs_path) {
-            session_count = query_u64_opt(&db, "SELECT COUNT(*) FROM sessions")
-                .unwrap_or_else(|| prev.map_or(0, |p| p.session_count));
-            event_count = query_u64_opt(&db, "SELECT COUNT(*) FROM events")
-                .unwrap_or_else(|| prev.map_or(0, |p| p.event_count));
-            error_event_count = query_u64_opt(
-                &db,
-                "SELECT COUNT(*) FROM events WHERE level IN ('error','danger')",
-            )
-            .unwrap_or_else(|| prev.map_or(0, |p| p.error_event_count));
-            if let Some(ts) = query_string(&db, "SELECT MAX(started_at) FROM sessions") {
-                update_latest_ts(&mut last_activity, &ts);
-            }
-        } else if let Some(p) = prev {
-            session_count = p.session_count;
-            event_count = p.event_count;
-            error_event_count = p.error_event_count;
-            update_latest_ts(&mut last_activity, &p.last_activity);
-        }
-    }
-
-    let param_snapshot_count = if params_path.is_file() {
-        open_ro_db(&params_path)
-            .ok()
-            .and_then(|db| query_u64_opt(&db, "SELECT COUNT(*) FROM snapshots"))
-            .unwrap_or_else(|| prev.map_or(0, |p| p.param_snapshot_count))
-    } else {
-        0
-    };
-
-    let calibration_count = if cal_path.is_file() {
-        open_ro_db(&cal_path)
-            .ok()
-            .and_then(|db| {
-                if let Some(ts) = query_string(&db, "SELECT MAX(recorded_at) FROM runs") {
-                    update_latest_ts(&mut last_activity, &ts);
-                }
-                query_u64_opt(&db, "SELECT COUNT(*) FROM runs")
-            })
-            .unwrap_or_else(|| prev.map_or(0, |p| p.calibration_count))
-    } else {
-        0
-    };
-
-    let (scope_block_count, scope_sample_count) = if scope_path.is_file() {
-        open_ro_db(&scope_path)
-            .ok()
-            .and_then(|db| {
-                let blocks = query_u64_opt(&db, "SELECT COUNT(*) FROM blocks")?;
-                let samples = query_u64_opt(&db, "SELECT COALESCE(SUM(nrows), 0) FROM blocks")?;
-                Some((blocks, samples))
-            })
-            .unwrap_or_else(|| prev.map_or((0, 0), |p| (p.scope_block_count, p.scope_sample_count)))
-    } else {
-        (0, 0)
+    let (
+        session_count,
+        event_count,
+        error_event_count,
+        param_snapshot_count,
+        calibration_count,
+        scope_block_count,
+        scope_sample_count,
+        db_bytes,
+        mut last_activity,
+        db_file_count,
+    ) = match db_summary {
+        Some(s) => (
+            s.session_count,
+            s.event_count,
+            s.error_event_count,
+            s.param_snapshot_count,
+            s.calibration_count,
+            s.scope_block_count,
+            s.scope_sample_count,
+            s.db_bytes,
+            s.last_activity.clone(),
+            usize::from(s.has_db_rows),
+        ),
+        None => (0, 0, 0, 0, 0, 0, 0, 0, String::new(), 0),
     };
 
     let reports = load_test_reports(&dir.join(TESTS_DIR));
@@ -1104,7 +1423,7 @@ fn scan_unit_summary(
         update_latest_ts(&mut last_activity, &first.formatted_time);
     }
 
-    let total_bytes = dir_total_bytes(dir);
+    let total_bytes = dir_total_bytes(dir).saturating_add(db_bytes);
     if last_activity.is_empty()
         && let Ok(meta) = fs::metadata(dir)
         && let Ok(modified) = meta.modified()
@@ -1113,8 +1432,15 @@ fn scan_unit_summary(
         last_activity = format_epoch_utc(dur.as_secs());
     }
 
+    let mcu_uid = db_summary
+        .and_then(|s| s.mcu_uid.clone())
+        .or_else(|| (!is_unassigned && device_sn::is_uid_key(sn)).then(|| sn.to_owned()));
+    let label = db_summary.and_then(|s| s.label.clone());
+
     ShelfUnitSummary {
         sn: sn.to_owned(),
+        mcu_uid,
+        label,
         is_unassigned,
         dir: dir.to_path_buf(),
         session_count,
@@ -1136,8 +1462,15 @@ fn scan_unit_summary(
     }
 }
 
-pub(super) fn load_unit_detail(model_name: &str, dir: &Path, sn: &str) -> UnitDetail {
+pub(super) fn load_unit_detail(
+    db_path: &Path,
+    model_name: &str,
+    dir: &Path,
+    sn: &str,
+) -> UnitDetail {
     let is_unassigned = sn == device_sn::UNASSIGNED;
+    let mut mcu_uid = (!is_unassigned && device_sn::is_uid_key(sn)).then(|| sn.to_owned());
+    let mut label: Option<String> = None;
     let mut load_errors = Vec::new();
     let mut last_activity = String::new();
 
@@ -1153,41 +1486,110 @@ pub(super) fn load_unit_detail(model_name: &str, dir: &Path, sn: &str) -> UnitDe
 
     let backups = load_backups(&dir.join(BACKUPS_DIR));
 
-    let logs_path = dir.join("logs").join("logs.sqlite3");
-    let params_path = dir.join("parameters").join("parameters.sqlite3");
-    let cal_path = dir.join("calibration").join("calibration.sqlite3");
-    let scope_path = dir.join(device_sn::SCOPE_DIR).join("scope.sqlite3");
-
     let mut sessions = Vec::new();
     let mut events = Vec::new();
     let mut total_sessions = 0u64;
     let mut total_events = 0u64;
     let mut total_error_events = 0u64;
+    let mut log_bytes = 0u64;
     let mut session_started_map: BTreeMap<i64, String> = BTreeMap::new();
 
-    if logs_path.is_file() {
-        match open_ro_db(&logs_path) {
+    let mut param_snapshots = Vec::new();
+    let mut total_param_snapshots = 0u64;
+    let mut param_bytes = 0u64;
+
+    let mut calibrations = Vec::new();
+    let mut total_calibrations = 0u64;
+    let mut cal_bytes = 0u64;
+
+    let mut scope_sessions = Vec::new();
+    let mut scope_layouts = Vec::new();
+    let mut total_scope_blocks = 0u64;
+    let mut total_scope_samples = 0u64;
+    let mut scope_bytes = 0u64;
+
+    if db_path.is_file() {
+        match open_ro_db(db_path) {
             Ok(db) => {
-                total_sessions = query_u64(&db, "SELECT COUNT(*) FROM sessions");
-                total_events = query_u64(&db, "SELECT COUNT(*) FROM events");
-                total_error_events = query_u64(
-                    &db,
-                    "SELECT COUNT(*) FROM events WHERE level IN ('error','danger')",
-                );
+                let uid_row: Option<(String, String)> = db
+                    .query_row(
+                        "SELECT mcu_uid, label FROM device_uids
+                         WHERE model = ?1 AND unit_sn = ?2
+                         ORDER BY updated_at DESC LIMIT 1",
+                        params![model_name, sn],
+                        |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+                    )
+                    .optional()
+                    .ok()
+                    .flatten()
+                    .or_else(|| {
+                        db.query_row(
+                            "SELECT mcu_uid FROM device_uids
+                             WHERE model = ?1 AND unit_sn = ?2
+                             ORDER BY updated_at DESC LIMIT 1",
+                            params![model_name, sn],
+                            |r| Ok((r.get::<_, String>(0)?, String::new())),
+                        )
+                        .optional()
+                        .ok()
+                        .flatten()
+                    });
+                if let Some((uid, raw_label)) = uid_row {
+                    if !uid.trim().is_empty() {
+                        mcu_uid = Some(uid);
+                    }
+                    label = device_sn::normalize(&raw_label)
+                        .ok()
+                        .flatten()
+                        .map(str::to_owned);
+                }
+                total_sessions = db
+                    .query_row(
+                        "SELECT COUNT(*) FROM sessions WHERE model = ?1 AND unit_sn = ?2 AND deleted_at IS NULL",
+                        params![model_name, sn],
+                        |r| r.get::<_, i64>(0),
+                    )
+                    .map(|v| v.max(0) as u64)
+                    .unwrap_or(0);
+                if let Ok((cnt, errs, bytes)) = db.query_row(
+                    "SELECT COUNT(*),
+                            COALESCE(SUM(CASE WHEN e.level IN ('error','danger') THEN 1 ELSE 0 END), 0),
+                            COALESCE(SUM(LENGTH(COALESCE(e.message, ''))), 0)
+                     FROM events e
+                     JOIN sessions s ON s.id = e.session_id
+                     WHERE s.model = ?1 AND s.unit_sn = ?2 AND s.deleted_at IS NULL",
+                    params![model_name, sn],
+                    |r| {
+                        Ok((
+                            r.get::<_, i64>(0)?.max(0) as u64,
+                            r.get::<_, i64>(1)?.max(0) as u64,
+                            r.get::<_, i64>(2)?.max(0) as u64,
+                        ))
+                    },
+                ) {
+                    total_events = cnt;
+                    total_error_events = errs;
+                    log_bytes = bytes;
+                }
                 if let Ok(mut stmt) = db.prepare(
-                    "SELECT id, sn, project, transport, started_at, connected_at, ended_at, samples, recording_error \
-                     FROM sessions ORDER BY id DESC LIMIT ?1",
-                ) && let Ok(rows) = stmt.query_map([MAX_SESSIONS], |r| {
+                    "SELECT id, sn, project, transport, started_at, connected_at, ended_at, samples, recording_error, uploaded_by_username
+                     FROM sessions
+                     WHERE model = ?1 AND unit_sn = ?2 AND deleted_at IS NULL
+                     ORDER BY id DESC LIMIT ?3",
+                ) && let Ok(rows) = stmt.query_map(params![model_name, sn, MAX_SESSIONS], |r| {
                     Ok(SessionRow {
                         id: r.get(0)?,
                         sn: r.get(1)?,
                         project: r.get::<_, Option<String>>(2)?.unwrap_or_default(),
                         transport: r.get::<_, Option<String>>(3)?.unwrap_or_default(),
-                        started_at: format_iso_ts(&r.get::<_, Option<String>>(4)?.unwrap_or_default()),
+                        started_at: format_iso_ts(
+                            &r.get::<_, Option<String>>(4)?.unwrap_or_default(),
+                        ),
                         connected_at: r.get::<_, Option<String>>(5)?.map(|s| format_iso_ts(&s)),
                         ended_at: r.get::<_, Option<String>>(6)?.map(|s| format_iso_ts(&s)),
                         samples: r.get::<_, Option<i64>>(7)?.unwrap_or(0),
                         recording_error: r.get(8)?,
+                        uploaded_by: r.get(9)?,
                     })
                 }) {
                     for row in rows.flatten() {
@@ -1197,9 +1599,12 @@ pub(super) fn load_unit_detail(model_name: &str, dir: &Path, sn: &str) -> UnitDe
                     }
                 }
                 if let Ok(mut stmt) = db.prepare(
-                    "SELECT id, session_id, recorded_at, time_s, level, source, message \
-                     FROM events ORDER BY id DESC LIMIT ?1",
-                ) && let Ok(rows) = stmt.query_map([MAX_EVENTS], |r| {
+                    "SELECT e.id, e.session_id, e.recorded_at, e.time_s, e.level, e.source, e.message
+                     FROM events e
+                     JOIN sessions s ON s.id = e.session_id
+                     WHERE s.model = ?1 AND s.unit_sn = ?2 AND s.deleted_at IS NULL
+                     ORDER BY e.id DESC LIMIT ?3",
+                ) && let Ok(rows) = stmt.query_map(params![model_name, sn, MAX_EVENTS], |r| {
                     Ok(EventRow {
                         id: r.get(0)?,
                         session_id: r.get(1)?,
@@ -1216,21 +1621,30 @@ pub(super) fn load_unit_detail(model_name: &str, dir: &Path, sn: &str) -> UnitDe
                 }) {
                     events.extend(rows.flatten());
                 }
-            }
-            Err(err) => load_errors.push(format!("logs.sqlite3: {err}")),
-        }
-    }
 
-    let mut param_snapshots = Vec::new();
-    let mut total_param_snapshots = 0u64;
-    if params_path.is_file() {
-        match open_ro_db(&params_path) {
-            Ok(db) => {
-                total_param_snapshots = query_u64(&db, "SELECT COUNT(*) FROM snapshots");
+                if let Ok((cnt, bytes)) = db.query_row(
+                    "SELECT COUNT(*), COALESCE(SUM(LENGTH(sn.entries_json)), 0)
+                     FROM snapshots sn
+                     JOIN sessions s ON s.id = sn.session_id
+                     WHERE s.model = ?1 AND s.unit_sn = ?2 AND s.deleted_at IS NULL",
+                    params![model_name, sn],
+                    |r| {
+                        Ok((
+                            r.get::<_, i64>(0)?.max(0) as u64,
+                            r.get::<_, i64>(1)?.max(0) as u64,
+                        ))
+                    },
+                ) {
+                    total_param_snapshots = cnt;
+                    param_bytes = bytes;
+                }
                 if let Ok(mut stmt) = db.prepare(
-                    "SELECT id, session_id, recorded_at, action, source, entries_json \
-                     FROM snapshots ORDER BY id DESC LIMIT ?1",
-                ) && let Ok(rows) = stmt.query_map([MAX_SNAPSHOTS], |r| {
+                    "SELECT sn.id, sn.session_id, sn.recorded_at, sn.action, sn.source, sn.entries_json
+                     FROM snapshots sn
+                     JOIN sessions s ON s.id = sn.session_id
+                     WHERE s.model = ?1 AND s.unit_sn = ?2 AND s.deleted_at IS NULL
+                     ORDER BY sn.id DESC LIMIT ?3",
+                ) && let Ok(rows) = stmt.query_map(params![model_name, sn, MAX_SNAPSHOTS], |r| {
                     let entries_raw: String = r.get::<_, Option<String>>(5)?.unwrap_or_default();
                     Ok(ParamSnapshotRow {
                         id: r.get(0)?,
@@ -1248,72 +1662,118 @@ pub(super) fn load_unit_detail(model_name: &str, dir: &Path, sn: &str) -> UnitDe
                         param_snapshots.push(row);
                     }
                 }
-            }
-            Err(err) => load_errors.push(format!("parameters.sqlite3: {err}")),
-        }
-    }
 
-    let mut calibrations = Vec::new();
-    let mut total_calibrations = 0u64;
-    if cal_path.is_file() {
-        match open_ro_db(&cal_path) {
-            Ok(db) => {
-                total_calibrations = query_u64(&db, "SELECT COUNT(*) FROM runs");
+                if let Ok((cnt, bytes)) = db.query_row(
+                    "SELECT COUNT(*),
+                            COALESCE(SUM(LENGTH(COALESCE(r.friction_json, '')) + LENGTH(COALESCE(r.curve_json, ''))), 0)
+                     FROM runs r
+                     JOIN sessions s ON s.id = r.session_id
+                     WHERE s.model = ?1 AND s.unit_sn = ?2 AND s.deleted_at IS NULL",
+                    params![model_name, sn],
+                    |r| {
+                        Ok((
+                            r.get::<_, i64>(0)?.max(0) as u64,
+                            r.get::<_, i64>(1)?.max(0) as u64,
+                        ))
+                    },
+                ) {
+                    total_calibrations = cnt;
+                    cal_bytes = bytes;
+                }
                 if let Ok(mut stmt) = db.prepare(
-                    "SELECT id, session_id, recorded_at, workflow, variant, first_row, end_row, friction_json, curve_json \
-                     FROM runs ORDER BY id DESC LIMIT ?1",
-                ) && let Ok(rows) = stmt.query_map([MAX_CALIBRATIONS], |r| {
-                    let workflow: String = r.get::<_, Option<String>>(3)?.unwrap_or_default();
-                    let first_row: i64 = r.get::<_, Option<i64>>(5)?.unwrap_or(0);
-                    let end_row: i64 = r.get::<_, Option<i64>>(6)?.unwrap_or(0);
-                    let friction_raw: Option<String> = r.get(7)?;
-                    let curve_raw: Option<String> = r.get(8)?;
-                    let (title, columns) = parse_curve_meta(&workflow, curve_raw.as_deref());
-                    let friction_summary = friction_raw.as_deref().and_then(summarize_friction_json);
-                    Ok(CalibrationRow {
-                        id: r.get(0)?,
-                        session_id: r.get(1)?,
-                        recorded_at: format_iso_ts(&r.get::<_, Option<String>>(2)?.unwrap_or_default()),
-                        workflow,
-                        title,
-                        variant: r.get(4)?,
-                        first_row,
-                        end_row,
-                        samples: (end_row - first_row).max(0),
-                        columns,
-                        friction_summary,
+                    "SELECT r.id, r.session_id, r.recorded_at, r.workflow, r.variant, r.first_row, r.end_row,
+                            r.friction_json, r.curve_json, s.blocks_local_cached, s.blocks_remote_ready
+                     FROM runs r
+                     JOIN sessions s ON s.id = r.session_id
+                     WHERE s.model = ?1 AND s.unit_sn = ?2 AND s.deleted_at IS NULL
+                     ORDER BY r.id DESC LIMIT ?3",
+                ) && let Ok(rows) =
+                    stmt.query_map(params![model_name, sn, MAX_CALIBRATIONS], |r| {
+                        let workflow: String = r.get::<_, Option<String>>(3)?.unwrap_or_default();
+                        let first_row: i64 = r.get::<_, Option<i64>>(5)?.unwrap_or(0);
+                        let end_row: i64 = r.get::<_, Option<i64>>(6)?.unwrap_or(0);
+                        let friction_raw: Option<String> = r.get(7)?;
+                        let curve_raw: Option<String> = r.get(8)?;
+                        let (title, columns) = parse_curve_meta(&workflow, curve_raw.as_deref());
+                        let friction_summary =
+                            friction_raw.as_deref().and_then(summarize_friction_json);
+                        Ok(CalibrationRow {
+                            id: r.get(0)?,
+                            session_id: r.get(1)?,
+                            recorded_at: format_iso_ts(
+                                &r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                            ),
+                            workflow,
+                            title,
+                            variant: r.get(4)?,
+                            first_row,
+                            end_row,
+                            samples: (end_row - first_row).max(0),
+                            columns,
+                            friction_summary,
+                            blocks_local_cached: r.get::<_, i64>(9).unwrap_or(1) != 0,
+                            blocks_remote_ready: r.get::<_, i64>(10).unwrap_or(0) != 0,
+                        })
                     })
-                }) {
+                {
                     for row in rows.flatten() {
                         update_latest_ts(&mut last_activity, &row.recorded_at);
                         calibrations.push(row);
                     }
                 }
-            }
-            Err(err) => load_errors.push(format!("calibration.sqlite3: {err}")),
-        }
-    }
 
-    let mut scope_sessions = Vec::new();
-    let mut scope_layouts = Vec::new();
-    let mut total_scope_blocks = 0u64;
-    let mut total_scope_samples = 0u64;
-    if scope_path.is_file() {
-        match open_ro_db(&scope_path) {
-            Ok(db) => {
-                total_scope_blocks = query_u64(&db, "SELECT COUNT(*) FROM blocks");
-                total_scope_samples = query_u64(&db, "SELECT COALESCE(SUM(nrows), 0) FROM blocks");
+                if let Ok((blocks, samples, bytes)) = db.query_row(
+                    "SELECT COUNT(*), COALESCE(SUM(b.nrows), 0), COALESCE(SUM(b.payload_bytes), 0)
+                     FROM blocks b
+                     JOIN sessions s ON s.id = b.session_id
+                     WHERE s.model = ?1 AND s.unit_sn = ?2 AND s.deleted_at IS NULL",
+                    params![model_name, sn],
+                    |r| {
+                        Ok((
+                            r.get::<_, i64>(0)?.max(0) as u64,
+                            r.get::<_, i64>(1)?.max(0) as u64,
+                            r.get::<_, i64>(2)?.max(0) as u64,
+                        ))
+                    },
+                ) {
+                    total_scope_blocks = blocks;
+                    total_scope_samples = samples;
+                    scope_bytes = bytes;
+                }
+                if let Ok((r_blocks, r_samples, r_bytes)) = db.query_row(
+                    "SELECT COALESCE(SUM(blocks_total), 0), COALESCE(SUM(samples), 0), COALESCE(SUM(blocks_bytes), 0)
+                     FROM sessions
+                     WHERE model = ?1 AND unit_sn = ?2 AND deleted_at IS NULL
+                       AND blocks_local_cached = 0 AND blocks_total > 0",
+                    params![model_name, sn],
+                    |r| {
+                        Ok((
+                            r.get::<_, i64>(0)?.max(0) as u64,
+                            r.get::<_, i64>(1)?.max(0) as u64,
+                            r.get::<_, i64>(2)?.max(0) as u64,
+                        ))
+                    },
+                ) {
+                    total_scope_blocks = total_scope_blocks.saturating_add(r_blocks);
+                    total_scope_samples = total_scope_samples.saturating_add(r_samples);
+                    scope_bytes = scope_bytes.saturating_add(r_bytes);
+                }
                 let mut layout_map: BTreeMap<i64, Vec<String>> = BTreeMap::new();
-                if let Ok(mut stmt) =
-                    db.prepare("SELECT id, channels_json FROM layouts ORDER BY id")
-                    && let Ok(rows) = stmt.query_map([], |r| {
-                        let id: i64 = r.get(0)?;
-                        let raw: String = r.get::<_, Option<String>>(1)?.unwrap_or_default();
-                        let channels =
-                            serde_json::from_str::<Vec<String>>(&raw).unwrap_or_default();
-                        Ok((id, channels))
-                    })
-                {
+                if let Ok(mut stmt) = db.prepare(
+                    "SELECT id, channels_json FROM layouts
+                     WHERE id IN (
+                         SELECT DISTINCT b.layout_id
+                         FROM blocks b
+                         JOIN sessions s ON s.id = b.session_id
+                         WHERE s.model = ?1 AND s.unit_sn = ?2 AND s.deleted_at IS NULL
+                     )
+                     ORDER BY id",
+                ) && let Ok(rows) = stmt.query_map(params![model_name, sn], |r| {
+                    let id: i64 = r.get(0)?;
+                    let raw: String = r.get::<_, Option<String>>(1)?.unwrap_or_default();
+                    let channels = serde_json::from_str::<Vec<String>>(&raw).unwrap_or_default();
+                    Ok((id, channels))
+                }) {
                     for (id, channels) in rows.flatten() {
                         layout_map.insert(id, channels.clone());
                         scope_layouts.push(ScopeLayoutRow { id, channels });
@@ -1321,9 +1781,14 @@ pub(super) fn load_unit_detail(model_name: &str, dir: &Path, sn: &str) -> UnitDe
                 }
                 let mut session_channels: BTreeMap<i64, Vec<String>> = BTreeMap::new();
                 if let Ok(mut stmt) = db.prepare(
-                    "SELECT DISTINCT session_id, layout_id FROM blocks ORDER BY session_id DESC, layout_id ASC",
-                ) && let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))
-                {
+                    "SELECT DISTINCT b.session_id, b.layout_id
+                     FROM blocks b
+                     JOIN sessions s ON s.id = b.session_id
+                     WHERE s.model = ?1 AND s.unit_sn = ?2 AND s.deleted_at IS NULL
+                     ORDER BY b.session_id DESC, b.layout_id ASC",
+                ) && let Ok(rows) = stmt.query_map(params![model_name, sn], |r| {
+                    Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+                }) {
                     for (sid, lid) in rows.flatten() {
                         let entry = session_channels.entry(sid).or_default();
                         if let Some(chs) = layout_map.get(&lid) {
@@ -1335,28 +1800,71 @@ pub(super) fn load_unit_detail(model_name: &str, dir: &Path, sn: &str) -> UnitDe
                         }
                     }
                 }
+                let mut local_agg: BTreeMap<i64, (i64, i64, Option<f64>, Option<f64>)> =
+                    BTreeMap::new();
                 if let Ok(mut stmt) = db.prepare(
-                    "SELECT session_id, COUNT(*), COALESCE(SUM(nrows), 0), MIN(start_s), MAX(end_s) \
-                     FROM blocks GROUP BY session_id ORDER BY session_id DESC LIMIT ?1",
-                ) && let Ok(rows) = stmt.query_map([MAX_SCOPE_SESSIONS], |r| {
-                    let sid: i64 = r.get(0)?;
-                    let start_s: Option<f64> = r.get(3)?;
-                    let end_s: Option<f64> = r.get(4)?;
-                    Ok(ScopeSessionRow {
-                        session_id: sid,
-                        started_at: session_started_map.get(&sid).cloned().unwrap_or_default(),
-                        blocks: r.get(1)?,
-                        samples: r.get(2)?,
-                        start_s,
-                        end_s,
-                        duration_s: start_s.zip(end_s).map(|(a, b)| (b - a).max(0.0)),
-                        channels: session_channels.remove(&sid).unwrap_or_default(),
-                    })
+                    "SELECT b.session_id, COUNT(*), COALESCE(SUM(b.nrows), 0), MIN(b.start_s), MAX(b.end_s)
+                     FROM blocks b
+                     JOIN sessions s ON s.id = b.session_id
+                     WHERE s.model = ?1 AND s.unit_sn = ?2 AND s.deleted_at IS NULL
+                     GROUP BY b.session_id",
+                ) && let Ok(rows) = stmt.query_map(params![model_name, sn], |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, i64>(2)?,
+                        r.get::<_, Option<f64>>(3)?,
+                        r.get::<_, Option<f64>>(4)?,
+                    ))
                 }) {
+                    for (sid, cnt, samples, s0, s1) in rows.flatten() {
+                        local_agg.insert(sid, (cnt, samples, s0, s1));
+                    }
+                }
+                if let Ok(mut stmt) = db.prepare(
+                    "SELECT id, started_at, blocks_total, samples, blocks_local_cached, blocks_remote_ready, uploaded_by_username
+                     FROM sessions
+                     WHERE model = ?1 AND unit_sn = ?2 AND deleted_at IS NULL
+                       AND (blocks_total > 0 OR EXISTS (SELECT 1 FROM blocks b WHERE b.session_id = sessions.id))
+                     ORDER BY id DESC LIMIT ?3",
+                ) && let Ok(rows) =
+                    stmt.query_map(params![model_name, sn, MAX_SCOPE_SESSIONS], |r| {
+                        let sid: i64 = r.get(0)?;
+                        let started_raw: String = r.get::<_, Option<String>>(1)?.unwrap_or_default();
+                        let s_blocks: i64 = r.get(2)?;
+                        let s_samples: i64 = r.get(3)?;
+                        let local_cached: bool = r.get::<_, i64>(4).unwrap_or(1) != 0;
+                        let remote_ready: bool = r.get::<_, i64>(5).unwrap_or(0) != 0;
+                        let uploaded_by: Option<String> = r.get(6)?;
+                        let (blocks, samples, start_s, end_s) =
+                            if let Some(&(cnt, sm, s0, s1)) = local_agg.get(&sid) {
+                                (cnt, sm, s0, s1)
+                            } else {
+                                (s_blocks, s_samples, None, None)
+                            };
+                        let started_at = session_started_map
+                            .get(&sid)
+                            .cloned()
+                            .unwrap_or_else(|| format_iso_ts(&started_raw));
+                        Ok(ScopeSessionRow {
+                            session_id: sid,
+                            started_at,
+                            blocks,
+                            samples,
+                            start_s,
+                            end_s,
+                            duration_s: start_s.zip(end_s).map(|(a, b)| (b - a).max(0.0)),
+                            channels: session_channels.remove(&sid).unwrap_or_default(),
+                            blocks_local_cached: local_cached || local_agg.contains_key(&sid),
+                            blocks_remote_ready: remote_ready,
+                            uploaded_by,
+                        })
+                    })
+                {
                     scope_sessions.extend(rows.flatten());
                 }
             }
-            Err(err) => load_errors.push(format!("scope.sqlite3: {err}")),
+            Err(err) => load_errors.push(format!("{}: {err}", device_sn::DB_FILE)),
         }
     }
 
@@ -1403,33 +1911,33 @@ pub(super) fn load_unit_detail(model_name: &str, dir: &Path, sn: &str) -> UnitDe
         DbFileInfo {
             key: "parameters",
             label: "参数",
-            rel_path: "parameters/parameters.sqlite3",
-            exists: params_path.is_file(),
-            bytes: file_len(&params_path),
+            rel_path: device_sn::DB_FILE,
+            exists: total_param_snapshots > 0,
+            bytes: param_bytes,
             summary: format!("{total_param_snapshots} 份快照"),
         },
         DbFileInfo {
             key: "calibrations",
             label: "校准",
-            rel_path: "calibration/calibration.sqlite3",
-            exists: cal_path.is_file(),
-            bytes: file_len(&cal_path),
+            rel_path: device_sn::DB_FILE,
+            exists: total_calibrations > 0,
+            bytes: cal_bytes,
             summary: format!("{total_calibrations} 次校准"),
         },
         DbFileInfo {
             key: "logs",
             label: "日志",
-            rel_path: "logs/logs.sqlite3",
-            exists: logs_path.is_file(),
-            bytes: file_len(&logs_path),
+            rel_path: device_sn::DB_FILE,
+            exists: total_sessions > 0 || total_events > 0,
+            bytes: log_bytes,
             summary: format!("{total_sessions} 会话 · {total_events} 事件"),
         },
         DbFileInfo {
             key: "scope",
             label: "示波器",
-            rel_path: "scope/scope.sqlite3",
-            exists: scope_path.is_file(),
-            bytes: file_len(&scope_path),
+            rel_path: device_sn::DB_FILE,
+            exists: total_scope_blocks > 0,
+            bytes: scope_bytes,
             summary: format!(
                 "{total_scope_blocks} 块 · {} 点",
                 format_compact_count(total_scope_samples)
@@ -1437,7 +1945,11 @@ pub(super) fn load_unit_detail(model_name: &str, dir: &Path, sn: &str) -> UnitDe
         },
     ];
 
-    let total_bytes = dir_total_bytes(dir);
+    let total_bytes = dir_total_bytes(dir)
+        .saturating_add(log_bytes)
+        .saturating_add(param_bytes)
+        .saturating_add(cal_bytes)
+        .saturating_add(scope_bytes);
     if last_activity.is_empty()
         && let Ok(meta) = fs::metadata(dir)
         && let Ok(modified) = meta.modified()
@@ -1449,8 +1961,11 @@ pub(super) fn load_unit_detail(model_name: &str, dir: &Path, sn: &str) -> UnitDe
     UnitDetail {
         model_name: model_name.to_owned(),
         sn: sn.to_owned(),
+        mcu_uid,
+        label,
         is_unassigned,
         dir: dir.to_path_buf(),
+        records_db_path: db_path.to_path_buf(),
         total_bytes,
         last_activity,
         test_reports,
@@ -1474,20 +1989,27 @@ pub(super) fn load_unit_detail(model_name: &str, dir: &Path, sn: &str) -> UnitDe
     }
 }
 
-pub(super) fn create_unit_dir(
-    units_root: &Path,
-    is_external: bool,
+pub(super) fn register_unit(
+    db_path: &Path,
+    model_name: &str,
     raw_sn: &str,
 ) -> Result<String, String> {
     let sn = device_sn::normalize(raw_sn)?.ok_or_else(|| "请输入有效的设备编号 (SN)".to_owned())?;
-    if is_external
-        && (sn.eq_ignore_ascii_case(DOCS_DIR) || sn.eq_ignore_ascii_case(SHARED_DOCS_DIR))
-    {
-        return Err("此名称与资料目录冲突, 请更换设备编号 (SN)".to_owned());
+    let model = model_name.trim();
+    if model.is_empty() {
+        return Err("型号名称无效".to_owned());
     }
-    let unit_dir = units_root.join(sn);
-    fs::create_dir_all(unit_dir.join(TESTS_DIR))
-        .map_err(|e| format!("创建设备编号目录失败: {e}"))?;
+    let conn = open_records_db_rw(db_path)?;
+    let now = chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let ts_ms = rt_shared::cloud_sync::now_ms();
+    conn.execute(
+        "INSERT INTO units(model, unit_sn, created_at, updated_at, deleted_at, synced_at)
+         VALUES (?1, ?2, ?3, ?4, NULL, NULL)
+         ON CONFLICT(model, unit_sn) DO UPDATE
+         SET deleted_at = NULL, updated_at = excluded.updated_at, synced_at = NULL",
+        params![model, sn, now, ts_ms],
+    )
+    .map_err(|e| format!("写入设备编号失败: {e}"))?;
     Ok(sn.to_owned())
 }
 
@@ -1826,70 +2348,70 @@ fn classify_doc_ext(ext: &str) -> ModelDocKind {
     }
 }
 
-fn default_doc_manifest_version() -> u32 {
-    1
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-struct ModelDocRef {
-    file_name: String,
-    blob: String,
-    sha256: String,
-    #[serde(default)]
-    added_at: u64,
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ModelDocManifest {
-    #[serde(default = "default_doc_manifest_version")]
-    version: u32,
-    #[serde(default)]
-    docs: Vec<ModelDocRef>,
-}
-
-pub(super) fn shared_docs_dir(project_dir: &Path) -> PathBuf {
-    project_dir
-        .parent()
-        .unwrap_or(project_dir)
-        .join(SHARED_DOCS_DIR)
-}
-
-pub(super) fn preferred_docs_dir(project_dir: &Path, docs: &[ModelDocRecord]) -> PathBuf {
-    let docs_dir = project_dir.join(DOCS_DIR);
-    let has_local_file = docs.iter().any(|d| d.sha256.is_none());
-    let has_shared_file = docs.iter().any(|d| d.sha256.is_some());
-    if !has_local_file && has_shared_file {
-        let shared = shared_docs_dir(project_dir);
-        if shared.is_dir() {
-            return shared;
+pub(super) fn resolve_records_db_path(
+    seeds: &[ModelSeed],
+    devices_dir: Option<&Path>,
+) -> Option<PathBuf> {
+    if let Some(dir) = devices_dir {
+        let data_dir = if dir
+            .file_name()
+            .is_some_and(|n| n.eq_ignore_ascii_case("devices"))
+            && let Some(parent) = dir.parent()
+        {
+            parent.join(device_sn::DATA_DIR)
+        } else {
+            dir.join(device_sn::DATA_DIR)
+        };
+        return Some(data_dir.join(device_sn::DB_FILE));
+    }
+    for seed in seeds.iter().filter(|s| !s.is_external) {
+        if let Some(parent) = seed.root_dir.parent()
+            && parent
+                .file_name()
+                .is_some_and(|n| n.eq_ignore_ascii_case("projects"))
+            && let Some(workspace) = parent.parent()
+        {
+            return Some(workspace.join(device_sn::DATA_DIR).join(device_sn::DB_FILE));
         }
     }
-    if docs_dir.is_dir() {
-        docs_dir
+    if let Some(seed) = seeds.iter().find(|s| !s.is_external) {
+        let base = if seed
+            .root_dir
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(&seed.name))
+        {
+            seed.root_dir
+                .parent()
+                .unwrap_or(&seed.root_dir)
+                .to_path_buf()
+        } else {
+            seed.root_dir.clone()
+        };
+        return Some(base.join(device_sn::DATA_DIR).join(device_sn::DB_FILE));
+    }
+    None
+}
+
+pub(crate) fn resolve_records_db_from_code_state(code_state: &Value) -> Option<PathBuf> {
+    if let Some(dir) = code_state["dataDir"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+    {
+        return Some(PathBuf::from(dir).join(device_sn::DB_FILE));
+    }
+    let seeds = collect_model_seeds(code_state);
+    let devices_dir = resolve_devices_dir(code_state);
+    resolve_records_db_path(&seeds, devices_dir.as_deref())
+}
+
+pub(super) fn preferred_docs_reveal_target(db_path: &Path) -> PathBuf {
+    if db_path.is_file() {
+        db_path.to_path_buf()
+    } else if let Some(parent) = db_path.parent().filter(|p| p.is_dir()) {
+        parent.to_path_buf()
     } else {
-        project_dir.to_path_buf()
+        db_path.to_path_buf()
     }
-}
-
-fn is_ignored_doc_name(name: &str) -> bool {
-    name == DOC_REFS_FILE
-        || name.starts_with("~$")
-        || name.eq_ignore_ascii_case(".ds_store")
-        || name.eq_ignore_ascii_case("thumbs.db")
-        || name.eq_ignore_ascii_case("desktop.ini")
-}
-
-fn is_safe_single_name(name: &str) -> bool {
-    if name.is_empty() || name == DOC_REFS_FILE {
-        return false;
-    }
-    let mut comps = Path::new(name).components();
-    matches!(
-        (comps.next(), comps.next()),
-        (Some(Component::Normal(_)), None)
-    )
 }
 
 fn hex_encode(bytes: &[u8]) -> String {
@@ -1931,132 +2453,107 @@ fn now_epoch_sec() -> u64 {
         .unwrap_or(0)
 }
 
-fn read_doc_manifest(docs_dir: &Path) -> ModelDocManifest {
-    let path = docs_dir.join(DOC_REFS_FILE);
-    fs::read(&path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<ModelDocManifest>(&bytes).ok())
-        .unwrap_or_default()
+fn open_records_db_rw(db_path: &Path) -> Result<Connection, String> {
+    rt_shared::cloud_sync::open_rw(db_path)
 }
 
-fn write_doc_manifest(docs_dir: &Path, manifest: &ModelDocManifest) -> Result<(), String> {
-    let manifest_path = docs_dir.join(DOC_REFS_FILE);
-    if manifest.docs.is_empty() {
-        if manifest_path.exists() {
-            fs::remove_file(&manifest_path).map_err(|e| format!("更新型号资料索引失败: {e}"))?;
-        }
-        let _ = fs::remove_dir(docs_dir);
-        return Ok(());
+fn build_doc_record(
+    file_name: String,
+    sha256: String,
+    bytes: u64,
+    modified_epoch_sec: u64,
+    shared_ref_count: usize,
+    blob_cached: bool,
+    uploaded_by: Option<String>,
+) -> ModelDocRecord {
+    let ext = Path::new(&file_name)
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_owned();
+    let kind = classify_doc_ext(&ext);
+    let formatted_time = if modified_epoch_sec > 0 {
+        format_epoch_utc(modified_epoch_sec)
+    } else {
+        "—".into()
+    };
+    ModelDocRecord {
+        file_name,
+        ext,
+        sha256,
+        kind,
+        bytes,
+        modified_epoch_sec,
+        formatted_time,
+        shared_ref_count: shared_ref_count.max(1),
+        blob_cached,
+        uploaded_by,
     }
-    fs::create_dir_all(docs_dir).map_err(|e| format!("创建型号资料目录失败: {e}"))?;
-    let json = serde_json::to_string_pretty(manifest)
-        .map_err(|e| format!("序列化型号资料索引失败: {e}"))?;
-    fs::write(&manifest_path, json).map_err(|e| format!("保存型号资料索引失败: {e}"))
 }
 
-pub(super) fn load_model_docs(project_dir: &Path) -> Vec<ModelDocRecord> {
-    let docs_dir = project_dir.join(DOCS_DIR);
-    let shared_dir = shared_docs_dir(project_dir);
-    let mut records = Vec::new();
-    let mut seen_names = HashSet::new();
-
-    let manifest = read_doc_manifest(&docs_dir);
-    for entry in manifest.docs {
-        if !is_safe_single_name(&entry.file_name) || !is_safe_single_name(&entry.blob) {
-            continue;
-        }
-        let blob_path = shared_dir.join(&entry.blob);
-        let Ok(meta) = fs::metadata(&blob_path) else {
-            continue;
-        };
-        if !meta.is_file() {
-            continue;
-        }
-        if !seen_names.insert(entry.file_name.to_lowercase()) {
-            continue;
-        }
-        let ext = Path::new(&entry.file_name)
-            .extension()
-            .and_then(|s| s.to_str())
-            .unwrap_or("")
-            .to_owned();
-        let kind = classify_doc_ext(&ext);
-        let bytes = meta.len();
-        let modified_epoch_sec = if entry.added_at > 0 {
-            entry.added_at
-        } else {
-            meta.modified()
-                .ok()
-                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                .map(|d| d.as_secs())
-                .unwrap_or(0)
-        };
-        let formatted_time = if modified_epoch_sec > 0 {
-            format_epoch_utc(modified_epoch_sec)
-        } else {
-            "—".into()
-        };
-        records.push(ModelDocRecord {
-            file_name: entry.file_name,
-            ext,
-            path: blob_path,
-            kind,
-            bytes,
-            modified_epoch_sec,
-            formatted_time,
-            sha256: Some(entry.sha256),
-            shared_ref_count: 1,
-        });
+fn load_all_model_docs(db_path: &Path) -> HashMap<String, Vec<ModelDocRecord>> {
+    let mut by_model: HashMap<String, Vec<ModelDocRecord>> = HashMap::new();
+    if !db_path.is_file() {
+        return by_model;
     }
-
-    if let Ok(entries) = fs::read_dir(&docs_dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if !entry.file_type().is_ok_and(|t| t.is_file()) {
-                continue;
-            }
-            let file_name = entry.file_name().to_string_lossy().into_owned();
-            if is_ignored_doc_name(&file_name) || !seen_names.insert(file_name.to_lowercase()) {
-                continue;
-            }
-            let ext = path
-                .extension()
-                .and_then(|s| s.to_str())
-                .unwrap_or("")
-                .to_owned();
-            let kind = classify_doc_ext(&ext);
-            let meta = entry.metadata().ok();
-            let bytes = meta.as_ref().map(|m| m.len()).unwrap_or(0);
-            let modified_epoch_sec = meta
-                .and_then(|m| m.modified().ok())
-                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                .map(|d| d.as_secs())
-                .unwrap_or(0);
-            let formatted_time = if modified_epoch_sec > 0 {
-                format_epoch_utc(modified_epoch_sec)
-            } else {
-                "—".into()
-            };
-            records.push(ModelDocRecord {
+    let Ok(db) = open_ro_db(db_path) else {
+        return by_model;
+    };
+    let Ok(mut stmt) = db.prepare(
+        "SELECT
+            m.model_name,
+            m.file_name,
+            m.sha256,
+            b.bytes,
+            m.added_at,
+            (SELECT COUNT(DISTINCT m2.model_name) FROM model_docs m2 WHERE m2.sha256 = m.sha256 AND m2.deleted_at IS NULL),
+            b.data IS NOT NULL,
+            m.uploaded_by_username
+        FROM model_docs m
+        JOIN doc_blobs b ON b.sha256 = m.sha256
+        WHERE m.deleted_at IS NULL
+        ORDER BY m.added_at DESC, m.file_name COLLATE NOCASE ASC",
+    ) else {
+        return by_model;
+    };
+    let Ok(rows) = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, i64>(3)?.max(0) as u64,
+            row.get::<_, i64>(4)?.max(0) as u64,
+            row.get::<_, i64>(5)?.max(1) as usize,
+            row.get::<_, i64>(6).unwrap_or(1) != 0,
+            row.get::<_, Option<String>>(7)?,
+        ))
+    }) else {
+        return by_model;
+    };
+    for row in rows.flatten() {
+        let (model_name, file_name, sha256, bytes, added_at, ref_count, blob_cached, uploaded_by) =
+            row;
+        by_model
+            .entry(model_name.to_ascii_lowercase())
+            .or_default()
+            .push(build_doc_record(
                 file_name,
-                ext,
-                path,
-                kind,
+                sha256,
                 bytes,
-                modified_epoch_sec,
-                formatted_time,
-                sha256: None,
-                shared_ref_count: 1,
-            });
-        }
+                added_at,
+                ref_count,
+                blob_cached,
+                uploaded_by,
+            ));
     }
+    by_model
+}
 
-    records.sort_by(|a, b| {
-        b.modified_epoch_sec
-            .cmp(&a.modified_epoch_sec)
-            .then_with(|| a.file_name.to_lowercase().cmp(&b.file_name.to_lowercase()))
-    });
-    records
+#[cfg(test)]
+pub(super) fn load_model_docs(db_path: &Path, model_name: &str) -> Vec<ModelDocRecord> {
+    load_all_model_docs(db_path)
+        .remove(&model_name.to_ascii_lowercase())
+        .unwrap_or_default()
 }
 
 fn sanitize_doc_file_name(raw_name: &str) -> (String, String) {
@@ -2101,36 +2598,7 @@ fn format_doc_name(stem: &str, ext: &str, suffix: Option<u32>) -> String {
     }
 }
 
-fn unique_doc_path(dir: &Path, raw_name: &str) -> PathBuf {
-    let (stem, ext) = sanitize_doc_file_name(raw_name);
-    let mut candidate = dir.join(format_doc_name(&stem, &ext, None));
-    let mut seq = 1u32;
-    while candidate.exists()
-        || candidate
-            .file_name()
-            .and_then(|s| s.to_str())
-            .is_some_and(|n| n.eq_ignore_ascii_case(DOC_REFS_FILE))
-    {
-        candidate = dir.join(format_doc_name(&stem, &ext, Some(seq)));
-        seq += 1;
-    }
-    candidate
-}
-
-fn unique_model_doc_name(docs_dir: &Path, manifest: &ModelDocManifest, raw_name: &str) -> String {
-    let mut taken: HashSet<String> = manifest
-        .docs
-        .iter()
-        .map(|d| d.file_name.to_lowercase())
-        .collect();
-    taken.insert(DOC_REFS_FILE.to_owned());
-    if let Ok(entries) = fs::read_dir(docs_dir) {
-        for entry in entries.flatten() {
-            if entry.file_type().is_ok_and(|t| t.is_file()) {
-                taken.insert(entry.file_name().to_string_lossy().to_lowercase());
-            }
-        }
-    }
+fn unique_model_doc_name(taken: &HashSet<String>, raw_name: &str) -> String {
     let (stem, ext) = sanitize_doc_file_name(raw_name);
     let mut candidate = format_doc_name(&stem, &ext, None);
     let mut seq = 1u32;
@@ -2141,219 +2609,103 @@ fn unique_model_doc_name(docs_dir: &Path, manifest: &ModelDocManifest, raw_name:
     candidate
 }
 
-fn find_current_model_doc_by_hash(
-    project_dir: &Path,
-    sha256: &str,
-    byte_len: u64,
-) -> Option<String> {
-    let docs_dir = project_dir.join(DOCS_DIR);
-    let shared_dir = shared_docs_dir(project_dir);
-    let manifest = read_doc_manifest(&docs_dir);
-    for entry in &manifest.docs {
-        if entry.sha256 == sha256
-            && is_safe_single_name(&entry.blob)
-            && shared_dir.join(&entry.blob).is_file()
-        {
-            return Some(entry.file_name.clone());
-        }
-    }
-    if let Ok(entries) = fs::read_dir(&docs_dir) {
-        for entry in entries.flatten() {
-            if !entry.file_type().is_ok_and(|t| t.is_file()) {
-                continue;
-            }
-            let file_name = entry.file_name().to_string_lossy().into_owned();
-            if is_ignored_doc_name(&file_name) {
-                continue;
-            }
-            if entry.metadata().ok().is_some_and(|m| m.len() == byte_len)
-                && sha256_file(&entry.path())
-                    .ok()
-                    .is_some_and(|(h, _)| h == sha256)
-            {
-                return Some(file_name);
-            }
-        }
-    }
-    None
-}
-
-fn find_shared_blob_by_hash(shared_dir: &Path, sha256: &str, byte_len: u64) -> Option<String> {
-    let entries = fs::read_dir(shared_dir).ok()?;
-    for entry in entries.flatten() {
-        if !entry.file_type().is_ok_and(|t| t.is_file()) {
-            continue;
-        }
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if is_ignored_doc_name(&name) || !is_safe_single_name(&name) {
-            continue;
-        }
-        if entry.metadata().ok().is_some_and(|m| m.len() == byte_len)
-            && sha256_file(&entry.path())
-                .ok()
-                .is_some_and(|(h, _)| h == sha256)
-        {
-            return Some(name);
-        }
-    }
-    None
-}
-
-fn promote_sibling_legacy_docs(
-    project_dir: &Path,
-    blob_name: &str,
-    sha256: &str,
-    byte_len: u64,
-) -> bool {
-    let Some(projects_root) = project_dir.parent() else {
-        return false;
-    };
-    let canon_self = fs::canonicalize(project_dir).ok();
-    let Ok(siblings) = fs::read_dir(projects_root) else {
-        return false;
-    };
-    let mut promoted = false;
-    for sib in siblings.flatten() {
-        if !sib.file_type().is_ok_and(|t| t.is_dir()) {
-            continue;
-        }
-        if sib.file_name() == SHARED_DOCS_DIR {
-            continue;
-        }
-        let sib_dir = sib.path();
-        if canon_self
-            .as_ref()
-            .zip(fs::canonicalize(&sib_dir).ok().as_ref())
-            .is_some_and(|(a, b)| a == b)
-            || sib_dir == project_dir
-        {
-            continue;
-        }
-        let sib_docs = sib_dir.join(DOCS_DIR);
-        let Ok(doc_entries) = fs::read_dir(&sib_docs) else {
-            continue;
-        };
-        let mut manifest = read_doc_manifest(&sib_docs);
-        let mut to_remove = Vec::new();
-        for entry in doc_entries.flatten() {
-            if !entry.file_type().is_ok_and(|t| t.is_file()) {
-                continue;
-            }
-            let file_name = entry.file_name().to_string_lossy().into_owned();
-            if is_ignored_doc_name(&file_name) || !is_safe_single_name(&file_name) {
-                continue;
-            }
-            let Ok(meta) = entry.metadata() else {
-                continue;
-            };
-            if meta.len() != byte_len {
-                continue;
-            }
-            let path = entry.path();
-            if sha256_file(&path).ok().is_some_and(|(h, _)| h == sha256) {
-                let mtime = meta
-                    .modified()
-                    .ok()
-                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                    .map(|d| d.as_secs())
-                    .unwrap_or_else(now_epoch_sec);
-                if !manifest
-                    .docs
-                    .iter()
-                    .any(|d| d.file_name.eq_ignore_ascii_case(&file_name))
-                {
-                    manifest.docs.push(ModelDocRef {
-                        file_name,
-                        blob: blob_name.to_owned(),
-                        sha256: sha256.to_owned(),
-                        added_at: mtime,
-                    });
-                }
-                to_remove.push(path);
-            }
-        }
-        if !to_remove.is_empty() && write_doc_manifest(&sib_docs, &manifest).is_ok() {
-            for old_path in to_remove {
-                let _ = fs::remove_file(old_path);
-            }
-            promoted = true;
-        }
-    }
-    promoted
-}
-
-fn count_blob_references(project_dir: &Path, blob_name: &str) -> usize {
-    let Some(projects_root) = project_dir.parent() else {
-        return read_doc_manifest(&project_dir.join(DOCS_DIR))
-            .docs
-            .iter()
-            .filter(|d| d.blob == blob_name)
-            .count();
-    };
-    let Ok(entries) = fs::read_dir(projects_root) else {
-        return 0;
-    };
-    let mut total = 0usize;
-    for entry in entries.flatten() {
-        if !entry.file_type().is_ok_and(|t| t.is_dir()) {
-            continue;
-        }
-        if entry.file_name() == SHARED_DOCS_DIR {
-            continue;
-        }
-        let manifest = read_doc_manifest(&entry.path().join(DOCS_DIR));
-        total += manifest.docs.iter().filter(|d| d.blob == blob_name).count();
-    }
-    total
-}
-
-fn import_model_doc_with_writer(
-    project_dir: &Path,
+fn import_model_doc_inner(
+    db_path: &Path,
+    model_name: &str,
     raw_name: &str,
-    sha256: String,
-    byte_len: u64,
-    write_blob: impl FnOnce(&Path) -> Result<(), String>,
+    bytes: &[u8],
 ) -> Result<ImportedModelDoc, String> {
-    if let Some(existing) = find_current_model_doc_by_hash(project_dir, &sha256, byte_len) {
+    let model = model_name.trim();
+    if model.is_empty() {
+        return Err("型号名称无效".to_owned());
+    }
+    let sha256 = sha256_bytes(bytes);
+    let byte_len = bytes.len() as i64;
+    let now = now_epoch_sec() as i64;
+
+    let mut conn = open_records_db_rw(db_path)?;
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|e| format!("开启资料写入事务失败: {e}"))?;
+
+    let existing_same: Option<String> = tx
+        .query_row(
+            "SELECT file_name FROM model_docs WHERE model_name = ?1 AND sha256 = ?2 AND deleted_at IS NULL",
+            params![model, &sha256],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| format!("检查重复资料失败: {e}"))?;
+    if let Some(existing) = existing_same {
         return Err(format!("当前型号已存在相同资料: {existing}"));
     }
-    let shared_dir = shared_docs_dir(project_dir);
-    let (blob_name, mut reused) =
-        if let Some(existing_blob) = find_shared_blob_by_hash(&shared_dir, &sha256, byte_len) {
-            (existing_blob, true)
-        } else {
-            fs::create_dir_all(&shared_dir).map_err(|e| format!("创建共享资料目录失败: {e}"))?;
-            let dest = unique_doc_path(&shared_dir, raw_name);
-            write_blob(&dest)?;
-            let name = dest
-                .file_name()
-                .and_then(|s| s.to_str())
-                .ok_or_else(|| "共享资料文件名无效".to_owned())?
-                .to_owned();
-            (name, false)
-        };
-    if promote_sibling_legacy_docs(project_dir, &blob_name, &sha256, byte_len) {
-        reused = true;
+
+    let existing_blob: Option<bool> = tx
+        .query_row(
+            "SELECT data IS NOT NULL FROM doc_blobs WHERE sha256 = ?1",
+            params![&sha256],
+            |r| Ok(r.get::<_, i64>(0)? != 0),
+        )
+        .optional()
+        .map_err(|e| format!("检查共享资料数据失败: {e}"))?;
+
+    let blob_exists = existing_blob.is_some();
+    match existing_blob {
+        None => {
+            tx.execute(
+                "INSERT INTO doc_blobs(sha256, bytes, created_at, data) VALUES (?1, ?2, ?3, ?4)",
+                params![&sha256, byte_len, now, bytes],
+            )
+            .map_err(|e| format!("写入资料二进制数据失败: {e}"))?;
+        }
+        Some(false) => {
+            tx.execute(
+                "UPDATE doc_blobs SET data = ?1, bytes = ?2 WHERE sha256 = ?3",
+                params![bytes, byte_len, &sha256],
+            )
+            .map_err(|e| format!("回填资料二进制数据失败: {e}"))?;
+        }
+        Some(true) => {}
     }
-    let docs_dir = project_dir.join(DOCS_DIR);
-    let mut manifest = read_doc_manifest(&docs_dir);
-    let display_name = unique_model_doc_name(&docs_dir, &manifest, raw_name);
-    manifest.docs.push(ModelDocRef {
-        file_name: display_name.clone(),
-        blob: blob_name.clone(),
-        sha256,
-        added_at: now_epoch_sec(),
-    });
-    write_doc_manifest(&docs_dir, &manifest)?;
+
+    let mut taken = HashSet::new();
+    {
+        let mut stmt = tx
+            .prepare(
+                "SELECT file_name FROM model_docs WHERE model_name = ?1 AND deleted_at IS NULL",
+            )
+            .map_err(|e| format!("读取型号已有资料列表失败: {e}"))?;
+        let names = stmt
+            .query_map(params![model], |row| row.get::<_, String>(0))
+            .map_err(|e| format!("查询型号已有资料列表失败: {e}"))?;
+        for name in names.flatten() {
+            taken.insert(name.to_lowercase());
+        }
+    }
+
+    let display_name = unique_model_doc_name(&taken, raw_name);
+    let doc_uuid = rt_shared::cloud_sync::new_uuid_v7();
+    let updated_at = rt_shared::cloud_sync::now_ms();
+    tx.execute(
+        "INSERT INTO model_docs(doc_uuid, model_name, file_name, sha256, added_at, updated_at, deleted_at, synced_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, NULL)",
+        params![doc_uuid, model, &display_name, &sha256, now, updated_at],
+    )
+    .map_err(|e| format!("保存型号资料关联失败: {e}"))?;
+
+    tx.commit()
+        .map_err(|e| format!("提交资料数据库事务失败: {e}"))?;
+
     Ok(ImportedModelDoc {
         file_name: display_name,
-        path: shared_dir.join(blob_name),
-        shared_reused: reused,
+        sha256,
+        shared_reused: blob_exists,
     })
 }
 
 pub(super) fn import_model_doc(
-    project_dir: &Path,
+    db_path: &Path,
+    model_name: &str,
     source_path: &Path,
 ) -> Result<ImportedModelDoc, String> {
     if source_path.is_dir() {
@@ -2362,83 +2714,242 @@ pub(super) fn import_model_doc(
     if !source_path.is_file() {
         return Err("所选资料文件不存在".to_owned());
     }
-    let docs_dir = project_dir.join(DOCS_DIR);
-    if let (Ok(canon_docs), Ok(canon_src)) =
-        (fs::canonicalize(&docs_dir), fs::canonicalize(source_path))
-        && canon_src.parent() == Some(canon_docs.as_path())
-    {
-        return Err("该文件已在当前型号资料目录中".to_owned());
-    }
     let raw_name = source_path
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or("document");
-    let (sha256, byte_len) = sha256_file(source_path)?;
-    import_model_doc_with_writer(project_dir, raw_name, sha256, byte_len, |dest| {
-        fs::copy(source_path, dest)
-            .map(|_| ())
-            .map_err(|e| format!("复制资料文件失败: {e}"))
-    })
+    let bytes = fs::read(source_path).map_err(|e| format!("读取资料文件失败: {e}"))?;
+    import_model_doc_inner(db_path, model_name, raw_name, &bytes)
 }
 
 pub(super) fn import_model_doc_bytes(
-    project_dir: &Path,
+    db_path: &Path,
+    model_name: &str,
     raw_name: &str,
     bytes: &[u8],
 ) -> Result<ImportedModelDoc, String> {
-    let sha256 = sha256_bytes(bytes);
-    let byte_len = bytes.len() as u64;
-    import_model_doc_with_writer(project_dir, raw_name, sha256, byte_len, |dest| {
-        fs::write(dest, bytes).map_err(|e| format!("保存资料文件失败: {e}"))
-    })
+    import_model_doc_inner(db_path, model_name, raw_name, bytes)
 }
 
 pub(super) fn delete_model_doc(
-    project_dir: &Path,
-    path: &Path,
+    db_path: &Path,
+    model_name: &str,
+    file_name: &str,
 ) -> Result<DeleteDocOutcome, String> {
-    let docs_dir = project_dir.join(DOCS_DIR);
-    let canon_dir =
-        fs::canonicalize(&docs_dir).map_err(|e| format!("无法访问型号资料目录: {e}"))?;
-    let parent = path
-        .parent()
-        .ok_or_else(|| "仅允许删除当前型号资料目录下的文件".to_owned())?;
-    let canon_parent =
-        fs::canonicalize(parent).map_err(|_| "仅允许删除当前型号资料目录下的文件".to_owned())?;
-    if canon_parent != canon_dir {
-        return Err("仅允许删除当前型号资料目录下的文件".to_owned());
+    if !db_path.is_file() {
+        return Err("资料数据库不存在".to_owned());
     }
-    let file_name = path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .filter(|name| is_safe_single_name(name))
-        .ok_or_else(|| "仅允许删除当前型号资料目录下的文件".to_owned())?;
+    let mut conn = open_records_db_rw(db_path)?;
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|e| format!("开启资料删除事务失败: {e}"))?;
 
-    let mut manifest = read_doc_manifest(&docs_dir);
-    if let Some(pos) = manifest.docs.iter().position(|d| d.file_name == file_name) {
-        let removed = manifest.docs.remove(pos);
-        write_doc_manifest(&docs_dir, &manifest)?;
-        if is_safe_single_name(&removed.blob)
-            && count_blob_references(project_dir, &removed.blob) == 0
-        {
-            let shared_dir = shared_docs_dir(project_dir);
-            let blob_path = shared_dir.join(&removed.blob);
-            if blob_path.is_file() {
-                fs::remove_file(&blob_path).map_err(|e| format!("删除资料文件失败: {e}"))?;
-            }
-            let _ = fs::remove_dir(&shared_dir);
-            return Ok(DeleteDocOutcome::DeletedFile);
+    let (doc_id, sha256, was_synced): (i64, String, bool) = tx
+        .query_row(
+            "SELECT id, sha256, synced_at IS NOT NULL FROM model_docs
+             WHERE model_name = ?1 AND file_name = ?2 AND deleted_at IS NULL",
+            params![model_name, file_name],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get::<_, i64>(2)? != 0)),
+        )
+        .optional()
+        .map_err(|e| format!("查询待删除资料失败: {e}"))?
+        .ok_or_else(|| "未找到待删除的资料记录".to_owned())?;
+
+    if was_synced {
+        let ts_ms = rt_shared::cloud_sync::now_ms();
+        tx.execute(
+            "UPDATE model_docs SET deleted_at = ?1, updated_at = ?1, synced_at = NULL WHERE id = ?2",
+            params![ts_ms, doc_id],
+        )
+        .map_err(|e| format!("标记资料已删除失败: {e}"))?;
+    } else {
+        tx.execute("DELETE FROM model_docs WHERE id = ?1", [doc_id])
+            .map_err(|e| format!("删除资料引用失败: {e}"))?;
+    }
+
+    let remaining_active: i64 = tx
+        .query_row(
+            "SELECT COUNT(*) FROM model_docs WHERE sha256 = ?1 AND deleted_at IS NULL",
+            params![&sha256],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("统计资料引用数失败: {e}"))?;
+    let remaining_any: i64 = tx
+        .query_row(
+            "SELECT COUNT(*) FROM model_docs WHERE sha256 = ?1",
+            params![&sha256],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("统计资料总引用数失败: {e}"))?;
+
+    let outcome = if remaining_active == 0 {
+        if remaining_any == 0 {
+            tx.execute("DELETE FROM doc_blobs WHERE sha256 = ?1", params![&sha256])
+                .map_err(|e| format!("回收资料二进制数据失败: {e}"))?;
+        } else {
+            tx.execute(
+                "UPDATE doc_blobs SET data = NULL WHERE sha256 = ?1 AND synced_at IS NOT NULL",
+                params![&sha256],
+            )
+            .map_err(|e| format!("清理资料本地缓存失败: {e}"))?;
         }
-        return Ok(DeleteDocOutcome::RemovedReference);
+        DeleteDocOutcome::DeletedFile
+    } else {
+        DeleteDocOutcome::RemovedReference
+    };
+
+    tx.commit()
+        .map_err(|e| format!("提交资料删除事务失败: {e}"))?;
+    Ok(outcome)
+}
+
+pub(super) fn read_model_doc_bytes(db_path: &Path, sha256: &str) -> Result<Vec<u8>, String> {
+    if !db_path.is_file() {
+        return Err("资料数据库不存在".to_owned());
+    }
+    let cached: Option<Option<Vec<u8>>> = {
+        let conn = open_ro_db(db_path).map_err(|e| format!("打开资料数据库失败: {e}"))?;
+        conn.query_row(
+            "SELECT data FROM doc_blobs WHERE sha256 = ?1",
+            params![sha256],
+            |row| row.get::<_, Option<Vec<u8>>>(0),
+        )
+        .optional()
+        .map_err(|e| format!("读取资料内容失败: {e}"))?
+    };
+    match cached {
+        Some(Some(bytes)) => Ok(bytes),
+        Some(None) => {
+            let cfg = rt_shared::cloud_sync::load_config(db_path)?;
+            if !cfg.is_logged_in() {
+                return Err("该资料仅保存在云端, 请先登录云端账户后自动拉取".to_owned());
+            }
+            let _ = rt_shared::cloud_sync::fetch_doc_blob(db_path, &cfg, sha256)?;
+            let conn = open_ro_db(db_path).map_err(|e| format!("打开资料数据库失败: {e}"))?;
+            conn.query_row(
+                "SELECT data FROM doc_blobs WHERE sha256 = ?1",
+                params![sha256],
+                |row| row.get::<_, Option<Vec<u8>>>(0),
+            )
+            .optional()
+            .map_err(|e| format!("读取云端缓存资料失败: {e}"))?
+            .flatten()
+            .ok_or_else(|| "下载云端资料后未能读取内容".to_owned())
+        }
+        None => Err("数据库中未找到该资料内容".to_owned()),
+    }
+}
+
+pub(super) fn ensure_session_blocks_cached(
+    db_path: &Path,
+    session_id: i64,
+) -> Result<bool, String> {
+    if !db_path.is_file() {
+        return Ok(false);
+    }
+    let state: Option<(i64, i64, i64)> = {
+        let conn = open_ro_db(db_path).map_err(|e| format!("打开数据库失败: {e}"))?;
+        conn.query_row(
+            "SELECT blocks_local_cached, blocks_remote_ready, blocks_total FROM sessions WHERE id = ?1",
+            [session_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()
+        .map_err(|e| format!("查询会话缓存状态失败: {e}"))?
+    };
+    let Some((cached, remote_ready, total)) = state else {
+        return Ok(false);
+    };
+    if cached != 0 || total <= 0 {
+        return Ok(false);
+    }
+    if remote_ready == 0 {
+        return Err("该会话波形尚未上传至云端".to_owned());
+    }
+    let cfg = rt_shared::cloud_sync::load_config(db_path)?;
+    if !cfg.is_logged_in() {
+        return Err("该波形仅保存在云端, 请先登录云端账户后按需拉取".to_owned());
+    }
+    rt_shared::cloud_sync::fetch_session_blocks(db_path, &cfg, session_id)
+}
+
+pub(super) fn ensure_calibration_blocks_cached(
+    db_path: &Path,
+    calibration_id: i64,
+) -> Result<bool, String> {
+    if !db_path.is_file() {
+        return Ok(false);
+    }
+    let session_id: Option<i64> = {
+        let conn = open_ro_db(db_path).map_err(|e| format!("打开数据库失败: {e}"))?;
+        conn.query_row(
+            "SELECT session_id FROM runs WHERE id = ?1",
+            [calibration_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| format!("查询校准关联会话失败: {e}"))?
+    };
+    let Some(sid) = session_id else {
+        return Ok(false);
+    };
+    ensure_session_blocks_cached(db_path, sid)
+}
+
+pub(super) fn export_model_doc(
+    db_path: &Path,
+    sha256: &str,
+    dest_path: &Path,
+) -> Result<(), String> {
+    let bytes = read_model_doc_bytes(db_path, sha256)?;
+    if let Some(parent) = dest_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("创建导出目录失败: {e}"))?;
+    }
+    fs::write(dest_path, bytes).map_err(|e| format!("写入导出文件失败: {e}"))
+}
+
+pub(super) fn materialize_model_doc(
+    db_path: &Path,
+    sha256: &str,
+    file_name: &str,
+) -> Result<PathBuf, String> {
+    let hash_hex: String = sha256
+        .chars()
+        .filter(|c| c.is_ascii_hexdigit())
+        .take(16)
+        .collect();
+    if hash_hex.len() < 8 {
+        return Err("资料校验摘要无效".to_owned());
+    }
+    let (stem, ext) = sanitize_doc_file_name(file_name);
+    let safe_name = format_doc_name(&stem, &ext, None);
+    let cache_dir = std::env::temp_dir()
+        .join("rtstudio-docs-cache")
+        .join(hash_hex);
+    let cached_path = cache_dir.join(&safe_name);
+
+    if cached_path.is_file()
+        && sha256_file(&cached_path)
+            .ok()
+            .is_some_and(|(h, _)| h == sha256)
+    {
+        return Ok(cached_path);
     }
 
-    let canon_file = fs::canonicalize(path).map_err(|e| format!("无法定位待删除资料: {e}"))?;
-    if !canon_file.starts_with(&canon_dir) || !canon_file.is_file() {
-        return Err("仅允许删除当前型号资料目录下的文件".to_owned());
+    let bytes = read_model_doc_bytes(db_path, sha256)?;
+    fs::create_dir_all(&cache_dir).map_err(|e| format!("创建资料预览缓存目录失败: {e}"))?;
+    let mut tmp = tempfile::NamedTempFile::new_in(&cache_dir)
+        .map_err(|e| format!("创建临时文件失败: {e}"))?;
+    std::io::Write::write_all(&mut tmp, &bytes).map_err(|e| format!("写入资料缓存失败: {e}"))?;
+    if tmp.persist(&cached_path).is_err()
+        && !(cached_path.is_file()
+            && sha256_file(&cached_path)
+                .ok()
+                .is_some_and(|(h, _)| h == sha256))
+    {
+        fs::write(&cached_path, &bytes).map_err(|e| format!("落盘资料缓存失败: {e}"))?;
     }
-    fs::remove_file(&canon_file).map_err(|e| format!("删除资料文件失败: {e}"))?;
-    let _ = fs::remove_dir(&docs_dir);
-    Ok(DeleteDocOutcome::DeletedFile)
+    Ok(cached_path)
 }
 
 fn load_backups(backups_dir: &Path) -> Vec<BackupRecord> {
@@ -2705,28 +3216,14 @@ fn open_ro_db(path: &Path) -> Result<Connection, String> {
     if !path.is_file() {
         return Err("文件不存在".into());
     }
-    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(|e| e.to_string())?;
-    let _ = db.busy_timeout(Duration::from_millis(600));
+    let db = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|e| e.to_string())?;
+    let _ = db.busy_timeout(Duration::from_millis(2000));
     let _ = db.execute_batch("PRAGMA query_only=ON; PRAGMA trusted_schema=OFF;");
     Ok(db)
-}
-
-fn query_u64_opt(db: &Connection, sql: &str) -> Option<u64> {
-    db.query_row(sql, [], |r| r.get::<_, i64>(0))
-        .ok()
-        .map(|v| v.max(0) as u64)
-}
-
-fn query_u64(db: &Connection, sql: &str) -> u64 {
-    query_u64_opt(db, sql).unwrap_or(0)
-}
-
-fn query_string(db: &Connection, sql: &str) -> Option<String> {
-    db.query_row(sql, [], |r| r.get::<_, Option<String>>(0))
-        .ok()
-        .flatten()
-        .map(|s| format_iso_ts(&s))
 }
 
 fn update_latest_ts(slot: &mut String, candidate: &str) {
@@ -2769,10 +3266,6 @@ pub(super) fn format_compact_count(n: u64) -> String {
     } else {
         n.to_string()
     }
-}
-
-fn file_len(path: &Path) -> u64 {
-    fs::metadata(path).map(|m| m.len()).unwrap_or(0)
 }
 
 fn dir_total_bytes(root: &Path) -> u64 {
@@ -2938,48 +3431,59 @@ mod tests {
         file
     }
 
-    fn populate_unit_dbs(unit_dir: &Path, sn: &str, project: &str) {
-        fs::create_dir_all(unit_dir.join("logs")).unwrap();
-        fs::create_dir_all(unit_dir.join("parameters")).unwrap();
-        fs::create_dir_all(unit_dir.join("calibration")).unwrap();
-        fs::create_dir_all(unit_dir.join("scope")).unwrap();
-
-        let logs = Connection::open(unit_dir.join("logs/logs.sqlite3")).unwrap();
-        logs.execute_batch(
-            "CREATE TABLE sessions (id INTEGER PRIMARY KEY, sn TEXT, project TEXT NOT NULL, transport TEXT NOT NULL, started_at TEXT NOT NULL, connected_at TEXT, ended_at TEXT, samples INTEGER NOT NULL DEFAULT 0, recording_error TEXT);
-             CREATE TABLE events (id INTEGER PRIMARY KEY, session_id INTEGER NOT NULL, recorded_at TEXT NOT NULL, time_s REAL, level TEXT, source TEXT, message TEXT);
-             INSERT INTO sessions VALUES (1001, '1', 'NEO_75H_KW', 'jlink', '2026-12-20T10:00:00+08:00', '2026-12-20T10:00:01+08:00', '2026-12-20T10:05:00+08:00', 500, NULL);
-             INSERT INTO events VALUES (1, 1001, '2026-12-20 10:00:01', 0.1, 'info', 'device', 'connected');
-             INSERT INTO events VALUES (2, 1001, '2026-12-20 10:01:30', 90.0, 'warn', 'connect', 'retry');
-             INSERT INTO events VALUES (3, 1001, '2026-12-20 10:02:00', 120.0, 'error', 'device', 'overvoltage');",
+    fn populate_unit_dbs(db_path: &Path, model: &str, sn: &str, session_id: i64) {
+        let conn = open_records_db_rw(db_path).unwrap();
+        let sn_col: Option<&str> = (sn != device_sn::UNASSIGNED).then_some(sn);
+        let session_uuid = rt_shared::cloud_sync::new_uuid_v7();
+        conn.execute(
+            "INSERT OR IGNORE INTO units(model, unit_sn, created_at, updated_at) VALUES (?1, ?2, '2026-12-20T10:00:00+08:00', 1)",
+            params![model, sn],
         )
         .unwrap();
-        let _ = (sn, project);
-
-        let params = Connection::open(unit_dir.join("parameters/parameters.sqlite3")).unwrap();
-        params
-            .execute_batch(
-                "CREATE TABLE snapshots (id INTEGER PRIMARY KEY, session_id INTEGER NOT NULL, recorded_at TEXT NOT NULL, action TEXT, source TEXT, entries_json TEXT NOT NULL);
-                 INSERT INTO snapshots VALUES (10, 1001, '2026-12-20T10:00:02+08:00', 'sdo.refresh', 'firmware', '[{\"id\":\"sdo.1101\",\"index\":\"0x1101\",\"name\":\"相电阻\",\"value\":0.15,\"unit\":\"Ω\"}]');",
-            )
-            .unwrap();
-
-        let cal = Connection::open(unit_dir.join("calibration/calibration.sqlite3")).unwrap();
-        cal.execute_batch(
-            "CREATE TABLE runs (id INTEGER PRIMARY KEY, session_id INTEGER NOT NULL, recorded_at TEXT NOT NULL, workflow TEXT NOT NULL, variant TEXT, first_row INTEGER NOT NULL, end_row INTEGER NOT NULL, friction_json TEXT, curve_json TEXT);
-             INSERT INTO runs VALUES (5, 1001, '2026-12-20T10:01:00+08:00', 'electrical_zero', NULL, 10, 210, NULL, '{\"title\":\"电角度零位校准\",\"columns\":[{\"id\":\"iq_a\",\"label\":\"q 轴电流\"}]}');",
+        conn.execute(
+            "INSERT INTO sessions(
+                id, session_uuid, origin_machine, model, unit_sn, sn, project, transport,
+                started_at, connected_at, ended_at, samples, recording_error, updated_at,
+                blocks_total, blocks_bytes, blocks_remote_ready, blocks_local_cached
+             ) VALUES (?1, ?2, 'test-pc', ?3, ?4, ?5, ?3, 'jlink', '2026-12-20T10:00:00+08:00', '2026-12-20T10:00:01+08:00', '2026-12-20T10:05:00+08:00', 500, NULL, 1, 1, 1, 0, 1)",
+            params![session_id, session_uuid, model, sn, sn_col],
         )
         .unwrap();
-
-        let scope = Connection::open(unit_dir.join("scope/scope.sqlite3")).unwrap();
-        scope
-            .execute_batch(
-                "CREATE TABLE layouts (id INTEGER PRIMARY KEY, channels_json TEXT NOT NULL UNIQUE);
-                 CREATE TABLE blocks (session_id INTEGER NOT NULL, first_row INTEGER NOT NULL, nrows INTEGER NOT NULL, start_s REAL, end_s REAL, layout_id INTEGER NOT NULL, codec TEXT NOT NULL, payload BLOB NOT NULL, PRIMARY KEY (session_id, first_row)) WITHOUT ROWID;
-                 INSERT INTO layouts VALUES (1, '[\"bus_voltage_v\",\"iq_a\"]');
-                 INSERT INTO blocks VALUES (1001, 0, 500, 1.0, 3.5, 1, 'v1', X'00');",
-            )
-            .unwrap();
+        conn.execute(
+            "INSERT INTO events(session_id, recorded_at, time_s, level, source, message) VALUES (?1, '2026-12-20 10:00:01', 0.1, 'info', 'device', 'connected')",
+            [session_id],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO events(session_id, recorded_at, time_s, level, source, message) VALUES (?1, '2026-12-20 10:01:30', 90.0, 'warn', 'connect', 'retry')",
+            [session_id],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO events(session_id, recorded_at, time_s, level, source, message) VALUES (?1, '2026-12-20 10:02:00', 120.0, 'error', 'device', 'overvoltage')",
+            [session_id],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO snapshots(session_id, recorded_at, action, source, entries_json) VALUES (?1, '2026-12-20T10:00:02+08:00', 'sdo.refresh', 'firmware', '[{\"id\":\"sdo.1101\",\"index\":\"0x1101\",\"name\":\"相电阻\",\"value\":0.15,\"unit\":\"Ω\"}]')",
+            [session_id],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO runs(session_id, recorded_at, workflow, variant, first_row, end_row, friction_json, curve_json) VALUES (?1, '2026-12-20T10:01:00+08:00', 'electrical_zero', NULL, 10, 210, NULL, '{\"title\":\"电角度零位校准\",\"columns\":[{\"id\":\"iq_a\",\"label\":\"q 轴电流\"}]}')",
+            [session_id],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT OR IGNORE INTO layouts(id, channels_json) VALUES (1, '[\"bus_voltage_v\",\"iq_a\"]')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO blocks(session_id, first_row, nrows, start_s, end_s, layout_id, codec, payload_bytes, payload) VALUES (?1, 0, 500, 1.0, 3.5, 1, 'v1', 1, X'00')",
+            [session_id],
+        )
+        .unwrap();
     }
 
     #[test]
@@ -2988,13 +3492,13 @@ mod tests {
         let p_a = make_project(tmp.path(), "NEO_45E", "STM32H745", None);
         let p_b = make_project(tmp.path(), "NEO_75H_KW", "STM32H745", Some("KW"));
         let b_dir = p_b.parent().unwrap();
-        populate_unit_dbs(&b_dir.join("devices/10"), "10", "NEO_75H_KW");
-        populate_unit_dbs(&b_dir.join("devices/2"), "2", "NEO_75H_KW");
-        populate_unit_dbs(
-            &b_dir.join("devices/_unassigned"),
-            "_unassigned",
-            "NEO_75H_KW",
-        );
+        let db_path = tmp
+            .path()
+            .join(device_sn::DATA_DIR)
+            .join(device_sn::DB_FILE);
+        populate_unit_dbs(&db_path, "NEO_75H_KW", "10", 1001);
+        populate_unit_dbs(&db_path, "NEO_75H_KW", "2", 1002);
+        populate_unit_dbs(&db_path, "NEO_75H_KW", "_unassigned", 1003);
 
         let report = json!({
             "schema": "abd-foc-hardware-test-report/v1",
@@ -3030,7 +3534,7 @@ mod tests {
         let sns: Vec<&str> = models[0].units.iter().map(|u| u.sn.as_str()).collect();
         assert_eq!(sns, vec!["2", "10", "_unassigned"]);
         assert_eq!(models[0].units[0].test_report_count, 1);
-        assert_eq!(models[0].units[0].db_file_count, 4);
+        assert_eq!(models[0].units[0].db_file_count, 1);
         assert_eq!(
             models[0].units[0].latest_test_verdict.as_deref(),
             Some("pass")
@@ -3043,7 +3547,7 @@ mod tests {
         assert_eq!(cur_bw.page_title, "电流环");
         assert_eq!(cur_bw.section_title, "电流环");
 
-        let detail = load_unit_detail("NEO_75H_KW", &b_dir.join("devices/2"), "2");
+        let detail = load_unit_detail(&db_path, "NEO_75H_KW", &b_dir.join("devices/2"), "2");
         assert_eq!(detail.test_reports.len(), 1);
         assert_eq!(detail.test_reports[0].passed, 2);
         assert_eq!(detail.total_sessions, 1);
@@ -3059,11 +3563,16 @@ mod tests {
     }
 
     #[test]
-    fn creates_unit_dir_and_imports_report() {
+    fn registers_unit_without_dir_and_imports_report() {
         let tmp = tempfile::tempdir().unwrap();
-        let sn = create_unit_dir(&tmp.path().join("devices"), false, "  SN-009 ").unwrap();
+        let db_path = tmp
+            .path()
+            .join(device_sn::DATA_DIR)
+            .join(device_sn::DB_FILE);
+        let sn = register_unit(&db_path, "M", "  SN-009 ").unwrap();
         assert_eq!(sn, "SN-009");
-        assert!(tmp.path().join("devices/SN-009/tests").is_dir());
+        assert!(db_path.is_file());
+        assert!(!tmp.path().join("devices/SN-009").exists());
 
         let src = tmp.path().join("ext-report.json");
         fs::write(
@@ -3089,7 +3598,7 @@ mod tests {
         let imp_mp4 = import_capture(&unit_dir, &mp4_src).unwrap();
         assert!(imp_png.is_file() && imp_mp4.is_file());
 
-        let detail = load_unit_detail("M", &unit_dir, "SN-009");
+        let detail = load_unit_detail(&db_path, "M", &unit_dir, "SN-009");
         assert_eq!(detail.captures.len(), 2);
         assert_eq!(
             detail
@@ -3125,7 +3634,15 @@ mod tests {
             mcu_hint: "STM32H745".into(),
             is_external: false,
         }];
+        let db_path = resolve_records_db_path(&seeds, None).unwrap();
+        assert_eq!(
+            db_path,
+            tmp.path()
+                .join(device_sn::DATA_DIR)
+                .join(device_sn::DB_FILE)
+        );
         let fp_empty = shelf_fingerprint(&seeds, None);
+        assert!(!db_path.exists());
 
         let src_dir = tmp.path().join("external");
         fs::create_dir_all(&src_dir).unwrap();
@@ -3136,24 +3653,28 @@ mod tests {
         fs::write(&pdf_src, b"%PDF-1.7 manual").unwrap();
         fs::write(&png_src, b"png").unwrap();
 
-        let saved_pdf = import_model_doc(proj_dir, &pdf_src).unwrap();
+        let saved_pdf = import_model_doc(&db_path, "NEO_75H_LD", &pdf_src).unwrap();
         assert!(!saved_pdf.shared_reused);
-        assert!(import_model_doc(proj_dir, &pdf_src).is_err());
-        let saved_pdf_v2 =
-            import_model_doc_bytes(proj_dir, "用户手册 v1.pdf", b"%PDF-1.7 manual v2").unwrap();
+        assert!(import_model_doc(&db_path, "NEO_75H_LD", &pdf_src).is_err());
+        let saved_pdf_v2 = import_model_doc_bytes(
+            &db_path,
+            "NEO_75H_LD",
+            "用户手册 v1.pdf",
+            b"%PDF-1.7 manual v2",
+        )
+        .unwrap();
         assert!(!saved_pdf_v2.shared_reused);
-        let saved_png = import_model_doc(proj_dir, &png_src).unwrap();
-        let saved_bytes = import_model_doc_bytes(proj_dir, "BOM.xlsx", b"xlsx").unwrap();
-        assert!(import_model_doc(proj_dir, &sub_dir).is_err());
-        assert!(import_model_doc(proj_dir, &saved_pdf.path).is_err());
-
-        fs::write(proj_dir.join(DOCS_DIR).join("~$temp.docx"), b"lock").unwrap();
+        let saved_png = import_model_doc(&db_path, "NEO_75H_LD", &png_src).unwrap();
+        let saved_bytes =
+            import_model_doc_bytes(&db_path, "NEO_75H_LD", "BOM.xlsx", b"xlsx").unwrap();
+        assert!(import_model_doc(&db_path, "NEO_75H_LD", &sub_dir).is_err());
 
         let fp_after = shelf_fingerprint(&seeds, None);
         assert_ne!(fp_empty, fp_after);
 
         let models = scan_models(&seeds, None);
         assert_eq!(models.len(), 1);
+        assert_eq!(models[0].records_db_path, db_path);
         assert_eq!(models[0].docs.len(), 4);
         assert!(
             models[0]
@@ -3180,41 +3701,44 @@ mod tests {
                 .any(|d| d.file_name == "BOM.xlsx" && d.kind == ModelDocKind::Spreadsheet)
         );
 
-        assert!(delete_model_doc(proj_dir, &pdf_src).is_err());
-        assert!(delete_model_doc(proj_dir, &proj_dir.join(DOCS_DIR).join(DOC_REFS_FILE)).is_err());
+        let materialized =
+            materialize_model_doc(&db_path, &saved_pdf.sha256, &saved_pdf.file_name).unwrap();
+        assert_eq!(fs::read(&materialized).unwrap(), b"%PDF-1.7 manual");
+        let materialized_again =
+            materialize_model_doc(&db_path, &saved_pdf.sha256, &saved_pdf.file_name).unwrap();
+        assert_eq!(materialized, materialized_again);
+
+        let exported_path = tmp.path().join("out").join("manual-export.pdf");
+        export_model_doc(&db_path, &saved_pdf.sha256, &exported_path).unwrap();
+        assert_eq!(fs::read(&exported_path).unwrap(), b"%PDF-1.7 manual");
+
+        assert!(delete_model_doc(&db_path, "NEO_75H_LD", "missing.pdf").is_err());
         assert_eq!(
-            delete_model_doc(
-                proj_dir,
-                &proj_dir.join(DOCS_DIR).join(&saved_pdf_v2.file_name)
-            )
-            .unwrap(),
+            delete_model_doc(&db_path, "NEO_75H_LD", &saved_pdf_v2.file_name).unwrap(),
             DeleteDocOutcome::DeletedFile
         );
         assert_eq!(
-            delete_model_doc(
-                proj_dir,
-                &proj_dir.join(DOCS_DIR).join(&saved_png.file_name)
-            )
-            .unwrap(),
+            delete_model_doc(&db_path, "NEO_75H_LD", &saved_png.file_name).unwrap(),
             DeleteDocOutcome::DeletedFile
         );
         assert_eq!(
-            delete_model_doc(
-                proj_dir,
-                &proj_dir.join(DOCS_DIR).join(&saved_bytes.file_name)
-            )
-            .unwrap(),
+            delete_model_doc(&db_path, "NEO_75H_LD", &saved_bytes.file_name).unwrap(),
             DeleteDocOutcome::DeletedFile
         );
-        assert_eq!(load_model_docs(proj_dir).len(), 1);
+        assert_eq!(load_model_docs(&db_path, "NEO_75H_LD").len(), 1);
     }
 
     #[test]
     fn deduplicates_identical_docs_across_models_and_gcs_on_last_delete() {
         let tmp = tempfile::tempdir().unwrap();
-        let p_a = make_project(tmp.path(), "NEO_75H_LD", "STM32H745", Some("LD"));
-        let p_b = make_project(tmp.path(), "NEO_65H_LD", "STM32H745", Some("LD"));
-        let p_c = make_project(tmp.path(), "NEO_55H_LD", "STM32H745", Some("LD"));
+        let projects_root = tmp.path().join("projects");
+        let devices_root = tmp.path().join("devices");
+        let data_root = tmp.path().join(device_sn::DATA_DIR);
+        let p_a = make_project(&projects_root, "NEO_75H_LD", "STM32H745", Some("LD"));
+        let p_b = make_project(&projects_root, "NEO_65H_LD", "STM32H745", Some("LD"));
+        let p_c = make_project(&projects_root, "NEO_55H_LD", "STM32H745", Some("LD"));
+        let db_path = data_root.join(device_sn::DB_FILE);
+        populate_unit_dbs(&db_path, "FSANeo", "4", 2001);
         let dir_a = p_a.parent().unwrap();
         let dir_b = p_b.parent().unwrap();
         let dir_c = p_c.parent().unwrap();
@@ -3244,6 +3768,10 @@ mod tests {
                 is_external: false,
             },
         ];
+        assert_eq!(
+            resolve_records_db_path(&seeds, Some(&devices_root)).unwrap(),
+            db_path
+        );
 
         let src_dir = tmp.path().join("external");
         fs::create_dir_all(&src_dir).unwrap();
@@ -3255,41 +3783,33 @@ mod tests {
         fs::write(&renamed_copy, b"%PDF-1.7 shared-torque-sensor-bytes").unwrap();
         fs::write(&diff_same_name, b"%PDF-1.7 different-revision-bytes").unwrap();
 
-        let legacy_file = dir_a.join(DOCS_DIR).join("弓望编码器.pdf");
-        fs::create_dir_all(legacy_file.parent().unwrap()).unwrap();
-        fs::write(&legacy_file, b"%PDF-1.7 legacy-encoder-doc").unwrap();
-        let legacy_src = src_dir.join("弓望编码器.pdf");
-        fs::write(&legacy_src, b"%PDF-1.7 legacy-encoder-doc").unwrap();
-
-        let first = import_model_doc(dir_a, &sensor_pdf).unwrap();
+        let first = import_model_doc(&db_path, "NEO_75H_LD", &sensor_pdf).unwrap();
         assert!(!first.shared_reused);
-        let second = import_model_doc(dir_b, &sensor_pdf).unwrap();
+        let second = import_model_doc(&db_path, "NEO_65H_LD", &sensor_pdf).unwrap();
         assert!(second.shared_reused);
-        assert_eq!(first.path, second.path);
+        assert_eq!(first.sha256, second.sha256);
 
-        let third = import_model_doc(dir_c, &renamed_copy).unwrap();
+        let third = import_model_doc(&db_path, "NEO_55H_LD", &renamed_copy).unwrap();
         assert!(third.shared_reused);
-        assert_eq!(third.path, first.path);
+        assert_eq!(third.sha256, first.sha256);
         assert_eq!(third.file_name, "蓝点传感器副本.pdf");
 
-        let rev2 = import_model_doc(dir_b, &diff_same_name).unwrap();
+        let external_ref = import_model_doc(&db_path, "FSANeo", &sensor_pdf).unwrap();
+        assert!(external_ref.shared_reused);
+        assert_eq!(external_ref.sha256, first.sha256);
+
+        let rev2 = import_model_doc(&db_path, "NEO_65H_LD", &diff_same_name).unwrap();
         assert!(!rev2.shared_reused);
-        assert_ne!(rev2.path, first.path);
+        assert_ne!(rev2.sha256, first.sha256);
         assert_eq!(rev2.file_name, "蓝点力矩传感器_1.pdf");
 
-        let promoted = import_model_doc(dir_b, &legacy_src).unwrap();
-        assert!(promoted.shared_reused);
-        assert!(!legacy_file.exists());
-        assert!(promoted.path.is_file());
-
-        let shared_files: Vec<_> = fs::read_dir(shared_docs_dir(dir_a))
+        let blob_count: i64 = open_ro_db(&db_path)
             .unwrap()
-            .flatten()
-            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-            .collect();
-        assert_eq!(shared_files.len(), 3);
+            .query_row("SELECT COUNT(*) FROM doc_blobs", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(blob_count, 2);
 
-        let models = scan_models(&seeds, None);
+        let models = scan_models(&seeds, Some(&devices_root));
         let find_doc = |model: &str, name: &str| {
             models
                 .iter()
@@ -3303,34 +3823,47 @@ mod tests {
         };
         assert_eq!(
             find_doc("NEO_75H_LD", "蓝点力矩传感器.pdf").shared_ref_count,
-            3
+            4
         );
         assert_eq!(
             find_doc("NEO_65H_LD", "蓝点力矩传感器.pdf").shared_ref_count,
-            3
+            4
         );
         assert_eq!(
             find_doc("NEO_55H_LD", "蓝点传感器副本.pdf").shared_ref_count,
-            3
+            4
         );
-        assert_eq!(find_doc("NEO_75H_LD", "弓望编码器.pdf").shared_ref_count, 2);
-        assert_eq!(find_doc("NEO_65H_LD", "弓望编码器.pdf").shared_ref_count, 2);
+        assert_eq!(find_doc("FSANeo", "蓝点力矩传感器.pdf").shared_ref_count, 4);
+        assert_eq!(
+            find_doc("NEO_65H_LD", "蓝点力矩传感器_1.pdf").shared_ref_count,
+            1
+        );
 
         assert_eq!(
-            delete_model_doc(dir_a, &dir_a.join(DOCS_DIR).join("蓝点力矩传感器.pdf")).unwrap(),
+            delete_model_doc(&db_path, "NEO_75H_LD", "蓝点力矩传感器.pdf").unwrap(),
             DeleteDocOutcome::RemovedReference
         );
-        assert!(first.path.is_file());
+        assert!(read_model_doc_bytes(&db_path, &first.sha256).is_ok());
         assert_eq!(
-            delete_model_doc(dir_b, &dir_b.join(DOCS_DIR).join("蓝点力矩传感器.pdf")).unwrap(),
+            delete_model_doc(&db_path, "NEO_65H_LD", "蓝点力矩传感器.pdf").unwrap(),
             DeleteDocOutcome::RemovedReference
         );
-        assert!(first.path.is_file());
         assert_eq!(
-            delete_model_doc(dir_c, &dir_c.join(DOCS_DIR).join("蓝点传感器副本.pdf")).unwrap(),
+            delete_model_doc(&db_path, "FSANeo", "蓝点力矩传感器.pdf").unwrap(),
+            DeleteDocOutcome::RemovedReference
+        );
+        assert!(read_model_doc_bytes(&db_path, &first.sha256).is_ok());
+        assert_eq!(
+            delete_model_doc(&db_path, "NEO_55H_LD", "蓝点传感器副本.pdf").unwrap(),
             DeleteDocOutcome::DeletedFile
         );
-        assert!(!first.path.exists());
+        assert!(read_model_doc_bytes(&db_path, &first.sha256).is_err());
+
+        let blob_count_after: i64 = open_ro_db(&db_path)
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM doc_blobs", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(blob_count_after, 1);
     }
 
     #[test]
@@ -3405,15 +3938,11 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let projects_root = tmp.path().join("projects");
         let devices_root = tmp.path().join("devices");
+        let data_root = tmp.path().join(device_sn::DATA_DIR);
         let proj_path = make_project(&projects_root, "NEO_45E", "STM32H745", None);
-        populate_unit_dbs(&devices_root.join("FSANeo/4"), "4", "FSANeo");
-        populate_unit_dbs(
-            &devices_root.join("New FOC/_unassigned"),
-            "_unassigned",
-            "New FOC",
-        );
-        fs::create_dir_all(devices_root.join("FSANeo/docs")).unwrap();
-        fs::create_dir_all(devices_root.join("_docs")).unwrap();
+        let db_path = data_root.join(device_sn::DB_FILE);
+        populate_unit_dbs(&db_path, "FSANeo", "4", 3001);
+        populate_unit_dbs(&db_path, "New FOC", "_unassigned", 3002);
 
         let code_inferred = json!({
             "projectName": "NEO_45E",
@@ -3457,12 +3986,76 @@ mod tests {
         assert_eq!(unsaved.units.len(), 1);
         assert!(unsaved.units[0].is_unassigned);
 
-        assert!(create_unit_dir(&fsaneo.units_root, true, "docs").is_err());
-        let added = create_unit_dir(&fsaneo.units_root, true, "5").unwrap();
+        assert_eq!(fsaneo.records_db_path, data_root.join(device_sn::DB_FILE));
+        assert!(!devices_root.join("FSANeo").exists());
+        let added = register_unit(&fsaneo.records_db_path, "FSANeo", "5").unwrap();
         assert_eq!(added, "5");
-        assert!(devices_root.join("FSANeo/5/tests").is_dir());
+        assert!(!devices_root.join("FSANeo/5").exists());
 
         let fp_after = shelf_fingerprint(&seeds, Some(&devices_root));
         assert_ne!(fp_before, fp_after);
+    }
+
+    #[test]
+    fn loads_uid_and_optional_label_from_device_uids_and_tracks_fingerprint() {
+        let tmp = tempfile::tempdir().unwrap();
+        let projects_root = tmp.path().join("projects");
+        let devices_root = tmp.path().join("devices");
+        let data_root = tmp.path().join(device_sn::DATA_DIR);
+        let proj_path = make_project(&projects_root, "NEO_75H_LD", "STM32H745", Some("LD"));
+        let db_path = data_root.join(device_sn::DB_FILE);
+        let uid = "0102030405060708090A0B0C";
+        populate_unit_dbs(&db_path, "NEO_75H_LD", uid, 4001);
+
+        let conn = open_records_db_rw(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS device_uids (
+                mcu_uid TEXT NOT NULL,
+                model TEXT NOT NULL COLLATE NOCASE,
+                unit_sn TEXT NOT NULL,
+                label TEXT NOT NULL DEFAULT '',
+                transport TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (mcu_uid, model)
+            ) WITHOUT ROWID;",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO device_uids VALUES (?1, 'NEO_75H_LD', ?1, '', 'jlink', '2026-12-23T23:00:00+08:00')",
+            params![uid],
+        )
+        .unwrap();
+
+        let seeds = vec![ModelSeed {
+            name: "NEO_75H_LD".into(),
+            project_path: Some(proj_path.clone()),
+            root_dir: proj_path.parent().unwrap().to_path_buf(),
+            units_root: proj_path.parent().unwrap().join("devices"),
+            mcu_hint: "STM32H745".into(),
+            is_external: false,
+        }];
+        let fp1 = shelf_fingerprint(&seeds, Some(&devices_root));
+        let models = scan_models(&seeds, Some(&devices_root));
+        let unit = models[0].units.iter().find(|u| u.sn == uid).unwrap();
+        assert_eq!(unit.mcu_uid.as_deref(), Some(uid));
+        assert_eq!(unit.label, None);
+
+        conn.execute(
+            "UPDATE device_uids SET label = '4', updated_at = '2026-12-23T23:05:00+08:00'
+             WHERE mcu_uid = ?1 AND model = 'NEO_75H_LD'",
+            params![uid],
+        )
+        .unwrap();
+        let fp2 = shelf_fingerprint(&seeds, Some(&devices_root));
+        assert_ne!(fp1, fp2);
+
+        let models2 = scan_models(&seeds, Some(&devices_root));
+        let unit2 = models2[0].units.iter().find(|u| u.sn == uid).unwrap();
+        assert_eq!(unit2.mcu_uid.as_deref(), Some(uid));
+        assert_eq!(unit2.label.as_deref(), Some("4"));
+
+        let detail = load_unit_detail(&db_path, "NEO_75H_LD", &unit2.dir, uid);
+        assert_eq!(detail.mcu_uid.as_deref(), Some(uid));
+        assert_eq!(detail.label.as_deref(), Some("4"));
     }
 }

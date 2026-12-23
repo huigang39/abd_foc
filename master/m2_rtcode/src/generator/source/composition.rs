@@ -5,8 +5,8 @@ use std::path::{Component, Path, PathBuf};
 #[derive(Clone, Copy, Default)]
 pub struct Components {
     pub sound: bool,
-    pub speed: bool,
-    pub speed_difference: bool,
+    pub velocity: bool,
+    pub velocity_difference: bool,
     pub ethercat: bool,
     pub ethercat_remote: bool,
     pub algorithm_remote: bool,
@@ -61,14 +61,14 @@ impl Components {
                 }
             }
             "control_feedback" => {
-                if self.speed {
+                if self.velocity {
                     "motion"
                 } else {
                     "current"
                 }
             }
-            "speed_feedback" => {
-                if self.speed_difference {
+            "velocity_feedback" => {
+                if self.velocity_difference {
                     "difference"
                 } else {
                     "pll"
@@ -154,7 +154,7 @@ impl Components {
             "sensorless",
             "calibration_observer",
             "control_feedback",
-            "speed_feedback",
+            "velocity_feedback",
             "host_transport",
             "ethercat_execution",
             "timebase",

@@ -142,7 +142,7 @@ void canfd_transport_feedback(CanFdTransport *state,
     if (echo.mode == 1 || echo.mode == 8 || echo.mode == -128) {
         rx_target_echo = state->host.position_rad;
     } else if (echo.mode == 3 || echo.mode == 9 || echo.mode == -126 || echo.mode == -125) {
-        rx_target_echo = echo.speed_rad_s;
+        rx_target_echo = echo.velocity_rad_s;
     } else {
         rx_target_echo = echo.iq_a;
     }

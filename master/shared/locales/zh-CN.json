@@ -70,7 +70,7 @@
     "project.selection": "选型",
     "rtstore.unsupported_project_version": "不支持工程版本 {version}",
     "runtime.current_target_accepted": "电流给定: {value} A",
-    "runtime.speed_target_accepted": "速度给定: {value} {unit}",
+    "runtime.velocity_target_accepted": "速度给定: {value} {unit}",
     "selection.actuator": "执行器",
     "selection.driver": "驱动板",
     "validation.project_name_required": "请填写工程名称",

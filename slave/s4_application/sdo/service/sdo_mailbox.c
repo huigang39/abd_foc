@@ -109,11 +109,11 @@ void sdo_respond(SdoService *sdo,
         const bool all = t->finished == FT_ALL;
         const unsigned i = all ? request[3] / 3u : t->index;
         const FrictionIdentificationResult *fit = &state->result;
-        const float *speed = state->speed, *current = state->current;
+        const float *velocity = state->velocity, *current = state->current;
         const unsigned first = (request[3] % 3u) * 12u;
         if (t->finished && i < FT_POINTS && (t->finished & (1u << i))) {
             fit = &t->reports[i].fit;
-            speed = t->reports[i].speed;
+            velocity = t->reports[i].velocity;
             current = t->reports[i].current;
             const float mean_c = t->candidate.point[i][FT_MEAN_C];
             const float clamped_c = isfinite(mean_c) ? fmaxf(-327.0f, fminf(327.0f, mean_c)) : 0.0f;
@@ -132,7 +132,7 @@ void sdo_respond(SdoService *sdo,
         response_words[14] = sdo_float_bits(fit->residual_a);
         response_words[15] = first;
         for (unsigned i = 0; i < 12 && first + i < state->sample_count; ++i) {
-            response_words[16 + i * 2] = sdo_float_bits(speed[first + i]);
+            response_words[16 + i * 2] = sdo_float_bits(velocity[first + i]);
             response_words[17 + i * 2] = sdo_float_bits(current[first + i]);
         }
         response_words[40] = 0x0047554cu | (state->sample_count << 24);

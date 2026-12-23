@@ -211,9 +211,9 @@ static void accept(HostState *host_state,
                                        values[2],
                                        drive_config->current.current_limit_a,
                                        &iq);
-#include "composition/host_speed_limit.inc"
+#include "composition/host_velocity_limit.inc"
     if (mode == -126 || mode == -125)
-        valid = valid && fabsf(values[1]) <= drive_config->open_loop.speed_limit_rad_s &&
+        valid = valid && fabsf(values[1]) <= drive_config->open_loop.velocity_limit_rad_s &&
                 values[2] == 0;
     if (host_state->owner != 0u && host_state->owner != session)
         valid = false;
@@ -255,7 +255,7 @@ static void accept(HostState *host_state,
     host_state->pd_kp = values[4];
     host_state->pd_kd = values[5];
     host_state->pd_override = pd_override;
-    host_state->speed_rad_s = values[1];
+    host_state->velocity_rad_s = values[1];
     host_state->command_commit = commit;
     host_state->command_session = session;
     host_state->command_controlword = word;
@@ -532,7 +532,7 @@ DriveCommand host_command(HostState *host_state,
     uint8_t expired_active = expire_owner(host_state, now, drive_config, previous, grace_us);
     if (!host_state->last_commit && !host_state->owner)
         host_state->mode = drive_config->default_pd_mode          ? -128
-                           : drive_config->default_speed_mode     ? 9
+                           : drive_config->default_velocity_mode  ? 9
                            : (drive_config->supported_modes & 1u) ? 10
                            : (drive_config->supported_modes & 2u) ? 9
                            : (drive_config->supported_modes & 4u) ? -128
@@ -635,7 +635,7 @@ DriveCommand host_command(HostState *host_state,
         .pd_kp = host_state->pd_kp,
         .pd_kd = host_state->pd_kd,
         .pd_override = host_state->pd_override,
-        .speed_rad_s = host_state->speed_rad_s,
+        .velocity_rad_s = host_state->velocity_rad_s,
         .issued_us = host_state->last_command_us};
     host_state->reset_pending = false;
     host_state->torque_zero_pending = false;

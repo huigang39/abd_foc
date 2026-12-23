@@ -37,14 +37,14 @@ pub struct SuiteDefaults {
     pub min_temp_c: f64,
     #[serde(default = "default_max_temp_c")]
     pub max_temp_c: f64,
-    #[serde(default = "default_max_zero_speed_rms")]
-    pub max_zero_speed_rms: f64,
+    #[serde(default = "default_max_zero_velocity_rms")]
+    pub max_zero_velocity_rms: f64,
     #[serde(default = "default_max_zero_current_rms")]
     pub max_zero_current_rms: f64,
-    #[serde(default = "default_low_speed_rad_s")]
-    pub low_speed_rad_s: f64,
-    #[serde(default = "default_max_low_speed_current_a")]
-    pub max_low_speed_current_a: f64,
+    #[serde(default = "default_low_velocity_rad_s")]
+    pub low_velocity_rad_s: f64,
+    #[serde(default = "default_max_low_velocity_current_a")]
+    pub max_low_velocity_current_a: f64,
     #[serde(default = "default_max_encoder_jitter_rad")]
     pub max_encoder_jitter_rad: f64,
     #[serde(default = "default_max_torque_jitter_nm")]
@@ -88,16 +88,16 @@ fn default_min_temp_c() -> f64 {
 fn default_max_temp_c() -> f64 {
     75.0
 }
-fn default_max_zero_speed_rms() -> f64 {
+fn default_max_zero_velocity_rms() -> f64 {
     0.15
 }
 fn default_max_zero_current_rms() -> f64 {
     2.0
 }
-fn default_low_speed_rad_s() -> f64 {
+fn default_low_velocity_rad_s() -> f64 {
     0.5
 }
-fn default_max_low_speed_current_a() -> f64 {
+fn default_max_low_velocity_current_a() -> f64 {
     5.0
 }
 fn default_max_encoder_jitter_rad() -> f64 {
@@ -125,10 +125,10 @@ impl Default for SuiteDefaults {
             max_bus_v: default_max_bus_v(),
             min_temp_c: default_min_temp_c(),
             max_temp_c: default_max_temp_c(),
-            max_zero_speed_rms: default_max_zero_speed_rms(),
+            max_zero_velocity_rms: default_max_zero_velocity_rms(),
             max_zero_current_rms: default_max_zero_current_rms(),
-            low_speed_rad_s: default_low_speed_rad_s(),
-            max_low_speed_current_a: default_max_low_speed_current_a(),
+            low_velocity_rad_s: default_low_velocity_rad_s(),
+            max_low_velocity_current_a: default_max_low_velocity_current_a(),
             max_encoder_jitter_rad: default_max_encoder_jitter_rad(),
             max_torque_jitter_nm: default_max_torque_jitter_nm(),
             max_torque_static_abs_nm: default_max_torque_static_abs_nm(),

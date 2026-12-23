@@ -102,6 +102,13 @@ pub fn resolve(project: &Value) -> Result<Value, String> {
         result["preserved"] = Value::Array(preserved);
     }
     if let Some(configuration) = &bootloader {
+        result["bootloader"] = json!({
+            "loader": {"address": configuration.loader.address, "maxBytes": configuration.loader.bytes},
+            "journalA": {"address": configuration.journal[0].address, "maxBytes": configuration.journal[0].bytes},
+            "journalB": {"address": configuration.journal[1].address, "maxBytes": configuration.journal[1].bytes},
+            "packageA": {"address": configuration.package[0].address, "maxBytes": configuration.package[0].bytes},
+            "packageB": {"address": configuration.package[1].address, "maxBytes": configuration.package[1].bytes},
+        });
         for (name, area) in [
             ("Bootloader", &configuration.loader),
             ("journal-a", &configuration.journal[0]),

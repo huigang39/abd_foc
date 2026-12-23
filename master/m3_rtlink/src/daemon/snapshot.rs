@@ -53,6 +53,8 @@ impl RtlinkDaemonState {
         state["profileName"] = json!(self.profile.name);
         state["profilePath"] = json!(self.profile_path.as_ref().map(|p| p.display().to_string()));
         state["deviceRoot"] = json!(self.device_root());
+        state["recordsDb"] = json!(self.records_db_path());
+        state["deviceModel"] = json!(self.device_model_key());
         state["deviceTargetName"] = json!(self.device_target_name());
         state["deviceProjectBound"] = json!(self.device_project_bound());
         state["connection"] = self.connection_snapshot();
@@ -94,6 +96,8 @@ impl RtlinkDaemonState {
             "devicePanel": self.active_device_panel(),
             "connectionSummary": self.compute_connection_summary(detected_probe),
             "deviceSn": self.device_session.as_ref().and_then(|s| s.sn.as_deref()),
+            "deviceLabel": self.active_device_label,
+            "mcuUid": self.active_mcu_uid,
             "sessionDir": self.scope_session_dir,
             "recording": self.connected && self.device_session.is_some() && self.recording_error().is_none(),
             "recordingError": self.recording_error(),
@@ -126,6 +130,7 @@ impl RtlinkDaemonState {
         } else {
             self.diagnostics.snapshot()
         };
+        state["communication"] = self.communication_snapshot();
         if let Value::Object(feedback) = self.build_feedback_state() {
             state.as_object_mut().unwrap().extend(feedback);
         }

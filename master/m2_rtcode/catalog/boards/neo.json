@@ -273,7 +273,7 @@
     "mcu": "STM32H745",
     "board": "NEO",
     "busVoltageV": 48,
-    "busVoltageMinV": 18.0,
+    "busVoltageMinV": 24.0,
     "busVoltageMaxV": 60.0,
     "ratedCurrentA": 10.889,
     "maxCurrentA": 33.234,

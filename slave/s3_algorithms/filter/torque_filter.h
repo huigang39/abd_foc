@@ -27,7 +27,7 @@ void torque_filter_reset(TorqueFilterState *state);
 bool torque_filter_step(const TorqueFilterConfig *config,
                         TorqueFilterState *state,
                         float value,
-                        float motor_speed_rad_s,
+                        float motor_velocity_rad_s,
                         float dt,
                         float *output);
 

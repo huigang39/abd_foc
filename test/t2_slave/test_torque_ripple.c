@@ -8,10 +8,10 @@ static const double tau = 6.283185307179586;
 static TorqueHarmonicConfig identify(bool output, bool stuck) {
     const TorqueRippleIdentificationConfig cfg = {.ratio = 51,
                                                   .current_a = 2,
-                                                  .speed_rad_s = .29f,
+                                                  .velocity_rad_s = .29f,
                                                   .acceleration_rad_s2 = .2f,
-                                                  .speed_kp = 1,
-                                                  .speed_ki = 1,
+                                                  .velocity_kp = 1,
+                                                  .velocity_ki = 1,
                                                   .residual_nm = .05f,
                                                   .settle_us = 200000,
                                                   .timeout_us = 90000000};
@@ -22,8 +22,8 @@ static TorqueHarmonicConfig identify(bool output, bool stuck) {
     for (unsigned k = 0; s.active && k < 90000; ++k) {
         in.now_us += 1000;
         ++in.sequence;
-        in.speed_rad_s = s.reference_rad_s;
-        in.position_rad += in.speed_rad_s * .001;
+        in.velocity_rad_s = s.reference_rad_s;
+        in.position_rad += in.velocity_rad_s * .001;
         in.phase_rad = (float)remainder(51 * in.position_rad + .3, tau);
         in.output_phase_rad = stuck ? .5f : (float)remainder(in.position_rad - .7, tau);
         const double m = in.phase_rad, o = in.output_phase_rad;

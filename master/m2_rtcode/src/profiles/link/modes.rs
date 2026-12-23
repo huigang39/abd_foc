@@ -20,7 +20,7 @@ impl Catalog {
             catalog.labels.insert(code.to_string(), json!(short.trim()));
             let (quantity, unit, slot) = match mode["controlMode"].as_str() {
                 Some("position" | "impedance") => ("position", "rad", Some(0)),
-                Some("speed") => ("velocity", "rad/s", Some(1)),
+                Some("velocity") => ("velocity", "rad/s", Some(1)),
                 Some("current" | "torque") => ("effort", effort_unit, Some(2)),
                 _ => ("", "", None),
             };

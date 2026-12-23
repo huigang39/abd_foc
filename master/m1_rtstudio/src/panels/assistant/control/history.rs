@@ -136,7 +136,7 @@ fn channel_groups(names: &[Value]) -> Vec<(&'static str, Vec<&'static str>, Stri
         (
             "运动状态",
             [
-                ("output_speed_rad_s", "输出轴速度"),
+                ("output_velocity_rad_s", "输出轴速度"),
                 ("load_torque_nm", "负载力矩"),
                 ("iq_a", "q 轴电流"),
             ],
@@ -161,7 +161,7 @@ fn channel_groups(names: &[Value]) -> Vec<(&'static str, Vec<&'static str>, Stri
             "位置与速度",
             [
                 ("output_position_rad", "输出轴位置"),
-                ("output_speed_rad_s", "输出轴速度"),
+                ("output_velocity_rad_s", "输出轴速度"),
                 ("motor_position_rad", "电机轴位置"),
             ],
         ),

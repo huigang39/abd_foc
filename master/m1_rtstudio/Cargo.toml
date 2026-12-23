@@ -1,12 +1,12 @@
 [package]
 name = "rtstudio"
-version = "0.0.3"
+version = "0.0.2"
 edition = "2024"
 description = "Native Shell (NSH) multi-dock workbench for robotic joint actuator modules"
 
 [dependencies]
 ring = "0.17.14"
-rt-shared = { workspace = true, features = ["sound", "updates"] }
+rt-shared = { workspace = true, features = ["sound", "updates", "cloud-sync"] }
 nsh-core.workspace = true
 nsh-base = { workspace = true, features = ["math", "editor", "highlight"] }
 serde = { version = "1", features = ["derive", "rc"] }

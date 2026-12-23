@@ -49,6 +49,36 @@
       "feature": "bootloader"
     },
     {
+      "path": "s1_boot/platform/hpm5e/boot_flash.c",
+      "moduleId": "bootloader",
+      "layer": "boot",
+      "feature": "bootloader"
+    },
+    {
+      "path": "s1_boot/platform/hpm5e/boot_flash.h",
+      "moduleId": "bootloader",
+      "layer": "boot",
+      "feature": "bootloader"
+    },
+    {
+      "path": "s1_boot/platform/hpm5e/boot_start.c",
+      "moduleId": "bootloader",
+      "layer": "boot",
+      "feature": "bootloader"
+    },
+    {
+      "path": "s1_boot/platform/hpm5e/boot_start.h",
+      "moduleId": "bootloader",
+      "layer": "boot",
+      "feature": "bootloader"
+    },
+    {
+      "path": "s1_boot/platform/hpm5e/boot_start_io.c",
+      "moduleId": "bootloader",
+      "layer": "boot",
+      "feature": "bootloader"
+    },
+    {
       "path": "s1_boot/platform/stm32h7/boot_flash.c",
       "moduleId": "bootloader",
       "layer": "boot",
@@ -383,6 +413,18 @@
       "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "board-common"
+    },
+    {
+      "path": "s2_hardware/board/platform/hpm5e/boot_flash_io.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "bootloader"
+    },
+    {
+      "path": "s2_hardware/board/platform/hpm5e/boot_flash_io.h",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "bootloader"
     },
     {
       "path": "s2_hardware/board/platform/hpm5e/canfd_port.c",
@@ -1282,7 +1324,7 @@
       "fragment": true
     },
     {
-      "path": "s3_algorithms/control_loop/composition/control_speed_reset_motion.inc",
+      "path": "s3_algorithms/control_loop/composition/control_velocity_reset_motion.inc",
       "moduleId": "app-control",
       "layer": "algorithm",
       "fragment": true
@@ -1308,17 +1350,17 @@
       "layer": "algorithm"
     },
     {
-      "path": "s3_algorithms/control_loop/feedback/composition/speed_observer_estimation_difference.inc",
+      "path": "s3_algorithms/control_loop/feedback/composition/velocity_observer_estimation_difference.inc",
       "moduleId": "app-control",
       "layer": "algorithm",
-      "feature": "speed",
+      "feature": "velocity",
       "fragment": true
     },
     {
-      "path": "s3_algorithms/control_loop/feedback/composition/speed_observer_estimation_pll.inc",
+      "path": "s3_algorithms/control_loop/feedback/composition/velocity_observer_estimation_pll.inc",
       "moduleId": "app-control",
       "layer": "algorithm",
-      "feature": "speed",
+      "feature": "velocity",
       "fragment": true
     },
     {
@@ -1332,16 +1374,16 @@
       "layer": "algorithm"
     },
     {
-      "path": "s3_algorithms/control_loop/feedback/speed_observer.c",
+      "path": "s3_algorithms/control_loop/feedback/velocity_observer.c",
       "moduleId": "app-control",
       "layer": "algorithm",
-      "feature": "speed"
+      "feature": "velocity"
     },
     {
-      "path": "s3_algorithms/control_loop/feedback/speed_observer.h",
+      "path": "s3_algorithms/control_loop/feedback/velocity_observer.h",
       "moduleId": "app-control",
       "layer": "algorithm",
-      "feature": "speed"
+      "feature": "velocity"
     },
     {
       "path": "s3_algorithms/control_loop/feedback/torque_motion.c",
@@ -1374,16 +1416,16 @@
       "layer": "algorithm"
     },
     {
-      "path": "s3_algorithms/control_loop/motion/speed_controller.c",
+      "path": "s3_algorithms/control_loop/motion/velocity_controller.c",
       "moduleId": "app-control",
       "layer": "algorithm",
-      "feature": "speed"
+      "feature": "velocity"
     },
     {
-      "path": "s3_algorithms/control_loop/motion/speed_controller.h",
+      "path": "s3_algorithms/control_loop/motion/velocity_controller.h",
       "moduleId": "app-control",
       "layer": "algorithm",
-      "feature": "speed"
+      "feature": "velocity"
     },
     {
       "path": "s3_algorithms/control_loop/torque/torque_control.c",
@@ -1912,7 +1954,7 @@
       "fragment": true
     },
     {
-      "path": "s4_application/communication/host/composition/host_speed_limit_motion.inc",
+      "path": "s4_application/communication/host/composition/host_velocity_limit_motion.inc",
       "moduleId": "app-communication",
       "executionModule": "app-scheduler",
       "layer": "application",
@@ -2750,7 +2792,7 @@
       "layer": "application"
     },
     {
-      "path": "s4_application/state_machine/composition/drive_state_speed_reset_motion.inc",
+      "path": "s4_application/state_machine/composition/drive_state_velocity_reset_motion.inc",
       "moduleId": "app-state",
       "layer": "application",
       "fragment": true
@@ -2864,18 +2906,18 @@
         "current": null
       }
     },
-    "s3_algorithms/control_loop/composition/control_speed_reset.inc": {
+    "s3_algorithms/control_loop/composition/control_velocity_reset.inc": {
       "select": "control_feedback",
       "variants": {
-        "motion": "s3_algorithms/control_loop/composition/control_speed_reset_motion.inc",
+        "motion": "s3_algorithms/control_loop/composition/control_velocity_reset_motion.inc",
         "current": null
       }
     },
-    "s3_algorithms/control_loop/feedback/composition/speed_observer_estimation.inc": {
-      "select": "speed_feedback",
+    "s3_algorithms/control_loop/feedback/composition/velocity_observer_estimation.inc": {
+      "select": "velocity_feedback",
       "variants": {
-        "difference": "s3_algorithms/control_loop/feedback/composition/speed_observer_estimation_difference.inc",
-        "pll": "s3_algorithms/control_loop/feedback/composition/speed_observer_estimation_pll.inc"
+        "difference": "s3_algorithms/control_loop/feedback/composition/velocity_observer_estimation_difference.inc",
+        "pll": "s3_algorithms/control_loop/feedback/composition/velocity_observer_estimation_pll.inc"
       }
     },
     "s3_algorithms/current_loop/composition/current_observer_reset.inc": {
@@ -3004,10 +3046,10 @@
         "current": null
       }
     },
-    "s4_application/communication/host/composition/host_speed_limit.inc": {
+    "s4_application/communication/host/composition/host_velocity_limit.inc": {
       "select": "control_feedback",
       "variants": {
-        "motion": "s4_application/communication/host/composition/host_speed_limit_motion.inc",
+        "motion": "s4_application/communication/host/composition/host_velocity_limit_motion.inc",
         "current": null
       }
     },
@@ -3291,10 +3333,10 @@
         "remote": "s4_application/scheduler/exchange/composition/algorithm_exchange_remote.inc"
       }
     },
-    "s4_application/state_machine/composition/drive_state_speed_reset.inc": {
+    "s4_application/state_machine/composition/drive_state_velocity_reset.inc": {
       "select": "control_feedback",
       "variants": {
-        "motion": "s4_application/state_machine/composition/drive_state_speed_reset_motion.inc",
+        "motion": "s4_application/state_machine/composition/drive_state_velocity_reset_motion.inc",
         "current": null
       }
     },
@@ -3383,14 +3425,14 @@
       }
     },
     "s4_application/sdo/catalog/composition/sdo_catalog_feedback_definition_id.inc": {
-      "select": "speed_feedback",
+      "select": "velocity_feedback",
       "variants": {
         "difference": "s4_application/sdo/catalog/composition/sdo_catalog_feedback_definition_id_difference.inc",
         "pll": "s4_application/sdo/catalog/composition/sdo_catalog_feedback_definition_id_pll.inc"
       }
     },
     "s4_application/sdo/catalog/composition/sdo_catalog_feedback_definition_name.inc": {
-      "select": "speed_feedback",
+      "select": "velocity_feedback",
       "variants": {
         "difference": "s4_application/sdo/catalog/composition/sdo_catalog_feedback_definition_name_difference.inc",
         "pll": "s4_application/sdo/catalog/composition/sdo_catalog_feedback_definition_name_pll.inc"
@@ -3411,7 +3453,7 @@
       }
     },
     "s4_application/sdo/catalog/composition/sdo_catalog_feedback_read_id.inc": {
-      "select": "speed_feedback",
+      "select": "velocity_feedback",
       "variants": {
         "difference": "s4_application/sdo/catalog/composition/sdo_catalog_feedback_read_id_difference.inc",
         "pll": "s4_application/sdo/catalog/composition/sdo_catalog_feedback_read_id_pll.inc"
@@ -3432,7 +3474,7 @@
       }
     },
     "s4_application/sdo/catalog/composition/sdo_catalog_feedback_write_id.inc": {
-      "select": "speed_feedback",
+      "select": "velocity_feedback",
       "variants": {
         "difference": "s4_application/sdo/catalog/composition/sdo_catalog_feedback_write_id_difference.inc",
         "pll": "s4_application/sdo/catalog/composition/sdo_catalog_feedback_write_id_pll.inc"

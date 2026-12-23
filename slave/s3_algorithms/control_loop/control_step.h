@@ -13,7 +13,7 @@ typedef struct {
 typedef struct {
     float id_a;
     float iq_a;
-    float forced_speed_rad_s;
+    float forced_velocity_rad_s;
     uint16_t mode_status;
     uint32_t faults;
     bool active;

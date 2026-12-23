@@ -148,7 +148,7 @@ fn motion(project: &Value) -> Result<Value, String> {
     };
     if [
         "positionFeedbackSignal",
-        "speedFeedbackSignal",
+        "velocityFeedbackSignal",
         "torqueFeedbackSignal",
     ]
     .iter()
@@ -156,9 +156,10 @@ fn motion(project: &Value) -> Result<Value, String> {
     {
         return Err("旧反馈连接待替换; 请显式移除旧信号连接".into());
     }
-    let (position, torque, pd, speed) = (has("position"), has("torque"), has("pd"), has("speed"));
+    let (position, torque, pd, velocity) =
+        (has("position"), has("torque"), has("pd"), has("velocity"));
     for (required, loop_id) in [
-        (modes.contains(&json!("speed")) || position, "speed"),
+        (modes.contains(&json!("velocity")) || position, "velocity"),
         (modes.contains(&json!("position")), "position"),
         (modes.contains(&json!("torque_feedback")) || pd, "torque"),
         (modes.contains(&json!("impedance")), "pd"),
@@ -170,10 +171,10 @@ fn motion(project: &Value) -> Result<Value, String> {
     if (torque || pd) && at(project, "hw-drivers", "torqueCapability") != "present" {
         return Err("力矩与 PD 模式需要独立负载力矩反馈".into());
     }
-    if (speed || pd) && at(project, "algo-current", "velocityEstimation") != "difference" {
+    if (velocity || pd) && at(project, "algo-current", "velocityEstimation") != "difference" {
         return Err("速度, 位置和 PD 控制环需要在电流环中启用编码器角度差分速度估算".into());
     }
-    let ratio = if speed || pd {
+    let ratio = if velocity || pd {
         positive(&actuator(project)["reducer"]["ratio"], "减速比")?
     } else {
         1.0
@@ -184,8 +185,8 @@ fn motion(project: &Value) -> Result<Value, String> {
         0.0
     };
     Ok(
-        json!({"current_limit":motion_current_limit(project)?,"speed_supported":speed,"velocity_kp":if speed{number("speedKp",false)?}else{0.0},"velocity_ki":if speed{number("speedKi",false)?}else{0.0},
-        "speed_limit":if speed{crate::model::max_output_speed_rad_s(project)?}else{0.0},"ratio":ratio,
+        json!({"current_limit":motion_current_limit(project)?,"velocity_supported":velocity,"velocity_kp":if velocity{number("velocityKp",false)?}else{0.0},"velocity_ki":if velocity{number("velocityKi",false)?}else{0.0},
+        "velocity_limit":if velocity{crate::model::max_output_velocity_rad_s(project)?}else{0.0},"ratio":ratio,
         "position_kp":if position{number("positionKp",false)?}else{0.0},"torque_kp":if torque||pd{number("torqueKp",false)?}else{0.0},"torque_ki":if torque||pd{number("torqueKi",false)?}else{0.0},"torque_kd":torque_kd,
         "pd_kp":if pd{number("pdKp",false)?}else{0.0},"pd_kd":if pd{number("pdKd",false)?}else{0.0},"position_supported":position,"torque_supported":torque||pd,"pd_supported":pd}),
     )

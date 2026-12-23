@@ -26,7 +26,7 @@ pub use sdo::live_switch;
 pub(crate) use telemetry::path_needs_fast_link;
 pub use telemetry::with_tracked_data;
 
-pub use crate::ui::cli_client::{AppearanceMode, StudioPreferences};
+pub use crate::ui::cli_client::{AppearanceMode, StudioPreferences, WorkspaceViewState};
 use crate::ui::{
     cli_client::{SharedOrchestrator, StartupProgress, StartupStage, ToolPathsConfig},
     data_bind::DataContext,
@@ -61,6 +61,67 @@ pub(crate) const REBUILD_NOTICE: &str = "需要重新编译固件";
 
 pub(crate) type PanelPaintCounters = Rc<RefCell<BTreeMap<&'static str, Rc<std::cell::Cell<u64>>>>>;
 pub(crate) type ScopeGroupMap = Rc<RefCell<BTreeMap<String, (Vec<u32>, bool)>>>;
+
+pub(crate) type PianoKeyHandler = Rc<dyn Fn(&nsh_core::KeyEvent)>;
+
+#[derive(Clone)]
+pub(crate) struct PianoKeyRouter {
+    pub active: Signal<bool>,
+    down: Rc<RefCell<Option<PianoKeyHandler>>>,
+    up: Rc<RefCell<Option<PianoKeyHandler>>>,
+    release_all: Rc<RefCell<Option<Rc<dyn Fn()>>>>,
+}
+
+impl PianoKeyRouter {
+    pub(crate) fn new() -> Self {
+        Self {
+            active: signal(false),
+            down: Rc::new(RefCell::new(None)),
+            up: Rc::new(RefCell::new(None)),
+            release_all: Rc::new(RefCell::new(None)),
+        }
+    }
+
+    pub(crate) fn install(
+        &self,
+        down: impl Fn(&nsh_core::KeyEvent) + 'static,
+        up: impl Fn(&nsh_core::KeyEvent) + 'static,
+        release_all: impl Fn() + 'static,
+    ) {
+        *self.down.borrow_mut() = Some(Rc::new(down));
+        *self.up.borrow_mut() = Some(Rc::new(up));
+        *self.release_all.borrow_mut() = Some(Rc::new(release_all));
+        self.active.try_set(true);
+    }
+
+    pub(crate) fn clear(&self) {
+        self.active.try_set(false);
+        *self.down.borrow_mut() = None;
+        *self.up.borrow_mut() = None;
+        *self.release_all.borrow_mut() = None;
+    }
+
+    pub(crate) fn handle_down(&self, e: &nsh_core::KeyEvent) {
+        let handler = self.down.borrow().clone();
+        if let Some(h) = handler {
+            h(e);
+        }
+    }
+
+    pub(crate) fn handle_up(&self, e: &nsh_core::KeyEvent) {
+        let handler = self.up.borrow().clone();
+        if let Some(h) = handler {
+            h(e);
+        }
+    }
+
+    pub(crate) fn trigger_release_all(&self) {
+        let handler = self.release_all.borrow().clone();
+        if let Some(h) = handler {
+            h();
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct StudioCtx {
@@ -111,6 +172,7 @@ pub struct StudioCtx {
     pub active_scope_channels: Signal<Vec<String>>,
     pub scope_channels_rev: Signal<u64>,
     pub media_panel: Signal<String>,
+    pub(crate) piano_keys: PianoKeyRouter,
 
     pub active_job: Signal<Option<String>>,
     pub pending_edits: Signal<usize>,
@@ -126,6 +188,8 @@ pub struct StudioCtx {
     pub sdo_search: Signal<String>,
     pub table_search: Signal<String>,
     pub fault_expanded: Signal<std::collections::BTreeSet<String>>,
+    pub motion_input_mode: Signal<String>,
+    pub motion_wave_channel: Signal<String>,
     pub show_exit_modal: Signal<bool>,
     pub show_tools_modal: Signal<bool>,
     pub show_connection_settings: Signal<bool>,
@@ -220,6 +284,7 @@ impl StudioCtx {
             active_scope_channels: signal(Vec::new()),
             scope_channels_rev: signal(0),
             media_panel: signal(String::new()),
+            piano_keys: PianoKeyRouter::new(),
             active_job: signal(None),
             pending_edits: signal(0),
             connection_pending: signal(false),
@@ -234,6 +299,8 @@ impl StudioCtx {
             sdo_search: signal(String::new()),
             table_search: signal(String::new()),
             fault_expanded: signal(std::collections::BTreeSet::new()),
+            motion_input_mode: signal("manual".into()),
+            motion_wave_channel: signal("target".into()),
             show_exit_modal: signal(false),
             show_tools_modal: signal(false),
             show_connection_settings: signal(false),
@@ -305,6 +372,32 @@ impl StudioCtx {
             appearance: self.appearance_pref.get_untracked(),
         }
         .save();
+    }
+
+    pub fn snapshot_view_state(&self) -> WorkspaceViewState {
+        WorkspaceViewState {
+            active_workspace: Some(self.active_workspace.get_untracked()),
+            active_pages: self.active_pages.get_untracked(),
+            nav_collapsed: self.nav_collapsed.get_untracked().into_iter().collect(),
+            pdo_group: Some(self.pdo_group.get_untracked()),
+            pdo_collapsed: self.pdo_collapsed.get_untracked().into_iter().collect(),
+            sdo_layer: Some(self.sdo_layer.get_untracked()),
+            sdo_group: Some(self.sdo_group.get_untracked()),
+            fault_expanded: self.fault_expanded.get_untracked().into_iter().collect(),
+            motion_input_mode: Some(self.motion_input_mode.get_untracked()),
+            motion_wave_channel: Some(self.motion_wave_channel.get_untracked()),
+        }
+    }
+
+    pub fn save_view_state(&self) {
+        if self.headless {
+            return;
+        }
+        let state = self.snapshot_view_state();
+        let path = ToolPathsConfig::view_state_file();
+        self.spawn_task(async move {
+            let _ = blocking(move || state.save_to(&path)).await;
+        });
     }
 
     pub fn set_appearance_mode(&self, mode: AppearanceMode) {

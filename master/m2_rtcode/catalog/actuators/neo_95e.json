@@ -14,8 +14,8 @@
       "torqueConstantNmA": null,
       "ratedCurrentA": 14.14,
       "maxCurrentA": 43.55,
-      "ratedSpeedRpm": 1718.8733853924698,
-      "maxSpeedRpm": 5000.0,
+      "ratedVelocityRpm": 1718.8733853924698,
+      "maxVelocityRpm": 5000.0,
       "inertiaKgM2": 7.8e-05,
       "ratedTorqueNm": 2.45,
       "maxTorqueNm": 7.5,
@@ -45,7 +45,8 @@
       "shuntResistanceOhm": 0.0011,
       "currentAmplifierGain": 10.0,
       "phaseCurrentScale": 90.9090909090909,
-      "gateDriver": "discrete"
+      "gateDriver": "discrete",
+      "motorNtcDividerOhm": 30000
     }
   }
 }

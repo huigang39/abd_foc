@@ -145,7 +145,7 @@ pub(in crate::daemon) const ALARMS: &[TchlAlarmDef] = &[
         slot: 16,
         is_warning: false,
         category: "保护",
-        id: "tchl_overspeed",
+        id: "tchl_overvelocity",
         title: "驱动器过速",
     },
     TchlAlarmDef {
@@ -361,7 +361,7 @@ pub(in crate::daemon) const ALARMS: &[TchlAlarmDef] = &[
         slot: 43,
         is_warning: false,
         category: "控制",
-        id: "tchl_speed_cmd_limit",
+        id: "tchl_velocity_cmd_limit",
         title: "速度指令超限",
     },
     TchlAlarmDef {
@@ -393,7 +393,7 @@ pub(in crate::daemon) const ALARMS: &[TchlAlarmDef] = &[
         slot: 47,
         is_warning: false,
         category: "控制",
-        id: "tchl_speed_abnormal",
+        id: "tchl_velocity_abnormal",
         title: "速度控制异常 (不可复位)",
     },
     TchlAlarmDef {

@@ -36,11 +36,11 @@ pub fn configure_ripple(project: &Value, config: &mut Value) -> Result<(), Strin
     config["harmonic_configured"] = json!(configured);
     config["torque_ripple_identification_enabled"] = json!(enabled);
     let limit = config["current"]["current_limit_a"].as_f64().unwrap_or(0.);
-    let max_speed = crate::model::max_output_speed_rad_s(project)?;
+    let max_velocity = crate::model::max_output_velocity_rad_s(project)?;
     let current = params["rippleCurrentA"]
         .as_f64()
         .unwrap_or(2.0f64.min(limit));
-    let speed = params["rippleSpeedRadS"]
+    let velocity = params["rippleVelocityRadS"]
         .as_f64()
         .unwrap_or(std::f64::consts::PI / 36.0);
     if enabled
@@ -55,9 +55,9 @@ pub fn configure_ripple(project: &Value, config: &mut Value) -> Result<(), Strin
         && (!current.is_finite()
             || current <= 0.
             || current > limit
-            || !speed.is_finite()
-            || speed < 0.01
-            || speed > max_speed
+            || !velocity.is_finite()
+            || velocity < 0.01
+            || velocity > max_velocity
             || config["task_period_us"][2].as_u64().unwrap_or(u64::MAX) > 1000
             || config["torque"]["sensor_period_us"]
                 .as_u64()
@@ -67,10 +67,10 @@ pub fn configure_ripple(project: &Value, config: &mut Value) -> Result<(), Strin
         return Err("负载力矩倍频需至少 1 kHz 校准与传感器采样, 电流和速度须在执行器范围内".into());
     }
     config["torque_ripple_identification"] = json!({
-        "current_a":current, "speed_rad_s":speed, "acceleration_rad_s2":0.2,
+        "current_a":current, "velocity_rad_s":velocity, "acceleration_rad_s2":0.2,
         "ratio":config["ratio"], "residual_nm":0.3,
-        "speed_kp":config["torque"]["zero"]["speed_kp"],
-        "speed_ki":config["torque"]["zero"]["speed_ki"],
+        "velocity_kp":config["torque"]["zero"]["velocity_kp"],
+        "velocity_ki":config["torque"]["zero"]["velocity_ki"],
         "settle_us":1500000, "timeout_us":1800000000
     });
     Ok(())
@@ -88,13 +88,13 @@ pub fn configure_friction(project: &Value, config: &mut Value) -> Result<(), Str
     config["friction_configured"] = json!(configured);
     config["friction_identification_enabled"] = json!(enabled);
     let limit = config["current"]["current_limit_a"].as_f64().unwrap_or(0.);
-    let max_speed = crate::model::max_output_speed_rad_s(project)?;
+    let max_velocity = crate::model::max_output_velocity_rad_s(project)?;
     let current = params["frictionCurrentA"]
         .as_f64()
         .unwrap_or(2.0f64.min(limit));
-    let speed = params["frictionSpeedRadS"]
+    let velocity = params["frictionVelocityRadS"]
         .as_f64()
-        .unwrap_or(0.5f64.min(max_speed));
+        .unwrap_or(5.0f64.min(max_velocity));
     let model = match params["frictionModel"].as_str().unwrap_or("lugre") {
         "coulomb_viscous" => 0u32,
         "stribeck" => 1u32,
@@ -108,9 +108,9 @@ pub fn configure_friction(project: &Value, config: &mut Value) -> Result<(), Str
         && (!current.is_finite()
             || current <= 0.
             || current > limit
-            || !speed.is_finite()
-            || speed < 0.02
-            || speed > max_speed
+            || !velocity.is_finite()
+            || velocity < 0.02
+            || velocity > max_velocity
             || config["task_period_us"][2].as_u64().unwrap_or(u64::MAX) > 20000)
     {
         return Err("摩擦辨识电流, 速度或校准任务频率超出执行范围".into());
@@ -123,12 +123,16 @@ pub fn configure_friction(project: &Value, config: &mut Value) -> Result<(), Str
     } else {
         1.0
     };
-    let raw_kp = config["torque"]["zero"]["speed_kp"].as_f64().unwrap_or(3.0);
-    let raw_ki = config["torque"]["zero"]["speed_ki"].as_f64().unwrap_or(1.2);
+    let raw_kp = config["torque"]["zero"]["velocity_kp"]
+        .as_f64()
+        .unwrap_or(3.0);
+    let raw_ki = config["torque"]["zero"]["velocity_ki"]
+        .as_f64()
+        .unwrap_or(1.2);
     config["friction_identification"] = json!({
-        "current_a":current, "speed_rad_s":speed, "acceleration_rad_s2":0.5,
-        "speed_kp":(raw_kp / kt_scale).clamp(0.05, 200.0),
-        "speed_ki":(raw_ki / kt_scale).clamp(0.0, 200.0),
+        "current_a":current, "velocity_rad_s":velocity, "acceleration_rad_s2":0.5,
+        "velocity_kp":(raw_kp / kt_scale).clamp(0.05, 200.0),
+        "velocity_ki":(raw_ki / kt_scale).clamp(0.0, 200.0),
         "residual_a":0.15, "settle_us":1500000, "sample_us":2000000, "timeout_us":600000000,
         "model":model
     });
@@ -232,7 +236,7 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
     }
     let zero_nm = 0.;
     let filter = child(project, "algo-filter", "load_torque_low_pass");
-    let tracking = compiled_child(project, "algo-filter", "load_torque_motor_speed_notch");
+    let tracking = compiled_child(project, "algo-filter", "load_torque_motor_velocity_notch");
     let cutoff = filter.map_or(0., |f| {
         number(
             &f["cutoffHz"],
@@ -265,7 +269,7 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
             1.,
             0.1,
             1000.,
-            "algo-filter.load_torque_motor_speed_notch.q",
+            "algo-filter.load_torque_motor_velocity_notch.q",
             issues,
         )
     });
@@ -277,7 +281,7 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
                     0.,
                     0.,
                     1000.,
-                    "algo-filter.load_torque_motor_speed_notch",
+                    "algo-filter.load_torque_motor_velocity_notch",
                     issues,
                 )
             })
@@ -494,15 +498,15 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
             "app-sdo.zeroSamples",
         ));
     }
-    let zero_kp = p["speedKp"]
+    let zero_kp = p["velocityKp"]
         .as_f64()
         .filter(|v| v.is_finite() && *v > 0.)
         .unwrap_or(3.);
-    let zero_ki = p["speedKi"]
+    let zero_ki = p["velocityKi"]
         .as_f64()
         .filter(|v| v.is_finite() && *v >= 0.)
         .unwrap_or(1.2);
-    let zero_velocity = crate::model::max_output_speed_rad_s(project)
+    let zero_velocity = crate::model::max_output_velocity_rad_s(project)
         .unwrap_or(0.1)
         .min(0.1);
     let vibration = child(project, "algo-compensator", "vibration_damping").filter(|_| sensor);
@@ -578,9 +582,9 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
         "output_step_rad":output_step,
         "settle_us":5000000,"sample_us":(sample_s*1e6).min(1e9) as u32,
         "pairs":3,"warmup_cycles":if reaction_sensor {3} else {0},
-        "max_speed_rad_s":0.1/ratio.max(1.),"max_std_nm":0.02,"max_drift_nm":0.02,
+        "max_velocity_rad_s":0.1/ratio.max(1.),"max_std_nm":0.02,"max_drift_nm":0.02,
         "travel_rad":0.1,"velocity_rad_s":zero_velocity,"acceleration_rad_s2":0.5,
-        "position_tolerance_rad":0.005,"sample_current_a":0.05,"speed_kp":zero_kp,"speed_ki":zero_ki,
+        "position_tolerance_rad":0.005,"sample_current_a":0.05,"velocity_kp":zero_kp,"velocity_ki":zero_ki,
         "pair_gap_nm":if reaction_sensor {1.2} else {0.1},"repeat_nm":if reaction_sensor {0.04} else {0.02},
         "direction_repeat_nm":if reaction_sensor {0.08} else {0.04}}})
 }

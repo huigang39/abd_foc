@@ -278,14 +278,26 @@ fn history_query(
         return Err("历史查询参数无效".into());
     }
     let current = ctx.code_state;
-    let project = current.get_untracked()["projectPath"].clone();
-    let root = project
+    let code_snapshot = current.get_untracked();
+    let link_full = ctx.link_full.get_untracked();
+    let project = code_snapshot["projectPath"].clone();
+    let db_path = link_full["recordsDb"]
         .as_str()
-        .map(Path::new)
-        .and_then(Path::parent)
-        .filter(|p| p.is_absolute())
-        .ok_or("请先打开已保存的工程")?
-        .join("devices");
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| crate::panels::shelf::store::resolve_records_db_from_code_state(&code_snapshot))
+        .ok_or("请先打开工程")?;
+    let model = link_full["deviceModel"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| {
+            code_snapshot["projectName"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        })
+        .ok_or("未确定当前设备型号")?;
     let bin = ctx.orch.discovered().rtlink_bin.ok_or("未找到 RTLink")?;
     let plot = args["action"] == "plot";
     let owner = ctx.clone();
@@ -295,8 +307,10 @@ fn history_query(
             hidden(&mut cmd);
             let output = cmd
                 .arg("history")
-                .arg("--devices")
-                .arg(root)
+                .arg("--db")
+                .arg(db_path)
+                .arg("--model")
+                .arg(model)
                 .arg("--query")
                 .arg(query)
                 .arg("--compact")

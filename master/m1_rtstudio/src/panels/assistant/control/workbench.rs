@@ -280,19 +280,31 @@ fn project_command(name: &str, p: &Value, code: &Value) -> Result<(&'static str,
 }
 
 pub(super) fn export(ctx: &StudioCtx, cmd: &Value, reply: mpsc::Sender<Value>) {
-    let project = ctx.code_state.get_untracked()["projectPath"].clone();
+    let code_snapshot = ctx.code_state.get_untracked();
+    let link_full = ctx.link_full.get_untracked();
+    let db_path = link_full["recordsDb"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            crate::panels::shelf::store::resolve_records_db_from_code_state(&code_snapshot)
+        });
+    let model = link_full["deviceModel"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| {
+            code_snapshot["projectName"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        });
     let exe = ctx.orch.discovered().rtlink_bin;
     let cmd = cmd.clone();
     ctx.spawn_task(async move {
         let result = blocking(move || -> Result<Value, String> {
-            let root = project
-                .as_str()
-                .map(Path::new)
-                .and_then(Path::parent)
-                .filter(|p| p.is_absolute())
-                .ok_or("请先打开已保存的工程")?
-                .join("devices");
-            let dir = root.join(cmd["sn"].as_str().ok_or("缺少设备编号")?);
+            let db_path = db_path.ok_or("请先打开工程")?;
+            let sn = cmd["sn"].as_str().ok_or("缺少设备编号")?;
             let id = cmd["id"].as_i64().ok_or("缺少记录编号")?;
             let flag = if cmd["calibration"] == true {
                 "--calibration"
@@ -310,19 +322,15 @@ pub(super) fn export(ctx: &StudioCtx, cmd: &Value, reply: mpsc::Sender<Value>) {
                 }
                 Ok(())
             };
-            check(&root, true)?;
-            check(&dir, true)?;
-            for category in ["logs", "scope", "calibration"] {
-                if category == "calibration" && flag == "--session" {
-                    continue;
-                }
-                let sub = dir.join(category);
-                check(&sub, true)?;
-                check(&sub.join(format!("{category}.sqlite3")), false)?;
+            if let Some(parent) = db_path.parent() {
+                check(parent, true)?;
             }
+            check(&db_path, false)?;
             let doc = crate::connection::records::read(
                 &exe.ok_or("未找到 RTLink")?,
-                &dir,
+                &db_path,
+                model.as_deref(),
+                Some(sn),
                 Some((flag, id)),
                 None,
             )?;

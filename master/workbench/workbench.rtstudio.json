@@ -163,7 +163,7 @@
     {
       "id": "shelf",
       "workspace": "shelf",
-      "title": "货架",
+      "title": "数据库",
       "file": "pages/shelf.json"
     },
     {
@@ -934,8 +934,8 @@
     },
     {
       "id": "shelf",
-      "title": "货架",
-      "icon": "shelf",
+      "title": "数据库",
+      "icon": "database",
       "kind": "single_page",
       "block": {
         "file": "pages/shelf.json"

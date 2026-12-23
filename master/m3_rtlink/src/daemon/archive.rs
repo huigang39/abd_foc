@@ -173,7 +173,7 @@ impl Capture {
         }
         if let Some(models) = report.and_then(|v| v["temperatures"].as_array()) {
             let mut file = BufWriter::new(fs::File::create(path.join("friction.csv"))?);
-            writeln!(file, "series,output_speed_rad_s,iq_a,target_c,mean_c")?;
+            writeln!(file, "series,output_velocity_rad_s,iq_a,target_c,mean_c")?;
             for model in models {
                 let Some(curve) = friction_curve::fit(model) else {
                     continue;

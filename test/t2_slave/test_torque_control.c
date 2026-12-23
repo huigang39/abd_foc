@@ -60,8 +60,8 @@ static void wrapped_angles_and_duplicate_sample(void) {
     frame->output_angle_rad = 6.28f;
     sample(&drive);
     assert(drive.torque.valid && drive.torque.sample_dt == 0.00025f);
-    assert(drive.torque.motor_speed > 1 && drive.torque.motor_speed < 1.2f);
-    assert(drive.torque.output_speed == drive.torque.motor_speed);
+    assert(drive.torque.motor_velocity > 1 && drive.torque.motor_velocity < 1.2f);
+    assert(drive.torque.output_velocity == drive.torque.motor_velocity);
     assert(frame->load_torque_nm == 2);
     frame->raw_load_torque_nm = 4;
     torque_control_sample(&drive, 0.00025f);
@@ -79,19 +79,20 @@ static void sensorless_transition_and_limits(void) {
     DriveState drive = fixture();
     drive.command.sensorless = true;
     drive.sample.sensorless.valid = true;
-    drive.sample.sensorless.speed_rad_s = 12;
+    drive.sample.sensorless.velocity_rad_s = 12;
     drive.sample.frame.motor_angle_rad = NAN;
     drive.sample.frame.output_angle_rad = NAN;
     sample(&drive);
     sample(&drive);
-    assert(drive.torque.valid && drive.torque.motor_speed == 1);
+    assert(drive.torque.valid && drive.torque.motor_velocity == 1);
     drive.command.sensorless = false;
     drive.sample.frame.motor_angle_rad = 0;
     drive.sample.frame.output_angle_rad = 0;
     sample(&drive);
     assert(!drive.torque.valid && (drive.torque.feedback_error & TORQUE_FEEDBACK_MOTOR));
     sample(&drive);
-    assert(drive.torque.valid && drive.torque.motor_speed == 0 && drive.torque.output_speed == 0);
+    assert(drive.torque.valid && drive.torque.motor_velocity == 0 &&
+           drive.torque.output_velocity == 0);
     float current;
     assert(torque_control_effort(&drive, 20, 0.00025f, &current));
     assert(current == 2 && drive.torque.controller.limited);
@@ -222,7 +223,7 @@ static void calibrated_report_does_not_change_current(float sensor_gain, bool us
         .settle_us = 250,
         .sample_us = 250,
         .pairs = 2,
-        .max_speed_rad_s = .01f,
+        .max_velocity_rad_s = .01f,
         .max_std_nm = .02f,
         .max_drift_nm = .1f,
         .travel_rad = .02f,
@@ -230,7 +231,7 @@ static void calibrated_report_does_not_change_current(float sensor_gain, bool us
         .acceleration_rad_s2 = 1,
         .position_tolerance_rad = .001f,
         .sample_current_a = .1f,
-        .speed_kp = 1,
+        .velocity_kp = 1,
         .pair_gap_nm = 1.2f,
         .repeat_nm = .1f,
         .direction_repeat_nm = .1f,
@@ -316,7 +317,7 @@ static void independent_friction_feedforward(void) {
                                                     .sigma0_a_rad = 500,
                                                     .sigma1_a_s_rad = .1f};
     drive.torque.motion_reference_valid = true;
-    drive.torque.reference_speed_rad_s = .01f;
+    drive.torque.reference_velocity_rad_s = .01f;
     float iq;
     for (unsigned i = 0; i < 1200; ++i)
         assert(torque_control_effort(&drive, 0, .001f, &iq));

@@ -222,7 +222,7 @@ impl Library {
             let feature = text(&file["feature"]);
             if !matches!(
                 feature,
-                "" | "speed"
+                "" | "velocity"
                     | "board-common"
                     | "ethercat"
                     | "canfd"

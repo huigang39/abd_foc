@@ -479,9 +479,9 @@ pub(super) struct TchlTxDecoded {
     pub(super) mode_display: i8,
     pub(super) error_code: u16,
     pub(super) output_position_rad: Option<f64>,
-    pub(super) output_speed_rad_s: Option<f64>,
+    pub(super) output_velocity_rad_s: Option<f64>,
     pub(super) motor_position_rad: Option<f64>,
-    pub(super) motor_speed_rpm: Option<f64>,
+    pub(super) motor_velocity_rpm: Option<f64>,
     pub(super) em_torque_nm: Option<f64>,
     pub(super) load_torque_nm: Option<f64>,
     pub(super) iq_a: Option<f64>,
@@ -693,12 +693,12 @@ impl TchlPdoLayout {
 
         out.output_position_rad =
             raw_pos_4007.or_else(|| raw_pos_6064.map(|c| f64::from(c) / cpr_out));
-        out.output_speed_rad_s =
+        out.output_velocity_rad_s =
             raw_vel_4008.or_else(|| raw_vel_606c.map(|c| f64::from(c) / cpr_out));
         out.motor_position_rad = raw_pos_6064
             .map(|c| f64::from(c) / cpr_mot)
             .or_else(|| out.output_position_rad.map(|p| p * ratio));
-        out.motor_speed_rpm = out.output_speed_rad_s.map(|w| w * ratio * (60.0 / TAU));
+        out.motor_velocity_rpm = out.output_velocity_rad_s.map(|w| w * ratio * (60.0 / TAU));
         out.em_torque_nm = raw_trq_6077.map(|p| info.permille_to_output_torque_nm(p));
         out.load_torque_nm = load_3c1a.or(load_303a);
         out.iq_a = cur_300c.or_else(|| raw_trq_6077.map(|p| info.permille_to_iq_a(p)));

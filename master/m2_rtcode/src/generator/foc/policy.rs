@@ -109,7 +109,7 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
     crate::control_loops::rates(project)?;
     let motion = &project["instances"]["app-control"]["parameters"];
     let mut dividers = json!({});
-    for key in ["torque", "speed", "position", "pd"] {
+    for key in ["torque", "velocity", "position", "pd"] {
         dividers[key] = motion[format!("{key}Divider")].clone();
         if dividers[key].is_null() || !crate::control_loops::selected(project, key) {
             dividers[key] = json!(1);
@@ -168,13 +168,13 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
     config["encoder_calibration_enabled"] = json!(nonlinear);
     config["encoder_calibration_observer"] = json!(0);
     config["encoder_calibration_current_a"] = json!(0);
-    config["encoder_calibration_speed_rad_s"] = json!(0);
+    config["encoder_calibration_velocity_rad_s"] = json!(0);
     if nonlinear {
         let observer = crate::generator::foc_flux::calibration_selected(project)?;
         if observer != 0
-            && (!config["speed"].is_object()
-                || config["speed"]["kp"].as_f64().unwrap_or(0.0) <= 0.0
-                || config["speed"]["ki"].as_f64().unwrap_or(0.0) <= 0.0)
+            && (!config["velocity"].is_object()
+                || config["velocity"]["kp"].as_f64().unwrap_or(0.0) <= 0.0
+                || config["velocity"]["ki"].as_f64().unwrap_or(0.0) <= 0.0)
         {
             return Err("观测器标定需要已配置的速度环及有效的 Kp, Ki".into());
         }
@@ -187,31 +187,31 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
                     && *v <= config["current"]["current_limit_a"].as_f64().unwrap_or(0.0)
             })
             .ok_or("弓望标定电流必须大于零, 且不能超过相电流上限")?;
-        let speed = calibration["parameters"]["nonlinearSpeedRadS"]
+        let velocity = calibration["parameters"]["nonlinearVelocityRadS"]
             .as_f64()
             .unwrap_or(0.5);
-        if !speed.is_finite()
-            || speed <= 0.0
-            || speed > crate::model::max_output_speed_rad_s(project)?
+        if !velocity.is_finite()
+            || velocity <= 0.0
+            || velocity > crate::model::max_output_velocity_rad_s(project)?
         {
             return Err("弓望校准转速必须大于零, 且不能超过执行器最高输出转速".into());
         }
         config["encoder_calibration_current_a"] = json!(current);
-        config["encoder_calibration_speed_rad_s"] = json!(speed);
+        config["encoder_calibration_velocity_rad_s"] = json!(velocity);
         if observer == 1 {
-            let electrical_speed = speed
+            let electrical_velocity = velocity
                 * config["ratio"].as_f64().unwrap_or(0.0)
                 * config["pole_pairs"].as_f64().unwrap_or(0.0);
             let drift = config["flux_observer"]["drift_cutoff_hz"]
                 .as_f64()
                 .unwrap_or(f64::INFINITY);
-            if electrical_speed <= std::f64::consts::TAU * drift * 0.5 {
+            if electrical_velocity <= std::f64::consts::TAU * drift * 0.5 {
                 return Err(
                     "校准转速过低, 磁链观测器无法可靠锁定; 请提高转速或降低漂移校正截止频率".into(),
                 );
             }
         } else if observer == 2 {
-            let emf = speed
+            let emf = velocity
                 * config["ratio"].as_f64().unwrap_or(0.0)
                 * config["pole_pairs"].as_f64().unwrap_or(0.0)
                 * config["current"]["flux_wb"].as_f64().unwrap_or(0.0);
@@ -253,7 +253,7 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
             }
     ));
     config["state_machine"] = json!(0u32);
-    config["default_speed_mode"] = json!(default_mode == "csv");
+    config["default_velocity_mode"] = json!(default_mode == "csv");
     config["default_pd_mode"] = json!(default_mode == "pd");
     config["default_mode"] = json!(
         definitions
@@ -318,7 +318,7 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
         0.0
     };
     let velocity = get("profileVelocityRadS", has(&["pp"]), true)?;
-    if has(&["pp"]) && velocity > crate::model::max_output_speed_rad_s(project)? {
+    if has(&["pp"]) && velocity > crate::model::max_output_velocity_rad_s(project)? {
         return Err("规划速度上限超过执行器最高输出轴速度".into());
     }
     let is_s_curve = state["profileShape"].as_str() == Some("s_curve");
@@ -363,7 +363,7 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
         "volts_per_hz":number("app-control",control,"vfVoltsPerHz",has(&["vf"]),true)?,
         "boost_v":number("app-control",control,"vfBoostV",has(&["vf"]),false)?,
         "acceleration":number("app-control",control,"openLoopAccelerationRadS2",open,true)?,
-        "speed_limit_rad_s":crate::model::max_output_speed_rad_s(project)?
+        "velocity_limit_rad_s":crate::model::max_output_velocity_rad_s(project)?
     });
     crate::deployment::fault_limits::Overrides::read(project)?.apply(config)?;
     config["detection_limits"] = crate::deployment::fault_limits::detection_limits_config(project)?;

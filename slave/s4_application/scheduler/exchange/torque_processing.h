@@ -16,7 +16,7 @@ typedef enum {
 typedef struct {
     TorqueFilterConfig config;
     TorqueFilterState state;
-    float value, motor_speed, dt;
+    float value, motor_velocity, dt;
 } TorqueFilterRequest;
 
 typedef struct {
@@ -28,7 +28,7 @@ typedef struct {
     TorqueDobConfig config;
     TorqueFilterConfig filter;
     TorqueDobState state;
-    float actual, sensor, output_speed, motor_speed, friction, limit, dt;
+    float actual, sensor, output_velocity, motor_velocity, friction, limit, dt;
     uint32_t limited;
 } TorqueDobRequest;
 
@@ -40,7 +40,7 @@ typedef struct {
 typedef struct {
     FrictionConfig config;
     FrictionState state;
-    float speed, dt;
+    float velocity, dt;
     float reference;
     uint32_t reference_valid;
 } TorqueFrictionRequest;
@@ -52,7 +52,7 @@ typedef struct {
 
 typedef struct {
     TorqueHarmonicConfig config;
-    float phase, speed, output_phase, output_speed, dt;
+    float phase, velocity, output_phase, output_velocity, dt;
 } TorqueHarmonicRequest;
 
 bool torque_processing_execute(void *context,

@@ -41,6 +41,11 @@ bool canfd_port_send(uint16_t id, const uint8_t *data, uint8_t length, bool brs)
     return true;
 }
 
+uint32_t canfd_port_uid(uint8_t output[16]) {
+    memset(output, 0, 16u);
+    return 0u;
+}
+
 static void send_diag_request(SdoService *sdo,
                               DriveState *drive,
                               const DriveConfig *limits,

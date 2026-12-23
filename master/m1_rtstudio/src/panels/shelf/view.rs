@@ -4,7 +4,7 @@ use super::{
     normalize_path_key,
     store::{
         ModelDocKind, ModelDocRecord, ShelfModel, format_bytes, format_compact_count,
-        preferred_docs_dir,
+        preferred_docs_reveal_target,
     },
 };
 use crate::ui::{
@@ -26,7 +26,9 @@ use nsh_core::{
 use std::{path::Path, rc::Rc};
 
 pub(super) fn render(ctx: &StudioCtx, state: ShelfState) -> AnyElement {
+    let c_modal = ctx.clone();
     view()
+        .relative()
         .flex()
         .flex_col()
         .flex_1()
@@ -37,7 +39,7 @@ pub(super) fn render(ctx: &StudioCtx, state: ShelfState) -> AnyElement {
         .border_1()
         .border_color(pal::BORDER)
         .overflow_hidden()
-        .child(render_header())
+        .child(render_header(ctx, state))
         .child(
             view()
                 .flex()
@@ -49,12 +51,393 @@ pub(super) fn render(ctx: &StudioCtx, state: ShelfState) -> AnyElement {
                 .child(render_model_sidebar(ctx, state))
                 .child(render_main_pane(ctx, state)),
         )
+        .child(dynamic(move || {
+            if state.cloud_modal_open.get() {
+                render_cloud_modal(&c_modal, state)
+            } else {
+                view().into_element()
+            }
+        }))
         .into_element()
 }
 
-fn render_header() -> AnyElement {
+fn render_header(ctx: &StudioCtx, state: ShelfState) -> AnyElement {
+    let c_sync = ctx.clone();
+    let c_acct = ctx.clone();
     page_header_bar()
-        .child(page_header_title("shelf", "货架"))
+        .justify_between()
+        .child(page_header_title("database", "数据库"))
+        .child(dynamic(move || {
+            let st = state.sync_status.get();
+            let busy = state.sync_busy.get();
+            let pending = st.pending_total();
+            let c_s = c_sync.clone();
+            let c_a = c_acct.clone();
+            let mut right = view().flex().flex_row().items_center().gap_1p5();
+            if st.logged_in {
+                let user_label = if st.username.is_empty() {
+                    "已登录".to_owned()
+                } else {
+                    format!("@{}", st.username)
+                };
+                right = right.child(status_badge(&user_label, "info"));
+                if pending > 0 {
+                    right = right.child(status_badge(&format!("待传 {pending}"), "warning"));
+                } else {
+                    right = right.child(status_badge("已同步", "success"));
+                }
+                if st.remote_uncached_sessions > 0 {
+                    right = right.child(status_badge(
+                        &format!("云端波形 {}", st.remote_uncached_sessions),
+                        "neutral",
+                    ));
+                }
+                right = right
+                    .child(action_btn(
+                        if busy { "同步中..." } else { "同步" },
+                        Some("refresh"),
+                        BtnTone::Subtle,
+                        busy,
+                        move || state.cloud_sync_now(&c_s),
+                    ))
+                    .child(action_btn(
+                        "云端账户",
+                        Some("link"),
+                        BtnTone::Ghost,
+                        false,
+                        move || state.open_cloud_modal(&c_a),
+                    ));
+            } else {
+                right = right.child(action_btn(
+                    "云端登录",
+                    Some("link"),
+                    BtnTone::Outline,
+                    false,
+                    move || state.open_cloud_modal(&c_a),
+                ));
+            }
+            right.into_element()
+        }))
+        .into_element()
+}
+
+fn render_cloud_field(label: &str, draft: Signal<String>, placeholder: &str) -> AnyElement {
+    view()
+        .flex()
+        .flex_col()
+        .w_full()
+        .gap_1()
+        .child(
+            text(label.to_owned())
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(pal::TEXT_SECONDARY),
+        )
+        .child(
+            editable_input(draft, element_ref())
+                .w_full()
+                .h(px(30.0))
+                .px_2p5()
+                .rounded(px(7.0))
+                .bg(pal::field_bg())
+                .border_1()
+                .border_color(pal::FIELD_BORDER)
+                .text_xs()
+                .text_color(pal::TEXT_PRIMARY)
+                .placeholder(placeholder),
+        )
+        .into_element()
+}
+
+fn render_cloud_modal(ctx: &StudioCtx, state: ShelfState) -> AnyElement {
+    let c_submit = ctx.clone();
+    let c_sync = ctx.clone();
+    let c_logout = ctx.clone();
+    let st = state.sync_status.get();
+    let busy = state.sync_busy.get();
+    let err = state.cloud_error.get();
+    let mode = state.cloud_auth_mode.get();
+    let users = state.cloud_users.get();
+
+    let header = view()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .w_full()
+        .px_4()
+        .py_3()
+        .border_b_1()
+        .border_color(pal::BORDER)
+        .child(
+            view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(icon_svg("database", 15.0).text_color(pal::brand_ink()))
+                .child(
+                    text("云端同步账户")
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(pal::TEXT_PRIMARY),
+                ),
+        )
+        .child(
+            button()
+                .size(px(26.0))
+                .rounded_md()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor(Cursor::Pointer)
+                .hover(|h| h.bg(pal::HOVER_SURFACE))
+                .on_press(move || state.close_cloud_modal())
+                .child(icon_svg("x", 14.0).text_color(pal::TEXT_MUTED)),
+        );
+
+    let body = if st.logged_in {
+        let mut users_block = view().flex().flex_col().w_full().gap_1p5();
+        if !users.is_empty() {
+            users_block = users_block.child(
+                text(format!("云端团队成员 ({})", users.len()))
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(pal::TEXT_SECONDARY),
+            );
+            let mut list = view()
+                .flex()
+                .flex_col()
+                .w_full()
+                .rounded_md()
+                .border_1()
+                .border_color(pal::BORDER)
+                .overflow_hidden();
+            for (idx, u) in users.iter().enumerate() {
+                list = list.child(
+                    view()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .w_full()
+                        .px_2p5()
+                        .py_1p5()
+                        .when(idx % 2 == 1, |v| v.bg(pal::TABLE_ZEBRA))
+                        .child(
+                            text(format!("@{} ({})", u.username, u.display_name))
+                                .text_xs()
+                                .text_color(pal::TEXT_PRIMARY),
+                        )
+                        .child(
+                            text(format!(
+                                "{} 会话 · {} 资料 · {}",
+                                u.uploaded_sessions, u.uploaded_docs, u.role
+                            ))
+                            .text_size(px(11.0))
+                            .font_family(pal::FONT_MONO)
+                            .text_color(pal::TEXT_MUTED),
+                        ),
+                );
+            }
+            users_block = users_block.child(list);
+        }
+
+        view()
+            .flex()
+            .flex_col()
+            .w_full()
+            .p_4()
+            .gap_3()
+            .child(
+                view()
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .p_3()
+                    .gap_1p5()
+                    .rounded_md()
+                    .bg(pal::card_subtle())
+                    .border_1()
+                    .border_color(pal::BORDER)
+                    .child(
+                        view()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                text(format!(
+                                    "@{} ({})",
+                                    st.username,
+                                    if st.display_name.is_empty() {
+                                        st.username.as_str()
+                                    } else {
+                                        st.display_name.as_str()
+                                    }
+                                ))
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(pal::TEXT_PRIMARY),
+                            )
+                            .child(status_badge(&st.user_role, "info")),
+                    )
+                    .child(
+                        text(format!("服务器: {}", st.server_url))
+                            .text_xs()
+                            .font_family(pal::FONT_MONO)
+                            .text_color(pal::TEXT_MUTED),
+                    )
+                    .child(
+                        text(format!(
+                            "待上传: {} 项 (资料 {} / 波形包 {} / 会话 {}) · 云端待按需拉取: {} 波形 / {} 资料",
+                            st.pending_total(),
+                            st.pending_docs + st.pending_blobs,
+                            st.pending_block_bundles,
+                            st.pending_sessions,
+                            st.remote_uncached_sessions,
+                            st.remote_uncached_docs
+                        ))
+                        .text_size(px(11.0))
+                        .text_color(pal::TEXT_SECONDARY),
+                    ),
+            )
+            .child(users_block)
+            .when(!err.is_empty(), |v| {
+                v.child(text(err.clone()).text_xs().text_color(pal::DANGER))
+            })
+            .child(
+                view()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .w_full()
+                    .pt_1()
+                    .child(action_btn(
+                        "退出登录",
+                        Some("unlink"),
+                        BtnTone::Ghost,
+                        busy,
+                        move || state.cloud_logout(&c_logout),
+                    ))
+                    .child(action_btn(
+                        if busy { "同步中..." } else { "立即同步" },
+                        Some("refresh"),
+                        BtnTone::Primary,
+                        busy,
+                        move || state.cloud_sync_now(&c_sync),
+                    )),
+            )
+            .into_element()
+    } else {
+        let is_reg = mode == "register";
+        view()
+            .flex()
+            .flex_col()
+            .w_full()
+            .p_4()
+            .gap_3()
+            .child(
+                view()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_1p5()
+                    .child(compact_btn("登录", !is_reg, move || {
+                        state.cloud_auth_mode.set("login".into());
+                        state.cloud_error.set(String::new());
+                    }))
+                    .child(compact_btn("注册新账户", is_reg, move || {
+                        state.cloud_auth_mode.set("register".into());
+                        state.cloud_error.set(String::new());
+                    })),
+            )
+            .child(render_cloud_field(
+                "云端服务地址",
+                state.cloud_url_draft,
+                "http://your-server:8787",
+            ))
+            .child(render_cloud_field(
+                "用户名",
+                state.cloud_user_draft,
+                "字母, 数字, 下划线 (2-64 位)",
+            ))
+            .child(render_cloud_field(
+                "密码",
+                state.cloud_pass_draft,
+                "至少 6 位密码",
+            ))
+            .when(is_reg, |v| {
+                v.child(render_cloud_field(
+                    "显示名称 (可选)",
+                    state.cloud_display_draft,
+                    "例如 张三",
+                ))
+                .child(render_cloud_field(
+                    "团队邀请码 (如服务端启用)",
+                    state.cloud_invite_draft,
+                    "未启用可留空",
+                ))
+            })
+            .when(!err.is_empty(), |v| {
+                v.child(text(err.clone()).text_xs().text_color(pal::DANGER))
+            })
+            .child(
+                view()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_end()
+                    .gap_2()
+                    .pt_1()
+                    .child(action_btn(
+                        "取消",
+                        None,
+                        BtnTone::Ghost,
+                        false,
+                        move || {
+                            state.close_cloud_modal();
+                        },
+                    ))
+                    .child(action_btn(
+                        if busy {
+                            "提交中..."
+                        } else if is_reg {
+                            "注册并登录"
+                        } else {
+                            "登录并同步"
+                        },
+                        Some("link"),
+                        BtnTone::Primary,
+                        busy,
+                        move || state.cloud_submit_auth(&c_submit),
+                    )),
+            )
+            .into_element()
+    };
+
+    view()
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(AdaptiveColor::rgb(0x000000, 0x000000).opacity(0.45))
+        .child(
+            view()
+                .flex()
+                .flex_col()
+                .w(px(460.0))
+                .rounded(px(12.0))
+                .bg(pal::card_bg())
+                .border_1()
+                .border_color(pal::control_border())
+                .app_class("shadow-lg")
+                .overflow_hidden()
+                .child(header)
+                .child(body),
+        )
         .into_element()
 }
 
@@ -122,7 +505,7 @@ fn render_model_sidebar(ctx: &StudioCtx, state: ShelfState) -> AnyElement {
                                 .text_xs()
                                 .text_color(pal::TEXT_PRIMARY)
                                 .bg(AdaptiveColor::TRANSPARENT)
-                                .placeholder("搜索型号, 驱动板或编号..."),
+                                .placeholder("搜索型号, 驱动板, 编号或 UID..."),
                         ),
                 ),
         )
@@ -179,7 +562,7 @@ fn render_model_sidebar(ctx: &StudioCtx, state: ShelfState) -> AnyElement {
                                     .animate_spin(),
                             )
                             .child(
-                                text("正在扫描货架目录...")
+                                text("正在扫描数据库...")
                                     .text_xs()
                                     .text_color(pal::TEXT_MUTED),
                             )
@@ -248,10 +631,15 @@ fn model_matches_query(model: &ShelfModel, query: &str) -> bool {
             .torque_sensor
             .as_deref()
             .is_some_and(|s| s.to_lowercase().contains(query))
-        || model
-            .units
-            .iter()
-            .any(|u| u.sn.to_lowercase().contains(query))
+        || model.units.iter().any(|u| {
+            u.sn.to_lowercase().contains(query)
+                || u.label
+                    .as_deref()
+                    .is_some_and(|l| l.to_lowercase().contains(query))
+                || u.mcu_uid
+                    .as_deref()
+                    .is_some_and(|uid| uid.to_lowercase().contains(query))
+        })
         || model
             .docs
             .iter()
@@ -463,6 +851,7 @@ struct ModelOverviewSpec {
     name: String,
     project_path: Option<std::path::PathBuf>,
     units_root: std::path::PathBuf,
+    records_db_path: std::path::PathBuf,
     is_external: bool,
     actuator_name: String,
     reducer_ratio: Option<f64>,
@@ -553,6 +942,7 @@ fn render_model_shelf_layout(
                 name: m.name.clone(),
                 project_path: m.project_path.clone(),
                 units_root: m.units_root.clone(),
+                records_db_path: m.records_db_path.clone(),
                 is_external: m.is_external,
                 actuator_name: m.actuator_name.clone(),
                 reducer_ratio: m.reducer_ratio,
@@ -626,7 +1016,21 @@ fn render_model_shelf_layout(
                 })
                 .into_element(),
             None => {
-                let reveal_dir = ov.units_root.clone();
+                let reveal_target = if ov.units_root.is_dir() {
+                    ov.units_root.clone()
+                } else {
+                    preferred_docs_reveal_target(&ov.records_db_path)
+                };
+                let btn_label = if ov.units_root.is_dir() {
+                    "打开目录"
+                } else {
+                    "数据库"
+                };
+                let btn_icon = if ov.units_root.is_dir() {
+                    "folder"
+                } else {
+                    "database"
+                };
                 view()
                     .flex()
                     .flex_row()
@@ -634,11 +1038,11 @@ fn render_model_shelf_layout(
                     .gap_2()
                     .child(status_badge("非工程连接", "neutral"))
                     .child(action_btn(
-                        "打开目录",
-                        Some("folder"),
+                        btn_label,
+                        Some(btn_icon),
                         BtnTone::Outline,
                         false,
-                        move || capture::reveal_file(&reveal_dir),
+                        move || capture::reveal_file(&reveal_target),
                     ))
                     .into_element()
             }
@@ -975,7 +1379,7 @@ fn render_model_docs_card(
             .get()
             .iter()
             .find(|m| m.name == m_memo)
-            .map(|m| Rc::new((m.project_dir.clone(), m.docs.clone())))
+            .map(|m| Rc::new((m.records_db_path.clone(), m.docs.clone())))
     });
     let drag_active = signal(false);
 
@@ -986,6 +1390,7 @@ fn render_model_docs_card(
     let c_up_zone = ctx.clone();
     let m_up_zone = model_name.clone();
     let c_list = ctx.clone();
+    let m_list = model_name.clone();
 
     let header = view()
         .flex()
@@ -1030,13 +1435,13 @@ fn render_model_docs_card(
                     },
                 ))
                 .child(action_btn(
-                    "目录",
-                    Some("folder"),
+                    "数据库",
+                    Some("database"),
                     BtnTone::Ghost,
                     false,
                     move || {
                         if let Some(data) = docs_memo.get_untracked() {
-                            let open_target = preferred_docs_dir(&data.0, &data.1);
+                            let open_target = preferred_docs_reveal_target(&data.0);
                             capture::reveal_file(&open_target);
                         }
                     },
@@ -1128,7 +1533,7 @@ fn render_model_docs_card(
                 "可保存产品手册, 接线图, 尺寸图或 BOM 表",
             );
         };
-        let (project_dir, docs) = data.as_ref();
+        let (docs_db_path, docs) = data.as_ref();
         if docs.is_empty() {
             return empty_state_with_hint(
                 "file-text",
@@ -1139,7 +1544,13 @@ fn render_model_docs_card(
         let total_bytes: u64 = docs.iter().map(|d| d.bytes).sum();
         let mut rows = view().flex().flex_col().w_full().gap_1p5();
         for doc in docs {
-            rows = rows.child(render_model_doc_row(&c_list, state, project_dir, doc));
+            rows = rows.child(render_model_doc_row(
+                &c_list,
+                state,
+                &m_list,
+                docs_db_path,
+                doc,
+            ));
         }
         let summary_row = view()
             .flex()
@@ -1276,35 +1687,44 @@ fn doc_kind_visual(
 fn render_model_doc_row(
     ctx: &StudioCtx,
     state: ShelfState,
-    project_dir: &Path,
+    model_name: &str,
+    docs_db_path: &Path,
     doc: &ModelDocRecord,
 ) -> AnyElement {
     let (icon_name, bg_c, bd_c, fg_c) = doc_kind_visual(doc.kind);
+    let c_open_row = ctx.clone();
+    let db_open_row = docs_db_path.to_path_buf();
     let open_doc_row = doc.clone();
+    let c_open_btn = ctx.clone();
+    let db_open_btn = docs_db_path.to_path_buf();
     let open_doc_btn = doc.clone();
-    let reveal_path = doc.path.clone();
+    let c_export = ctx.clone();
+    let db_export = docs_db_path.to_path_buf();
+    let export_doc = doc.clone();
     let del_name = doc.file_name.clone();
-    let del_dir = project_dir.to_path_buf();
+    let del_model = model_name.to_owned();
+    let del_db = docs_db_path.to_path_buf();
     let c_del = ctx.clone();
     let ext_label = if doc.ext.is_empty() {
         "FILE".to_owned()
     } else {
         doc.ext.to_ascii_uppercase()
     };
-    let meta_text = if doc.shared_ref_count > 1 {
-        format!(
-            "{ext_label} · {} · {} · {} 个型号共用",
-            format_bytes(doc.bytes),
-            doc.formatted_time,
-            doc.shared_ref_count
-        )
-    } else {
-        format!(
-            "{ext_label} · {} · {}",
-            format_bytes(doc.bytes),
-            doc.formatted_time
-        )
-    };
+    let mut meta_parts = vec![
+        ext_label,
+        format_bytes(doc.bytes),
+        doc.formatted_time.clone(),
+    ];
+    if doc.shared_ref_count > 1 {
+        meta_parts.push(format!("{} 个型号共用", doc.shared_ref_count));
+    }
+    if !doc.blob_cached {
+        meta_parts.push("云端".into());
+    }
+    if let Some(uploader) = doc.uploaded_by.as_deref().filter(|s| !s.is_empty()) {
+        meta_parts.push(format!("@{uploader}"));
+    }
+    let meta_text = meta_parts.join(" · ");
     let del_tip = if doc.shared_ref_count > 1 {
         "取消引用"
     } else {
@@ -1350,7 +1770,9 @@ fn render_model_doc_row(
                                 .text_color(pal::TEXT_PRIMARY),
                         ),
                 )
-                .on_press(move || state.open_model_doc(&open_doc_row))
+                .on_press(move || {
+                    state.open_model_doc(&c_open_row, db_open_row.clone(), open_doc_row.clone());
+                })
                 .child(
                     view()
                         .size(px(30.0))
@@ -1397,11 +1819,11 @@ fn render_model_doc_row(
                 .items_center()
                 .gap_1()
                 .child(compact_btn("查看", false, move || {
-                    state.open_model_doc(&open_doc_btn);
+                    state.open_model_doc(&c_open_btn, db_open_btn.clone(), open_doc_btn.clone());
                 }))
                 .child(
                     button()
-                        .accessibility_label("打开所在目录")
+                        .accessibility_label("导出文件")
                         .flex()
                         .items_center()
                         .justify_center()
@@ -1422,14 +1844,20 @@ fn render_model_doc_row(
                                 .border_color(pal::control_border())
                                 .app_class("shadow-md")
                                 .child(
-                                    text("打开所在目录")
+                                    text("导出文件")
                                         .text_xs()
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(pal::TEXT_PRIMARY),
                                 ),
                         )
-                        .on_press(move || capture::reveal_file(&reveal_path))
-                        .child(icon_svg("folder", 13.0).text_color(pal::TEXT_SECONDARY)),
+                        .on_press(move || {
+                            state.export_model_doc_dialog(
+                                &c_export,
+                                db_export.clone(),
+                                export_doc.clone(),
+                            );
+                        })
+                        .child(icon_svg("download", 13.0).text_color(pal::TEXT_SECONDARY)),
                 )
                 .child(
                     button()
@@ -1461,7 +1889,12 @@ fn render_model_doc_row(
                                 ),
                         )
                         .on_press(move || {
-                            state.delete_model_doc_file(&c_del, del_dir.clone(), del_name.clone());
+                            state.delete_model_doc_file(
+                                &c_del,
+                                del_db.clone(),
+                                del_model.clone(),
+                                del_name.clone(),
+                            );
                         })
                         .child(icon_svg("trash", 13.0).text_color(pal::DANGER)),
                 ),
@@ -1477,16 +1910,12 @@ fn render_unit_card(
     unit_unassigned: bool,
     is_live: Memo<bool>,
 ) -> AnyElement {
-    let title = if unit_unassigned {
-        "未知 SN (_unassigned)".to_owned()
-    } else {
-        format!("编号 {unit_sn}")
-    };
     let c_open = ctx.clone();
     let m_open = model_name.to_owned();
     let sn_open = unit_sn.clone();
     let m_memo = model_name.to_owned();
-    let sn_memo = unit_sn;
+    let sn_memo = unit_sn.clone();
+    let sn_fallback = unit_sn;
     let unit_memo = computed(move || {
         state
             .models
@@ -1532,6 +1961,8 @@ fn render_unit_card(
                         .flex()
                         .flex_row()
                         .items_center()
+                        .flex_1()
+                        .min_w(px(0.0))
                         .gap_2()
                         .child(icon_svg("cpu", 15.0).text_color(if unit_unassigned {
                             pal::TEXT_MUTED
@@ -1539,10 +1970,30 @@ fn render_unit_card(
                             pal::brand_ink()
                         }))
                         .child(
-                            text(title)
-                                .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(pal::TEXT_PRIMARY),
+                            text(move || {
+                                let title = unit_memo
+                                    .get()
+                                    .map(|u| {
+                                        rt_shared::device_sn::format_sample_title(
+                                            &u.sn,
+                                            u.label.as_deref(),
+                                            u.mcu_uid.as_deref(),
+                                        )
+                                    })
+                                    .unwrap_or_else(|| {
+                                        rt_shared::device_sn::format_sample_title(
+                                            &sn_fallback,
+                                            None,
+                                            None,
+                                        )
+                                    });
+                                SharedString::from(title)
+                            })
+                            .min_w(px(0.0))
+                            .truncate()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(pal::TEXT_PRIMARY),
                         ),
                 )
                 .child(
@@ -1550,7 +2001,23 @@ fn render_unit_card(
                         .flex()
                         .flex_row()
                         .items_center()
+                        .flex_shrink_0()
                         .gap_1p5()
+                        .child(dynamic(move || {
+                            if let Some(u) = unit_memo.get()
+                                && u.label.is_some()
+                                && let Some(uid) = u.mcu_uid.as_deref()
+                            {
+                                text(rt_shared::device_sn::format_uid_badge(uid, 16))
+                                    .app_class("tabular-nums")
+                                    .text_xs()
+                                    .font_family(pal::FONT_MONO)
+                                    .text_color(pal::TEXT_FAINT)
+                                    .into_element()
+                            } else {
+                                view().into_element()
+                            }
+                        }))
                         .child(dynamic(move || {
                             if is_live.get() {
                                 status_badge("在线", "success")
@@ -1686,12 +2153,40 @@ fn render_unit_detail_view(
     model_name: String,
     sn: String,
 ) -> AnyElement {
-    let sn_display = if sn == "_unassigned" {
-        "未知 SN (_unassigned)".to_owned()
-    } else {
-        format!("编号 {sn}")
-    };
     let c_body = ctx.clone();
+    let m_hdr = model_name.clone();
+    let sn_hdr = sn.clone();
+    let header_title = computed(move || {
+        if let Some(d) = state
+            .detail
+            .get()
+            .filter(|d| d.model_name == m_hdr && d.sn == sn_hdr)
+        {
+            let title = rt_shared::device_sn::format_sample_title(
+                &d.sn,
+                d.label.as_deref(),
+                d.mcu_uid.as_deref(),
+            );
+            return (format!("{m_hdr} / {title}"), d.mcu_uid.clone());
+        }
+        if let Some(u) = state
+            .models
+            .get()
+            .iter()
+            .find(|m| m.name == m_hdr)
+            .and_then(|m| m.units.iter().find(|u| u.sn == sn_hdr))
+        {
+            let title = rt_shared::device_sn::format_sample_title(
+                &u.sn,
+                u.label.as_deref(),
+                u.mcu_uid.as_deref(),
+            );
+            return (format!("{m_hdr} / {title}"), u.mcu_uid.clone());
+        }
+        let title = rt_shared::device_sn::format_sample_title(&sn_hdr, None, None);
+        let uid = rt_shared::device_sn::is_uid_key(&sn_hdr).then(|| sn_hdr.clone());
+        (format!("{m_hdr} / {title}"), uid)
+    });
     let header_meta = computed(move || {
         state
             .detail
@@ -1731,14 +2226,26 @@ fn render_unit_detail_view(
                             view()
                                 .flex()
                                 .flex_row()
+                                .flex_wrap()
                                 .items_center()
                                 .gap_2()
                                 .child(
-                                    text(format!("{model_name} / {sn_display}"))
+                                    text(move || SharedString::from(header_title.get().0))
                                         .text_sm()
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(pal::TEXT_PRIMARY),
                                 )
+                                .child(dynamic(move || match header_title.get().1 {
+                                    Some(uid) => {
+                                        text(rt_shared::device_sn::format_uid_badge(&uid, 32))
+                                            .app_class("tabular-nums")
+                                            .text_xs()
+                                            .font_family(pal::FONT_MONO)
+                                            .text_color(pal::TEXT_FAINT)
+                                            .into_element()
+                                    }
+                                    None => view().into_element(),
+                                }))
                                 .child(dynamic(move || {
                                     let Some((total_bytes, last_activity)) = header_meta.get()
                                     else {

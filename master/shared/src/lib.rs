@@ -1,3 +1,5 @@
+#[cfg(feature = "cloud-protocol")]
+pub mod cloud_sync;
 pub mod contracts;
 pub mod device_sn;
 pub mod diagnostics;

@@ -49,13 +49,13 @@ void friction_thermal_begin(FrictionThermal *t,
         failed(t, s, CAL_REASON_FRICTION_HEAT);
         return;
     }
-    if ((mask & ~FT_ALL) || s->sample_count != FRICTION_SPEED_SAMPLES) {
+    if ((mask & ~FT_ALL) || s->sample_count != FRICTION_VELOCITY_SAMPLES) {
         failed(t, s, CAL_REASON_FRICTION_THERMAL_CONFIG);
         return;
     }
     if (!isfinite(h->resistance) || h->resistance <= .01f || !isfinite(h->imax) ||
-        !isfinite(h->rated) || h->imax <= 0 || h->rated <= 0 || !isfinite(h->speed_limit) ||
-        h->speed_limit < 5 || !isfinite(h->heat_limit) || h->heat_limit < 0 ||
+        !isfinite(h->rated) || h->imax <= 0 || h->rated <= 0 || !isfinite(h->velocity_limit) ||
+        h->velocity_limit < 5 || !isfinite(h->heat_limit) || h->heat_limit < 0 ||
         !isfinite(h->heat_rate) || (h->heat_rate && (h->heat_rate < .04f || h->heat_rate > .45f))) {
         failed(t, s, CAL_REASON_FRICTION_THERMAL_CONFIG);
         return;
@@ -79,12 +79,13 @@ resume(FrictionThermal *t, FrictionIdentificationState *s, const FrictionIdentif
         s->phase = FRICTION_REST;
     }
     s->started_us = in->now_us - t->measured_us;
-    s->phase_started_us = s->previous_us = s->speed_window_us = in->now_us;
+    s->phase_started_us = s->previous_us = s->velocity_window_us = in->now_us;
     s->previous_sample_us = in->position_sample_us;
-    s->previous_rad = s->rest_rad = s->speed_window_rad = in->position_rad;
-    s->feedback_speed_rad_s = s->mean_speed_rad_s = s->filtered_speed_rad_s = in->speed_rad_s;
+    s->previous_rad = s->rest_rad = s->velocity_window_rad = in->position_rad;
+    s->feedback_velocity_rad_s = s->mean_velocity_rad_s = s->filtered_velocity_rad_s =
+        in->velocity_rad_s;
     s->trajectory = (SCurve){0};
-    s->sampling = s->speed_window_ready = s->have_sequence = false;
+    s->sampling = s->velocity_window_ready = s->have_sequence = false;
     s->count = s->stable_us = s->moving_us = 0;
     s->reference_rad_s = s->integral_a = s->effort_a = 0;
     s->controller_scale = 1;
@@ -111,7 +112,7 @@ static bool record_point(FrictionThermal *t, FrictionIdentificationState *s) {
     memcpy(t->candidate.point[i], p, sizeof(p));
     t->candidate.mask |= 1u << i;
     t->reports[i].fit = *fit;
-    memcpy(t->reports[i].speed, s->speed, sizeof(s->speed));
+    memcpy(t->reports[i].velocity, s->velocity, sizeof(s->velocity));
     memcpy(t->reports[i].current, s->current, sizeof(s->current));
     t->finished |= 1u << i;
     return true;
@@ -187,7 +188,7 @@ bool friction_thermal_step(FrictionThermal *t,
         return failed(t, s, CAL_REASON_FRICTION_HEAT);
     if (h->motor_c > target + FRICTION_BAND_C)
         return failed(t, s, CAL_REASON_FRICTION_HOT);
-    if (!in->valid || !isfinite(in->speed_rad_s) || !isfinite(in->position_rad) ||
+    if (!in->valid || !isfinite(in->velocity_rad_s) || !isfinite(in->position_rad) ||
         !isfinite(in->id_a) || !isfinite(in->iq_a) || !isfinite(h->modulation) ||
         in->now_us - in->position_sample_us > FRICTION_FEEDBACK_US)
         return failed(t, s, CAL_REASON_FRICTION_FEEDBACK);
@@ -210,7 +211,8 @@ bool friction_thermal_step(FrictionThermal *t,
         return failed(t, s, CAL_REASON_FRICTION_FEEDBACK);
     const float norm = hypotf(in->id_a, in->iq_a);
     if (norm > w->vector_limit ||
-        fabsf(in->speed_rad_s) > cfg->speed_rad_s * FRICTION_SPEED_FACTOR + FRICTION_SPEED_MARGIN)
+        fabsf(in->velocity_rad_s) >
+            cfg->velocity_rad_s * FRICTION_VELOCITY_FACTOR + FRICTION_VELOCITY_MARGIN)
         return failed(t, s, CAL_REASON_FRICTION_LIMIT);
     if (!us)
         return false;
@@ -222,7 +224,7 @@ bool friction_thermal_step(FrictionThermal *t,
         w->rate += dt / (3 + dt) * (slope - w->rate);
         w->filter_us = 0;
     }
-    const bool still = h->gate && !w->id && !w->iq && fabsf(in->speed_rad_s) <= .018f &&
+    const bool still = h->gate && !w->id && !w->iq && fabsf(in->velocity_rad_s) <= .018f &&
                        norm <= fmaxf(.1f, .15f * in->limit_a);
     if (t->phase == FT_CHECK) {
         w->stage_us += us;

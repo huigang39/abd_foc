@@ -430,6 +430,21 @@ static void test_pcm_audio_stream_playback(void) {
     }
     assert(fabsf(last_out) < 1e-5f);
     assert(hfi.pcm.fade_gain == 0.0f);
+
+    sound_pcm_stream.flags = SOUND_PCM_FLAG_ACTIVE;
+    sound_pcm_stream.amplitude_a = 2.5f;
+    sound_pcm_stream.write_pos = 1280u;
+    sound_pcm_stream.read_pos = 128u;
+    sound_pcm_stream.generation = 7u;
+    sound_pcm_stream_init();
+    assert(sound_pcm_stream.magic == SOUND_PCM_MAGIC);
+    assert(sound_pcm_stream.version == SOUND_PCM_VERSION);
+    assert(sound_pcm_stream.capacity == SOUND_PCM_RING_SIZE);
+    assert(sound_pcm_stream.flags == 0u);
+    assert(sound_pcm_stream.amplitude_a == 0.0f);
+    assert(sound_pcm_stream.write_pos == 0u);
+    assert(sound_pcm_stream.read_pos == 0u);
+    assert(sound_pcm_stream.generation == 0u);
 }
 
 int main(void) {

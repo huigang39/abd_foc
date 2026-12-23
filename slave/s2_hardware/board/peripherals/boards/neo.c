@@ -30,6 +30,7 @@ static uint32_t period_ticks, half_period_ticks, adc_resolution, adc_full_scale;
 static float adc_fraction_scale, adc_bus_scale, adc_terminal_scale;
 static volatile uint32_t last_frame_us, sequence;
 static volatile bool ready, running, gate_on;
+static volatile uint8_t resync_frames;
 static bool short_active;
 static volatile uint32_t board_fault;
 static volatile float temperatures[2];
@@ -447,6 +448,7 @@ bool board_init(const BoardConfig *config) {
     running = false;
     board_fault = false;
     gate_on = false;
+    resync_frames = 0u;
     sequence = 0;
     for (unsigned i = 0; i < 2; ++i) {
         temperatures[i] = 0.0f;
@@ -522,6 +524,7 @@ bool board_init(const BoardConfig *config) {
 bool board_start(void) {
     board_gate_off();
     short_active = false;
+    resync_frames = 0u;
     if (!ready || running || board_fault)
         return false;
     const float scale = hardware_runtime_bus_scale();
@@ -570,7 +573,8 @@ PLATFORM_RAMFUNC void board_apply(const float duty[3], bool gate_enable, bool sh
         board_gate_off();
         return;
     }
-    if (!ready || !running || !sequence || (board_fault & BOARD_FAULT_MASK) || !duty) {
+    if (!ready || !running || !sequence || resync_frames || (board_fault & BOARD_FAULT_MASK) ||
+        !duty) {
         board_gate_off();
         return;
     }
@@ -744,11 +748,30 @@ PLATFORM_RAMFUNC void ADC3_IRQHandler(void) {
     const uint32_t status[3] = {ADC1->ISR, ADC2->ISR, ADC3->ISR};
     if (!(status[2] & (ADC_ISR_JEOS | ADC_ISR_JQOVF | ADC_ISR_OVR)))
         return;
+    const uint32_t now = board_now_us();
+    const uint32_t elapsed = sequence ? (uint32_t)(now - last_frame_us) : 0u;
+    const bool overdue = sequence && elapsed > BOARD_FRAME_TIMEOUT_US;
+    const BoardAdcResync action =
+        board_adc_resync_step(gate_on, overdue, elapsed, 0u, &resync_frames, 1u);
+    if (action == BOARD_ADC_RESYNC_RESET || action == BOARD_ADC_RESYNC_WAIT) {
+        board_gate_off();
+        board_fault = 0;
+        for (unsigned i = 0; i < 3; ++i)
+            adc[i].Instance->ISR = ADC_ISR_JEOS | ADC_ISR_JEOC | ADC_ISR_JQOVF | ADC_ISR_OVR;
+        last_frame_us = now;
+        if (action == BOARD_ADC_RESYNC_WAIT)
+            --resync_frames;
+        return;
+    }
+    if (action == BOARD_ADC_RESYNC_FAULT) {
+        board_fault |= FAULT_ADC & BOARD_FAULT_MASK;
+        board_gate_off();
+    }
     BoardFrame frame = {0};
     frame.hardware_fault = gate_driver_fault();
     frame.source_faults = board_fault & BOARD_FAULT_MASK;
     board_fault = 0;
-    frame.now_us = board_now_us();
+    frame.now_us = now;
     frame.sequence = board_record_frame(&sequence);
     for (unsigned i = 0; i < 3; ++i) {
         if (!(status[i] & ADC_ISR_JEOS) || (status[i] & (ADC_ISR_JQOVF | ADC_ISR_OVR)))

@@ -66,11 +66,11 @@ fn stage_detail(
     let index = |total: usize| (pct * total as f64 / 100.).round() as usize;
     match id {
         "friction_id" => {
-            let speeds = spec["levelsRadS"].as_array()?;
-            let n = speeds
+            let velocitys = spec["levelsRadS"].as_array()?;
+            let n = velocitys
                 .iter()
                 .filter_map(Value::as_f64)
-                .take_while(|speed| *speed <= ceiling.unwrap_or(5.) + 1e-6)
+                .take_while(|velocity| *velocity <= ceiling.unwrap_or(5.) + 1e-6)
                 .count();
             if n < 3 {
                 return None;
@@ -107,7 +107,7 @@ fn stage_detail(
                         level + 1,
                         n,
                         direction(sample),
-                        speeds[level].as_f64()?
+                        velocitys[level].as_f64()?
                     ))
                 }
                 96 => Some("确认静止和温度反馈".into()),

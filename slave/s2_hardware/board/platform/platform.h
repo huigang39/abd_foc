@@ -18,6 +18,8 @@ uint32_t platform_clock_hz(void);
 #define PLATFORM_RAMFUNC
 #endif
 uint32_t platform_entry(void);
+uint32_t platform_uid(uint8_t output[16]);
+const void *platform_boot_handoff(void);
 bool platform_watchdog_start(void);
 void platform_watchdog_feed(void);
 

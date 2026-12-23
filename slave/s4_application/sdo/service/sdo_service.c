@@ -159,29 +159,48 @@ static bool begin_startup_sound_save(SdoService *sdo,
     return true;
 }
 
-static uint32_t config_fnv32(const void *data, size_t size) {
-    const uint8_t *p = data;
-    uint32_t h = 2166136261u;
-    for (size_t i = 0; i < size; ++i)
-        h = (h ^ p[i]) * 16777619u;
-    return h;
+#if defined(__GNUC__) || defined(__clang__)
+typedef uint32_t __attribute__((__may_alias__)) ConfigWord;
+#endif
+
+static void config_digest(const void *data, size_t size, uint32_t *out_a, uint32_t *out_b) {
+    uint32_t h0 = 2166136261u;
+    uint32_t h1 = 0x9e3779b9u;
+    const uint8_t *bytes = data;
+#if defined(__GNUC__) || defined(__clang__)
+    if (((uintptr_t)bytes & 3u) == 0u) {
+        const ConfigWord *words = data;
+        const size_t count = size >> 2;
+        for (size_t i = 0u; i < count; ++i) {
+            const uint32_t w = words[i];
+            h0 = (h0 ^ w) * 16777619u;
+            h1 = ((h1 << 5) | (h1 >> 27)) ^ w;
+            h1 *= 2246822519u;
+        }
+        bytes += count << 2;
+        size &= 3u;
+    }
+#endif
+    for (size_t i = 0u; i < size; ++i) {
+        const uint32_t b = bytes[i];
+        h0 = (h0 ^ b) * 16777619u;
+        h1 = ((h1 << 5) | (h1 >> 27)) ^ b;
+        h1 *= 2246822519u;
+    }
+    h0 ^= h0 >> 16;
+    h0 *= 2246822507u;
+    h0 ^= h0 >> 13;
+    h1 ^= h1 >> 16;
+    h1 *= 3266489917u;
+    h1 ^= h1 >> 13;
+    *out_a = h0;
+    *out_b = h1;
 }
 
-void sdo_service(SdoService *sdo,
-                 DriveState *drive,
-                 const DriveConfig *limits,
-                 volatile SdoMailbox *mailbox,
-                 unsigned client,
-                 uint32_t owner,
-                 uint32_t applied_revision,
-                 bool authorized,
-                 bool disabled) {
-    if (client > 1)
-        return;
-    if (client == 0)
-        sdo_backup_service(sdo, drive, disabled);
-    const uint32_t cfg_crc = checksum_crc32(&drive->config, sizeof(drive->config));
-    const uint32_t cfg_fnv = config_fnv32(&drive->config, sizeof(drive->config));
+static void sync_observed_config(SdoService *sdo, const DriveState *drive) {
+    uint32_t cfg_crc = 0u;
+    uint32_t cfg_fnv = 0u;
+    config_digest(&drive->config, sizeof(drive->config), &cfg_crc, &cfg_fnv);
     if (!sdo->observed_config_valid || cfg_crc != sdo->observed_config_crc ||
         cfg_fnv != sdo->observed_config_fnv) {
         sdo->observed_config_crc = cfg_crc;
@@ -203,6 +222,34 @@ void sdo_service(SdoService *sdo,
         }
         if (changed && sdo->revision < UINT32_MAX)
             sdo->revision++;
+    }
+}
+
+void sdo_service(SdoService *sdo,
+                 DriveState *drive,
+                 const DriveConfig *limits,
+                 volatile SdoMailbox *mailbox,
+                 unsigned client,
+                 uint32_t owner,
+                 uint32_t applied_revision,
+                 bool authorized,
+                 bool disabled) {
+    if (client > 1)
+        return;
+    const bool pending_reply =
+        sdo->requests[client][0] != 0u && sdo->requests[client][0] != sdo->sequence[client];
+    if (client == 0) {
+        sdo_backup_service(sdo, drive, disabled);
+        sync_observed_config(sdo, drive);
+    } else {
+        const uint32_t head = mailbox->request[0];
+        const bool has_request = head != 0u && (head != sdo->sequence[client] ||
+                                                mailbox->request[1] != sdo->requests[client][1]);
+        if (!sdo->observed_config_valid || sdo->save_client == (int)client || pending_reply ||
+            has_request)
+            sync_observed_config(sdo, drive);
+        else
+            return;
     }
     if (sdo->save_client == (int)client) {
         const int result = sdo_store_poll(&sdo->store);
@@ -240,12 +287,15 @@ void sdo_service(SdoService *sdo,
         return;
     }
 
-    if (sdo->requests[client][0] && sdo->requests[client][0] != sdo->sequence[client]) {
+    if (pending_reply) {
         if (applied_revision != sdo->revision)
             return;
         sdo_respond(sdo, drive, mailbox, client, SDO_OK);
         return;
     }
+    const uint32_t head = mailbox->request[0];
+    if (!head || (head == sdo->sequence[client] && mailbox->request[1] == sdo->requests[client][1]))
+        return;
     uint32_t request_words[16];
     for (unsigned i = 0; i < 16; ++i)
         request_words[i] = mailbox->request[i];
@@ -296,11 +346,11 @@ void sdo_service(SdoService *sdo,
         const FrictionIdentificationState *result = &drive->friction_identification;
         const unsigned groups = drive->thermal.finished == FT_ALL ? FT_POINTS : 1u;
         if (!limits->friction_identification_enabled ||
-            request_words[3] >= groups * ((FRICTION_SPEED_SAMPLES + 11u) / 12u))
+            request_words[3] >= groups * ((FRICTION_VELOCITY_SAMPLES + 11u) / 12u))
             status = SDO_UNSUPPORTED;
         else if (!result->completed || result->error || result->active ||
                  result->plateau != result->sample_count || !result->sample_count ||
-                 result->sample_count > FRICTION_SPEED_SAMPLES ||
+                 result->sample_count > FRICTION_VELOCITY_SAMPLES ||
                  (request_words[3] % 3u) * 12u >= result->sample_count)
             status = SDO_BUSY;
     } else if (request_words[2] == SDO_OP_DIAGNOSTICS) {
@@ -580,6 +630,13 @@ void sdo_service(SdoService *sdo,
                             sdo->rejected[i] = false;
                     }
                 }
+            }
+            if (apply_runtime) {
+                config_digest(&drive->config,
+                              sizeof(drive->config),
+                              &sdo->observed_config_crc,
+                              &sdo->observed_config_fnv);
+                sdo->observed_config_valid = true;
             }
             sdo->revision++;
             return;

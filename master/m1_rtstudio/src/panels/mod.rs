@@ -8,7 +8,7 @@ mod friction;
 mod gravity;
 mod hardware_test;
 mod motion;
-mod shelf;
+pub(crate) mod shelf;
 mod sound;
 mod timing;
 

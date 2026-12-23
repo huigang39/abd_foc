@@ -44,10 +44,10 @@ fn definition(live: &ScopeSampleBuffer, id: &str, custom_label: Option<&str>) ->
         "id_ref_a" => ("d 轴目标电流", "A"),
         "electrical_angle_rad" => ("电角度", "rad"),
         "motor_position_rad" => ("电机轴位置", "rad"),
-        "motor_speed_rad_s" => ("电机轴速度", "rad/s"),
+        "motor_velocity_rad_s" => ("电机轴速度", "rad/s"),
         "warning_bits" => ("警告字", ""),
         "output_position_rad" => ("输出轴位置", "rad"),
-        "output_speed_rad_s" => ("输出轴速度", "rad/s"),
+        "output_velocity_rad_s" => ("输出轴速度", "rad/s"),
         "load_torque_nm" => ("负载力矩", "N·m"),
         _ => (id, ""),
     };
@@ -201,7 +201,7 @@ impl HistoryPlot {
             buffer: Rc::new(RefCell::new(buf)),
             initial_channels,
             initial_cursors: self.cursors,
-            unit_dir: None,
+            records_db: None,
             session_id: data["session"].as_i64(),
             calibration_id: data["calibration"].as_i64(),
         }

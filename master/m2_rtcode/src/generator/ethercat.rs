@@ -235,7 +235,7 @@ fn dictionary_source(p: &Value, digest: &str) -> String {
         .collect();
     entries.sort_by_key(|(row, _)| number(&row[0]));
     let mut source = format!(
-        "#include \"ethercat_application.h\"\n#include \"ethercat_protocol.h\"\n\nEthercatCommand ethercat_rx_command;\nEthercatFeedback ethercat_tx_feedback;\n\nstatic uint32_t protocol_magic = ETHERCAT_PROTOCOL_MAGIC;\n\nstatic const uint8_t build_digest[32] = {{\n    {digest}\n}};\n\n"
+        "#include \"ethercat_application.h\"\n#include \"ethercat_protocol.h\"\n\nEthercatCommand ethercat_rx_command;\nEthercatFeedback ethercat_tx_feedback;\nuint8_t ethercat_mcu_uid[20];\n\nstatic uint32_t protocol_magic = ETHERCAT_PROTOCOL_MAGIC;\n\nstatic const uint8_t build_digest[32] = {{\n    {digest}\n}};\n\n"
     );
     let mut objects = Vec::<(u32, String)>::new();
     for (row, dir) in entries {
@@ -333,7 +333,7 @@ fn dictionary_source(p: &Value, digest: &str) -> String {
             ),
         ));
     }
-    source.push_str("static const TSDOINFOENTRYDESC protocol_desc = {DEFTYPE_UNSIGNED32, 32, ACCESS_READ};\nstatic const TSDOINFOENTRYDESC digest_desc = {DEFTYPE_OCTETSTRING, 256, ACCESS_READ};\n\n");
+    source.push_str("static const TSDOINFOENTRYDESC protocol_desc = {DEFTYPE_UNSIGNED32, 32, ACCESS_READ};\nstatic const TSDOINFOENTRYDESC digest_desc = {DEFTYPE_OCTETSTRING, 256, ACCESS_READ};\nstatic const TSDOINFOENTRYDESC mcu_uid_desc = {DEFTYPE_OCTETSTRING, 160, ACCESS_READ};\n\n");
     objects.push(dictionary_object(
         0x2000,
         "DEFTYPE_UNSIGNED32",
@@ -352,6 +352,14 @@ fn dictionary_source(p: &Value, digest: &str) -> String {
     ));
     source.push_str("static UINT32 restart_signature = 0x52535431u;\nstatic const TSDOINFOENTRYDESC restart_desc = {DEFTYPE_UNSIGNED32, 32, ACCESS_READWRITE};\n\n");
     objects.push((0x2002, "    {NULL, NULL, 0x2002, {DEFTYPE_UNSIGNED32, OBJCODE_VAR << 8}, &restart_desc, (const unsigned char *)\"Restart\\0\\xff\", &restart_signature, NULL, ethercat_restart_write, 0}".into()));
+    objects.push(dictionary_object(
+        0x2003,
+        "DEFTYPE_OCTETSTRING",
+        "OBJCODE_VAR << 8",
+        "&mcu_uid_desc",
+        "MCU UID",
+        "ethercat_mcu_uid",
+    ));
     objects.sort_by_key(|(id, _)| *id);
     source.push_str(&format!(
         "TOBJECT ApplicationObjDic[] = {{\n{},\n    {{NULL, NULL, 0xffff, {{0, 0}}, NULL, NULL, NULL, NULL, NULL, 0}}\n}};\n",
@@ -602,5 +610,8 @@ mod tests {
         assert!(dict.contains("ethercat_pdo_assign_write"));
         assert!(dict.contains("0x1602"));
         assert!(dict.contains("0x1a03"));
+        assert!(dict.contains("uint8_t ethercat_mcu_uid[20];"));
+        assert!(dict.contains("0x2003"));
+        assert!(dict.contains("MCU UID"));
     }
 }

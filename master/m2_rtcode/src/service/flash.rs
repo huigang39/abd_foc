@@ -82,6 +82,7 @@ const REGIONS: [(&str, &str, &str, bool); 6] = [
 enum Owner<'a> {
     Placement(usize),
     Core(&'a str),
+    Bootloader,
     Reserved(&'a str),
     Conflict,
 }
@@ -190,6 +191,18 @@ fn used_kib(usage: Option<&crate::FlashUsage>, key: &str, capacity: u64) -> Opti
     Some(region.used_bytes as f64 / 1024.0)
 }
 
+fn used_layers(
+    usage: Option<&crate::FlashUsage>,
+    key: &str,
+    capacity: u64,
+) -> Option<crate::packaging::LayerBytes> {
+    usage?
+        .regions
+        .iter()
+        .find(|r| r.id == key && r.capacity_bytes == capacity)?
+        .layers
+}
+
 fn flash_plan(
     config: &Value,
     manifest: &Value,
@@ -244,7 +257,14 @@ fn flash_plan(
     });
     let expected_entry = base
         .filter(|_| crate::generator::hpm_board::is_target(config))
-        .and_then(|start| start.checked_add(crate::generator::hpm_board::APP_ENTRY_OFFSET));
+        .and_then(|start| {
+            let offset = if deployment.boot == deployment::BootMode::Managed {
+                crate::generator::hpm_board::MANAGED_APP_ENTRY_OFFSET
+            } else {
+                crate::generator::hpm_board::APP_ENTRY_OFFSET
+            };
+            start.checked_add(offset)
+        });
     for core in deployment.cores.iter().filter(|c| !c.primary || !layered) {
         if deployment.is_core_managed(&core.id) {
             claim_range(&mut sectors, &layout[&core.id], Owner::Core(&core.id));
@@ -270,11 +290,11 @@ fn flash_plan(
             .flatten()
         {
             for index in selected(placement) {
-                sectors[index].claim(Owner::Reserved(if key == "loader" {
-                    "Bootloader"
+                sectors[index].claim(if key == "loader" {
+                    Owner::Bootloader
                 } else {
-                    key
-                }));
+                    Owner::Reserved(key)
+                });
             }
         }
     }
@@ -345,7 +365,17 @@ fn flash_plan(
             let (key, title, color, firmware) = match owner {
                 Owner::Placement(i) => REGIONS[i],
                 Owner::Core(id) => (id, id, "#0EA5E9", true),
-                Owner::Reserved(name) => ("", name, "#64748B", false),
+                Owner::Bootloader => ("loader", "引导程序", "#6366F1", true),
+                Owner::Reserved(name) => {
+                    let color = match name {
+                        "journal-a" => "#06B6D4",
+                        "journal-b" => "#0891B2",
+                        "package-a" => "#14B8A6",
+                        "package-b" => "#0D9488",
+                        _ => "#64748B",
+                    };
+                    ("", name, color, false)
+                }
                 Owner::Conflict => ("", "分区重叠", "#DC2626", false),
             };
             let used = if firmware {
@@ -361,18 +391,37 @@ fn flash_plan(
                 _ if changed => "分区已变更",
                 _ => "用量未知",
             };
-            let label = match title {
-                "external Bootloader" | "外部 Bootloader" | "Bootloader" => "引导区",
-                "external CM4" => "外部 CM4",
-                _ => title,
+            let label = match owner {
+                Owner::Core(_) if deployment.cores.len() == 1 => "应用固件".to_owned(),
+                Owner::Core(id) => format!("{} 固件", id.to_uppercase()),
+                _ => match title {
+                    "external Bootloader" | "外部 Bootloader" | "Bootloader" => "引导区",
+                    "external CM4" => "外部 CM4",
+                    "journal-a" => "升级日志 A",
+                    "journal-b" => "升级日志 B",
+                    "package-a" => "升级包 A",
+                    "package-b" => "升级包 B",
+                    _ => title,
+                }
+                .to_owned(),
             };
-            segments.push(json!({
+            let mut seg = json!({
                 "region": key, "address": first.address, "capacityBytes": bytes,
                 "title": title, "label": label, "color": color, "status": status, "isFirmware": firmware,
                 "conflict": owner == Owner::Conflict,
                 "detail": first.detail(last), "kib": bytes as f64 / 1024.0,
                 "offsetKib": offset as f64 / 1024.0, "usedKib": used
-            }));
+            });
+            if matches!(owner, Owner::Core(_))
+                && let Some(layers) = used_layers(usage.as_ref(), key, bytes)
+            {
+                seg["layers"] = json!([
+                    {"region": "hw", "label": "硬件层", "color": "#3B82F6", "usedKib": layers.hw as f64 / 1024.0},
+                    {"region": "algo", "label": "算法层", "color": "#10B981", "usedKib": layers.algo as f64 / 1024.0},
+                    {"region": "app", "label": "应用层", "color": "#8B5CF6", "usedKib": layers.app as f64 / 1024.0},
+                ]);
+            }
+            segments.push(seg);
         } else {
             free += bytes;
         }
@@ -421,10 +470,11 @@ pub(super) fn build_flash_plan_view(
     sector_range_mode: bool,
     sector_opts: &[Value],
 ) -> Value {
-    let manifest = std::fs::read(out_dir.join("build/manifest.json"))
+    let mut manifest = std::fs::read(out_dir.join("build/manifest.json"))
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or(Value::Null);
+    crate::packaging::populate_manifest_layers(out_dir, &mut manifest);
     flash_plan(config, &manifest, sector_range_mode, sector_opts)
 }
 
@@ -614,5 +664,54 @@ mod tests {
         assert_eq!(psc["segments"][0]["kib"], 224.0);
         assert_eq!(psc["segments"][1]["kib"], 32.0);
         assert_eq!(psc["freeKib"], 0.0);
+    }
+
+    #[test]
+    fn managed_hpm_bootloader_reports_loader_and_app_usage_with_localized_labels() {
+        let mut config = project("HPM5E3Y");
+        deployment::set_boot_mode(&mut config, deployment::BootMode::Managed).unwrap();
+        let layout = crate::generator::flash::resolve(&config).unwrap();
+        let manifest = json!({
+            "status": "built",
+            "firmwareReady": true,
+            "flashLayout": layout,
+            "artifacts": [
+                {"kind": "bootloader-bin", "core": "rv32", "loadAddress": 0x8000_0000u64, "size": 23176u64}
+            ],
+            "images": [
+                {
+                    "core": "rv32",
+                    "address": 0x8000_d000u64,
+                    "bytes": 312384u64,
+                    "entry": 0x8000_d100u64,
+                    "flashRanges": [{"address": 0x8000_d000u64, "bytes": 312384u64}],
+                    "layerBreakdown": {"hw": 72384u64, "algo": 96000u64, "app": 144000u64}
+                }
+            ]
+        });
+        let plan = flash_plan(&config, &manifest, true, &[]);
+        let segments = configuration::items(&plan["segments"]);
+        let by_label = |lbl: &str| {
+            segments
+                .iter()
+                .find(|s| s["label"].as_str() == Some(lbl))
+                .unwrap_or_else(|| panic!("missing segment {lbl}: {segments:?}"))
+        };
+        assert_eq!(by_label("引导程序")["isFirmware"], true);
+        assert_eq!(by_label("引导程序")["usedKib"], 23176.0 / 1024.0);
+        assert_eq!(by_label("应用固件")["isFirmware"], true);
+        assert_eq!(by_label("应用固件")["usedKib"], 312384.0 / 1024.0);
+        let app_layers = configuration::items(&by_label("应用固件")["layers"]);
+        assert_eq!(app_layers.len(), 3);
+        assert_eq!(app_layers[0]["label"], "硬件层");
+        assert_eq!(app_layers[0]["usedKib"], 72384.0 / 1024.0);
+        assert_eq!(app_layers[1]["label"], "算法层");
+        assert_eq!(app_layers[1]["usedKib"], 96000.0 / 1024.0);
+        assert_eq!(app_layers[2]["label"], "应用层");
+        assert_eq!(app_layers[2]["usedKib"], 144000.0 / 1024.0);
+        assert_eq!(by_label("升级日志 A")["kib"], 4.0);
+        assert_eq!(by_label("升级日志 B")["kib"], 4.0);
+        assert_eq!(by_label("升级包 A")["kib"], 324.0);
+        assert_eq!(by_label("升级包 B")["kib"], 324.0);
     }
 }

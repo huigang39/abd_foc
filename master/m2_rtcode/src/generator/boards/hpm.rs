@@ -2,6 +2,7 @@ use crate::generator::{array, issue, text};
 use serde_json::{Value, json};
 pub const ADAPTER: &str = "hpm5e3y-ytd";
 pub(crate) const APP_ENTRY_OFFSET: u64 = 0x3000;
+pub(crate) const MANAGED_APP_ENTRY_OFFSET: u64 = 0x100;
 pub fn is_target(p: &Value) -> bool {
     crate::platforms::for_project(p).is_some_and(|p| p.backend == crate::platforms::Backend::Hpm5e)
 }
@@ -104,11 +105,12 @@ pub fn inspect(p: &Value) -> Value {
             "未配置编码器时, 请选择强制角度调试",
         );
     } else {
+        let output_present = sensors["outputEncoderCapability"] == "present";
         require(
             sensors["motorEncoderVendor"] == "gongwang"
-                && sensors["outputEncoderVendor"] == "gongwang",
+                && (!output_present || sensors["outputEncoderVendor"] == "gongwang"),
             "hw-drivers.motorEncoderVendor",
-            "HPM 板当前已适配弓望(GW)双编码器",
+            "HPM 板当前已适配弓望(GW)编码器",
         );
         require(
             matches!(
@@ -256,104 +258,188 @@ pub fn inspect(p: &Value) -> Value {
             "hw-peripherals.resources.UART0",
             "编码器接口须为 UART0 PC00/PC01/PC02, RS-485 8N1, 波特率须与驱动参数一致且整除 100 MHz(如 6250000 或 2500000)",
         );
+        let output_present = sensors["outputEncoderCapability"] == "present";
         let uart_id = uart.first().map(|r| text(&r["id"])).unwrap_or("");
         for prefix in ["motorEncoder", "outputEncoder"] {
+            if prefix == "outputEncoder" && !output_present {
+                continue;
+            }
             require(
                 sensors[format!("{prefix}Interface")] == "uart"
                     && sensors[format!("{prefix}Resource")] == uart_id
                     && sensors[format!("{prefix}AngleDomain")] == "mechanical",
                 "hw-drivers",
-                "双编码器须绑定至同一 UART0 RS-485 资源, 且角度域为机械角",
+                "编码器须绑定至同一 UART0 RS-485 资源, 且角度域为机械角",
             );
         }
         let m_cmds = array(&sensors["motorEncoderCommands"]);
         let o_cmds = array(&sensors["outputEncoderCommands"]);
-        require(
-            m_cmds.len() == 1 && o_cmds.len() == 1,
-            "hw-drivers.motorEncoderCommands",
-            "请为电机轴与输出轴各配置 1 条弓望请求命令",
-        );
-        if let (Some(motor), Some(output)) = (m_cmds.first(), o_cmds.first()) {
-            let one_byte = |value: &Value| {
-                let parts: Vec<_> = text(value).split_whitespace().collect();
-                if parts.len() == 1 && parts[0].len() == 2 {
-                    u8::from_str_radix(parts[0], 16).ok()
-                } else {
-                    None
-                }
-            };
-            let frame_bytes = motor["frameBytes"].as_u64().unwrap_or(0);
-            let valid_layout = (frame_bytes == 11
-                && motor["dataOffset"] == 2
-                && output["dataOffset"] == 6
-                && motor["statusOffset"] == 9)
-                || (frame_bytes == 9
-                    && motor["dataOffset"] == 1
-                    && output["dataOffset"] == 4
-                    && motor["statusOffset"] == 7);
-            let m_rate = sensors["motorEncoderRateHz"].as_f64().unwrap_or(0.0);
-            let o_rate = sensors["outputEncoderRateHz"].as_f64().unwrap_or(0.0);
-            let m_timeout = sensors["motorEncoderTimeoutUs"].as_u64().unwrap_or(0);
-            let o_timeout = sensors["outputEncoderTimeoutUs"].as_u64().unwrap_or(0);
-            let m_counts = sensors["motorEncoderCountsPerRev"]
-                .as_u64()
-                .unwrap_or_else(|| {
-                    let bits = sensors["encoderBits"].as_u64().unwrap_or(0);
-                    if (1..=24).contains(&bits) {
-                        1u64 << bits
-                    } else {
-                        0
-                    }
-                });
-            let o_counts = sensors["outputEncoderCountsPerRev"]
-                .as_u64()
-                .unwrap_or_else(|| {
-                    let bits = sensors["outputEncoderBits"].as_u64().unwrap_or(0);
-                    if (1..=24).contains(&bits) {
-                        1u64 << bits
-                    } else {
-                        0
-                    }
-                });
+        let one_byte = |value: &Value| {
+            let parts: Vec<_> = text(value).split_whitespace().collect();
+            if parts.len() == 1 && parts[0].len() == 2 {
+                u8::from_str_radix(parts[0], 16).ok()
+            } else {
+                None
+            }
+        };
+        if !output_present {
             require(
-                valid_layout
-                    && one_byte(&motor["requestHex"]).is_some()
-                    && one_byte(&motor["headerHex"]).is_some()
-                    && motor["requestHex"] == output["requestHex"]
-                    && motor["headerHex"] == output["headerHex"]
-                    && motor["frameBytes"] == output["frameBytes"]
-                    && (1.0..=40000.0).contains(&m_rate)
-                    && m_rate == o_rate
-                    && (1e6 / m_rate).fract() == 0.0
-                    && m_timeout > 0
-                    && o_timeout > 0
-                    && (2..=(1 << 24)).contains(&m_counts)
-                    && (2..=(1 << 24)).contains(&o_counts),
+                m_cmds.len() == 1,
                 "hw-drivers.motorEncoderCommands",
-                "弓望编码器帧格式, 请求频率, 超时或分辨率配置无效",
+                "请为电机轴配置 1 条弓望请求命令",
             );
-            encoder_json = json!({
-                "request_byte": one_byte(&motor["requestHex"]),
-                "header_byte": one_byte(&motor["headerHex"]),
-                "frame_bytes": frame_bytes,
-                "motor_offset": motor["dataOffset"],
-                "output_offset": output["dataOffset"],
-                "status_offset": motor["statusOffset"],
-                "status_mask": motor["statusMask"],
-                "status_expected": motor["statusExpected"],
-                "checksum_start": motor["checksumStart"],
-                "motor_counts_per_rev": m_counts,
-                "output_counts_per_rev": o_counts,
-                "motor_scale_rad": motor["valueScale"],
-                "output_scale_rad": output["valueScale"],
-                "motor_offset_rad": motor["valueOffset"],
-                "output_offset_rad": output["valueOffset"],
-                "request_period_us": if m_rate > 0.0 { (1e6 / m_rate) as u64 } else { 0 },
-                "response_timeout_us": m_timeout.max(o_timeout),
-                "motor_fresh_timeout_us": m_timeout,
-                "output_fresh_timeout_us": o_timeout,
-                "startup_delay_us": motor["startupDelayUs"]
-            });
+            if let Some(motor) = m_cmds.first() {
+                let frame_bytes = motor["frameBytes"].as_u64().unwrap_or(0);
+                let req = one_byte(&motor["requestHex"]);
+                let hdr = one_byte(&motor["headerHex"]);
+                let valid_layout = (frame_bytes == 8
+                    && req == Some(0x1b)
+                    && hdr == Some(0x1b)
+                    && motor["dataOffset"] == 1
+                    && motor["statusOffset"] == 6)
+                    || (frame_bytes == 11
+                        && motor["dataOffset"] == 2
+                        && motor["statusOffset"] == 9)
+                    || (frame_bytes == 9 && motor["dataOffset"] == 1 && motor["statusOffset"] == 7);
+                let m_rate = sensors["motorEncoderRateHz"].as_f64().unwrap_or(0.0);
+                let m_timeout = sensors["motorEncoderTimeoutUs"].as_u64().unwrap_or(0);
+                let m_counts = sensors["motorEncoderCountsPerRev"]
+                    .as_u64()
+                    .unwrap_or_else(|| {
+                        let bits = sensors["encoderBits"].as_u64().unwrap_or(0);
+                        if (1..=24).contains(&bits) {
+                            1u64 << bits
+                        } else {
+                            0
+                        }
+                    });
+                require(
+                    valid_layout
+                        && req.is_some()
+                        && hdr.is_some()
+                        && (1.0..=40000.0).contains(&m_rate)
+                        && (1e6 / m_rate).fract() == 0.0
+                        && m_timeout > 0
+                        && (2..=(1u64 << 24)).contains(&m_counts),
+                    "hw-drivers.motorEncoderCommands",
+                    "弓望单轴编码器帧格式, 请求频率, 超时或分辨率配置无效",
+                );
+                encoder_json = json!({
+                    "request_byte": req,
+                    "header_byte": hdr,
+                    "frame_bytes": frame_bytes,
+                    "motor_offset": motor["dataOffset"],
+                    "output_offset": 0,
+                    "status_offset": motor["statusOffset"],
+                    "status_mask": motor["statusMask"],
+                    "status_expected": motor["statusExpected"],
+                    "checksum_start": motor["checksumStart"],
+                    "motor_counts_per_rev": m_counts,
+                    "output_counts_per_rev": 0,
+                    "motor_scale_rad": motor["valueScale"],
+                    "output_scale_rad": 0.0,
+                    "motor_offset_rad": motor["valueOffset"],
+                    "output_offset_rad": 0.0,
+                    "request_period_us": if m_rate > 0.0 { (1e6 / m_rate) as u64 } else { 0 },
+                    "response_timeout_us": m_timeout,
+                    "motor_fresh_timeout_us": m_timeout,
+                    "output_fresh_timeout_us": m_timeout,
+                    "startup_delay_us": motor["startupDelayUs"]
+                });
+            }
+        } else {
+            require(
+                m_cmds.len() == 1 && o_cmds.len() == 1,
+                "hw-drivers.motorEncoderCommands",
+                "请为电机轴与输出轴各配置 1 条弓望请求命令",
+            );
+            if let (Some(motor), Some(output)) = (m_cmds.first(), o_cmds.first()) {
+                let frame_bytes = motor["frameBytes"].as_u64().unwrap_or(0);
+                let req = one_byte(&motor["requestHex"]);
+                let hdr = one_byte(&motor["headerHex"]);
+                let valid_layout = (frame_bytes == 11
+                    && motor["dataOffset"] == 2
+                    && output["dataOffset"] == 6
+                    && motor["statusOffset"] == 9)
+                    || (frame_bytes == 10
+                        && req == Some(0x9a)
+                        && hdr == Some(0x9a)
+                        && motor["dataOffset"] == 1
+                        && output["dataOffset"] == 3
+                        && motor["statusOffset"] == 8)
+                    || (frame_bytes == 9
+                        && motor["dataOffset"] == 1
+                        && output["dataOffset"] == 4
+                        && motor["statusOffset"] == 7);
+                let m_rate = sensors["motorEncoderRateHz"].as_f64().unwrap_or(0.0);
+                let o_rate = sensors["outputEncoderRateHz"].as_f64().unwrap_or(0.0);
+                let m_timeout = sensors["motorEncoderTimeoutUs"].as_u64().unwrap_or(0);
+                let o_timeout = sensors["outputEncoderTimeoutUs"].as_u64().unwrap_or(0);
+                let m_counts = sensors["motorEncoderCountsPerRev"]
+                    .as_u64()
+                    .unwrap_or_else(|| {
+                        let bits = sensors["encoderBits"].as_u64().unwrap_or(0);
+                        if (1..=24).contains(&bits) {
+                            1u64 << bits
+                        } else {
+                            0
+                        }
+                    });
+                let o_counts = sensors["outputEncoderCountsPerRev"]
+                    .as_u64()
+                    .unwrap_or_else(|| {
+                        let bits = sensors["outputEncoderBits"].as_u64().unwrap_or(0);
+                        if (1..=24).contains(&bits) {
+                            1u64 << bits
+                        } else {
+                            0
+                        }
+                    });
+                let max_counts = if frame_bytes == 10 {
+                    1u64 << 20
+                } else {
+                    1u64 << 24
+                };
+                require(
+                    valid_layout
+                        && req.is_some()
+                        && hdr.is_some()
+                        && motor["requestHex"] == output["requestHex"]
+                        && motor["headerHex"] == output["headerHex"]
+                        && motor["frameBytes"] == output["frameBytes"]
+                        && (1.0..=40000.0).contains(&m_rate)
+                        && m_rate == o_rate
+                        && (1e6 / m_rate).fract() == 0.0
+                        && m_timeout > 0
+                        && o_timeout > 0
+                        && (2..=max_counts).contains(&m_counts)
+                        && (2..=max_counts).contains(&o_counts),
+                    "hw-drivers.motorEncoderCommands",
+                    "弓望编码器帧格式, 请求频率, 超时或分辨率配置无效",
+                );
+                encoder_json = json!({
+                    "request_byte": req,
+                    "header_byte": hdr,
+                    "frame_bytes": frame_bytes,
+                    "motor_offset": motor["dataOffset"],
+                    "output_offset": output["dataOffset"],
+                    "status_offset": motor["statusOffset"],
+                    "status_mask": motor["statusMask"],
+                    "status_expected": motor["statusExpected"],
+                    "checksum_start": motor["checksumStart"],
+                    "motor_counts_per_rev": m_counts,
+                    "output_counts_per_rev": o_counts,
+                    "motor_scale_rad": motor["valueScale"],
+                    "output_scale_rad": output["valueScale"],
+                    "motor_offset_rad": motor["valueOffset"],
+                    "output_offset_rad": output["valueOffset"],
+                    "request_period_us": if m_rate > 0.0 { (1e6 / m_rate) as u64 } else { 0 },
+                    "response_timeout_us": m_timeout.max(o_timeout),
+                    "motor_fresh_timeout_us": m_timeout,
+                    "output_fresh_timeout_us": o_timeout,
+                    "startup_delay_us": motor["startupDelayUs"]
+                });
+            }
         }
     }
     let lo = param("algo-modulation")["dutyMin"].as_f64().unwrap_or(0.0);
@@ -441,6 +527,10 @@ pub fn flash(p: &Value) -> Result<Value, String> {
         sector_ranges.push((text(&sector["id"]).to_owned(), start, end));
     }
     let dep = crate::deployment::inspect(p);
+    let bootloader = crate::bootloader::resolve(p)?;
+    if dep.boot == crate::deployment::BootMode::External && bootloader.is_some() {
+        return Err("存在外部保留引导时, 不能同时启用 ABD 生成的整片 Bootloader".into());
+    }
     let loader = if dep.boot == crate::deployment::BootMode::External {
         Some(
             crate::deployment::external_boot_range(p, bank)
@@ -450,6 +540,20 @@ pub fn flash(p: &Value) -> Result<Value, String> {
         None
     };
     let mut used: Vec<(u64, u64)> = loader.into_iter().collect();
+    if let Some(configuration) = &bootloader {
+        for area in [
+            &configuration.loader,
+            &configuration.journal[0],
+            &configuration.journal[1],
+            &configuration.package[0],
+            &configuration.package[1],
+        ] {
+            used.push((
+                u64::from(area.address),
+                u64::from(area.address) + u64::from(area.bytes),
+            ));
+        }
+    }
     let mut resolve_span =
         |placement: &Value, min_sectors: usize, label: &str| -> Result<(u64, u64), String> {
             let pids = array(&placement["sectorIds"]);
@@ -555,6 +659,15 @@ pub fn flash(p: &Value) -> Result<Value, String> {
     if let Some((start, end)) = loader {
         out["preserved"] =
             json!([{"name":"external Bootloader","address":start,"maxBytes":end-start}]);
+    }
+    if let Some(configuration) = &bootloader {
+        out["bootloader"] = json!({
+            "loader": {"address": configuration.loader.address, "maxBytes": configuration.loader.bytes},
+            "journalA": {"address": configuration.journal[0].address, "maxBytes": configuration.journal[0].bytes},
+            "journalB": {"address": configuration.journal[1].address, "maxBytes": configuration.journal[1].bytes},
+            "packageA": {"address": configuration.package[0].address, "maxBytes": configuration.package[0].bytes},
+            "packageB": {"address": configuration.package[1].address, "maxBytes": configuration.package[1].bytes},
+        });
     }
     Ok(out)
 }

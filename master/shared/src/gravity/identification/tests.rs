@@ -86,13 +86,13 @@ fn command_never_outruns_the_measured_position_on_a_long_frame() {
 }
 
 #[test]
-fn position_or_speed_excursion_discards_partial_dwell_and_samples() {
-    for (pos, speed) in [(0.012, 0.), (0., -0.031)] {
+fn position_or_velocity_excursion_discards_partial_dwell_and_samples() {
+    for (pos, velocity) in [(0.012, 0.), (0., -0.031)] {
         let mut r = GravityIdRunner::new(0., 10., 0.1, 0.5);
         for _ in 0..43 {
             r.step(0.01, Some(0.), 0., Some(99.));
         }
-        r.step(0.01, Some(pos), speed, Some(99.));
+        r.step(0.01, Some(pos), velocity, Some(99.));
         assert_eq!(r.progress_pct(), 0);
         for _ in 0..50 {
             r.step(0.01, Some(0.), 0., Some(1.25));
@@ -108,8 +108,8 @@ fn position_or_speed_excursion_discards_partial_dwell_and_samples() {
 fn repeated_settling_failures_have_a_deadline() {
     let mut r = GravityIdRunner::new(0., 10., 0.1, 0.5);
     for i in 0..260 {
-        let speed = if i % 40 == 0 { 0.04 } else { 0. };
-        if let IdStepOutcome::Failed(msg) = r.step(0.01, Some(0.), speed, Some(1.)) {
+        let velocity = if i % 40 == 0 { 0.04 } else { 0. };
+        if let IdStepOutcome::Failed(msg) = r.step(0.01, Some(0.), velocity, Some(1.)) {
             assert!(msg.contains("稳定超时"));
             assert!(r.holds.is_empty());
             return;
@@ -119,19 +119,19 @@ fn repeated_settling_failures_have_a_deadline() {
 }
 
 #[test]
-fn jittered_feedback_preserves_ramp_speed_and_recovers_all_holds() {
+fn jittered_feedback_preserves_ramp_velocity_and_recovers_all_holds() {
     let mut r = GravityIdRunner::new(1.83, 10., 0.1, 1.2);
     let mut pos = r.center_rad;
-    let mut speed = 0.;
+    let mut velocity = 0.;
     for tick in 0..15_000 {
         let dt = [0.001, 0.003, 0.002, 0.004][tick % 4];
         let effort = 2. * (pos - r.center_rad).sin() + 0.3;
-        match r.step(dt, Some(pos), speed, Some(effort)) {
+        match r.step(dt, Some(pos), velocity, Some(effort)) {
             IdStepOutcome::Running(cmd) => {
-                speed = (cmd - pos) / dt;
-                assert!(speed.abs() < 0.100001);
+                velocity = (cmd - pos) / dt;
+                assert!(velocity.abs() < 0.100001);
                 if r.waypoint_index() == 1 && (pos - r.center_rad).abs() < 0.04 && cmd != pos {
-                    assert!((speed.abs() - 0.1).abs() < 1e-9);
+                    assert!((velocity.abs() - 0.1).abs() < 1e-9);
                 }
                 assert!((cmd - r.center_rad).abs() <= 10_f64.to_radians() + 1e-9);
                 pos = cmd;
@@ -159,25 +159,27 @@ fn full_turn_slow_sweep_recovers_model_with_bias_friction_and_harmonics() {
     assert_eq!(r.total_waypoints(), FULL_TURN_BINS);
 
     let mut pos = start;
-    let mut speed = 0.0_f64;
-    let mut max_speed = 0.0_f64;
+    let mut velocity = 0.0_f64;
+    let mut max_velocity = 0.0_f64;
     for tick in 0..40_000 {
         let dt = [0.001, 0.003, 0.002, 0.004][tick % 4];
-        let effort =
-            true_g * (pos - true_zero).sin() + 0.85 + 0.3 * speed + 0.4 * (2.0 * pos + 0.5).sin();
-        match r.step(dt, Some(pos), speed, Some(effort)) {
+        let effort = true_g * (pos - true_zero).sin()
+            + 0.85
+            + 0.3 * velocity
+            + 0.4 * (2.0 * pos + 0.5).sin();
+        match r.step(dt, Some(pos), velocity, Some(effort)) {
             IdStepOutcome::Running(cmd) => {
-                let next_speed = (cmd - pos) / dt;
-                assert!(next_speed >= -1e-9);
-                assert!(next_speed <= v_cruise + 1e-6);
-                max_speed = max_speed.max(next_speed);
-                speed = next_speed;
+                let next_velocity = (cmd - pos) / dt;
+                assert!(next_velocity >= -1e-9);
+                assert!(next_velocity <= v_cruise + 1e-6);
+                max_velocity = max_velocity.max(next_velocity);
+                velocity = next_velocity;
                 pos = cmd;
             }
             IdStepOutcome::Completed(m) => {
                 assert_eq!(m.sample_count, FULL_TURN_BINS);
-                assert!((max_speed - v_cruise).abs() < 1e-3);
-                assert!(speed.abs() <= STOP_SPEED_RAD_S);
+                assert!((max_velocity - v_cruise).abs() < 1e-3);
+                assert!(velocity.abs() <= STOP_VELOCITY_RAD_S);
                 assert!((r.swept_deg() - 360.0).abs() < 0.5);
                 assert!(
                     (m.amplitude() - true_g).abs() < 0.005,
@@ -233,8 +235,8 @@ fn full_turn_slow_axis_throttles_and_recovers_model() {
         let dt = [0.002, 0.004, 0.003][i % 3];
         let delta = (cmd - pos).clamp(-0.035 * dt, 0.035 * dt);
         pos += delta;
-        let speed = delta / dt;
-        match r.step(dt, Some(pos), speed, Some(3.0 * (pos - 0.2).sin() + 0.4)) {
+        let velocity = delta / dt;
+        match r.step(dt, Some(pos), velocity, Some(3.0 * (pos - 0.2).sin() + 0.4)) {
             IdStepOutcome::Running(next) => {
                 let lead = next - pos;
                 assert!(lead.abs() <= MAX_LEAD_RAD + 1e-10);
@@ -268,8 +270,8 @@ fn full_turn_reverse_motion_and_settle_timeout_fail_safely() {
     let mut reached_stop = false;
     for _ in 0..5_000 {
         let dt = 0.01;
-        let speed = if reached_stop { 0.05 } else { 1.2 };
-        match r2.step(dt, Some(cmd), speed, Some(2.0 * cmd.sin())) {
+        let velocity = if reached_stop { 0.05 } else { 1.2 };
+        match r2.step(dt, Some(cmd), velocity, Some(2.0 * cmd.sin())) {
             IdStepOutcome::Running(next) => {
                 if (next - cmd).abs() < 1e-12 {
                     reached_stop = true;

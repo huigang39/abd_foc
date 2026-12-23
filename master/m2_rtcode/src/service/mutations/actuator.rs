@@ -57,7 +57,23 @@ fn apply(
         {
             config["instances"]["app-control"]["parameters"]["torqueLimitNm"] = json!(limit);
         }
-        defaults::apply(config, has_tq, asset["motor"]["ratedCurrentA"].as_f64());
+        let max_out_v = match (
+            asset["motor"]["maxVelocityRpm"]
+                .as_f64()
+                .filter(|v| v.is_finite() && *v > 0.0),
+            asset["reducer"]["ratio"]
+                .as_f64()
+                .filter(|v| v.is_finite() && *v >= 1.0),
+        ) {
+            (Some(rpm), Some(ratio)) => Some((rpm / ratio) * (std::f64::consts::PI / 30.0)),
+            _ => None,
+        };
+        defaults::apply(
+            config,
+            has_tq,
+            asset["motor"]["ratedCurrentA"].as_f64(),
+            max_out_v,
+        );
     }
     let id = asset["id"].clone();
     let catalog = &mut config["catalog"];

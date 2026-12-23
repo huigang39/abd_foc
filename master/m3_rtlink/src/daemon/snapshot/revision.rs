@@ -9,6 +9,8 @@ impl RtlinkDaemonState {
         self.profile_path.hash(&mut h);
         self.profile.base_dir.hash(&mut h);
         self.device_root().hash(&mut h);
+        self.records_db_path().hash(&mut h);
+        self.device_model_key().hash(&mut h);
         self.device_target_name().hash(&mut h);
         self.device_project_bound().hash(&mut h);
         self.scope_session_dir.hash(&mut h);
@@ -64,6 +66,8 @@ impl RtlinkDaemonState {
             .map(|d| d.sdo_generation())
             .hash(&mut h);
         self.configured_sample_hz.to_bits().hash(&mut h);
+        self.realtime_mode.hash(&mut h);
+        self.realtime_core.hash(&mut h);
         self.excitation_shape.hash(&mut h);
         self.excitation_amp.to_bits().hash(&mut h);
         self.excitation_freq_hz.to_bits().hash(&mut h);
@@ -97,8 +101,8 @@ impl RtlinkDaemonState {
         self.midi.tone.voice_pitch_st.hash(&mut h);
         self.midi.drum_mode.hash(&mut h);
         self.midi.song.drums.len().hash(&mut h);
-        self.midi.speed_link.hash(&mut h);
-        self.midi.speed_link_bidirectional.hash(&mut h);
+        self.midi.velocity_link.hash(&mut h);
+        self.midi.velocity_link_bidirectional.hash(&mut h);
         self.midi_current_limit_a().to_bits().hash(&mut h);
         self.audio
             .track

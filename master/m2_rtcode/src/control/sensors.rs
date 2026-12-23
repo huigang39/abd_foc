@@ -52,7 +52,7 @@ pub mod sensorless {
                 && let Some(id) = &selected_id
             {
                 let old_kind = string(&child["type"]);
-                for signal in ["angle", "speed"] {
+                for signal in ["angle", "velocity"] {
                     replacements.push((
                         format!("observer:{}:{old_kind}.{signal}", string(&child["id"])),
                         format!("observer:{id}:{kind}.{signal}"),
@@ -154,11 +154,11 @@ pub mod sensorless {
     }
 }
 
-pub mod speed_feedback {
+pub mod velocity_feedback {
     use serde_json::{Value, json};
 
     pub fn settings(project: &Value, source: &str) -> Value {
-        project["instances"]["app-control"]["parameters"]["speedFeedback"]
+        project["instances"]["app-control"]["parameters"]["velocityFeedback"]
             .get(source)
             .cloned()
             .unwrap_or_else(empty)

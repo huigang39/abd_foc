@@ -258,6 +258,8 @@ pub struct DeviceProfile {
     pub base_dir: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub devices_dir: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_dir: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub project_unsaved: bool,
 }
@@ -325,6 +327,13 @@ impl DeviceProfile {
     pub fn mailbox_base_address(&self) -> Option<u32> {
         let raw = self.connection.mailbox_address.as_deref()?.trim();
         parse_hex_or_u32(raw, "mailboxAddress").ok()
+    }
+
+    pub fn uid_spec(&self) -> Option<(u32, usize)> {
+        let raw = self.connection.uid_address.as_deref()?.trim();
+        let addr = parse_hex_or_u32(raw, "uidAddress").ok()?;
+        let bytes = self.connection.uid_bytes?;
+        (addr != 0 && (1..=32).contains(&bytes)).then_some((addr, bytes))
     }
 
     pub fn load_from_path(path: &Path) -> Result<Self, String> {

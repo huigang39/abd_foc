@@ -89,6 +89,7 @@ pub(super) fn handle_with_progress(
             })),
             _ => Ok(state.build_full_state()),
         },
+        "device.identify" => Ok(state.identify_device()),
         "pdo.write" | "pdo.tune" | "device.reboot"
             if let Some(id) = params.get("expectedSessionId")
                 && (!state.connected
@@ -195,6 +196,22 @@ pub(super) fn handle_with_progress(
                         state.external_diagnostic_profile = None;
                     }
                     state.sync_scope_profile();
+                }
+            }
+            if let Some(rt) = params["realtimeMode"].as_str() {
+                let next = realtime::RealtimeMode::parse(rt);
+                if state.realtime_mode != next {
+                    state.realtime_mode = next;
+                    if next == realtime::RealtimeMode::Normal {
+                        state.realtime_core = None;
+                    }
+                    let msg = match next {
+                        realtime::RealtimeMode::HighPerformance => {
+                            "已切换至高性能运行模式 (绑定独立 CPU 核心忙等循环, 无定时器)"
+                        }
+                        realtime::RealtimeMode::Normal => "已切换至普通运行模式",
+                    };
+                    state.push_log("info", "rtlink", msg);
                 }
             }
             if let Some(p) = params["jlinkProbe"].as_str() {
@@ -429,6 +446,7 @@ pub(super) fn handle_with_progress(
                     state.live_jlink = Some(link);
                 }
             }
+            state.record_device_configure_prefs(params);
             state.revision += 1;
             Ok(state.build_full_state())
         }
@@ -445,8 +463,14 @@ pub(super) fn handle_with_progress(
         "device.connect" if state.connected => Ok(state.build_fast_state()),
         "device.toggle" | "device.connect" | "device.disconnect" => {
             let was_connected = state.connected;
-            if !was_connected {
+            let explicit_label = if !was_connected {
                 state.validate_device_sn(&params["deviceSn"])?;
+                identify::parse_explicit_label(params)?
+            } else {
+                None
+            };
+            let use_uid_identity = params["useUid"] == true || explicit_label.is_some();
+            if !was_connected {
                 if state.transport != "ethercat" {
                     state.begin_records(&params["deviceSn"])?;
                 }
@@ -470,6 +494,10 @@ pub(super) fn handle_with_progress(
                     state.finish_records();
                     return Err(e);
                 }
+                let uid = state
+                    .read_jlink_uid_with(|addr, out| dev.read(addr, out))
+                    .or_else(|| identify::format_uid_bytes(&dev.uid_bytes()));
+                state.remember_active_uid(uid, explicit_label.clone(), use_uid_identity);
                 state.push_log(
                     "info",
                     "connect",
@@ -493,6 +521,8 @@ pub(super) fn handle_with_progress(
                         state.finish_records();
                         return Err(e);
                     }
+                    let uid = state.read_jlink_uid_with(|addr, out| link.read(addr, out));
+                    state.remember_active_uid(uid, explicit_label.clone(), use_uid_identity);
                     if state.has_seqlock_mailbox() {
                         state.shared_jlink = Some(shared);
                     }
@@ -551,6 +581,13 @@ pub(super) fn handle_with_progress(
                                     state.finish_records();
                                     return Err(e);
                                 }
+                                let uid =
+                                    state.read_jlink_uid_with(|addr, out| probe_jl.read(addr, out));
+                                state.remember_active_uid(
+                                    uid,
+                                    explicit_label.clone(),
+                                    use_uid_identity,
+                                );
                                 if state.has_seqlock_mailbox() {
                                     state.live_jlink = Some(probe_jl);
                                 }
@@ -652,9 +689,25 @@ pub(super) fn handle_with_progress(
                                     state.canfd_node_id = first.node_id;
                                 }
                             }
+                            let uid = nodes
+                                .iter()
+                                .find(|n| n.node_id == state.canfd_node_id)
+                                .and_then(|n| n.mcu_uid.clone())
+                                .or_else(|| {
+                                    probe_ch.probe_node_uid(
+                                        state.canfd_node_id,
+                                        spec.sdo_req_cob_base,
+                                        spec.sdo_resp_cob_base,
+                                    )
+                                });
                             let lbl = probe_ch.info.label.clone();
                             drop(probe_ch);
                             state.connected = true;
+                            state.remember_active_uid(
+                                uid,
+                                explicit_label.clone(),
+                                use_uid_identity,
+                            );
                             state.pending_scope_rows.clear();
                             state.send_to_rtscope("scope.configure", json!({ "action": "clear" }));
                             state.push_log(
@@ -717,7 +770,11 @@ pub(super) fn handle_with_progress(
                     let mut stale = state.live_ethercat.take();
                     state.close_ethercat_session(&mut stale);
                     state.ethercat_pdo_unsupported = false;
-                    match state.open_ethercat_session_with_sn(&params["deviceSn"]) {
+                    match state.open_ethercat_session_with_identity(
+                        &params["deviceSn"],
+                        explicit_label.clone(),
+                        use_uid_identity,
+                    ) {
                         Ok(session_opt) => {
                             if state.device_session.is_none() {
                                 state.begin_records(&params["deviceSn"])?;
@@ -831,6 +888,7 @@ pub(super) fn handle_with_progress(
                 }
                 writes.insert("rxpdo.controlword".into(), json!(15));
                 state.apply_declarative_writes(&writes);
+                state.pp_setpoint.clear_pending();
                 state.push_log("info", "control", "下发使能指令 (0x0F)");
             }
             state.revision += 1;
@@ -1178,6 +1236,7 @@ pub(super) fn handle_with_progress(
                     state.wave_trq_ff.update_from_json(p);
                 }
             }
+            state.record_waveform_prefs();
             state.revision += 1;
             Ok(state.build_full_state())
         }
@@ -1202,7 +1261,9 @@ pub(super) fn handle_with_progress(
                     return Err("请至少为\"目标\"或\"前馈\"通道选择一种波形".into());
                 }
                 state.waveform_started = Instant::now();
-                state.pp_hold = Default::default();
+                if state.motion_mode() == 1 && state.desired_controlword() == 15 {
+                    state.pp_setpoint.request_trigger();
+                }
                 state.waveform_running = true;
                 state.push_log("info", "waveform", "已启动波形激励");
             } else {

@@ -29,10 +29,10 @@ static float notch(TorqueNotchState *state, float input, float omega, float q) {
 bool torque_filter_step(const TorqueFilterConfig *config,
                         TorqueFilterState *state,
                         float value,
-                        float motor_speed_rad_s,
+                        float motor_velocity_rad_s,
                         float dt,
                         float *output) {
-    if (!config || !state || !output || !isfinite(value) || !isfinite(motor_speed_rad_s) ||
+    if (!config || !state || !output || !isfinite(value) || !isfinite(motor_velocity_rad_s) ||
         !isfinite(dt) || dt <= 0)
         return false;
     if (!state->ready || config->cutoff_hz <= 0) {
@@ -43,7 +43,7 @@ bool torque_filter_step(const TorqueFilterConfig *config,
         state->low_pass += k / (1.0f + k) * (value - state->low_pass);
     }
     value = state->low_pass;
-    const float base_omega = fabsf(motor_speed_rad_s) * dt;
+    const float base_omega = fabsf(motor_velocity_rad_s) * dt;
     for (unsigned i = 0; i < TORQUE_FILTER_NOTCHES; ++i)
         if (config->motor_orders[i] > 0)
             value = notch(&state->tracking[i],

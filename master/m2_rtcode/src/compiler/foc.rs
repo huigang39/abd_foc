@@ -181,7 +181,7 @@ pub fn compile(
     }
     if crate::generator::hpm_board::is_target(project) {
         return crate::compiler_hpm::compile(
-            workspace, &root, manifest, project, &spec, &report, full, progress,
+            workspace, assets, &root, manifest, project, &spec, &report, full, progress,
         );
     }
     if platform.backend == crate::platforms::Backend::Generic {
@@ -1343,9 +1343,9 @@ pub fn compile(
         artifacts.push(json!({"kind":"driver-integration","path":path,"size":bytes.len(),"sha256":sha256(&bytes)}));
     }
     let values = &report["parameters"];
-    let speed = values["speedEnabled"] == true;
+    let velocity = values["velocityEnabled"] == true;
     let config = &values["config"];
-    let mut updates = json!({"status":"built","profile":project["name"],"artifactKind":"firmware","firmwareReady":true,"artifacts":artifacts,"toolchain":result["compiler"],"toolchainId":selected["id"],"flashaddresses":{"cm7":0x08000000u32,"cm4":0x08100000u32},"images":result["images"],"identity":{"buildId":build_id,"mailboxAddress":0x2001ffc0u32,"imageAddress":0x08000000u32,"resetHandler":result["images"][0]["resetVector"]},"operationJlink":{"version":1,"address":mailbox_address,"size":256},"operationParameters":{"revision":1,"groups":if speed{63}else{51}},"operationPolicy":{"controlDeadlineUs":config["command_timeout_us"],"currentLimitA":config["current"]["current_limit_a"],"allowedModes":config["supported_modes"],"modeMaskSchema":"cst-csv-pd-pp-pv-pt-hm-csp-if-vf-asc","requiredSensorMask":if config["position_output_axis"]==true || config["position"]["full_closed_loop"]==true || (speed&&config["speed_output_axis"]==true){3}else{1},"outputZeroEnabled":config["output_zero_enabled"],"torqueZeroEnabled":config["torque"]["zero_enabled"],"encoderNonlinearityEnabled":config["encoder_calibration_enabled"],"speedFeedbackEnabled":speed,"dynamicPidEnabled":false,"electricalOffsetRecovery":true},"trace":{},"target":{"adapter":"stm32h745-neo","protocol":"min-foc-jlink-v1"},"compiledAt":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true),"unsupported":[],"hardwareVerified":false});
+    let mut updates = json!({"status":"built","profile":project["name"],"artifactKind":"firmware","firmwareReady":true,"artifacts":artifacts,"toolchain":result["compiler"],"toolchainId":selected["id"],"flashaddresses":{"cm7":0x08000000u32,"cm4":0x08100000u32},"images":result["images"],"identity":{"buildId":build_id,"mailboxAddress":0x2001ffc0u32,"imageAddress":0x08000000u32,"resetHandler":result["images"][0]["resetVector"]},"operationJlink":{"version":1,"address":mailbox_address,"size":256},"operationParameters":{"revision":1,"groups":if velocity{63}else{51}},"operationPolicy":{"controlDeadlineUs":config["command_timeout_us"],"currentLimitA":config["current"]["current_limit_a"],"allowedModes":config["supported_modes"],"modeMaskSchema":"cst-csv-pd-pp-pv-pt-hm-csp-if-vf-asc","requiredSensorMask":if config["position_output_axis"]==true || config["position"]["full_closed_loop"]==true || (velocity&&config["velocity_output_axis"]==true){3}else{1},"outputZeroEnabled":config["output_zero_enabled"],"torqueZeroEnabled":config["torque"]["zero_enabled"],"encoderNonlinearityEnabled":config["encoder_calibration_enabled"],"velocityFeedbackEnabled":velocity,"dynamicPidEnabled":false,"electricalOffsetRecovery":true},"trace":{},"target":{"adapter":"stm32h745-neo","protocol":"min-foc-jlink-v1"},"compiledAt":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true),"unsupported":[],"hardwareVerified":false});
     updates["externalFirmware"] = if dep_spec.boot == crate::deployment::BootMode::External
         || cm4_external
     {

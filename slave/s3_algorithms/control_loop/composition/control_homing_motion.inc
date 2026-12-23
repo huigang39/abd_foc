@@ -13,6 +13,6 @@
         drive_state->previous_output.mode_status = motion_state->homing_error ? 0x2400u
                                                    : motion_state->homed      ? 0x1400u
                                                                               : 0x400u;
-        speed_controller_reset(&drive_state->speed);
+        velocity_controller_reset(&drive_state->velocity);
         return;
     }

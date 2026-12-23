@@ -26,7 +26,7 @@ fn classify_sdo_entry(
         "app-control" => {
             let sec = if key.starts_with("position") && key != "positionFeedback" {
                 Some("位置环")
-            } else if key.starts_with("speed") && key != "speedFeedback" {
+            } else if key.starts_with("velocity") && key != "velocityFeedback" {
                 Some("速度环")
             } else if key.starts_with("torque") {
                 Some("力矩环")
@@ -263,7 +263,7 @@ pub(super) fn build_entries(
                     for (c_idx, child) in children.iter().enumerate() {
                         let kind = child["type"].as_str().unwrap_or("");
                         if child["compiled"].as_bool() == Some(false)
-                            || (kind != "load_torque_motor_speed_notch"
+                            || (kind != "load_torque_motor_velocity_notch"
                                 && child["enabled"].as_bool() == Some(false))
                         {
                             continue;
@@ -406,9 +406,9 @@ pub(super) fn build_entries(
                         if key.starts_with("torque") && !control_loops.contains(&"torque") {
                             continue;
                         }
-                        if key.starts_with("speed")
-                            && key != "speedFeedback"
-                            && !control_loops.contains(&"speed")
+                        if key.starts_with("velocity")
+                            && key != "velocityFeedback"
+                            && !control_loops.contains(&"velocity")
                         {
                             continue;
                         }
@@ -679,8 +679,8 @@ pub(super) fn build_entries(
         ),
         (
             0x1109u16,
-            "actuator.ratedSpeedRpm",
-            "/motor/ratedSpeedRpm",
+            "actuator.ratedVelocityRpm",
+            "/motor/ratedVelocityRpm",
             "额定转速",
             "电机参数",
             "f32",
@@ -690,8 +690,8 @@ pub(super) fn build_entries(
         ),
         (
             0x110Au16,
-            "actuator.maxSpeedRpm",
-            "/motor/maxSpeedRpm",
+            "actuator.maxVelocityRpm",
+            "/motor/maxVelocityRpm",
             "峰值转速",
             "电机参数",
             "f32",
@@ -967,20 +967,25 @@ pub(super) fn build_entries(
             if t["trigger"].as_str() == Some("current") {
                 continue;
             }
-            let Some(slot) = crate::schedule::BACKGROUND_TASKS
-                .iter()
-                .copied()
-                .chain([crate::schedule::TEMPERATURE_TASK])
-                .position(|id| id == tid)
-            else {
-                continue;
+            let sdo_index = match tid {
+                "diagnostics" => 0xA301u16,
+                "communication" => 0xA302u16,
+                "control" => 0xA303u16,
+                "calibration" => 0xA304u16,
+                "temperature" => 0xA305u16,
+                "sound" => 0xA306u16,
+                _ => continue,
             };
             let Some(hz) = t["frequencyHz"].as_f64().filter(|v| *v > 0.0) else {
                 continue;
             };
             let raw_tname = t["name"].as_str().unwrap_or(tid);
             let tname = match tid {
-                "diagnostics" => "故障检测",
+                "diagnostics" => "故障",
+                "communication" => "通信",
+                "control" => "控制环",
+                "calibration" => "校准",
+                "temperature" => "温度采样",
                 "sound" => "电机发声",
                 _ => raw_tname,
             };
@@ -1017,7 +1022,7 @@ pub(super) fn build_entries(
                 "binding": {
                     "symbol": format!("g_sdo.app_scheduler.{task_key}"),
                     "mailboxOffset": 512 + cur_offset,
-                    "index": 0xA301u16 + slot as u16
+                    "index": sdo_index
                 }
             }));
         }

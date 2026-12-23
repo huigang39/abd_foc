@@ -1,12 +1,6 @@
 use super::*;
+use rt_shared::cloud_sync::{ensure_schema, machine_id, new_uuid_v7, now_ms};
 use rusqlite::{Connection, OptionalExtension, params};
-
-pub(super) const FILES: [(&str, &str, &str); 4] = [
-    ("main", "logs", "logs.sqlite3"),
-    ("settings", "parameters", "parameters.sqlite3"),
-    ("calibration", "calibration", "calibration.sqlite3"),
-    ("scope", device_sn::SCOPE_DIR, "scope.sqlite3"),
-];
 
 fn now() -> String {
     chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
@@ -15,39 +9,52 @@ fn now() -> String {
 pub(super) struct Store {
     db: Connection,
     pub id: i64,
+    model: String,
+    unit_sn: String,
     saved: i64,
+    blocks_total: i64,
+    blocks_bytes: i64,
+    event_seq: i64,
+    snapshot_seq: i64,
+    run_seq: i64,
     cached_layout: Option<(Vec<String>, i64)>,
 }
 
 impl Store {
-    pub fn open(dir: &Path, sn: Option<&str>, project: &str, transport: &str) -> Result<Self> {
-        let mut paths = Vec::new();
-        for (_, category, file) in FILES {
-            let parent = dir.join(category);
-            checked_directory(&parent)?;
-            let path = parent.join(file);
-            if let Ok(meta) = fs::symlink_metadata(&path)
-                && (!meta.is_file() || linked(&meta))
-            {
-                return Err(format!("数据库路径不是普通文件 {}", path.display()).into());
-            }
-            paths.push(path);
+    pub fn open(
+        db_path: &Path,
+        model: &str,
+        sn: Option<&str>,
+        project: &str,
+        transport: &str,
+    ) -> Result<Self> {
+        let parent = db_path.parent().ok_or("数据库目录路径无效")?;
+        checked_directory(parent)?;
+        if let Ok(meta) = fs::symlink_metadata(db_path)
+            && (!meta.is_file() || linked(&meta))
+        {
+            return Err(format!("数据库路径不是普通文件 {}", db_path.display()).into());
         }
-        let db = Connection::open(&paths[0])?;
+        let db = Connection::open(db_path)?;
         db.busy_timeout(Duration::from_millis(5000))?;
         let _ = db.execute_batch(
-            "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY;",
+            "PRAGMA trusted_schema = OFF;
+             PRAGMA foreign_keys = ON;
+             PRAGMA auto_vacuum = FULL;
+             PRAGMA journal_mode = WAL;
+             PRAGMA synchronous = NORMAL;
+             PRAGMA temp_store = MEMORY;",
         );
-        for ((alias, _, _), path) in FILES.iter().zip(&paths).skip(1) {
-            db.execute(
-                &format!("ATTACH DATABASE ?1 AS {alias}"),
-                [path.to_str().ok_or("数据库路径无效")?],
-            )?;
-            let _ = db.execute_batch(&format!(
-                "PRAGMA {alias}.journal_mode = WAL; PRAGMA {alias}.synchronous = NORMAL;"
-            ));
-        }
-        db.execute_batch(include_str!("schema.sql"))?;
+        ensure_schema(&db)?;
+        let origin = machine_id(&db)?;
+        let session_uuid = new_uuid_v7();
+        let unit_sn = sn.unwrap_or(device_sn::UNASSIGNED).to_owned();
+        let started_at = now();
+        let ts_ms = now_ms();
+        db.execute(
+            "INSERT OR IGNORE INTO units(model, unit_sn, created_at, updated_at) VALUES (?1, ?2, ?3, ?4)",
+            params![model, &unit_sn, &started_at, ts_ms],
+        )?;
         let max_existing: i64 = db
             .query_row("SELECT COALESCE(MAX(id), 0) FROM sessions", [], |r| {
                 r.get(0)
@@ -57,13 +64,34 @@ impl Store {
             .timestamp_micros()
             .max(max_existing.saturating_add(1));
         db.execute(
-            "INSERT INTO sessions (id,sn,project,transport,started_at) VALUES (?,?,?,?,?)",
-            params![id, sn, project, transport, now()],
+            "INSERT INTO sessions (
+                id, session_uuid, origin_machine, model, unit_sn, sn, project, transport,
+                started_at, updated_at, blocks_total, blocks_bytes, blocks_remote_ready, blocks_local_cached
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, 0, 0, 1)",
+            params![
+                id,
+                session_uuid,
+                origin,
+                model,
+                &unit_sn,
+                sn,
+                project,
+                transport,
+                started_at,
+                ts_ms
+            ],
         )?;
         Ok(Self {
             db,
             id,
+            model: model.to_owned(),
+            unit_sn,
             saved: 0,
+            blocks_total: 0,
+            blocks_bytes: 0,
+            event_seq: 0,
+            snapshot_seq: 0,
+            run_seq: 0,
             cached_layout: None,
         })
     }
@@ -71,9 +99,13 @@ impl Store {
     pub(super) fn friction_reports(&self) -> Result<FrictionReports> {
         let mut reports = FrictionReports::new();
         let mut query = self.db.prepare(
-            "SELECT friction_json FROM calibration.runs WHERE friction_json IS NOT NULL ORDER BY id",
+            "SELECT r.friction_json
+             FROM runs r
+             JOIN sessions s ON s.id = r.session_id
+             WHERE s.model = ?1 AND s.unit_sn = ?2 AND s.deleted_at IS NULL AND r.friction_json IS NOT NULL
+             ORDER BY r.id",
         )?;
-        let mut rows = query.query([])?;
+        let mut rows = query.query(params![&self.model, &self.unit_sn])?;
         while let Some(row) = rows.next()? {
             if let Ok(raw) = row.get::<_, String>(0)
                 && let Ok(report) = serde_json::from_str(&raw)
@@ -94,8 +126,19 @@ impl Store {
                 )?;
             }
             Message::Event(entry) => {
-                self.db.execute("INSERT INTO events(session_id,recorded_at,time_s,level,source,message) VALUES (?,?,?,?,?,?)",
-                    params![id, format!("{} {}",entry.date,entry.timestamp),entry.time_s, entry.level,entry.source,entry.message])?;
+                self.event_seq += 1;
+                self.db.execute(
+                    "INSERT INTO events(session_id,seq,recorded_at,time_s,level,source,message) VALUES (?,?,?,?,?,?,?)",
+                    params![
+                        id,
+                        self.event_seq,
+                        format!("{} {}", entry.date, entry.timestamp),
+                        entry.time_s,
+                        entry.level,
+                        entry.source,
+                        entry.message
+                    ],
+                )?;
             }
             Message::Snapshot {
                 action,
@@ -106,14 +149,21 @@ impl Store {
                 let previous: Option<String> = self
                     .db
                     .query_row(
-                        "SELECT entries_json FROM settings.snapshots ORDER BY id DESC LIMIT 1",
-                        [],
+                        "SELECT sn.entries_json
+                         FROM snapshots sn
+                         JOIN sessions s ON s.id = sn.session_id
+                         WHERE s.model = ?1 AND s.unit_sn = ?2 AND s.deleted_at IS NULL
+                         ORDER BY sn.id DESC LIMIT 1",
+                        params![&self.model, &self.unit_sn],
                         |r| r.get(0),
                     )
                     .optional()?;
                 if previous.as_ref() != Some(&json) {
-                    self.db.execute("INSERT INTO settings.snapshots(session_id,recorded_at,action,source,entries_json) VALUES (?,?,?,?,?)",
-                        params![id,now(),action,source,json])?;
+                    self.snapshot_seq += 1;
+                    self.db.execute(
+                        "INSERT INTO snapshots(session_id,seq,recorded_at,action,source,entries_json) VALUES (?,?,?,?,?,?)",
+                        params![id, self.snapshot_seq, now(), action, source, json],
+                    )?;
                 }
             }
             Message::Block {
@@ -133,7 +183,7 @@ impl Store {
                     let existing: Option<i64> = self
                         .db
                         .query_row(
-                            "SELECT id FROM scope.layouts WHERE channels_json=?",
+                            "SELECT id FROM layouts WHERE channels_json=?",
                             [&json],
                             |r| r.get(0),
                         )
@@ -141,18 +191,31 @@ impl Store {
                     let resolved = if let Some(layout_id) = existing {
                         layout_id
                     } else {
-                        self.db.execute(
-                            "INSERT INTO scope.layouts(channels_json) VALUES (?)",
-                            [&json],
-                        )?;
+                        self.db
+                            .execute("INSERT INTO layouts(channels_json) VALUES (?)", [&json])?;
                         self.db.last_insert_rowid()
                     };
                     self.cached_layout = Some((channels, resolved));
                     resolved
                 };
-                self.db.execute("INSERT INTO scope.blocks(session_id,first_row,nrows,start_s,end_s,layout_id,codec,payload) VALUES (?,?,?,?,?,?,?,?)",
-                    params![id,first,n as i64,values[0],values[(n-1)*width],layout,codec::CODEC,payload])?;
+                let payload_bytes = payload.len() as i64;
+                self.db.execute(
+                    "INSERT INTO blocks(session_id,first_row,nrows,start_s,end_s,layout_id,codec,payload_bytes,payload) VALUES (?,?,?,?,?,?,?,?,?)",
+                    params![
+                        id,
+                        first,
+                        n as i64,
+                        values[0],
+                        values[(n - 1) * width],
+                        layout,
+                        codec::CODEC,
+                        payload_bytes,
+                        payload
+                    ],
+                )?;
                 self.saved += n as i64;
+                self.blocks_total += 1;
+                self.blocks_bytes += payload_bytes;
             }
             Message::Curve {
                 workflow,
@@ -165,9 +228,22 @@ impl Store {
                 if self.saved < end {
                     return Err("校准采样未完整写入".into());
                 }
+                self.run_seq += 1;
                 let json = friction.map(|v| serde_json::to_string(&v)).transpose()?;
-                self.db.execute("INSERT INTO calibration.runs(session_id,recorded_at,workflow,variant,first_row,end_row,friction_json,curve_json) VALUES (?,?,?,?,?,?,?,?)",
-                   params![id,now(),workflow,variant,first,end,json,serde_json::to_string(&spec)?])?;
+                self.db.execute(
+                    "INSERT INTO runs(session_id,seq,recorded_at,workflow,variant,first_row,end_row,friction_json,curve_json) VALUES (?,?,?,?,?,?,?,?,?)",
+                    params![
+                        id,
+                        self.run_seq,
+                        now(),
+                        workflow,
+                        variant,
+                        first,
+                        end,
+                        json,
+                        serde_json::to_string(&spec)?
+                    ],
+                )?;
             }
         }
         Ok(())
@@ -209,15 +285,30 @@ impl Store {
             }
         }
         if let Err(e) = self.db.execute(
-            "UPDATE sessions SET ended_at=?,samples=?,recording_error=? WHERE id=?",
-            params![now(), self.saved, error.get(), self.id],
+            "UPDATE sessions
+             SET ended_at = ?1,
+                 samples = ?2,
+                 recording_error = ?3,
+                 updated_at = ?4,
+                 blocks_total = ?5,
+                 blocks_bytes = ?6,
+                 blocks_local_cached = 1,
+                 synced_at = NULL
+             WHERE id = ?7",
+            params![
+                now(),
+                self.saved,
+                error.get(),
+                now_ms(),
+                self.blocks_total,
+                self.blocks_bytes,
+                self.id
+            ],
         ) {
             let _ = error.set(format!("结束设备记录失败, {e}"));
         }
-        for (alias, _, _) in FILES {
-            let _ = self.db.execute_batch(&format!(
-                "PRAGMA {alias}.wal_checkpoint(TRUNCATE); PRAGMA {alias}.journal_mode = DELETE;"
-            ));
-        }
+        let _ = self
+            .db
+            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode = DELETE;");
     }
 }

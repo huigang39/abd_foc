@@ -9,7 +9,7 @@ pub struct Pendulum {
     pub zero_rad: f64,
     pub zero_label: &'static str,
     pub angle_rad: Option<f64>,
-    pub speed_rad_s: Option<f64>,
+    pub velocity_rad_s: Option<f64>,
 }
 
 impl Pendulum {
@@ -32,7 +32,7 @@ impl Pendulum {
         };
         let tx = &link["txpdoValues"];
         let output = tx.get("output_position_rad").is_some()
-            || tx.get("output_speed_rad_s").is_some()
+            || tx.get("output_velocity_rad_s").is_some()
             || tx.get("motor_position_rad").is_none();
         let (axis, key, mask) = if output {
             ("输出轴", "output_position_rad", 2)
@@ -46,12 +46,12 @@ impl Pendulum {
             None
         };
         let angle_rad = position_rad.map(|p| (p - zero_rad + PI).rem_euclid(TAU) - PI);
-        let speed_rad_s = position_rad.and_then(|_| {
+        let velocity_rad_s = position_rad.and_then(|_| {
             if output {
-                finite(&tx["output_speed_rad_s"])
+                finite(&tx["output_velocity_rad_s"])
             } else {
-                finite(&tx["motor_speed_rad_s"])
-                    .or_else(|| finite(&tx["motor_speed_rpm"]).map(|rpm| rpm * TAU / 60.))
+                finite(&tx["motor_velocity_rad_s"])
+                    .or_else(|| finite(&tx["motor_velocity_rpm"]).map(|rpm| rpm * TAU / 60.))
             }
         });
         Self {
@@ -60,7 +60,7 @@ impl Pendulum {
             zero_rad,
             zero_label,
             angle_rad,
-            speed_rad_s,
+            velocity_rad_s,
         }
     }
 }
@@ -74,12 +74,12 @@ mod tests {
     fn actual_position_is_independent_of_commands_and_wraps_across_turns() {
         let mut link = json!({
             "connected":true, "gravity":{"referenceRad":TAU - 0.1},
-            "txpdoValues":{"output_position_rad":0.1,"motor_position_rad":2.0,"output_speed_rad_s":-0.5,"valid_flags":3},
+            "txpdoValues":{"output_position_rad":0.1,"motor_position_rad":2.0,"output_velocity_rad_s":-0.5,"valid_flags":3},
             "rxpdoValues":{"target":8.0}, "hostCommandValues":{"cmd_output_position_rad":3.0}
         });
         let frame = Pendulum::from_link(&link);
         assert!((frame.angle_rad.unwrap() - 0.2).abs() < 1e-9);
-        assert_eq!(frame.speed_rad_s, Some(-0.5));
+        assert_eq!(frame.velocity_rad_s, Some(-0.5));
         link["gravity"]["zeroAngleRad"] = json!(0.55);
         link["gravity"]["phase"] = json!("compensating");
         link["txpdoValues"]["output_position_rad"] = json!(0.1 - 3. * TAU);
@@ -97,12 +97,12 @@ mod tests {
         assert_eq!(Pendulum::from_link(&link).position_rad, None);
         link["txpdoValues"]["output_position_rad"] = Value::Null;
         assert_eq!(Pendulum::from_link(&link).angle_rad, None);
-        link["txpdoValues"] = json!({"motor_position_rad":-1., "output_speed_rad_s":0.});
+        link["txpdoValues"] = json!({"motor_position_rad":-1., "output_velocity_rad_s":0.});
         assert_eq!(Pendulum::from_link(&link).angle_rad, None);
-        link["txpdoValues"] = json!({"motor_position_rad":-1., "motor_speed_rpm":30.});
+        link["txpdoValues"] = json!({"motor_position_rad":-1., "motor_velocity_rpm":30.});
         let frame = Pendulum::from_link(&link);
         assert_eq!(frame.axis, "电机轴");
         assert_eq!(frame.angle_rad, Some(-1.));
-        assert!((frame.speed_rad_s.unwrap() - PI).abs() < 1e-9);
+        assert!((frame.velocity_rad_s.unwrap() - PI).abs() < 1e-9);
     }
 }

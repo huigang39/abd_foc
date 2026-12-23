@@ -13,12 +13,12 @@ pub(super) fn loop_rates(config: &Value) -> Value {
     } else {
         ctrl_base_hz
     };
-    let speed_hz = torque_hz / divider(&control["speedDivider"]);
+    let velocity_hz = torque_hz / divider(&control["velocityDivider"]);
     json!({
         "currentHz": current_hz,
         "controlBaseHz": ctrl_base_hz,
-        "speedHz": speed_hz,
-        "positionHz": speed_hz / divider(&control["positionDivider"]),
+        "velocityHz": velocity_hz,
+        "positionHz": velocity_hz / divider(&control["positionDivider"]),
         "pdHz": torque_hz / divider(&control["pdDivider"]),
         "torqueHz": torque_hz
     })

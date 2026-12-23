@@ -319,14 +319,14 @@ static void background_tasks_run(uint32_t now, uint32_t ready) {
         completed_tasks |= 1u << TASK_COMMUNICATION;
     }
     for (unsigned index = 0; index < TASK_COUNT; ++index) {
-        if (service_communication)
-            service_communication();
         const unsigned task = scheduler.order[index];
         if (completed_tasks & (1u << task))
             continue;
         if (!(ready & (1u << task)) &&
             !(task == TASK_DIAGNOSTICS && control_exchange.monitor_ready))
             continue;
+        if (service_communication)
+            service_communication();
         if (task == TASK_DIAGNOSTICS &&
             (control_exchange.monitor_ready ||
              (!control_exchange.healthy && (ready & (1u << TASK_DIAGNOSTICS))))) {
@@ -380,56 +380,65 @@ static void background_tasks_run(uint32_t now, uint32_t ready) {
     hardware_exchange_publish(&hardware_exchange, application_clock_us());
     control_exchange_publish(&control_exchange, &setpoint, application_clock_us());
 #include "composition/main_revision_confirmation.inc"
-    const bool disabled = !drive.command.enable && !drive.command.calibrate &&
-                          !drive.previous_output.gate_enabled && !sample.output.gate_enabled &&
-                          !drive.calibrating && !drive.torque.zero.active &&
-                          !host.calibration_requested;
+    const bool run_service =
+        (ready & ((1u << TASK_COMMUNICATION) | (1u << TASK_DIAGNOSTICS))) != 0u ||
+        control_exchange.monitor_ready || sdo_saving(&sdo) || sdo.external_save ||
+        sdo.startup_sound_cancelling || sdo.diagnostics[0] != 0x31474444u ||
+        (sdo.requests[0][0] != 0u && sdo.requests[0][0] != sdo.sequence[0]) ||
+        (sdo.requests[1][0] != 0u && sdo.requests[1][0] != sdo.sequence[1]);
+    if (run_service) {
+        const bool disabled = !drive.command.enable && !drive.command.calibrate &&
+                              !drive.previous_output.gate_enabled && !sample.output.gate_enabled &&
+                              !drive.calibrating && !drive.torque.zero.active &&
+                              !host.calibration_requested;
 #include "composition/main_alias_service.inc"
-    if (service_communication)
-        service_communication();
-    uint32_t wire_faults[FAULT_WORD_COUNT];
-    uint32_t wire_warnings[FAULT_WORD_COUNT];
-    fault_words_encode(
-        drive.previous_output.fault_words, drive.config.fault_word_bits, wire_faults);
-    fault_words_encode(
-        drive.previous_output.warning_words, drive.config.fault_word_bits, wire_warnings);
-    sdo.diagnostics[0] = 0x31474444u;
-    sdo.diagnostics[1] = now;
-    sdo.diagnostics[2] = wire_faults[0];
-    sdo.diagnostics[3] = wire_warnings[0];
-    memcpy(sdo.diagnostics + 4, &hardware_exchange.encoder, sizeof(DriverStatistics));
-    memcpy(sdo.diagnostics + 12, &hardware_exchange.torque, sizeof(DriverStatistics));
-    sdo.diagnostics[20] = SDO_TIMING_MAGIC;
-    memcpy(sdo.diagnostics + 21, &hardware_exchange.telemetry.foc_timing, 8u * sizeof(uint32_t));
-    sdo.diagnostics[36] = hardware_exchange.telemetry.foc_timing.counter_hz;
-    sdo.diagnostics[29] = 0x31444e53u;
-    memcpy(sdo.diagnostics + 30, &sample.sound_amplitude_a, sizeof(float));
-    memcpy(sdo.diagnostics + 31, &sample.sound_available_a, sizeof(float));
-    memcpy(sdo.diagnostics + 32, &drive.config.current.current_limit_a, sizeof(float));
-    sdo.diagnostics[33] = 0x31534e53u;
-    sdo.diagnostics[34] = sample.output.sensorless_stage;
-    sdo.diagnostics[35] = sample.output.sensorless_error;
-    for (unsigned i = 0u; i < FAULT_WORD_COUNT - 1u; ++i) {
-        sdo.diagnostics[37u + i] = wire_faults[i + 1u];
-        sdo.diagnostics[37u + (FAULT_WORD_COUNT - 1u) + i] = wire_warnings[i + 1u];
-    }
-    record_runtime_events(wire_faults, wire_warnings, sample.output.gate_enabled, now);
+        if (service_communication)
+            service_communication();
+        uint32_t wire_faults[FAULT_WORD_COUNT];
+        uint32_t wire_warnings[FAULT_WORD_COUNT];
+        fault_words_encode(
+            drive.previous_output.fault_words, drive.config.fault_word_bits, wire_faults);
+        fault_words_encode(
+            drive.previous_output.warning_words, drive.config.fault_word_bits, wire_warnings);
+        sdo.diagnostics[0] = 0x31474444u;
+        sdo.diagnostics[1] = now;
+        sdo.diagnostics[2] = wire_faults[0];
+        sdo.diagnostics[3] = wire_warnings[0];
+        memcpy(sdo.diagnostics + 4, &hardware_exchange.encoder, sizeof(DriverStatistics));
+        memcpy(sdo.diagnostics + 12, &hardware_exchange.torque, sizeof(DriverStatistics));
+        sdo.diagnostics[20] = SDO_TIMING_MAGIC;
+        memcpy(
+            sdo.diagnostics + 21, &hardware_exchange.telemetry.foc_timing, 8u * sizeof(uint32_t));
+        sdo.diagnostics[36] = hardware_exchange.telemetry.foc_timing.counter_hz;
+        sdo.diagnostics[29] = 0x31444e53u;
+        memcpy(sdo.diagnostics + 30, &sample.sound_amplitude_a, sizeof(float));
+        memcpy(sdo.diagnostics + 31, &sample.sound_available_a, sizeof(float));
+        memcpy(sdo.diagnostics + 32, &drive.config.current.current_limit_a, sizeof(float));
+        sdo.diagnostics[33] = 0x31534e53u;
+        sdo.diagnostics[34] = sample.output.sensorless_stage;
+        sdo.diagnostics[35] = sample.output.sensorless_error;
+        for (unsigned i = 0u; i < FAULT_WORD_COUNT - 1u; ++i) {
+            sdo.diagnostics[37u + i] = wire_faults[i + 1u];
+            sdo.diagnostics[37u + (FAULT_WORD_COUNT - 1u) + i] = wire_warnings[i + 1u];
+        }
+        record_runtime_events(wire_faults, wire_warnings, sample.output.gate_enabled, now);
 #include "composition/main_diagnostics.inc"
-    const ProfilerSpan sdo_span = profiler_task_begin();
-    sdo_service(&sdo,
-                &drive,
-                &project_config,
-                &sdo_mailbox,
-                0,
-                host.owner,
-                applied_sdo_revision,
-                host.owner && !host.timed_out && !host.command_bad,
-                disabled);
-    if (profiler_is_enabled() != drive.config.profiling_enabled)
-        profiler_set_enabled(drive.config.profiling_enabled);
-    if (event_log_is_enabled() != drive.config.event_log_enabled)
-        event_log_set_enabled(drive.config.event_log_enabled);
-    profiler_task_end(PROFILER_TASK_SDO, sdo_span);
+        const ProfilerSpan sdo_span = profiler_task_begin();
+        sdo_service(&sdo,
+                    &drive,
+                    &project_config,
+                    &sdo_mailbox,
+                    0,
+                    host.owner,
+                    applied_sdo_revision,
+                    host.owner && !host.timed_out && !host.command_bad,
+                    disabled);
+        if (profiler_is_enabled() != drive.config.profiling_enabled)
+            profiler_set_enabled(drive.config.profiling_enabled);
+        if (event_log_is_enabled() != drive.config.event_log_enabled)
+            event_log_set_enabled(drive.config.event_log_enabled);
+        profiler_task_end(PROFILER_TASK_SDO, sdo_span);
+    }
     if ((ready & (1u << TASK_COMMUNICATION)) && !storage_busy) {
         const ProfilerSpan fb_span = profiler_task_begin();
         if (service_communication)

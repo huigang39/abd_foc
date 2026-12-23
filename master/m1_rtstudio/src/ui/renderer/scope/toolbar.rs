@@ -103,11 +103,11 @@ impl ScopeToolbar {
         let bclr = Rc::clone(scope_buf_rc);
         let bfit = Rc::clone(scope_buf_rc);
         let history_csv_target = history.as_ref().and_then(|h| {
-            let dir = h.unit_dir.clone()?;
+            let db = h.records_db.clone()?;
             if let Some(sid) = h.session_id {
-                Some((dir, "--session", sid))
+                Some((db, "--session", sid))
             } else {
-                h.calibration_id.map(|cid| (dir, "--calibration", cid))
+                h.calibration_id.map(|cid| (db, "--calibration", cid))
             }
         });
         let settings = popover()
@@ -621,7 +621,7 @@ impl ScopeToolbar {
                             },
                         ))
                     })
-                    .when_some(history_csv_target, |bar, (unit_dir, flag, rec_id)| {
+                    .when_some(history_csv_target, |bar, (records_db, flag, rec_id)| {
                         let c_hist_csv = c_csv_cb.clone();
                         bar.child(compact_icon_btn("upload", "导出 CSV", false, move || {
                             let Some(bin) = c_hist_csv.orch.discovered().rtlink_bin else {
@@ -629,23 +629,18 @@ impl ScopeToolbar {
                                 return;
                             };
                             let owner = c_hist_csv.clone();
-                            let dir = unit_dir.clone();
+                            let db = records_db.clone();
                             let is_curve = flag == "--calibration";
                             let title = if is_curve {
                                 "选择校准曲线导出文件夹"
                             } else {
                                 "选择 CSV 导出文件夹"
                             };
-                            let sub = if is_curve {
-                                dir.join("calibration")
-                            } else {
-                                dir.join(rt_shared::device_sn::SCOPE_DIR)
-                            };
-                            let default_dir = if sub.is_dir() { sub } else { dir.clone() };
+                            let default_dir = db.parent().map(std::path::Path::to_path_buf);
                             c_hist_csv.spawn_task(async move {
                                 let out_dir = match crate::connection::records::pick_export_folder(
                                     title,
-                                    Some(&default_dir),
+                                    default_dir.as_deref(),
                                 )
                                 .await
                                 {
@@ -659,7 +654,9 @@ impl ScopeToolbar {
                                 let res = nsh_core::element::blocking(move || {
                                     crate::connection::records::read(
                                         &bin,
-                                        &dir,
+                                        &db,
+                                        None,
+                                        None,
                                         Some((flag, rec_id)),
                                         Some(&out_dir),
                                     )

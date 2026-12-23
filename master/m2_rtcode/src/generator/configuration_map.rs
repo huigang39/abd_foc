@@ -20,8 +20,8 @@ fn owner(member: &str) -> Result<&'static str, String> {
         | "ratio"
         | "actuator_peak_current_a"
         | "actuator_rated_current_a"
-        | "motor_rated_speed_rpm"
-        | "motor_max_speed_rpm"
+        | "motor_rated_velocity_rpm"
+        | "motor_max_velocity_rpm"
         | "rated_output_torque_nm"
         | "max_output_torque_nm"
         | "motor_ntc_model"
@@ -63,9 +63,9 @@ fn owner(member: &str) -> Result<&'static str, String> {
         "position"
         | "position_output_axis"
         | "open_loop"
-        | "speed_observer"
-        | "speed"
-        | "speed_output_axis"
+        | "velocity_observer"
+        | "velocity"
+        | "velocity_output_axis"
         | "pd_kp"
         | "pd_kd"
         | "pd_enabled" => "app-control",
@@ -79,8 +79,12 @@ fn owner(member: &str) -> Result<&'static str, String> {
         | "encoder_calibration_enabled"
         | "encoder_calibration_observer"
         | "encoder_calibration_current_a"
-        | "encoder_calibration_speed_rad_s" => "app-calibration",
-        "state_machine" | "default_mode" | "profile" | "default_speed_mode" | "default_pd_mode"
+        | "encoder_calibration_velocity_rad_s" => "app-calibration",
+        "state_machine"
+        | "default_mode"
+        | "profile"
+        | "default_velocity_mode"
+        | "default_pd_mode"
         | "supported_modes" => "app-state",
         "task_period_us" | "task_priority" | "profiling_enabled" | "event_log_enabled" => {
             "app-scheduler"
@@ -166,10 +170,10 @@ fn owner(member: &str) -> Result<&'static str, String> {
         | "electrical_fault_enabled"
         | "electrical_fault_latched"
         | "phase_loss_duration_us"
-        | "overspeed_enabled"
-        | "overspeed_latched"
-        | "overspeed_limit_rad_s"
-        | "overspeed_duration_us"
+        | "overvelocity_enabled"
+        | "overvelocity_latched"
+        | "overvelocity_limit_rad_s"
+        | "overvelocity_duration_us"
         | "oscillation_enabled"
         | "oscillation_latched"
         | "oscillation_amplitude_a"
@@ -251,6 +255,7 @@ pub(crate) fn current_configuration(config: &Value) -> Result<String, String> {
         "encoder_calibration_observer",
         "adc_current_scale_a",
         "adc_offset_tolerance",
+        "adc_rail",
         "pole_pairs",
         "control_interval_limit_us",
         "sample_period_us",
@@ -270,6 +275,7 @@ pub(crate) fn current_configuration(config: &Value) -> Result<String, String> {
                 | "flux_observer_enabled"
                 | "sliding_mode_observer"
                 | "sliding_mode_observer_enabled"
+                | "adc_rail"
                 | "deadtime_fraction"
                 | "terminal_rc_s"
         ) && config.get(member).is_none()

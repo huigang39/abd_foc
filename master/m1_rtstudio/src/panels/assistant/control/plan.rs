@@ -200,7 +200,7 @@ fn jog(fast: &Value, value: f64, ms: u64, mut params: Value) -> ActionPlan {
     {
         return Err("速度超出当前范围或时长不在 100 至 60000 ms 内".into());
     }
-    params["speed"] = value.into();
+    params["velocity"] = value.into();
     params["durationMs"] = ms.into();
     let info = format!(
         "CSV 输出轴 {value:+} rad/s, 持续 {ms} ms\n按指令估算位移 {:+.5} rad. 到时由 RTLink 下发失能. 请确认行程充足, 台架固定且现场可立即停机.",

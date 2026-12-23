@@ -257,7 +257,7 @@ pub(super) fn render_capture_or_detail_actions(
                             .hover(|h| h.bg(pal::primary_hover()))
                             .on_press(move || capture::confirm_archive(&c_confirm, cid))
                             .child(
-                                text("存入货架")
+                                text("存入数据库")
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(pal::primary_fg()),

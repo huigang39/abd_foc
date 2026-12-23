@@ -1227,7 +1227,7 @@ fn run_position_mode(
     let dur = d.duration_for(case_id, 0.5);
     let fwd_dur = Duration::from_secs_f64((dur * 0.55).max(0.2));
     let back_dur = Duration::from_secs_f64((dur * 0.45).max(0.2));
-    drive.enable(mode_code, d.max_low_speed_current_a)?;
+    drive.enable(mode_code, d.max_low_velocity_current_a)?;
     let start_pos = drive.position()?;
     let delta_cmd = 0.08_f64;
     drive.target(start_pos + delta_cmd)?;
@@ -1264,33 +1264,33 @@ fn run_velocity_mode(
     cancel: &AtomicBool,
 ) -> Result<(String, Value), String> {
     let mut drive = Drive::idle(orch, cancel)?;
-    let spd = (d.low_speed_rad_s.abs() * 0.7).clamp(0.15, 0.5);
+    let vel = (d.low_velocity_rad_s.abs() * 0.7).clamp(0.15, 0.5);
     let dur = d.duration_for("ctrl_mode_pv", 0.5);
-    drive.enable(mode_code, d.max_low_speed_current_a)?;
-    drive.target(spd)?;
-    let [speeds, currents] = drive.sample(
+    drive.enable(mode_code, d.max_low_velocity_current_a)?;
+    drive.target(vel)?;
+    let [velocitys, currents] = drive.sample(
         Duration::from_secs_f64(dur),
         8,
-        ["output_speed_rad_s", "iq_a"],
+        ["output_velocity_rad_s", "iq_a"],
     )?;
     drive.target(0.0)?;
     sleep_cancellable(Duration::from_millis(120), cancel)?;
     drive.disable()?;
-    let mean_spd = mean(&speeds[speeds.len() / 2..]);
+    let mean_vel = mean(&velocitys[velocitys.len() / 2..]);
     let peak_iq = peak_abs(&currents);
-    if !mean_spd.is_finite() || mean_spd < spd * 0.45 {
+    if !mean_vel.is_finite() || mean_vel < vel * 0.45 {
         return Err(format!(
-            "{label} 速度跟踪不足: mean={mean_spd:.3} rad/s (指令 +{spd:.2})"
+            "{label} 速度跟踪不足: mean={mean_vel:.3} rad/s (指令 +{vel:.2})"
         ));
     }
     let detail = format!(
-        "{label}({mode_code}) 回显正常, 指令 +{spd:.2} → 实测 {mean_spd:+.3} rad/s, 峰值 Iq={peak_iq:.2} A"
+        "{label}({mode_code}) 回显正常, 指令 +{vel:.2} → 实测 {mean_vel:+.3} rad/s, 峰值 Iq={peak_iq:.2} A"
     );
     let metrics = json!({
         "mode": mode_code,
         "durationS": dur,
-        "commandRadS": (spd * 1000.0).round() / 1000.0,
-        "meanSpeedRadS": (mean_spd * 1000.0).round() / 1000.0,
+        "commandRadS": (vel * 1000.0).round() / 1000.0,
+        "meanVelocityRadS": (mean_vel * 1000.0).round() / 1000.0,
         "peakCurrentA": (peak_iq * 100.0).round() / 100.0
     });
     Ok((detail, metrics))
@@ -1307,7 +1307,7 @@ fn run_torque_mode(
     let mut drive = Drive::idle(orch, cancel)?;
     let cmd_trq = 0.25_f64;
     let dur = d.duration_for(case_id, 0.5).min(2.0);
-    drive.enable(mode_code, d.max_low_speed_current_a)?;
+    drive.enable(mode_code, d.max_low_velocity_current_a)?;
     drive.target(cmd_trq)?;
     let [currents] = drive.sample(Duration::from_secs_f64(dur), 6, ["iq_a"])?;
     drive.target(0.0)?;
@@ -1337,18 +1337,18 @@ fn run_csv_mode(
     cancel: &AtomicBool,
 ) -> Result<(String, Value), String> {
     let mut drive = Drive::idle(orch, cancel)?;
-    let spd = d.low_speed_rad_s.abs().max(0.1);
+    let vel = d.low_velocity_rad_s.abs().max(0.1);
     let dur = d.duration_for("ctrl_mode_csv", 0.6);
-    drive.enable(9, d.max_low_speed_current_a)?;
+    drive.enable(9, d.max_low_velocity_current_a)?;
     sleep_cancellable(Duration::from_millis(160), cancel)?;
-    let signals = ["output_speed_rad_s", "iq_a"];
-    let [zero_speeds, zero_iqs] = drive.sample(Duration::from_millis(450), 8, signals)?;
-    let zero_spd_rms = rms(&zero_speeds);
+    let signals = ["output_velocity_rad_s", "iq_a"];
+    let [zero_velocitys, zero_iqs] = drive.sample(Duration::from_millis(450), 8, signals)?;
+    let zero_vel_rms = rms(&zero_velocitys);
     let zero_iq_rms = rms(&zero_iqs);
-    if !zero_spd_rms.is_finite() || zero_spd_rms > d.max_zero_speed_rms {
+    if !zero_vel_rms.is_finite() || zero_vel_rms > d.max_zero_velocity_rms {
         return Err(format!(
-            "零速稳态速度 RMS 超限: {zero_spd_rms:.4} rad/s > {:.3}",
-            d.max_zero_speed_rms
+            "零速稳态速度 RMS 超限: {zero_vel_rms:.4} rad/s > {:.3}",
+            d.max_zero_velocity_rms
         ));
     }
     if !zero_iq_rms.is_finite() || zero_iq_rms > d.max_zero_current_rms {
@@ -1358,11 +1358,11 @@ fn run_csv_mode(
         ));
     }
 
-    drive.target(spd)?;
+    drive.target(vel)?;
     let [forward, fwd_iq] = drive.sample(Duration::from_secs_f64(dur), 10, signals)?;
     drive.target(0.0)?;
     sleep_cancellable(Duration::from_millis(120), cancel)?;
-    drive.target(-spd)?;
+    drive.target(-vel)?;
     let [reverse, rev_iq] = drive.sample(Duration::from_secs_f64(dur), 10, signals)?;
     drive.target(0.0)?;
     sleep_cancellable(Duration::from_millis(120), cancel)?;
@@ -1370,23 +1370,23 @@ fn run_csv_mode(
     let fwd_mean = mean(&forward[forward.len() / 2..]);
     let rev_mean = mean(&reverse[reverse.len() / 2..]);
     let peak_iq = peak_abs(&fwd_iq).max(peak_abs(&rev_iq));
-    if !fwd_mean.is_finite() || fwd_mean < spd * 0.45 {
+    if !fwd_mean.is_finite() || fwd_mean < vel * 0.45 {
         return Err(format!(
-            "正向低速跟踪不足: mean={fwd_mean:.3} rad/s (指令 +{spd:.2})"
+            "正向低速跟踪不足: mean={fwd_mean:.3} rad/s (指令 +{vel:.2})"
         ));
     }
-    if !rev_mean.is_finite() || rev_mean > -spd * 0.45 {
+    if !rev_mean.is_finite() || rev_mean > -vel * 0.45 {
         return Err(format!(
-            "反向低速跟踪不足: mean={rev_mean:.3} rad/s (指令 -{spd:.2})"
+            "反向低速跟踪不足: mean={rev_mean:.3} rad/s (指令 -{vel:.2})"
         ));
     }
     let detail = format!(
-        "零速 RMS={zero_spd_rms:.4} rad/s ({zero_iq_rms:.2} A), 正转={fwd_mean:+.3}, 反转={rev_mean:+.3} rad/s, 峰值 Iq={peak_iq:.2} A"
+        "零速 RMS={zero_vel_rms:.4} rad/s ({zero_iq_rms:.2} A), 正转={fwd_mean:+.3}, 反转={rev_mean:+.3} rad/s, 峰值 Iq={peak_iq:.2} A"
     );
     let metrics = json!({
-        "commandRadS": spd,
+        "commandRadS": vel,
         "durationS": dur,
-        "zeroSpeedRms": (zero_spd_rms * 10000.0).round() / 10000.0,
+        "zeroVelocityRms": (zero_vel_rms * 10000.0).round() / 10000.0,
         "zeroCurrentRms": (zero_iq_rms * 1000.0).round() / 1000.0,
         "forwardMeanRadS": (fwd_mean * 1000.0).round() / 1000.0,
         "reverseMeanRadS": (rev_mean * 1000.0).round() / 1000.0,
@@ -1402,7 +1402,7 @@ fn run_safety_state_guard(
 ) -> Result<(String, Value), String> {
     let mut drive = Drive::idle(orch, cancel)?;
     let sw_idle = drive.statusword()?;
-    drive.enable(9, d.max_low_speed_current_a)?;
+    drive.enable(9, d.max_low_velocity_current_a)?;
     sleep_cancellable(Duration::from_millis(120), cancel)?;
     let sw_en = drive.statusword()?;
     if sw_en & 0x006f != 0x0027 {

@@ -18,22 +18,22 @@
         "stepPercent": 5.5,
         "singleRowStepPercent": 10,
         "waiting": "等待编码器反馈",
-        "finishing": "正在读取标定结果",
+        "finishing": "正在读取校准结果",
         "rows": [
-          { "variant": "motor", "label": "电机轴", "status": "电机轴标定中" },
-          { "variant": "output", "label": "输出轴", "status": "输出轴标定中" }
+          { "variant": "motor", "label": "电机轴", "status": "电机轴校准中" },
+          { "variant": "output", "label": "输出轴", "status": "输出轴校准中" }
         ]
       },
       "title": "编码器校准",
-      "actionLabel": "标定",
-      "reActionLabel": "重新标定",
-      "completedLabel": "已标定",
+      "actionLabel": "校准",
+      "reActionLabel": "重新校准",
+      "completedLabel": "已校准",
       "completedChannel": "txpdo.completed_calibrations",
       "completedMask": 6,
       "variants": [
         {
           "id": "all",
-          "label": "全部标定",
+          "label": "全部校准",
           "completedMask": 6,
           "timeoutSeconds": 375.0,
           "writes": {
@@ -44,7 +44,7 @@
         },
         {
           "id": "motor",
-          "label": "电机轴标定",
+          "label": "电机轴校准",
           "completedMask": 2,
           "timeoutSeconds": 195.0,
           "writes": {
@@ -62,7 +62,7 @@
         },
         {
           "id": "output",
-          "label": "输出轴标定",
+          "label": "输出轴校准",
           "completedMask": 4,
           "timeoutSeconds": 195.0,
           "writes": {
@@ -298,7 +298,7 @@
         "readyValue": 94,
         "timeoutSeconds": 615.0,
         "captureScatter": {
-          "xChannel": "output_speed_rad_s",
+          "xChannel": "output_velocity_rad_s",
           "yChannel": "iq_a"
         },
         "previewScopeModel": "model-friction_id",
@@ -321,7 +321,7 @@
       },
       "archive": {
         "channels": [
-          "output_speed_rad_s",
+          "output_velocity_rad_s",
           "iq_a",
           "id_a",
           "motor_temp_c",

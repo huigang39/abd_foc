@@ -6,3 +6,4 @@
     drive_state->previous_output.position_valid =
         drive_config->position_output_axis ? sample_output->output_position_valid
                                           : sample_output->motor_position_valid;
+    const bool feedback_ready = drive_state->previous_output.position_valid;

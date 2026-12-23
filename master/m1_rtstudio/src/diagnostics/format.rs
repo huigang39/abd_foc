@@ -1,9 +1,15 @@
-pub(super) fn format_count(value: u32) -> String {
+pub(super) fn format_count(value: impl Into<u64>) -> String {
+    let value = value.into();
     if value < 1_000 {
         return value.to_string();
     }
-    for (scale, unit) in [(1_000.0, "K"), (1_000_000.0, "M"), (1_000_000_000.0, "G")] {
-        let scaled = (f64::from(value) / scale * 100.0).round() / 100.0;
+    for (scale, unit) in [
+        (1_000.0, "K"),
+        (1_000_000.0, "M"),
+        (1_000_000_000.0, "G"),
+        (1_000_000_000_000.0, "T"),
+    ] {
+        let scaled = (value as f64 / scale * 100.0).round() / 100.0;
         if scaled < 1_000.0 {
             let text = format!("{scaled:.2}");
             return format!(

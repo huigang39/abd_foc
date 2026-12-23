@@ -119,7 +119,7 @@ fn fields(values: &Value) -> Vec<Field> {
     let pp = mode(3);
     let pv = mode(4);
     let pt = mode(5);
-    let max_speed = config["open_loop"]["speed_limit_rad_s"]
+    let max_velocity = config["open_loop"]["velocity_limit_rad_s"]
         .as_f64()
         .unwrap_or(0.);
     let current = config["current"]["current_limit_a"].as_f64().unwrap_or(0.);
@@ -184,8 +184,8 @@ fn fields(values: &Value) -> Vec<Field> {
     );
     for (id, path, label, unit) in [
         (0x1108, "actuator_rated_current_a", "额定电流", "A"),
-        (0x1109, "motor_rated_speed_rpm", "额定速度", "rpm"),
-        (0x110A, "motor_max_speed_rpm", "峰值速度", "rpm"),
+        (0x1109, "motor_rated_velocity_rpm", "额定速度", "rpm"),
+        (0x110A, "motor_max_velocity_rpm", "峰值速度", "rpm"),
     ] {
         add(id, path, "电机参数", label, unit, 1e-6, 1e6, Float);
     }
@@ -580,10 +580,10 @@ fn fields(values: &Value) -> Vec<Field> {
     } else {
         "控制任务分频系数"
     };
-    if values["speedEnabled"] == true && (mode(1) || pp || pv || mode(7)) {
+    if values["velocityEnabled"] == true && (mode(1) || pp || pv || mode(7)) {
         add(
             0x4401,
-            "loop_dividers.speed",
+            "loop_dividers.velocity",
             "速度环",
             outer_divider_label,
             "",
@@ -694,7 +694,7 @@ fn fields(values: &Value) -> Vec<Field> {
             "速度上限",
             "rad/s",
             0.000001,
-            max_speed,
+            max_velocity,
             Float,
         );
         add(
@@ -927,12 +927,12 @@ fn fields(values: &Value) -> Vec<Field> {
     }
     let sound_enabled = values["soundEnabled"] == true;
     for (prio_id, freq_id, idx, label, min_hz, max_hz) in [
-        (0xA201, 0xA301, 0usize, "通信", 1., 50000.),
-        (0xA202, 0xA302, 1usize, "故障检测", 1., 50000.),
-        (0xA203, 0xA303, 2usize, "校准", 1., 50000.),
-        (0xA204, 0xA304, 3usize, "运动控制", 1., 50000.),
-        (0xA205, 0xA305, 4usize, "电机发声", 100., 2000.),
-        (0xA206, 0xA306, 5usize, "温度采样", 1., 1000.),
+        (0xA201, 0xA301, 1usize, "故障", 1., 50000.),
+        (0xA202, 0xA302, 0usize, "通信", 1., 50000.),
+        (0xA203, 0xA303, 3usize, "控制环", 1., 50000.),
+        (0xA204, 0xA304, 2usize, "校准", 1., 50000.),
+        (0xA205, 0xA305, 5usize, "温度采样", 1., 1000.),
+        (0xA206, 0xA306, 4usize, "电机发声", 100., 2000.),
     ] {
         if idx == 4 && !sound_enabled {
             continue;

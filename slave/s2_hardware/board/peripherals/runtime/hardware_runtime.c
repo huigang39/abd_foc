@@ -372,7 +372,7 @@ void hardware_runtime_stop(void) {
 PLATFORM_RAMFUNC static uint32_t encoder_faults(uint32_t errors) {
     return ((errors & ENCODER_TIMEOUT) ? FAULT_ENCODER_TIMEOUT : 0u) |
            ((errors & ENCODER_CHECKSUM) ? FAULT_ENCODER_CHECKSUM : 0u) |
-           ((errors & ENCODER_GW_OVERSPEED) ? FAULT_GW_OVERSPEED : 0u) |
+           ((errors & ENCODER_GW_OVERVELOCITY) ? FAULT_GW_OVERVELOCITY : 0u) |
            ((errors & ENCODER_GW_AIRGAP) ? FAULT_GW_AIRGAP : 0u) |
            ((errors & ENCODER_GW_OVERTEMPERATURE) ? FAULT_GW_OVERTEMPERATURE : 0u);
 }

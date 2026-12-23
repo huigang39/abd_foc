@@ -29,9 +29,13 @@ fault_board_check(DriveState *drive_state, FaultDiagnostics *result, const Drive
             result->active |= drive_config->fault_enabled_mask & FAULT_OVERVOLTAGE;
     }
     if (drive_config->phase_current_protection_enabled) {
+        const float trip_limit_a =
+            current_phase_protection_limit_a(drive_config->current.current_limit_a,
+                                             drive_config->adc_current_scale_a,
+                                             drive_config->adc_rail);
         if (!isfinite(monitor->phase_peak_a))
             result->events |= FAULT_NUMERIC;
-        else if (monitor->phase_peak_a > drive_config->current.current_limit_a)
+        else if (trip_limit_a > 0.0f && monitor->phase_peak_a > trip_limit_a)
             result->active |= FAULT_CURRENT;
     }
     if (drive_config->offset_fault_enabled && drive_state->sample.offset_fault)

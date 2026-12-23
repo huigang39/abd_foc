@@ -24,6 +24,11 @@ void canfd_port_software_reboot(void) {
     assert(false);
 }
 
+uint32_t canfd_port_uid(uint8_t output[16]) {
+    memset(output, 0, 16u);
+    return 0u;
+}
+
 bool canfd_port_poll_rx(CanFdRawFrame *frame) {
     if (!incoming.length)
         return false;
@@ -67,11 +72,11 @@ static DriveConfig sample_config(void) {
         .pd_enabled = true,
         .pd_kp = 2.0f,
         .pd_kd = 0.2f,
-        .speed = {.kp = 5.0f,
-                  .ki = 10.0f,
-                  .kd = 0.0f,
-                  .output_limit = 20.0f,
-                  .speed_limit_rad_s = 50.0f},
+        .velocity = {.kp = 5.0f,
+                     .ki = 10.0f,
+                     .kd = 0.0f,
+                     .output_limit = 20.0f,
+                     .velocity_limit_rad_s = 50.0f},
         .position = {.kp = 15.0f, .ki = 0.0f, .kd = 0.0f},
         .torque = {.sensor_enabled = true,
                    .controller = {.configured = true,
@@ -129,7 +134,7 @@ static void test_ethercat_bridge_and_mailbox_pdo_tuning(void) {
     host_tuning(&host, &drive, &limits);
     assert(host.pdo_tuning_mask == 0u);
     assert(drive.config.pd_kp == 2.0f && drive.config.pd_kd == 0.2f);
-    assert(drive.config.speed.kp == 12.25f && drive.config.speed.ki == 24.5f);
+    assert(drive.config.velocity.kp == 12.25f && drive.config.velocity.ki == 24.5f);
     assert(drive.config.position.kp == 33.0f);
     assert(drive.config.torque.controller.kt == 3.25f);
     assert(fabsf(drive.config.torque.controller.ks - 0.012f) < 1e-6f);
@@ -167,7 +172,7 @@ static void test_ethercat_bridge_and_mailbox_pdo_tuning(void) {
     ethercat_publish_command(&mailbox, 77u, NULL, 0u);
     cmd = host_command(&host, &mailbox, 5000u, &drive.config, &prev);
     assert(!cmd.valid && !host.owner);
-    assert(drive.config.speed.kp == 12.25f && drive.config.pd_kp == 45.0f);
+    assert(drive.config.velocity.kp == 12.25f && drive.config.pd_kp == 45.0f);
 }
 
 static void test_canfd_tuning_frame_updates_ram_directly(void) {
@@ -195,8 +200,8 @@ static void test_canfd_tuning_frame_updates_ram_directly(void) {
     assert(state.host.pdo_tuning_mask == mask);
     host_tuning(&state.host, &drive, &limits);
     assert(state.host.pdo_tuning_mask == 0u);
-    assert(drive.config.speed.kp == 18.75f);
-    assert(drive.config.speed.ki == 10.0f);
+    assert(drive.config.velocity.kp == 18.75f);
+    assert(drive.config.velocity.ki == 10.0f);
     assert(drive.config.torque.controller.kv == 55.5f);
     assert(drive.config.torque.controller.kt == 1.0f);
 }

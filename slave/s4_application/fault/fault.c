@@ -115,7 +115,7 @@ void fault_update_diagnostics(DriveState *drive_state,
     const uint32_t policy_mask = FAULT_CURRENT | FAULT_CURRENT_OFFSET | FAULT_UNDERVOLTAGE |
                                  FAULT_OVERVOLTAGE | FAULT_PHASE_LOSS | FAULT_ELECTRICAL_OFFSET |
                                  FAULT_MOTOR_TEMPERATURE | FAULT_INVERTER_TEMPERATURE |
-                                 FAULT_OVERSPEED | FAULT_CONTROL_OSCILLATION | FAULT_STALL;
+                                 FAULT_OVERVELOCITY | FAULT_CONTROL_OSCILLATION | FAULT_STALL;
     drive_state->ignored_faults =
         (drive_state->ignored_faults & ~(policy_mask & ~latched)) |
         (active & drive_config->fault_enabled_mask & drive_config->fault_warning_mask);

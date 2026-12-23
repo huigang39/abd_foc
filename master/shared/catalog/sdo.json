@@ -11,8 +11,8 @@
       {"index": "1106", "profile": "actuator.maxCurrentA", "field": "$act/motor/maxCurrentA"},
       {"index": "1107", "profile": "actuator.polePairs", "field": "$act/motor/polePairs"},
       {"index": "1108", "profile": "actuator.ratedCurrentA", "field": "$act/motor/ratedCurrentA"},
-      {"index": "1109", "profile": "actuator.ratedSpeedRpm", "field": "$act/motor/ratedSpeedRpm"},
-      {"index": "110A", "profile": "actuator.maxSpeedRpm", "field": "$act/motor/maxSpeedRpm"},
+      {"index": "1109", "profile": "actuator.ratedVelocityRpm", "field": "$act/motor/ratedVelocityRpm"},
+      {"index": "110A", "profile": "actuator.maxVelocityRpm", "field": "$act/motor/maxVelocityRpm"},
       {"index": "110B", "field": "$act/motor/ntcModel"}
     ]
   },
@@ -166,9 +166,9 @@
     "page": "app-control",
     "title": "速度源",
     "items": [
-      {"index": "4101", "field": "speedFeedbackMethod"},
-      {"index": "4102", "field": "speedFeedbackBandwidthHz"},
-      {"index": "4103", "field": "speedFeedbackFilterHz"}
+      {"index": "4101", "field": "velocityFeedbackMethod"},
+      {"index": "4102", "field": "velocityFeedbackBandwidthHz"},
+      {"index": "4103", "field": "velocityFeedbackFilterHz"}
     ]
   },
   {
@@ -204,11 +204,11 @@
     "page": "app-control",
     "title": "速度环",
     "items": [
-      {"index": "4401", "field": "speedDivider"},
-      {"index": "4402", "field": "speedKp"},
-      {"index": "4403", "field": "speedKi"},
-      {"index": "4404", "field": "speedKp"},
-      {"index": "4405", "field": "speedKi"}
+      {"index": "4401", "field": "velocityDivider"},
+      {"index": "4402", "field": "velocityKp"},
+      {"index": "4403", "field": "velocityKi"},
+      {"index": "4404", "field": "velocityKp"},
+      {"index": "4405", "field": "velocityKi"}
     ]
   },
   {
@@ -277,15 +277,15 @@
     "page": "algo-filter",
     "title": "负载力矩动态陷波器",
     "items": [
-      {"index": "7201", "field": "load_torque_motor_speed_notch.multiplier1"},
-      {"index": "7202", "field": "load_torque_motor_speed_notch.multiplier2"},
-      {"index": "7203", "field": "load_torque_motor_speed_notch.multiplier3"},
-      {"index": "7204", "field": "load_torque_motor_speed_notch.multiplier4"},
-      {"index": "7205", "field": "load_torque_motor_speed_notch.multiplier5"},
-      {"index": "7206", "field": "load_torque_motor_speed_notch.multiplier6"},
-      {"index": "7207", "field": "load_torque_motor_speed_notch.multiplier7"},
-      {"index": "7208", "field": "load_torque_motor_speed_notch.multiplier8"},
-      {"index": "7209", "field": "load_torque_motor_speed_notch.q"}
+      {"index": "7201", "field": "load_torque_motor_velocity_notch.multiplier1"},
+      {"index": "7202", "field": "load_torque_motor_velocity_notch.multiplier2"},
+      {"index": "7203", "field": "load_torque_motor_velocity_notch.multiplier3"},
+      {"index": "7204", "field": "load_torque_motor_velocity_notch.multiplier4"},
+      {"index": "7205", "field": "load_torque_motor_velocity_notch.multiplier5"},
+      {"index": "7206", "field": "load_torque_motor_velocity_notch.multiplier6"},
+      {"index": "7207", "field": "load_torque_motor_velocity_notch.multiplier7"},
+      {"index": "7208", "field": "load_torque_motor_velocity_notch.multiplier8"},
+      {"index": "7209", "field": "load_torque_motor_velocity_notch.q"}
     ]
   },
   {
@@ -352,7 +352,7 @@
     "items": [
       {"index": "9101", "field": "nonlinearSource"},
       {"index": "9102", "field": "nonlinearCurrentA"},
-      {"index": "9103", "field": "nonlinearSpeedRadS"}
+      {"index": "9103", "field": "nonlinearVelocityRadS"}
     ]
   },
   {
@@ -369,7 +369,7 @@
     "items": [
       {"index": "9301", "field": "frictionModel"},
       {"index": "9302", "field": "frictionCurrentA"},
-      {"index": "9303", "field": "frictionSpeedRadS"},
+      {"index": "9303", "field": "frictionVelocityRadS"},
       {"index": "9304"},
       {"index": "9305"},
       {"index": "9306"},
@@ -381,7 +381,7 @@
     "title": "负载力矩倍频辨识",
     "items": [
       {"index": "9401", "field": "rippleCurrentA"},
-      {"index": "9402", "field": "rippleSpeedRadS"},
+      {"index": "9402", "field": "rippleVelocityRadS"},
       {"index": "9403"},
       {"index": "9404"}
     ]
@@ -414,24 +414,24 @@
     "page": "app-scheduler",
     "title": "调度任务优先级",
     "items": [
-      {"index": "A201", "field": "$sched/communication/priority"},
-      {"index": "A202", "field": "$sched/diagnostics/priority"},
-      {"index": "A203", "field": "$sched/calibration/priority"},
-      {"index": "A204", "field": "$sched/control/priority"},
-      {"index": "A205", "field": "$sched/sound/priority"},
-      {"index": "A206", "field": "$sched/temperature/priority"}
+      {"index": "A201", "field": "$sched/diagnostics/priority"},
+      {"index": "A202", "field": "$sched/communication/priority"},
+      {"index": "A203", "field": "$sched/control/priority"},
+      {"index": "A204", "field": "$sched/calibration/priority"},
+      {"index": "A205", "field": "$sched/temperature/priority"},
+      {"index": "A206", "field": "$sched/sound/priority"}
     ]
   },
   {
     "page": "app-scheduler",
     "title": "调度任务频率",
     "items": [
-      {"index": "A301", "profile": "app-scheduler.taskCommunicationHz", "field": "$sched/communication/frequencyHz"},
-      {"index": "A302", "profile": "app-scheduler.taskDiagnosticsHz", "field": "$sched/diagnostics/frequencyHz"},
-      {"index": "A303", "profile": "app-scheduler.taskCalibrationHz", "field": "$sched/calibration/frequencyHz"},
-      {"index": "A304", "profile": "app-scheduler.taskControlHz", "field": "$sched/control/frequencyHz"},
-      {"index": "A305", "profile": "app-scheduler.taskSoundHz", "field": "$sched/sound/frequencyHz"},
-      {"index": "A306", "profile": "app-scheduler.taskTemperatureHz", "field": "$sched/temperature/frequencyHz"}
+      {"index": "A301", "profile": "app-scheduler.taskDiagnosticsHz", "field": "$sched/diagnostics/frequencyHz"},
+      {"index": "A302", "profile": "app-scheduler.taskCommunicationHz", "field": "$sched/communication/frequencyHz"},
+      {"index": "A303", "profile": "app-scheduler.taskControlHz", "field": "$sched/control/frequencyHz"},
+      {"index": "A304", "profile": "app-scheduler.taskCalibrationHz", "field": "$sched/calibration/frequencyHz"},
+      {"index": "A305", "profile": "app-scheduler.taskTemperatureHz", "field": "$sched/temperature/frequencyHz"},
+      {"index": "A306", "profile": "app-scheduler.taskSoundHz", "field": "$sched/sound/frequencyHz"}
     ]
   },
   {
@@ -514,8 +514,8 @@
     "page": "app-fault",
     "title": "超速",
     "items": [
-      {"index": "D401", "field": "overspeed.maxSpeedRadS"},
-      {"index": "D402", "field": "overspeed.durationMs"}
+      {"index": "D401", "field": "overvelocity.maxVelocityRadS"},
+      {"index": "D402", "field": "overvelocity.durationMs"}
     ]
   },
   {
@@ -592,13 +592,13 @@
       {"index": "D701", "field": "calibration_0308.sensorLockMs"},
       {"index": "D702", "field": "calibration_0308.sensorTimeoutMs"},
       {"index": "D703", "field": "calibration_0308.sensorAngleRad"},
-      {"index": "D704", "field": "calibration_0308.sensorSpeedRatio"},
-      {"index": "D705", "field": "calibration_0308.sensorSpeedFloor"},
+      {"index": "D704", "field": "calibration_0308.sensorVelocityRatio"},
+      {"index": "D705", "field": "calibration_0308.sensorVelocityFloor"},
       {"index": "D706", "field": "calibration_0308.encoderLockS"},
       {"index": "D707", "field": "calibration_0308.encoderLockRad"},
       {"index": "D708", "field": "calibration_0308.encoderLockRatio"},
       {"index": "D709", "field": "calibration_0309.sensorLostMs"},
-      {"index": "D70A", "field": "calibration_0309.encoderOverspeedFactor"},
+      {"index": "D70A", "field": "calibration_0309.encoderOvervelocityFactor"},
       {"index": "D70B", "field": "calibration_030c.hfiContrast"},
       {"index": "D70C", "field": "calibration_030c.hfiSignal"},
       {"index": "D70D", "field": "calibration_030c.hfiLockMs"},
@@ -634,29 +634,29 @@
     "title": "摩擦辨识",
     "items": [
       {"index": "DA01", "field": "calibration_0601.frictionReadyMs"},
-      {"index": "DA02", "field": "calibration_0601.frictionIdleSpeed"},
+      {"index": "DA02", "field": "calibration_0601.frictionIdleVelocity"},
       {"index": "DA03", "field": "calibration_0601.frictionIdleCurrent"},
       {"index": "DA04", "field": "calibration_0602.frictionTimeS"},
       {"index": "DA05", "field": "calibration_0602.frictionStepMs"},
       {"index": "DA06", "field": "calibration_0602.frictionReleaseMs"},
       {"index": "DA07", "field": "calibration_0602.frictionIdleMs"},
-      {"index": "DA08", "field": "calibration_0603.frictionSpeedFactor"},
-      {"index": "DA09", "field": "calibration_0603.frictionSpeedMargin"},
+      {"index": "DA08", "field": "calibration_0603.frictionVelocityFactor"},
+      {"index": "DA09", "field": "calibration_0603.frictionVelocityMargin"},
       {"index": "DA0A", "field": "calibration_0603.frictionStallMs"},
-      {"index": "DA0B", "field": "calibration_0603.frictionStallSpeed"},
+      {"index": "DA0B", "field": "calibration_0603.frictionStallVelocity"},
       {"index": "DA0C", "field": "calibration_0603.frictionTopupMax"},
       {"index": "DA0D", "field": "calibration_0604.frictionFeedbackMs"},
       {"index": "DA0E", "field": "calibration_0605.frictionSettleMs"},
       {"index": "DA0F", "field": "calibration_0605.frictionSampleMs"},
       {"index": "DA10", "field": "calibration_0605.frictionMinSamples"},
-      {"index": "DA11", "field": "calibration_0605.frictionSpeedTolerance"},
+      {"index": "DA11", "field": "calibration_0605.frictionVelocityTolerance"},
       {"index": "DA12", "field": "calibration_0605.frictionDeviationFactor"},
       {"index": "DA13", "field": "calibration_0605.frictionAdjustS"},
       {"index": "DA14", "field": "calibration_0606.frictionPeakFactor"},
       {"index": "DA15", "field": "calibration_0607.frictionResidualA"},
       {"index": "DA16", "field": "calibration_0608.frictionRampS"},
       {"index": "DA17", "field": "calibration_0608.frictionStartRad"},
-      {"index": "DA18", "field": "calibration_0608.frictionStartSpeed"},
+      {"index": "DA18", "field": "calibration_0608.frictionStartVelocity"},
       {"index": "DA19", "field": "calibration_0609.frictionSpread"},
       {"index": "DA1A", "field": "calibration_0609.frictionSpreadFactor"},
       {"index": "DA1B", "field": "calibration_060a.frictionHeatS"},
@@ -678,7 +678,7 @@
       {"index": "DB04", "field": "calibration_050e.rippleTimeS"},
       {"index": "DB05", "field": "calibration_050e.rippleSettleMs"},
       {"index": "DB06", "field": "calibration_050e.rippleMeanRatio"},
-      {"index": "DB07", "field": "calibration_050e.rippleSpeedRatio"},
+      {"index": "DB07", "field": "calibration_050e.rippleVelocityRatio"},
       {"index": "DB08", "field": "calibration_050f.rippleMaxFactor"},
       {"index": "DB09", "field": "calibration_050f.rippleMinLimit"},
       {"index": "DB0A", "field": "calibration_0510.rippleBinSamples"},
@@ -691,8 +691,8 @@
     "page": "app-fault",
     "title": "力矩传感器零位校准",
     "items": [
-      {"index": "DC01", "field": "calibration_0501.zeroSpeed"},
-      {"index": "DC02", "field": "calibration_0501.zeroSpeedPeak"},
+      {"index": "DC01", "field": "calibration_0501.zeroVelocity"},
+      {"index": "DC02", "field": "calibration_0501.zeroVelocityPeak"},
       {"index": "DC03", "field": "calibration_0503.zeroTimeoutS"},
       {"index": "DC04", "field": "calibration_0503.zeroStepMs"},
       {"index": "DC05", "field": "calibration_0503.zeroSettleMs"},

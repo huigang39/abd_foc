@@ -8,8 +8,8 @@ bool torque_dob_step(const TorqueDobConfig *config,
                      TorqueDobState *state,
                      float actual_nm,
                      float sensor_nm,
-                     float motor_output_speed,
-                     float motor_speed,
+                     float motor_output_velocity,
+                     float motor_velocity,
                      float known_friction_nm,
                      float physical_limit_nm,
                      bool limited,
@@ -22,15 +22,15 @@ bool torque_dob_step(const TorqueDobConfig *config,
         torque_dob_reset(state);
         return true;
     }
-    if (!isfinite(actual_nm) || !isfinite(sensor_nm) || !isfinite(motor_output_speed) ||
+    if (!isfinite(actual_nm) || !isfinite(sensor_nm) || !isfinite(motor_output_velocity) ||
         !isfinite(known_friction_nm) || !isfinite(physical_limit_nm) || physical_limit_nm <= 0 ||
         !isfinite(dt) || dt <= 0 || config->cutoff_hz * dt >= 0.1f)
         return false;
     const float actual = actual_nm - known_friction_nm;
     const float inertia = state->ready ? config->inertia_output_kg_m2 *
-                                             (motor_output_speed - state->previous_speed) / dt
+                                             (motor_output_velocity - state->previous_velocity) / dt
                                        : 0;
-    state->previous_speed = motor_output_speed;
+    state->previous_velocity = motor_output_velocity;
     if (!isfinite(actual) || !isfinite(inertia))
         return false;
     if (!state->ready) {
@@ -47,7 +47,8 @@ bool torque_dob_step(const TorqueDobConfig *config,
     float residual = state->actual_filtered - state->sensor_filtered - state->inertia_filtered;
     TorqueFilterConfig residual_filter = *filter;
     residual_filter.cutoff_hz = 0;
-    if (!torque_filter_step(&residual_filter, &state->notch, residual, motor_speed, dt, &residual))
+    if (!torque_filter_step(
+            &residual_filter, &state->notch, residual, motor_velocity, dt, &residual))
         return false;
     const float limit = fminf(config->limit_nm, physical_limit_nm);
     if (!limited) {

@@ -42,19 +42,23 @@ void drive_state_setpoint(DriveState *drive_state, DriveSetpoint *ref) {
     const DriveCommand *cmd = &drive_state->command;
     const DriveConfig *drive_config = &drive_state->config;
     drive_state_update(drive_state, &drive_state->previous_output);
-    *ref = (DriveSetpoint){.current = drive_config->current,
-                           .pole_pairs = drive_config->pole_pairs,
-                           .flux_pll_hz = drive_config->flux_observer.pll_bandwidth_hz,
-                           .sliding_pll_hz = drive_config->sliding_mode_observer.pll_bandwidth_hz,
-                           .sliding_gain_v = drive_config->sliding_mode_observer.gain_v,
-                           .modulation = drive_config->modulation,
-                           .status = drive_state->previous_output,
-                           .reset_sequence = drive_state->reset_sequence,
-                           .mode_sequence = drive_state->mode_sequence,
-                           .electrical_offset_rad = drive_state->electrical_offset_rad,
-                           .encoder_direction = drive_state->encoder_direction,
-                           .encoder_calibration_observer =
-                               (uint8_t)drive_config->encoder_calibration_observer};
+    *ref = (DriveSetpoint){
+        .current = drive_config->current,
+        .pole_pairs = drive_config->pole_pairs,
+        .phase_overcurrent_limit_a =
+            current_phase_protection_limit_a(drive_config->current.current_limit_a,
+                                             drive_config->adc_current_scale_a,
+                                             drive_config->adc_rail),
+        .flux_pll_hz = drive_config->flux_observer.pll_bandwidth_hz,
+        .sliding_pll_hz = drive_config->sliding_mode_observer.pll_bandwidth_hz,
+        .sliding_gain_v = drive_config->sliding_mode_observer.gain_v,
+        .modulation = drive_config->modulation,
+        .status = drive_state->previous_output,
+        .reset_sequence = drive_state->reset_sequence,
+        .mode_sequence = drive_state->mode_sequence,
+        .electrical_offset_rad = drive_state->electrical_offset_rad,
+        .encoder_direction = drive_state->encoder_direction,
+        .encoder_calibration_observer = (uint8_t)drive_config->encoder_calibration_observer};
     ref->capture_offset =
         drive_config->offset_on_enable &&
         ((cmd->valid && (cmd->enable || (cmd->controlword & 0x8fu) == 15u || cmd->calibrate)) ||
@@ -91,7 +95,7 @@ void drive_state_setpoint(DriveState *drive_state, DriveSetpoint *ref) {
             ref->forced = true;
             ref->sound_only = true;
             ref->angle_rad = 0.0f;
-            ref->electrical_speed_rad_s = 0.0f;
+            ref->electrical_velocity_rad_s = 0.0f;
         }
         ref->enabled = true;
         ref->sound = drive_state->sound;
@@ -118,8 +122,8 @@ void drive_state_setpoint(DriveState *drive_state, DriveSetpoint *ref) {
         }
         if (drive_state->calibration_kind == 4u) {
             ref->friction_calibration = true;
-            ref->electrical_speed_rad_s =
-                drive_state->torque.motor_speed * drive_config->pole_pairs;
+            ref->electrical_velocity_rad_s =
+                drive_state->torque.motor_velocity * drive_config->pole_pairs;
             const FrictionThermal *thermal = &drive_state->thermal;
             if (thermal->requested && thermal->phase == FT_RELEASE) {
                 ref->enabled = false;
@@ -134,11 +138,11 @@ void drive_state_setpoint(DriveState *drive_state, DriveSetpoint *ref) {
             ref->iq_a = drive_state->calibration_iq_a;
             ref->enabled = drive_state->aligned && drive_state->friction_identification.active &&
                            isfinite(ref->id_a) && isfinite(ref->iq_a) &&
-                           isfinite(ref->electrical_speed_rad_s);
+                           isfinite(ref->electrical_velocity_rad_s);
             return;
         }
         ref->forced = true;
-        ref->electrical_speed_rad_s = drive_state->forced_speed_rad_s;
+        ref->electrical_velocity_rad_s = drive_state->forced_velocity_rad_s;
         ref->encoder_calibration = drive_state->calibration_kind != 0;
         if (ref->encoder_calibration) {
             ref->observer_blend = drive_state->calibration_observer_blend;
@@ -159,31 +163,31 @@ void drive_state_setpoint(DriveState *drive_state, DriveSetpoint *ref) {
             return;
         ref->sensorless = cmd->sensorless && drive_config->sensorless.source;
         ref->sensorless_config = drive_config->sensorless;
-        ref->sensorless_speed_rad_s = ((cmd->controlword & 0x100u) ? 0 : cmd->speed_rad_s) *
-                                      drive_config->pole_pairs * drive_config->ratio;
+        ref->sensorless_velocity_rad_s = ((cmd->controlword & 0x100u) ? 0 : cmd->velocity_rad_s) *
+                                         drive_config->pole_pairs * drive_config->ratio;
         if (ref->sensorless && drive_config->sensorless.startup) {
             const float target = drive_state->torque.motion_reference_valid
-                                     ? drive_state->torque.reference_speed_rad_s
-                                     : drive_state->sample.sensorless.speed_rad_s /
+                                     ? drive_state->torque.reference_velocity_rad_s
+                                     : drive_state->sample.sensorless.velocity_rad_s /
                                            (drive_config->pole_pairs * drive_config->ratio);
             float electrical = target * drive_config->pole_pairs * drive_config->ratio;
             if ((cmd->mode == CONTROL_MODE_PV || cmd->mode == CONTROL_MODE_CSV) &&
-                fabsf(ref->sensorless_speed_rad_s) < fabsf(electrical))
-                electrical = ref->sensorless_speed_rad_s;
-            ref->sensorless_speed_rad_s = electrical;
+                fabsf(ref->sensorless_velocity_rad_s) < fabsf(electrical))
+                electrical = ref->sensorless_velocity_rad_s;
+            ref->sensorless_velocity_rad_s = electrical;
         }
         ref->forced = drive_config->angle_source == ANGLE_FORCED;
         ref->angle_rad = cmd->forced_angle_rad;
         if (control_mode_is_open_loop(cmd->mode)) {
             ref->forced = true;
-            ref->electrical_speed_rad_s = drive_state->forced_speed_rad_s;
+            ref->electrical_velocity_rad_s = drive_state->forced_velocity_rad_s;
             ref->short_circuit = cmd->mode == CONTROL_MODE_ASC && !(cmd->controlword & 0x100u);
             if (cmd->mode == CONTROL_MODE_ASC && !ref->short_circuit)
                 return;
             ref->voltage_mode = cmd->mode == CONTROL_MODE_VF;
             ref->voltage_v = drive_config->open_loop.boost_v +
                              drive_config->open_loop.volts_per_hz *
-                                 fabsf(drive_state->forced_speed_rad_s) / 6.283185307179586f;
+                                 fabsf(drive_state->forced_velocity_rad_s) / 6.283185307179586f;
             if (cmd->mode == CONTROL_MODE_IF)
                 ref->id_a = drive_config->open_loop.current_a;
             if (cmd->controlword & 0x100u) {

@@ -9,27 +9,27 @@ if (ref->sensorless) {
         realtime->sensorless.last_angle_rad = seed_angle;
         realtime->sensorless.output.angle_rad = seed_angle;
         realtime->sensorless.position_ready = true;
-        if (observer.valid && isfinite(observer.angle_rad) && isfinite(observer.speed_rad_s) &&
-            fabsf(observer.speed_rad_s) >= ref->sensorless_config.switch_rad_s * 0.85f) {
+        if (observer.valid && isfinite(observer.angle_rad) && isfinite(observer.velocity_rad_s) &&
+            fabsf(observer.velocity_rad_s) >= ref->sensorless_config.switch_rad_s * 0.85f) {
             realtime->sensorless.high_requested = true;
             realtime->sensorless.blend = 1.0f;
             realtime->sensorless.low_angle_rad = observer.angle_rad;
-            realtime->sensorless.low_speed_rad_s = observer.speed_rad_s;
+            realtime->sensorless.low_velocity_rad_s = observer.velocity_rad_s;
             realtime->sensorless.last_angle_rad = observer.angle_rad;
         } else if (ref->sensorless_config.startup) {
             hfi_observer_reset(&realtime->sensorless.hfi);
             realtime->sensorless.hfi.configuration = ref->sensorless_config.hfi;
             realtime->sensorless.hfi.configuration_valid = true;
             realtime->sensorless.hfi.angle_rad = seed_angle;
-            realtime->sensorless.hfi.speed_rad_s =
-                observer.valid && isfinite(observer.speed_rad_s) ? observer.speed_rad_s : 0.0f;
-            realtime->sensorless.hfi.speed_filtered_rad_s = realtime->sensorless.hfi.speed_rad_s;
+            realtime->sensorless.hfi.velocity_rad_s =
+                observer.valid && isfinite(observer.velocity_rad_s) ? observer.velocity_rad_s : 0.0f;
+            realtime->sensorless.hfi.velocity_filtered_rad_s = realtime->sensorless.hfi.velocity_rad_s;
             realtime->sensorless.hfi.initialized = true;
             realtime->sensorless.hfi.stage = 3;
             realtime->sensorless.hfi_active = true;
         } else {
-            realtime->sensorless.low_speed_rad_s =
-                observer.valid && isfinite(observer.speed_rad_s) ? observer.speed_rad_s : 0.0f;
+            realtime->sensorless.low_velocity_rad_s =
+                observer.valid && isfinite(observer.velocity_rad_s) ? observer.velocity_rad_s : 0.0f;
             realtime->sensorless.elapsed_us = 300000u;
         }
     }
@@ -38,7 +38,7 @@ if (ref->sensorless) {
                                observer,
                                phase_current.alpha_a,
                                phase_current.beta_a,
-                               ref->sensorless_speed_rad_s,
+                               ref->sensorless_velocity_rad_s,
                                iq_a,
                                (uint32_t)(dt * 1e6f + 0.5f))) {
         const SensorlessOutput failed = realtime->sensorless.output;

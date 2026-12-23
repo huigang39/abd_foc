@@ -7,7 +7,7 @@
 #include <string.h>
 
 __attribute__((section(".nor_cfg_option"), used))
-const uint32_t hpm_flash_option[4] = {0xfcf90002, 0x00000001, 0x1000, 0};
+const uint32_t hpm_flash_option[4] = {0xfcf90002, 0x00000005, 0x1000, 0};
 
 #define HPM_XPI0_FLASH_BASE 0x80000000u
 #define HPM_XPI0_FLASH_BYTES 0x00100000u

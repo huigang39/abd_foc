@@ -41,8 +41,8 @@ fn reset_command(ctx: &StudioCtx, selected_mode: Option<Value>) {
 }
 
 fn command_card(ctx: &StudioCtx, switches: Vec<Value>) -> AnyElement {
-    let input_mode = signal("manual".to_owned());
-    let wave_ch = signal("target".to_owned());
+    let input_mode = ctx.motion_input_mode;
+    let wave_ch = ctx.motion_wave_channel;
     let draft = manual::Draft::new();
     let preview_w = signal(240.0_f32);
 

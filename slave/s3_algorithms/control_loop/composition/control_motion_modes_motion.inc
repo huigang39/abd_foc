@@ -1,7 +1,7 @@
     else if (cmd->mode == CONTROL_MODE_PD) {
-        drive_state->torque.reference_speed_rad_s = halt ? 0 : cmd->speed_rad_s;
+        drive_state->torque.reference_velocity_rad_s = halt ? 0 : cmd->velocity_rad_s;
         drive_state->torque.motion_reference_valid = true;
-        speed_controller_reset(&drive_state->speed);
+        velocity_controller_reset(&drive_state->velocity);
         const uint32_t pd_elapsed = control_clock_step(
             &drive_state->control_timing.pd, drive_config->loop_dividers.pd, elapsed_us);
         if (pd_elapsed) {
@@ -9,33 +9,33 @@
             const float kd = cmd->pd_override ? cmd->pd_kd : drive_config->pd_kd;
             effort = halt ? 0
                           : kp * (cmd->position_rad - drive_state->position_rad) +
-                                kd * (cmd->speed_rad_s - drive_state->previous_output.speed_rad_s) +
+                                kd * (cmd->velocity_rad_s - drive_state->previous_output.velocity_rad_s) +
                                 cmd->effort;
-            ok = drive_config->pd_enabled && drive_state->speed_valid && isfinite(kp) && kp >= 0 &&
+            ok = drive_config->pd_enabled && drive_state->velocity_valid && isfinite(kp) && kp >= 0 &&
                  isfinite(kd) && kd >= 0;
         }
     } else {
-        const uint32_t speed_elapsed = control_clock_step(
-            &drive_state->control_timing.speed, drive_config->loop_dividers.speed, elapsed_us);
-        if (speed_elapsed) {
-            const float speed_dt = (float)speed_elapsed * 1e-6f;
-            float velocity = halt ? 0 : cmd->speed_rad_s;
+        const uint32_t velocity_elapsed = control_clock_step(
+            &drive_state->control_timing.velocity, drive_config->loop_dividers.velocity, elapsed_us);
+        if (velocity_elapsed) {
+            const float velocity_dt = (float)velocity_elapsed * 1e-6f;
+            float velocity = halt ? 0 : cmd->velocity_rad_s;
             if (cmd->mode == CONTROL_MODE_PV) {
                 velocity = motion_velocity(
-                    motion_state, &drive_config->profile, cmd->speed_rad_s, speed_dt, halt);
+                    motion_state, &drive_config->profile, cmd->velocity_rad_s, velocity_dt, halt);
                 reached(drive_state,
-                        fabsf((halt ? 0 : cmd->speed_rad_s) -
-                              drive_state->previous_output.speed_rad_s) <=
+                        fabsf((halt ? 0 : cmd->velocity_rad_s) -
+                              drive_state->previous_output.velocity_rad_s) <=
                             drive_config->profile.velocity_window,
-                        speed_elapsed);
+                        velocity_elapsed);
             } else if (cmd->mode == CONTROL_MODE_PP || cmd->mode == CONTROL_MODE_CSP) {
                 const uint32_t position_elapsed =
                     control_clock_step(&drive_state->control_timing.position,
                                        drive_config->loop_dividers.position,
-                                       speed_elapsed);
-                velocity = drive_state->control_timing.velocity;
+                                       velocity_elapsed);
+                velocity = drive_state->control_timing.velocity_rad_s;
                 if (position_elapsed) {
-                    velocity = halt ? 0 : cmd->speed_rad_s;
+                    velocity = halt ? 0 : cmd->velocity_rad_s;
                     const float position_dt = (float)position_elapsed * 1e-6f;
                     double position = cmd->position_rad;
                     if (cmd->mode == CONTROL_MODE_PP) {
@@ -78,13 +78,13 @@
                             motion_state->queued = false;
                         }
                         position = motion_state->position;
-                        velocity = motion_state->velocity + (halt ? 0.0f : cmd->speed_rad_s);
+                        velocity = motion_state->velocity + (halt ? 0.0f : cmd->velocity_rad_s);
                         if (motion_state->acknowledged && (cmd->controlword & 0x10u))
                             drive_state->previous_output.mode_status |= 0x1000u;
                         else
                             drive_state->previous_output.mode_status &= ~0x1000u;
                         reached(drive_state,
-                                halt ? fabsf(drive_state->previous_output.speed_rad_s) <=
+                                halt ? fabsf(drive_state->previous_output.velocity_rad_s) <=
                                            drive_config->profile.velocity_window
                                      : !motion_state->busy && !motion_state->queued &&
                                            fabs(motion_state->goal - drive_state->position_rad) <=
@@ -99,28 +99,28 @@
                                               position,
                                               drive_state->position_rad,
                                               velocity,
-                                              drive_state->previous_output.speed_rad_s,
-                                              drive_config->speed.speed_limit_rad_s,
+                                              drive_state->previous_output.velocity_rad_s,
+                                              drive_config->velocity.velocity_limit_rad_s,
                                               position_dt,
                                               &velocity);
-                    drive_state->control_timing.velocity = velocity;
+                    drive_state->control_timing.velocity_rad_s = velocity;
                     if (cmd->mode == CONTROL_MODE_CSP)
                         drive_state->previous_output.mode_status |= 0x1000u;
                 }
             }
-            drive_state->control_timing.velocity = velocity;
-            drive_state->torque.reference_speed_rad_s = velocity;
+            drive_state->control_timing.velocity_rad_s = velocity;
+            drive_state->torque.reference_velocity_rad_s = velocity;
             drive_state->torque.motion_reference_valid = true;
-            ok = ok && speed_controller_step_position(&drive_config->speed,
-                                             &drive_state->speed,
+            ok = ok && velocity_controller_step_position(&drive_config->velocity,
+                                             &drive_state->velocity,
                                              velocity,
-                                             drive_state->previous_output.speed_rad_s,
+                                             drive_state->previous_output.velocity_rad_s,
                                              cmd->sensorless ? drive_state->sample.sensorless.position_rad /
-                                                 (drive_config->pole_pairs * drive_config->ratio) : drive_config->speed_output_axis
+                                                 (drive_config->pole_pairs * drive_config->ratio) : drive_config->velocity_output_axis
                                                  ? drive_state->sample.output_position_rad
                                                  : drive_state->sample.motor_position_rad / drive_config->ratio,
-                                             speed_dt,
-                                             drive_state->speed_valid,
+                                             velocity_dt,
+                                             drive_state->velocity_valid,
                                              &effort);
 
             if (!halt)

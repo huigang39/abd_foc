@@ -39,7 +39,7 @@ const MAX_LEAD_RAD: f64 = MAX_FOLLOW_ERROR_RAD * 0.75;
 const PROGRESS_RAD: f64 = 0.0005;
 const PROGRESS_TIMEOUT_S: f64 = 0.20;
 pub const POSITION_WINDOW_RAD: f64 = 0.010;
-pub const STOP_SPEED_RAD_S: f64 = 0.030;
+pub const STOP_VELOCITY_RAD_S: f64 = 0.030;
 pub const MAX_FEEDBACK_GAP_S: f64 = 0.050;
 const SETTLE_TIMEOUT_S: f64 = 2.0;
 
@@ -96,7 +96,7 @@ enum RunnerKind {
 pub struct GravityIdRunner {
     pub center_rad: f64,
     pub max_swing_rad: f64,
-    pub ramp_speed_rad_s: f64,
+    pub ramp_velocity_rad_s: f64,
     pub hold_s: f64,
     waypoint_index: usize,
     command_pos: f64,
@@ -107,7 +107,7 @@ pub struct GravityIdRunner {
 }
 
 impl GravityIdRunner {
-    pub fn new(center_rad: f64, swing_deg: f64, ramp_speed_rad_s: f64, hold_s: f64) -> Self {
+    pub fn new(center_rad: f64, swing_deg: f64, ramp_velocity_rad_s: f64, hold_s: f64) -> Self {
         let max_swing_rad = swing_deg.clamp(10.0, 150.0).to_radians();
         let step = max_swing_rad / 3.0;
         let waypoints = [
@@ -128,7 +128,7 @@ impl GravityIdRunner {
         Self {
             center_rad,
             max_swing_rad,
-            ramp_speed_rad_s: ramp_speed_rad_s.clamp(0.05, 1.5),
+            ramp_velocity_rad_s: ramp_velocity_rad_s.clamp(0.05, 1.5),
             hold_s: hold_s.clamp(0.5, 5.0),
             waypoint_index: 0,
             command_pos: center_rad,
@@ -147,8 +147,8 @@ impl GravityIdRunner {
         }
     }
 
-    pub fn full_turn(start_rad: f64, ramp_speed_rad_s: f64) -> Self {
-        let v_cruise = ramp_speed_rad_s.clamp(0.05, 1.5);
+    pub fn full_turn(start_rad: f64, ramp_velocity_rad_s: f64) -> Self {
+        let v_cruise = ramp_velocity_rad_s.clamp(0.05, 1.5);
         let accel_rad_s2 = (v_cruise / 0.6).max(0.4);
         let decel_dist = 0.5 * v_cruise * v_cruise / accel_rad_s2;
         let lead_in_rad = decel_dist + FULL_TURN_LEAD_MARGIN_RAD;
@@ -160,7 +160,7 @@ impl GravityIdRunner {
         Self {
             center_rad: start_rad,
             max_swing_rad: TAU,
-            ramp_speed_rad_s: v_cruise,
+            ramp_velocity_rad_s: v_cruise,
             hold_s: FULL_TURN_SETTLE_S,
             waypoint_index: 0,
             command_pos: start_rad,
@@ -263,7 +263,7 @@ impl GravityIdRunner {
         &mut self,
         dt_s: f64,
         pos_rad: Option<f64>,
-        speed_rad_s: f64,
+        velocity_rad_s: f64,
         effort: Option<f64>,
     ) -> IdStepOutcome {
         if !dt_s.is_finite() || dt_s <= 0.0 || dt_s > MAX_FEEDBACK_GAP_S {
@@ -272,21 +272,21 @@ impl GravityIdRunner {
         let Some(pos) = pos_rad.filter(|v| v.is_finite()) else {
             return IdStepOutcome::Failed("位置反馈无效, 已中止\"重力辨识\"".into());
         };
-        if !speed_rad_s.is_finite() || speed_rad_s.abs() > 3.5 {
+        if !velocity_rad_s.is_finite() || velocity_rad_s.abs() > 3.5 {
             return IdStepOutcome::Failed(format!(
-                "\"重力辨识\"速度超限 ({speed_rad_s:.2} rad/s), 已紧急停止"
+                "\"重力辨识\"速度超限 ({velocity_rad_s:.2} rad/s), 已紧急停止"
             ));
         }
         let Some(eff) = effort.filter(|v| v.is_finite()) else {
             return IdStepOutcome::Failed("电流或力矩反馈无效, 已中止\"重力辨识\"".into());
         };
         match self.kind {
-            RunnerKind::Swing(_) => self.step_swing(dt_s, pos, speed_rad_s, eff),
-            RunnerKind::FullTurn(_) => self.step_full_turn(dt_s, pos, speed_rad_s, eff),
+            RunnerKind::Swing(_) => self.step_swing(dt_s, pos, velocity_rad_s, eff),
+            RunnerKind::FullTurn(_) => self.step_full_turn(dt_s, pos, velocity_rad_s, eff),
         }
     }
 
-    fn step_swing(&mut self, dt_s: f64, pos: f64, speed_rad_s: f64, eff: f64) -> IdStepOutcome {
+    fn step_swing(&mut self, dt_s: f64, pos: f64, velocity_rad_s: f64, eff: f64) -> IdStepOutcome {
         let point = self.waypoint_index + 1;
         let (goal, approach_dir) = {
             let RunnerKind::Swing(ref mut st) = self.kind else {
@@ -318,7 +318,7 @@ impl GravityIdRunner {
         };
         if diff != 0.0 {
             st.ramp_elapsed_s += dt_s;
-            let nominal_s = self.max_swing_rad / (3.0 * self.ramp_speed_rad_s);
+            let nominal_s = self.max_swing_rad / (3.0 * self.ramp_velocity_rad_s);
             if st.ramp_elapsed_s > nominal_s + SETTLE_TIMEOUT_S {
                 return IdStepOutcome::Failed(format!(
                     "\"重力辨识\"第 {point} 点移动超时, 位置偏差 {error:.4} rad, 已中止"
@@ -326,7 +326,7 @@ impl GravityIdRunner {
             }
             let headroom = (MAX_LEAD_RAD - (self.command_pos - pos) * diff.signum()).max(0.0);
             let scale = (headroom / (MAX_LEAD_RAD - SLOWDOWN_RAD)).min(1.0);
-            let step = (self.ramp_speed_rad_s * scale * dt_s).min(headroom);
+            let step = (self.ramp_velocity_rad_s * scale * dt_s).min(headroom);
             let next = if diff.abs() <= step {
                 goal
             } else {
@@ -344,10 +344,10 @@ impl GravityIdRunner {
         st.at_goal_s += dt_s;
         if st.at_goal_s > self.hold_s + SETTLE_TIMEOUT_S {
             return IdStepOutcome::Failed(format!(
-                "\"重力辨识\"第 {point} 点等待稳定超时, 位置偏差 {error:.4} rad, 速度 {speed_rad_s:.4} rad/s, 已中止"
+                "\"重力辨识\"第 {point} 点等待稳定超时, 位置偏差 {error:.4} rad, 速度 {velocity_rad_s:.4} rad/s, 已中止"
             ));
         }
-        if error > POSITION_WINDOW_RAD || speed_rad_s.abs() > STOP_SPEED_RAD_S {
+        if error > POSITION_WINDOW_RAD || velocity_rad_s.abs() > STOP_VELOCITY_RAD_S {
             st.reset_hold();
             return IdStepOutcome::Running(goal);
         }
@@ -387,7 +387,13 @@ impl GravityIdRunner {
         IdStepOutcome::Running(self.command_pos)
     }
 
-    fn step_full_turn(&mut self, dt_s: f64, pos: f64, speed_rad_s: f64, eff: f64) -> IdStepOutcome {
+    fn step_full_turn(
+        &mut self,
+        dt_s: f64,
+        pos: f64,
+        velocity_rad_s: f64,
+        eff: f64,
+    ) -> IdStepOutcome {
         let error = (self.command_pos - pos).abs();
         if error > MAX_FOLLOW_ERROR_RAD {
             return IdStepOutcome::Failed(format!(
@@ -402,7 +408,7 @@ impl GravityIdRunner {
             ));
         }
 
-        let min_sample_speed = (self.ramp_speed_rad_s * 0.15).min(0.02);
+        let min_sample_velocity = (self.ramp_velocity_rad_s * 0.15).min(0.02);
         let RunnerKind::FullTurn(ref mut st) = self.kind else {
             unreachable!();
         };
@@ -410,7 +416,7 @@ impl GravityIdRunner {
         if pos >= st.sweep_start
             && pos < st.sweep_end
             && self.command_pos <= st.decel_start
-            && speed_rad_s >= min_sample_speed
+            && velocity_rad_s >= min_sample_velocity
         {
             let rel = pos - st.sweep_start;
             let idx = ((rel / TAU) * FULL_TURN_BINS as f64).floor() as usize;
@@ -437,7 +443,7 @@ impl GravityIdRunner {
             }
             let v_brake = (2.0 * st.accel_rad_s2 * rem).sqrt();
             let v_profile = (st.command_vel + st.accel_rad_s2 * dt_s)
-                .min(self.ramp_speed_rad_s)
+                .min(self.ramp_velocity_rad_s)
                 .min(v_brake);
             let headroom = (MAX_LEAD_RAD - lead).max(0.0);
             let scale = (headroom / (MAX_LEAD_RAD - SLOWDOWN_RAD)).min(1.0);
@@ -461,10 +467,10 @@ impl GravityIdRunner {
         st.at_goal_s += dt_s;
         if st.at_goal_s > SETTLE_TIMEOUT_S {
             return IdStepOutcome::Failed(format!(
-                "整圈重力辨识结束等待停稳超时, 位置偏差 {error:.4} rad, 速度 {speed_rad_s:.4} rad/s, 已中止"
+                "整圈重力辨识结束等待停稳超时, 位置偏差 {error:.4} rad, 速度 {velocity_rad_s:.4} rad/s, 已中止"
             ));
         }
-        if error > POSITION_WINDOW_RAD || speed_rad_s.abs() > STOP_SPEED_RAD_S {
+        if error > POSITION_WINDOW_RAD || velocity_rad_s.abs() > STOP_VELOCITY_RAD_S {
             st.settle_s = 0.0;
             return IdStepOutcome::Running(st.stop_goal);
         }

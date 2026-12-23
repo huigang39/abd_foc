@@ -8,9 +8,9 @@ static const ProfileConfig config = {.velocity_limit = 0.3f,
                                      .effort_slope = 0.8f,
                                      .smoothing_us = 50000};
 
-static void position_move(double distance, double start, float speed, float dt) {
+static void position_move(double distance, double start, float velocity, float dt) {
     MotionState state = {
-        .position = start, .goal = start + distance, .busy = true, .velocity = speed};
+        .position = start, .goal = start + distance, .busy = true, .velocity = velocity};
     const double jerk_limit = config.deceleration * 1e6 / config.smoothing_us;
     double previous_rate = 0;
     for (int i = 0; i < 250000 && state.busy; ++i) {
@@ -24,7 +24,7 @@ static void position_move(double distance, double start, float speed, float dt) 
         assert(fabs(rate) <= config.deceleration + 1e-4);
         assert(fabs(rate - previous_rate) <= jerk_limit * dt + 2e-4);
         previous_rate = rate;
-        if (speed == 0) {
+        if (velocity == 0) {
             assert((state.position - before) * distance >= -1e-10);
             assert((state.goal - state.position) * distance >= -1e-10);
             if (fabsf(state.velocity) > fabsf(old))

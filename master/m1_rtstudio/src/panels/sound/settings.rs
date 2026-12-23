@@ -19,15 +19,15 @@ pub(super) fn render(
                 .unwrap_or(default)
         })
     };
-    let amp_ext = setting("amplitudeA", 0.8);
+    let amp_ext = setting("amplitudeA", 1.0);
     let bass_ext = setting("bassDb", 0.);
     let mid_ext = setting("midDb", 0.);
     let treble_ext = setting("trebleDb", 0.);
     let drum_vol_ext = setting("drumVolumePct", 75.);
     let rate_ext = setting("rate", 1.);
     let tr_ext = setting("transpose", 0.);
-    let link_max_ext = setting("speedLinkMaxRadS", 1.5);
-    let link_ref_ext = setting("speedLinkRefRadS", 1.0);
+    let link_max_ext = setting("velocityLinkMaxRadS", 1.5);
+    let link_ref_ext = setting("velocityLinkRefRadS", 1.0);
     let curr_lim_ext = setting("currentLimitA", 15.0);
     let effects_cur = computed(move || {
         let mut mask = 0u16;
@@ -78,14 +78,14 @@ pub(super) fn render(
             .as_u64()
             .unwrap_or(0)
     });
-    let speed_link_cur = computed(move || {
-        settings.get()["sound"]["speedLink"]
+    let velocity_link_cur = computed(move || {
+        settings.get()["sound"]["velocityLink"]
             .as_str()
             .unwrap_or("off")
             .to_owned()
     });
     let link_dir_cur = computed(move || {
-        settings.get()["sound"]["speedLinkDirection"]
+        settings.get()["sound"]["velocityLinkDirection"]
             .as_str()
             .unwrap_or("unidirectional")
             .to_owned()
@@ -179,7 +179,7 @@ pub(super) fn render(
                 )),
         )
         .child(mk_mini_slider(
-            "电流幅值",
+            "电流限幅",
             amp_ext,
             3.0,
             0.05,
@@ -326,36 +326,10 @@ pub(super) fn render(
                 .w_full()
                 .gap_1p5()
                 .child(
-                    view()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .w_full()
-                        .child(
-                            text("效果器")
-                                .text_size(px(11.0))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(pal::TEXT_SECONDARY),
-                        )
-                        .child(dynamic(move || {
-                            let cnt = effects_cur.get().count_ones();
-                            let lbl = if cnt == 0 {
-                                "可多选叠加".to_owned()
-                            } else {
-                                format!("已叠加 {cnt} 项")
-                            };
-                            text(lbl)
-                                .app_class("tabular-nums")
-                                .text_size(px(11.0))
-                                .font_family(pal::FONT_MONO)
-                                .text_color(if cnt == 0 {
-                                    pal::TEXT_MUTED
-                                } else {
-                                    pal::brand_ink()
-                                })
-                                .into_element()
-                        })),
+                    text("效果器")
+                        .text_size(px(11.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(pal::TEXT_SECONDARY),
                 )
                 .child(dynamic(move || {
                     let mask = effects_cur.get();
@@ -444,7 +418,7 @@ pub(super) fn render(
 
     let c_dir = c.clone();
     let link_slider_mk = mk_mini_slider.clone();
-    let speed_link_body = view()
+    let velocity_link_body = view()
         .flex()
         .flex_col()
         .w_full()
@@ -464,21 +438,21 @@ pub(super) fn render(
                         .text_color(pal::TEXT_SECONDARY),
                 )
                 .child(choice_bar_reactive(
-                    move || speed_link_cur.get(),
+                    move || velocity_link_cur.get(),
                     &[
                         ("off", "关闭"),
-                        ("music_to_speed", "乐动转速"),
-                        ("speed_to_music", "转速控乐"),
+                        ("music_to_velocity", "乐动转速"),
+                        ("velocity_to_music", "转速控乐"),
                     ],
                     true,
                     false,
-                    move |v| c_link.call_rtlink("sound.set", json!({"speedLink": v}), None),
+                    move |v| c_link.call_rtlink("sound.set", json!({"velocityLink": v}), None),
                 )),
         )
         .child(dynamic(move || {
-            let mode = speed_link_cur.get();
+            let mode = velocity_link_cur.get();
             match mode.as_str() {
-                "music_to_speed" => {
+                "music_to_velocity" => {
                     let c_d = c_dir.clone();
                     let status_line = dynamic(move || {
                         let st = fast.get();
@@ -492,8 +466,8 @@ pub(super) fn render(
                                 .text_color(pal::WARNING)
                                 .into_element()
                         } else if conn && active {
-                            let spd = st["sound"]["linkedSpeedRadS"].as_f64().unwrap_or(0.0);
-                            text(format!("当前联动转速: {spd:+.2} rad/s"))
+                            let vel = st["sound"]["linkedVelocityRadS"].as_f64().unwrap_or(0.0);
+                            text(format!("当前联动转速: {vel:+.2} rad/s"))
                                 .app_class("tabular-nums")
                                 .text_size(px(11.0))
                                 .font_family(pal::FONT_MONO)
@@ -530,7 +504,7 @@ pub(super) fn render(
                                     move |v| {
                                         c_d.call_rtlink(
                                             "sound.set",
-                                            json!({"speedLinkDirection": v}),
+                                            json!({"velocityLinkDirection": v}),
                                             None,
                                         )
                                     },
@@ -544,12 +518,12 @@ pub(super) fn render(
                             20.0,
                             Some(3.0),
                             "rad/s",
-                            "speedLinkMaxRadS",
+                            "velocityLinkMaxRadS",
                         ))
                         .child(status_line)
                         .into_element()
                 }
-                "speed_to_music" => {
+                "velocity_to_music" => {
                     let status_line = dynamic(move || {
                         let st = fast.get();
                         let conn = st["connected"] == true;
@@ -587,7 +561,7 @@ pub(super) fn render(
                             20.0,
                             Some(3.0),
                             "rad/s",
-                            "speedLinkRefRadS",
+                            "velocityLinkRefRadS",
                         ))
                         .child(status_line)
                         .into_element()
@@ -899,7 +873,7 @@ pub(super) fn render(
         .child(section_card("均衡与音效", "", tone_header_right, tone_body))
         .when(!audio_mode && !live_audio_mode, |col| {
             col.child(section_card("鼓点", "", drum_header_right, drum_body))
-                .child(section_card("转速联动", "", None, speed_link_body))
+                .child(section_card("转速联动", "", None, velocity_link_body))
                 .child(section_card(
                     "上电音效",
                     "",

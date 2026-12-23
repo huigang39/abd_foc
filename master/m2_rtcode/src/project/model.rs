@@ -9,7 +9,7 @@ pub(crate) fn assembly_configuration(assembly: &Value) -> Value {
     configuration
 }
 
-pub fn max_output_speed_rad_s(project: &Value) -> Result<f64, String> {
+pub fn max_output_velocity_rad_s(project: &Value) -> Result<f64, String> {
     let actuator = active_equipment(project, "actuators");
     let positive = |value: &Value| {
         value
@@ -17,7 +17,7 @@ pub fn max_output_speed_rad_s(project: &Value) -> Result<f64, String> {
             .filter(|value| value.is_finite() && *value > 0.0)
     };
     let rpm =
-        positive(&actuator["motor"]["maxSpeedRpm"]).ok_or("请填写当前执行器的电机最高转速")?;
+        positive(&actuator["motor"]["maxVelocityRpm"]).ok_or("请填写当前执行器的电机最高转速")?;
     let ratio = positive(&actuator["reducer"]["ratio"])
         .filter(|ratio| *ratio >= 1.0)
         .ok_or("请填写当前执行器的减速比(不小于 1)")?;
@@ -28,12 +28,12 @@ pub fn max_output_speed_rad_s(project: &Value) -> Result<f64, String> {
     Ok(limit)
 }
 
-pub fn speed_loop_limit_rad_s(project: &Value, output_axis: bool) -> Result<f64, String> {
+pub fn velocity_loop_limit_rad_s(project: &Value, output_axis: bool) -> Result<f64, String> {
     if output_axis {
-        return max_output_speed_rad_s(project);
+        return max_output_velocity_rad_s(project);
     }
     let actuator = active_equipment(project, "actuators");
-    let limit = actuator["motor"]["maxSpeedRpm"]
+    let limit = actuator["motor"]["maxVelocityRpm"]
         .as_f64()
         .filter(|rpm| rpm.is_finite() && *rpm > 0.0)
         .ok_or("请填写当前执行器的电机最高转速")?

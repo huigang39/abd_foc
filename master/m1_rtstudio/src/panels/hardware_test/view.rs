@@ -101,7 +101,7 @@ fn render_header(ctx: &StudioCtx, state: HardwareTestState) -> AnyElement {
                 .items_center()
                 .gap_1p5()
                 .child(action_btn(
-                    "存入货架",
+                    "存入数据库",
                     Some("shelf"),
                     BtnTone::Subtle,
                     false,
@@ -1165,7 +1165,7 @@ fn default_manual_criteria(case: &TestCaseSpec, code: &Value) -> String {
     match case.id.as_str() {
         "perf_rated_load" => {
             let mut parts = Vec::new();
-            if let Some(v) = motor["ratedSpeedRpm"].as_f64() {
+            if let Some(v) = motor["ratedVelocityRpm"].as_f64() {
                 parts.push(format!("额定转速 {v:.0} rpm"));
             }
             if let Some(v) = motor["ratedCurrentA"].as_f64() {
@@ -1188,7 +1188,7 @@ fn default_manual_criteria(case: &TestCaseSpec, code: &Value) -> String {
             if let Some(v) = reducer["maxOutputTorqueNm"].as_f64() {
                 parts.push(format!("峰值力矩 {v:.1} N·m"));
             }
-            if let Some(v) = motor["maxSpeedRpm"].as_f64() {
+            if let Some(v) = motor["maxVelocityRpm"].as_f64() {
                 parts.push(format!("最高转速 {v:.0} rpm"));
             }
             if parts.is_empty() {
@@ -1291,17 +1291,17 @@ fn thresholds_modified_for_case(
         }
         "comm_pdo_test" => (t.min_sample_hz - base.min_sample_hz).abs() > 1e-6,
         "ctrl_mode_csv" => {
-            (t.low_speed_rad_s - base.low_speed_rad_s).abs() > 1e-6
-                || (t.max_zero_speed_rms - base.max_zero_speed_rms).abs() > 1e-6
+            (t.low_velocity_rad_s - base.low_velocity_rad_s).abs() > 1e-6
+                || (t.max_zero_velocity_rms - base.max_zero_velocity_rms).abs() > 1e-6
                 || (t.max_zero_current_rms - base.max_zero_current_rms).abs() > 1e-6
-                || (t.max_low_speed_current_a - base.max_low_speed_current_a).abs() > 1e-6
+                || (t.max_low_velocity_current_a - base.max_low_velocity_current_a).abs() > 1e-6
         }
         "ctrl_mode_pv" => {
-            (t.low_speed_rad_s - base.low_speed_rad_s).abs() > 1e-6
-                || (t.max_low_speed_current_a - base.max_low_speed_current_a).abs() > 1e-6
+            (t.low_velocity_rad_s - base.low_velocity_rad_s).abs() > 1e-6
+                || (t.max_low_velocity_current_a - base.max_low_velocity_current_a).abs() > 1e-6
         }
         "ctrl_mode_pp" | "ctrl_mode_pt" | "ctrl_mode_csp" | "ctrl_mode_cst" | "ctrl_mode_pd" => {
-            (t.max_low_speed_current_a - base.max_low_speed_current_a).abs() > 1e-6
+            (t.max_low_velocity_current_a - base.max_low_velocity_current_a).abs() > 1e-6
         }
         "safety_state_guard" => (t.max_zero_current_rms - base.max_zero_current_rms).abs() > 1e-6,
         "scope_live_stream" => t.min_scope_frames != base.min_scope_frames,
@@ -1451,8 +1451,8 @@ fn render_criteria_card(
                 "测试速度",
                 threshold_slider(
                     state,
-                    |d| d.low_speed_rad_s,
-                    |d, v| d.low_speed_rad_s = v,
+                    |d| d.low_velocity_rad_s,
+                    |d, v| d.low_velocity_rad_s = v,
                     "rad/s",
                     0.1,
                     20.0,
@@ -1464,8 +1464,8 @@ fn render_criteria_card(
                 "零速速度 RMS",
                 threshold_slider(
                     state,
-                    |d| d.max_zero_speed_rms,
-                    |d, v| d.max_zero_speed_rms = v,
+                    |d| d.max_zero_velocity_rms,
+                    |d, v| d.max_zero_velocity_rms = v,
                     "rad/s",
                     0.001,
                     5.0,
@@ -1490,8 +1490,8 @@ fn render_criteria_card(
                 "峰值电流限幅",
                 threshold_slider(
                     state,
-                    |d| d.max_low_speed_current_a,
-                    |d, v| d.max_low_speed_current_a = v,
+                    |d| d.max_low_velocity_current_a,
+                    |d, v| d.max_low_velocity_current_a = v,
                     "A",
                     0.2,
                     100.0,
@@ -1505,8 +1505,8 @@ fn render_criteria_card(
                 "基准速度",
                 threshold_slider(
                     state,
-                    |d| d.low_speed_rad_s,
-                    |d, v| d.low_speed_rad_s = v,
+                    |d| d.low_velocity_rad_s,
+                    |d, v| d.low_velocity_rad_s = v,
                     "rad/s",
                     0.1,
                     20.0,
@@ -1518,8 +1518,8 @@ fn render_criteria_card(
                 "峰值电流限幅",
                 threshold_slider(
                     state,
-                    |d| d.max_low_speed_current_a,
-                    |d, v| d.max_low_speed_current_a = v,
+                    |d| d.max_low_velocity_current_a,
+                    |d, v| d.max_low_velocity_current_a = v,
                     "A",
                     0.2,
                     100.0,
@@ -1533,8 +1533,8 @@ fn render_criteria_card(
                 "峰值电流限幅",
                 threshold_slider(
                     state,
-                    |d| d.max_low_speed_current_a,
-                    |d, v| d.max_low_speed_current_a = v,
+                    |d| d.max_low_velocity_current_a,
+                    |d, v| d.max_low_velocity_current_a = v,
                     "A",
                     0.2,
                     100.0,
@@ -2213,8 +2213,8 @@ fn calibration_workflow_meta(case_id: &str) -> Option<CalibrationWorkflowMeta> {
         "cal_encoder" => Some(CalibrationWorkflowMeta {
             wf_id: "encoder_joint",
             single_title: "编码器校准",
-            done_label: "已标定",
-            running_verb: "标定中",
+            done_label: "已校准",
+            running_verb: "校准中",
             default_requires_confirm: false,
             result_panel: None,
         }),
@@ -3061,7 +3061,7 @@ fn extract_metric_tiles(case_id: &str, m: &Value) -> Vec<(&'static str, String, 
             if let Some(v) = m["commandRadS"].as_f64() {
                 out.push(("指令速度", format!("{v:+.3}"), "rad/s"));
             }
-            if let Some(v) = m["meanSpeedRadS"].as_f64() {
+            if let Some(v) = m["meanVelocityRadS"].as_f64() {
                 out.push(("实测均速", format!("{v:+.3}"), "rad/s"));
             }
             if let Some(v) = m["peakCurrentA"].as_f64() {
@@ -3080,7 +3080,7 @@ fn extract_metric_tiles(case_id: &str, m: &Value) -> Vec<(&'static str, String, 
             }
         }
         "ctrl_mode_csv" => {
-            if let Some(v) = m["zeroSpeedRms"].as_f64() {
+            if let Some(v) = m["zeroVelocityRms"].as_f64() {
                 out.push(("零速速度 RMS", format!("{v:.4}"), "rad/s"));
             }
             if let Some(v) = m["zeroCurrentRms"].as_f64() {
@@ -3285,9 +3285,9 @@ fn render_assist_live(
         "ctrl_mode_if" | "ctrl_mode_vf" => Some(
             dynamic(move || {
                 let tx = &c_live.link_fast.get()["txpdoValues"];
-                let spd = fmt_opt(tx["output_speed_rad_s"].as_f64(), 3, "rad/s");
+                let vel = fmt_opt(tx["output_velocity_rad_s"].as_f64(), 3, "rad/s");
                 let iq = fmt_opt(tx["iq_a"].as_f64(), 2, "A");
-                text(format!("转速 {spd} · Iq {iq}"))
+                text(format!("转速 {vel} · Iq {iq}"))
                     .app_class("tabular-nums")
                     .text_xs()
                     .font_family(pal::FONT_MONO)
@@ -3300,8 +3300,8 @@ fn render_assist_live(
             dynamic(move || {
                 let tx = &c_live.link_fast.get()["txpdoValues"];
                 let pos = fmt_opt(tx["output_position_rad"].as_f64(), 3, "rad");
-                let spd = fmt_opt(tx["output_speed_rad_s"].as_f64(), 3, "rad/s");
-                text(format!("位置 {pos} · 转速 {spd}"))
+                let vel = fmt_opt(tx["output_velocity_rad_s"].as_f64(), 3, "rad/s");
+                text(format!("位置 {pos} · 转速 {vel}"))
                     .app_class("tabular-nums")
                     .text_xs()
                     .font_family(pal::FONT_MONO)
@@ -3313,11 +3313,11 @@ fn render_assist_live(
         "perf_rated" | "perf_peak" | "perf_dynamic" => Some(
             dynamic(move || {
                 let tx = &c_live.link_fast.get()["txpdoValues"];
-                let spd = fmt_opt(tx["output_speed_rad_s"].as_f64(), 2, "rad/s");
+                let vel = fmt_opt(tx["output_velocity_rad_s"].as_f64(), 2, "rad/s");
                 let iq = fmt_opt(tx["iq_a"].as_f64(), 2, "A");
                 let trq = fmt_opt(tx["load_torque_nm"].as_f64(), 2, "N·m");
                 let mt = fmt_opt(tx["motor_temp_c"].as_f64(), 1, "°C");
-                text(format!("转速 {spd} · Iq {iq} · 力矩 {trq} · 电机 {mt}"))
+                text(format!("转速 {vel} · Iq {iq} · 力矩 {trq} · 电机 {mt}"))
                     .app_class("tabular-nums")
                     .text_xs()
                     .font_family(pal::FONT_MONO)

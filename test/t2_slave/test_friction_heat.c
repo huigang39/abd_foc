@@ -6,10 +6,10 @@
 #include <string.h>
 
 static const FrictionIdentificationConfig cfg = {.current_a = 2,
-                                                 .speed_rad_s = 5,
+                                                 .velocity_rad_s = 5,
                                                  .acceleration_rad_s2 = .5f,
-                                                 .speed_kp = 2.23f,
-                                                 .speed_ki = 4.46f,
+                                                 .velocity_kp = 2.23f,
+                                                 .velocity_ki = 4.46f,
                                                  .residual_a = .15f,
                                                  .settle_us = 1500000,
                                                  .sample_us = 2000000,
@@ -31,7 +31,7 @@ static Rig start(unsigned mask, float temp, const FrictionTable *saved) {
                    .resistance = .15f,
                    .imax = 33,
                    .rated = 10.889f,
-                   .speed_limit = 23,
+                   .velocity_limit = 23,
                    .heat_rate = .18f,
                    .temperatures_valid = true,
                    .gate = true},
@@ -112,7 +112,7 @@ static void protections(void) {
     tick(&r, 1000);
     assert(r.s.error == CAL_REASON_FRICTION_HEAT && !r.t.finished);
     r = warm;
-    r.in.speed_rad_s = .95f;
+    r.in.velocity_rad_s = .95f;
     r.h.motor_c = 60;
     r.t.heater.first_soak_us = 59999999;
     tick(&r, 1000);
@@ -129,7 +129,7 @@ static void protections(void) {
     r = start(4, 35, &empty);
     r.h.modulation = .92f;
     for (int i = 0; i < 4000; ++i) {
-        r.in.speed_rad_s = r.t.heater.reference;
+        r.in.velocity_rad_s = r.t.heater.reference;
         tick(&r, 1000);
         assert(r.t.heater.id <= .501f);
     }
@@ -158,7 +158,7 @@ static void simulate(unsigned mask, FrictionTable *saved, float initial, bool dr
         const float old_id = r.in.id_a;
         r.h.motor_c = (float)temp;
         r.h.board_c = 25 + .55f * (r.h.motor_c - 25);
-        r.in.speed_rad_s = (float)v;
+        r.in.velocity_rad_s = (float)v;
         const bool complete = tick(&r, 1000);
         if (r.t.phase == FT_RELEASE && !complete) {
             assert(!r.s.completed && r.s.active);
@@ -166,7 +166,7 @@ static void simulate(unsigned mask, FrictionTable *saved, float initial, bool dr
             released = true;
         }
         if (r.s.error) {
-            printf("error %x after %u ms, phase %d T=%.3f speed %.4f trial %u "
+            printf("error %x after %u ms, phase %d T=%.3f velocity %.4f trial %u "
                    "plateau %u k %.2f "
                    "best %.5f\n",
                    r.s.error,
@@ -211,7 +211,7 @@ static void simulate(unsigned mask, FrictionTable *saved, float initial, bool dr
             assert(friction_point_valid(r.t.candidate.point[i], i));
             assert(r.t.reports[i].fit.sigma0_a_rad > 0);
             for (int j = 0; j < 36; ++j)
-                assert(fabsf(r.t.reports[i].speed[j]) > .014f);
+                assert(fabsf(r.t.reports[i].velocity[j]) > .014f);
             printf("T%.0f: %.3f degC, k %.1f d %.3f\n",
                    friction_target(i),
                    r.t.candidate.point[i][0],

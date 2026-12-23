@@ -13,10 +13,10 @@ bool algorithm_exchange_init(CoreCallTransport *transport,
 bool algorithm_filter_step(const TorqueFilterConfig *config,
                            TorqueFilterState *state,
                            float value,
-                           float motor_speed,
+                           float motor_velocity,
                            float dt,
                            float *output) {
-    return torque_filter_step(config, state, value, motor_speed, dt, output);
+    return torque_filter_step(config, state, value, motor_velocity, dt, output);
 }
 
 bool algorithm_dob_step(const TorqueDobConfig *config,
@@ -24,8 +24,8 @@ bool algorithm_dob_step(const TorqueDobConfig *config,
                         TorqueDobState *state,
                         float actual,
                         float sensor,
-                        float output_speed,
-                        float motor_speed,
+                        float output_velocity,
+                        float motor_velocity,
                         float friction,
                         float limit,
                         bool limited,
@@ -36,8 +36,8 @@ bool algorithm_dob_step(const TorqueDobConfig *config,
                            state,
                            actual,
                            sensor,
-                           output_speed,
-                           motor_speed,
+                           output_velocity,
+                           motor_velocity,
                            friction,
                            limit,
                            limited,
@@ -46,13 +46,13 @@ bool algorithm_dob_step(const TorqueDobConfig *config,
 }
 
 bool algorithm_friction_step(
-    const FrictionConfig *config, FrictionState *state, float speed,
+    const FrictionConfig *config, FrictionState *state, float velocity,
     float reference, bool reference_valid, float dt, float *output) {
-    return friction_step(config, state, speed, reference, reference_valid, dt, output);
+    return friction_step(config, state, velocity, reference, reference_valid, dt, output);
 }
 
 bool algorithm_harmonic_correction(
-    const TorqueHarmonicConfig *config, float phase, float speed, float output_phase,
-    float output_speed, float dt, float *output) {
-    return torque_harmonic_correction(config, phase, speed, output_phase, output_speed, dt, output);
+    const TorqueHarmonicConfig *config, float phase, float velocity, float output_phase,
+    float output_velocity, float dt, float *output) {
+    return torque_harmonic_correction(config, phase, velocity, output_phase, output_velocity, dt, output);
 }

@@ -96,8 +96,8 @@ pub(super) fn pendulum_view(
                 .angle_rad
                 .map(|x| format!("{:.1} deg", (x.to_degrees() * 10.).round() / 10. + 0.))
                 .unwrap_or_else(|| "—".into());
-            let speed = f
-                .speed_rad_s
+            let velocity = f
+                .velocity_rad_s
                 .map(|x| format!("{:.3} rad/s", (x * 1000.).round() / 1000. + 0.))
                 .unwrap_or_else(|| "—".into());
             view()
@@ -111,7 +111,7 @@ pub(super) fn pendulum_view(
                 .border_t_1()
                 .border_color(pal::BORDER)
                 .child(metric("摆角", angle))
-                .child(metric("角速度", speed))
+                .child(metric("角速度", velocity))
                 .into_element()
         }))
         .when(compensating && connected, |v| {

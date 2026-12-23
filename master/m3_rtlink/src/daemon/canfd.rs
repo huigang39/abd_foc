@@ -236,12 +236,25 @@ impl RtlinkDaemonState {
         }
 
         if let Some(stamp) = newest_feedback {
-            self.revoke_faulted_enable(
-                self.txpdo_values
-                    .get("statusword")
-                    .copied()
-                    .unwrap_or_default() as u16,
-            );
+            let sw = self
+                .txpdo_values
+                .get("statusword")
+                .copied()
+                .unwrap_or_default() as u16;
+            let fb_mode = self
+                .txpdo_values
+                .get("feedback_mode")
+                .copied()
+                .filter(|v| v.is_finite())
+                .map(|v| v.round() as i8);
+            let echo_cw = self
+                .txpdo_values
+                .get("rx_controlword")
+                .copied()
+                .filter(|v| v.is_finite())
+                .map(|v| v.round() as u16);
+            self.observe_pp_feedback(sw, fb_mode, echo_cw, Instant::now());
+            self.revoke_faulted_enable(sw);
             self.observe_motion_feedback(Instant::now(), stamp);
         } else {
             self.check_gravity_timeout(Instant::now());
@@ -292,27 +305,35 @@ impl RtlinkDaemonState {
         {
             self.pending_ctrl_pulses.push_front(0);
         }
-        let (eff_ctrl, eff_flags, force_tx) = if let Some(echo_cw) = awaited_echo {
-            (echo_cw, 0u8, false)
-        } else if let Some(&pulse_cw) = self.pending_ctrl_pulses.front() {
-            (pulse_cw, 0u8, true)
-        } else if pulse_ready && let Some(&pulse_fl) = self.pending_flag_pulses.front() {
-            (6u16, pulse_fl, true)
-        } else {
-            let want_cw = self.desired_controlword();
-            let stepped_cw = step_cia402_enable(want_cw, cur_statusword, &spec.enable_sequence);
-            (
-                self.command_controlword(stepped_cw, cur_statusword),
-                0u8,
-                false,
-            )
-        };
-
-        let (eff_target, eff_vel_ff, raw_trq_ff) = if awaited_echo.is_some() {
+        let (raw_target, eff_vel_ff, raw_trq_ff) = if awaited_echo.is_some() {
             (0.0, 0.0, 0.0)
         } else {
             self.compute_effective_motion_commands(cur_statusword, now_s)
         };
+        let (eff_ctrl, eff_flags, force_tx, eff_target, next_pp) =
+            if let Some(echo_cw) = awaited_echo {
+                (echo_cw, 0u8, false, raw_target, None)
+            } else if let Some(&pulse_cw) = self.pending_ctrl_pulses.front() {
+                (pulse_cw, 0u8, true, raw_target, None)
+            } else if pulse_ready && let Some(&pulse_fl) = self.pending_flag_pulses.front() {
+                (6u16, pulse_fl, true, raw_target, None)
+            } else {
+                let want_cw = self.desired_controlword();
+                let stepped_cw = step_cia402_enable(want_cw, cur_statusword, &spec.enable_sequence);
+                let (pp_cw, pp_target, next_pp) = self.plan_pp_command(
+                    stepped_cw,
+                    cur_statusword,
+                    desired_mode,
+                    raw_target as f32,
+                    Instant::now(),
+                );
+                let eff_t = if desired_mode == 1 {
+                    f64::from(pp_target)
+                } else {
+                    raw_target
+                };
+                (pp_cw, 0u8, false, eff_t, Some(next_pp))
+            };
         let eff_trq_ff = if matches!(desired_mode, -126 | -125) {
             0.0
         } else {
@@ -322,7 +343,6 @@ impl RtlinkDaemonState {
         let mut sig_h = std::collections::hash_map::DefaultHasher::new();
         use std::hash::{Hash, Hasher};
         eff_ctrl.hash(&mut sig_h);
-        self.pp_hold.hash(&mut sig_h);
         desired_mode.hash(&mut sig_h);
         eff_flags.hash(&mut sig_h);
         eff_target.to_bits().hash(&mut sig_h);
@@ -384,7 +404,9 @@ impl RtlinkDaemonState {
                 && ch_ref.send_fd(rx_cob, false, brs, payload).is_ok()
             {
                 sent_rxpdo = true;
-                self.pp_sent(eff_ctrl);
+                if let Some(next_pp) = next_pp {
+                    self.pp_setpoint = next_pp;
+                }
                 if force_tx {
                     self.can_pulse_sent(Instant::now());
                 }

@@ -264,7 +264,7 @@ PLATFORM_RAMFUNC static uint32_t status_errors(const EncoderConfig *config, uint
           (config->frame_bytes == 10u && config->status_offset == 8u &&
            config->header_offset == 1u)))
         return 0;
-    return ((status & 0x01u) ? ENCODER_GW_OVERSPEED : 0u) |
+    return ((status & 0x01u) ? ENCODER_GW_OVERVELOCITY : 0u) |
            ((status & 0x04u) ? ENCODER_GW_AIRGAP : 0u) |
            ((status & 0x10u) ? ENCODER_GW_OVERTEMPERATURE : 0u);
 }

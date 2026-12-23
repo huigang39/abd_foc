@@ -94,7 +94,7 @@ fn normalize_toast_detail(detail: String) -> String {
             return trimmed.to_owned();
         }
     }
-    rt_shared::diagnostics::log_message(&detail)
+    rt_shared::diagnostics::ascii_punctuation(trimmed)
 }
 
 impl StudioCtx {
@@ -459,7 +459,7 @@ mod tests {
             progress: None,
             created_at: Instant::now(),
         };
-        assert!(!error.resolved_by("config:set_speed"));
+        assert!(!error.resolved_by("config:set_velocity"));
         assert!(error.resolved_by("config:set_address"));
         assert!(error.resolved_by("job:build"));
         error.key = Some("link:sdo.refresh:normal:".into());
@@ -473,5 +473,16 @@ mod tests {
         assert!(error.resolved_by("job:flash"));
         error.resolved = true;
         assert!(error.is_error() && !error.active_error());
+    }
+
+    #[test]
+    fn toast_detail_normalizes_punctuation_without_appending_trailing_period() {
+        assert_eq!(normalize_toast_detail("YITA_100P".into()), "YITA_100P");
+        assert_eq!(
+            normalize_toast_detail("请先连接设备\u{ff0c}再重试".into()),
+            "请先连接设备, 再重试"
+        );
+        assert_eq!(normalize_toast_detail("report.csv".into()), "report.csv");
+        assert_eq!(normalize_toast_detail("   ".into()), "");
     }
 }

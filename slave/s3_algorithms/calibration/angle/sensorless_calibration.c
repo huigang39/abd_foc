@@ -28,18 +28,18 @@ bool sensorless_calibration_step(DriveState *state, uint32_t elapsed_us) {
     if (state->calibration_time_s < config->calibration.ramp_s)
         return true;
     const float scale = config->pole_pairs * config->ratio;
-    const float target = config->encoder_calibration_speed_rad_s;
-    const float measured = observed->speed_rad_s / scale;
+    const float target = config->encoder_calibration_velocity_rad_s;
+    const float measured = observed->velocity_rad_s / scale;
     const bool settled = observed->valid && isfinite(measured) &&
                          fabsf(target - measured) <= target * ENCODER_LOCK_RATIO;
     const float phase =
         remainderf(state->sample.forced_angle_rad - observed->angle_rad, 6.283185307179586f);
-    SpeedControllerConfig speed = config->speed;
+    VelocityControllerConfig velocity = config->velocity;
     float minimum, maximum;
     if (!actuator_effort_limits(
             &config->torque_calibration, config->encoder_calibration_current_a, &minimum, &maximum))
         return failed(state, CAL_REASON_ENCODER_UNAVAILABLE);
-    speed.output_limit = fminf(speed.output_limit, fminf(-minimum, maximum));
+    velocity.output_limit = fminf(velocity.output_limit, fminf(-minimum, maximum));
     if (!state->observer_handoff_started) {
         if (!settled || !isfinite(phase) || fabsf(phase) >= ENCODER_LOCK_RAD) {
             state->calibration_observer_elapsed_us = 0;
@@ -49,22 +49,22 @@ bool sensorless_calibration_step(DriveState *state, uint32_t elapsed_us) {
         if ((float)state->calibration_observer_elapsed_us * 1e-6f < hold_s)
             return true;
         float seed;
-        if (!speed_controller_init(&speed, &state->calibration_speed) ||
+        if (!velocity_controller_init(&velocity, &state->calibration_velocity) ||
             !actuator_current_to_effort(&config->torque_calibration,
                                         config->encoder_calibration_current_a * sinf(phase),
                                         &seed))
             return failed(state, CAL_REASON_ENCODER_UNAVAILABLE);
-        state->calibration_speed.integral = seed - speed.kp * (target - measured);
+        state->calibration_velocity.integral = seed - velocity.kp * (target - measured);
         state->observer_handoff_started = true;
         state->calibration_observer_elapsed_us = 0;
     }
     if (!observed->valid || !isfinite(measured) || measured <= 0 ||
-        measured > ENCODER_OVERSPEED_FACTOR * target)
+        measured > ENCODER_OVERVELOCITY_FACTOR * target)
         return failed(state, SENSORLESS_LOCK_LOST);
     const float dt = (float)elapsed_us * 1e-6f;
     float effort;
-    if (!speed_controller_step(
-            &speed, &state->calibration_speed, target, measured, dt, true, &effort) ||
+    if (!velocity_controller_step(
+            &velocity, &state->calibration_velocity, target, measured, dt, true, &effort) ||
         !actuator_effort_to_current(&config->torque_calibration,
                                     effort,
                                     config->encoder_calibration_current_a,

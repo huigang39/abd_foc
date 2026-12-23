@@ -1,10 +1,10 @@
     case 0x4101:
-        return (float)drive_config->speed_observer.method;
+        return (float)drive_config->velocity_observer.method;
 #include "sdo_catalog_feedback_read_id.inc"
-        return drive_config->speed_observer.bandwidth_hz;
+        return drive_config->velocity_observer.bandwidth_hz;
     case 0x4402:
     case 0x4404:
-        return drive_config->speed.kp;
+        return drive_config->velocity.kp;
     case 0x4403:
     case 0x4405:
-        return drive_config->speed.ki;
+        return drive_config->velocity.ki;

@@ -30,7 +30,7 @@ impl ProjectService {
                     "torqueConstantNmA": Value::Null,
                     "ratedCurrentA": Value::Null,
                     "maxCurrentA": Value::Null,
-                    "maxSpeedRpm": Value::Null
+                    "maxVelocityRpm": Value::Null
                 },
                 "reducer": {
                     "ratio": 1.0,
@@ -306,11 +306,11 @@ impl ProjectService {
                 arr.retain(|c| {
                     !matches!(
                         c["type"].as_str(),
-                        Some("load_torque_low_pass" | "load_torque_motor_speed_notch")
+                        Some("load_torque_low_pass" | "load_torque_motor_velocity_notch")
                     )
                 });
             } else if !has_encoder {
-                arr.retain(|c| c["type"].as_str() != Some("load_torque_motor_speed_notch"));
+                arr.retain(|c| c["type"].as_str() != Some("load_torque_motor_velocity_notch"));
             }
             let any_compiled = arr.iter().any(|c| c["compiled"].as_bool() != Some(false));
             self.configuration["instances"]["algo-filter"]["enabled"] = json!(any_compiled);
@@ -358,8 +358,8 @@ impl ProjectService {
             if !has_torque {
                 loops.retain(|v| v.as_str() != Some("torque"));
             }
-            let has_speed = loops.iter().any(|v| v.as_str() == Some("speed"));
-            if !has_speed {
+            let has_velocity = loops.iter().any(|v| v.as_str() == Some("velocity"));
+            if !has_velocity {
                 loops.retain(|v| v.as_str() != Some("position"));
             }
             loops.sort_by_key(|v| {

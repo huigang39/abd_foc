@@ -60,7 +60,7 @@ typedef struct {
 
 typedef struct {
     float motor_c, board_c, trip_motor_c, trip_board_c, resistance, imax, rated;
-    float speed_limit, modulation, heat_limit, heat_rate;
+    float velocity_limit, modulation, heat_limit, heat_rate;
     bool temperatures_valid, gate;
 } FrictionHeatInput;
 
@@ -75,7 +75,7 @@ typedef struct {
 
     struct {
         FrictionIdentificationResult fit;
-        float speed[FRICTION_SPEED_SAMPLES], current[FRICTION_SPEED_SAMPLES];
+        float velocity[FRICTION_VELOCITY_SAMPLES], current[FRICTION_VELOCITY_SAMPLES];
     } reports[FT_POINTS];
 
     unsigned finished;

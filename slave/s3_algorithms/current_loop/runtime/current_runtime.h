@@ -10,6 +10,7 @@ typedef struct {
     uint32_t current_divider;
     uint32_t control_interval_limit_us;
     float adc_offset_tolerance;
+    float adc_rail;
     float deadtime_fraction;
 } CurrentRuntimeOverrides;
 

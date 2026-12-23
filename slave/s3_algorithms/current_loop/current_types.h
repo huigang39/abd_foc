@@ -1,6 +1,7 @@
 #ifndef CURRENT_TYPES_H
 #define CURRENT_TYPES_H
 
+#include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include "current_controller.h"
@@ -13,9 +14,11 @@
 #include "sensorless_drive.h"
 #include "high_frequency_injection.h"
 
+#define CURRENT_PHASE_OVERCURRENT_MARGIN 1.25f
+
 typedef struct {
     CurrentControllerConfig current;
-    float adc_current_scale_a[3], adc_offset_tolerance, pole_pairs;
+    float adc_current_scale_a[3], adc_offset_tolerance, adc_rail, pole_pairs;
     uint32_t control_interval_limit_us, sample_period_us, current_divider, offset_samples;
     uint32_t fault_enabled_mask, fault_warning_mask, fault_brake_mask;
     bool phase_current_protection_enabled, offset_fault_enabled;
@@ -45,7 +48,7 @@ typedef struct DriveFrame {
 } DriveFrame;
 
 typedef struct DriveOutput {
-    float duty[3], id_a, iq_a, speed_rad_s;
+    float duty[3], id_a, iq_a, velocity_rad_s;
 
     float motor_direction, output_direction;
     uint32_t faults, warnings, calibration_progress;
@@ -84,13 +87,14 @@ typedef struct DriveSample {
 typedef struct DriveSetpoint {
     SensorlessConfig sensorless_config;
     bool sensorless;
-    float sensorless_speed_rad_s;
+    float sensorless_velocity_rad_s;
     SoundFrame sound;
     CurrentControllerConfig current;
     float flux_pll_hz, sliding_pll_hz, sliding_gain_v;
     ModulationConfig modulation;
     DriveOutput status;
     float id_a, iq_a, angle_rad, electrical_offset_rad, encoder_direction, pole_pairs;
+    float phase_overcurrent_limit_a;
     uint32_t reset_sequence, mode_sequence, sdo_revision;
     bool enabled, forced, sound_only, output_feedback_required;
     bool voltage_mode, short_circuit;
@@ -99,14 +103,14 @@ typedef struct DriveSetpoint {
     bool offset_pwm_enabled;
     uint8_t encoder_calibration_observer;
     float offset_pwm_duty;
-    float voltage_v, electrical_speed_rad_s;
+    float voltage_v, electrical_velocity_rad_s;
     float observer_blend;
 } DriveSetpoint;
 
 typedef struct {
     uint32_t now_us, motor_sample_us;
     float alpha_a, beta_a, iq_ref_a, motor_angle_rad;
-    float speed_rad_s, filtered_rad_s, duty_a, duty_b, duty_c, bus_v;
+    float velocity_rad_s, filtered_rad_s, duty_a, duty_b, duty_c, bus_v;
 } FrictionCurrentSample;
 
 enum {
@@ -115,7 +119,7 @@ enum {
 
 typedef struct {
     uint32_t count;
-    float peak_squared_a, speed_rad_s;
+    float peak_squared_a, velocity_rad_s;
     bool tracking;
     FrictionCurrentSample samples[FRICTION_HISTORY];
     float angle_rad;
@@ -159,6 +163,34 @@ typedef struct CurrentLoopState {
     CurrentAngleFeedback encoder_feedback;
 } CurrentLoopState;
 
+static inline float current_phase_adc_ceiling_a(const float adc_current_scale_a[3],
+                                                float adc_rail) {
+    const float rail = isfinite(adc_rail) && adc_rail > 0.0f ? adc_rail : 0.0f;
+    const float headroom = 0.5f - rail;
+    if (!isfinite(headroom) || headroom <= 0.0f)
+        return 0.0f;
+    float ceiling = INFINITY;
+    bool have_scale = false;
+    for (unsigned i = 0; i < 3; ++i) {
+        const float scale = adc_current_scale_a[i];
+        if (!isfinite(scale) || scale <= 0.0f)
+            continue;
+        have_scale = true;
+        ceiling = fminf(ceiling, scale * headroom);
+    }
+    return have_scale ? ceiling : INFINITY;
+}
+
+static inline float current_phase_protection_limit_a(float command_limit_a,
+                                                     const float adc_current_scale_a[3],
+                                                     float adc_rail) {
+    if (!isfinite(command_limit_a) || command_limit_a <= 0.0f)
+        return 0.0f;
+    const float desired = command_limit_a * CURRENT_PHASE_OVERCURRENT_MARGIN;
+    const float ceiling = current_phase_adc_ceiling_a(adc_current_scale_a, adc_rail);
+    return fmaxf(command_limit_a, fminf(desired, ceiling));
+}
+
 static inline void observer_motor_parameters(const CurrentControllerConfig *motor,
                                              FluxObserverConfig *flux,
                                              SlidingModeObserverConfig *sliding) {
@@ -180,11 +212,11 @@ static inline RotorObserverFeedback current_loop_observer_feedback(const DriveSa
                                                                    RotorObserverSource source) {
     if (source == ROTOR_OBSERVER_FLUX)
         return (RotorObserverFeedback){sample->flux_observer.angle_rad,
-                                       sample->flux_observer.speed_rad_s,
+                                       sample->flux_observer.velocity_rad_s,
                                        sample->flux_observer.valid};
     if (source == ROTOR_OBSERVER_SLIDING_MODE)
         return (RotorObserverFeedback){sample->sliding_mode_observer.angle_rad,
-                                       sample->sliding_mode_observer.speed_rad_s,
+                                       sample->sliding_mode_observer.velocity_rad_s,
                                        sample->sliding_mode_observer.valid};
     return (RotorObserverFeedback){0};
 }

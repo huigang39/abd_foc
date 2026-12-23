@@ -136,13 +136,13 @@ static void plan_position(
     }
     if (distance == 0)
         return;
-    const double speed = fabs(v);
+    const double velocity = fabs(v);
     const double k = 1.0 / up + 1.0 / down;
-    const double span = 2 * fabs(distance) + speed * (speed / up - smoothing);
+    const double span = 2 * fabs(distance) + velocity * (velocity / up - smoothing);
     const double peak = fmin(limit, span / (sqrt(smoothing * smoothing + k * span) + smoothing));
-    const double rise = duration(peak - speed, up, smoothing);
+    const double rise = duration(peak - velocity, up, smoothing);
     const double fall = duration(peak, down, smoothing);
-    const double travel = 0.5 * ((speed + peak) * rise + peak * fall);
+    const double travel = 0.5 * ((velocity + peak) * rise + peak * fall);
     const double cruise = copysign(peak, distance);
     transition(curve, cruise - v, rise, smoothing);
     append(curve, (fabs(distance) - travel) / peak, 0);

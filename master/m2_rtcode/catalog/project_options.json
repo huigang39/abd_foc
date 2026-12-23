@@ -411,7 +411,7 @@
             {
               "value": "pp",
               "code": 1,
-              "label": "PP · 位置规划",
+              "label": "PP · 轮廓位置",
               "group": "规划模式",
               "custom": false,
               "standard": true,
@@ -424,20 +424,20 @@
             {
               "value": "pv",
               "code": 3,
-              "label": "PV · 速度规划",
+              "label": "PV · 轮廓速度",
               "group": "规划模式",
               "custom": false,
               "standard": true,
-              "controlMode": "speed",
+              "controlMode": "velocity",
               "controlModes": [
-                "speed"
+                "velocity"
               ],
               "firmwareEnum": "CIA402_MODE_PV"
             },
             {
               "value": "pt",
               "code": 4,
-              "label": "PT · 力矩规划",
+              "label": "PT · 轮廓力矩",
               "group": "规划模式",
               "custom": false,
               "standard": true,
@@ -478,9 +478,9 @@
               "group": "周期同步",
               "custom": false,
               "standard": true,
-              "controlMode": "speed",
+              "controlMode": "velocity",
               "controlModes": [
-                "speed"
+                "velocity"
               ],
               "firmwareEnum": "CIA402_MODE_CSV"
             },
@@ -538,15 +538,15 @@
             },
             {
               "value": "pp",
-              "label": "PP · 位置规划"
+              "label": "PP · 轮廓位置"
             },
             {
               "value": "pv",
-              "label": "PV · 速度规划"
+              "label": "PV · 轮廓速度"
             },
             {
               "value": "pt",
-              "label": "PT · 力矩规划"
+              "label": "PT · 轮廓力矩"
             },
             {
               "value": "hm",
@@ -657,7 +657,7 @@
           "type": "number",
           "unit": "N·m/s",
           "phase": "runtime",
-          "description": "力矩规划模式的力矩变化率",
+          "description": "轮廓力矩模式的力矩变化率",
           "required": false,
           "defaultValue": null,
           "min": 0,
@@ -671,7 +671,7 @@
           "type": "number",
           "unit": "rad",
           "phase": "runtime",
-          "description": "位置规划模式的到达误差窗口",
+          "description": "轮廓位置模式的到达误差窗口",
           "required": false,
           "defaultValue": null,
           "min": 0,
@@ -685,7 +685,7 @@
           "type": "number",
           "unit": "rad/s",
           "phase": "runtime",
-          "description": "速度规划模式的到达误差窗口",
+          "description": "轮廓速度模式的到达误差窗口",
           "required": false,
           "defaultValue": null,
           "min": 0,
@@ -700,7 +700,7 @@
           "type": "number",
           "unit": "N·m",
           "phase": "runtime",
-          "description": "力矩规划模式的到达误差窗口",
+          "description": "轮廓力矩模式的到达误差窗口",
           "required": false,
           "defaultValue": null,
           "min": 0,
@@ -981,8 +981,8 @@
               "meaning": "外环周期"
             },
             {
-              "id": "app-control-input-speed_mode",
-              "name": "speed_mode",
+              "id": "app-control-input-velocity_mode",
+              "name": "velocity_mode",
               "type": "bool",
               "count": 1,
               "unit": "",
@@ -1137,8 +1137,8 @@
               "meaning": "速度积分电流"
             },
             {
-              "id": "app-control-state-speed_active",
-              "name": "speed_active",
+              "id": "app-control-state-velocity_active",
+              "name": "velocity_active",
               "type": "bool",
               "count": 1,
               "unit": "",
@@ -1170,7 +1170,7 @@
               "label": "PD 环"
             },
             {
-              "value": "speed",
+              "value": "velocity",
               "label": "速度环"
             },
             {
@@ -1221,7 +1221,7 @@
           "hidden": true
         },
         {
-          "key": "speedKp",
+          "key": "velocityKp",
           "label": "Kp",
           "type": "number",
           "unit": "A/(rad/s)",
@@ -1232,7 +1232,7 @@
           "min": 0
         },
         {
-          "key": "speedKi",
+          "key": "velocityKi",
           "label": "Ki",
           "type": "number",
           "unit": "A/rad",
@@ -1320,7 +1320,7 @@
           "description": "仅保留旧项目的自选信号连接; 须显式移除后使用固定功能配置"
         },
         {
-          "key": "speedFeedbackSignal",
+          "key": "velocityFeedbackSignal",
           "label": "旧速度反馈连接",
           "type": "signal-reference",
           "hidden": true,
@@ -1353,7 +1353,7 @@
               "label": "电流 / 估算力矩"
             },
             {
-              "value": "speed",
+              "value": "velocity",
               "label": "速度"
             },
             {
@@ -1416,9 +1416,9 @@
           "hidden": true
         },
         {
-          "key": "speedFeedback",
+          "key": "velocityFeedback",
           "label": "速度计算",
-          "type": "speed-feedback",
+          "type": "velocity-feedback",
           "hidden": true,
           "required": false,
           "phase": "compile",
@@ -1592,7 +1592,7 @@
           "hidden": false
         },
         {
-          "key": "speedDivider",
+          "key": "velocityDivider",
           "label": "力矩环分频系数",
           "type": "number",
           "defaultValue": 1,
@@ -1637,7 +1637,7 @@
           "s3_algorithms/control_loop"
         ],
         "functions": [
-          "speed",
+          "velocity",
           "position",
           "pd",
           "torque"
@@ -2255,7 +2255,7 @@
           "hidden": true
         },
         {
-          "key": "nonlinearSpeedRadS",
+          "key": "nonlinearVelocityRadS",
           "label": "标定速度",
           "unit": "rad/s",
           "type": "number",
@@ -2297,12 +2297,12 @@
           "phase": "init"
         },
         {
-          "key": "frictionSpeedRadS",
+          "key": "frictionVelocityRadS",
           "label": "最高速度",
           "unit": "rad/s",
           "type": "number",
           "min": 0.02,
-          "defaultValue": 0.5,
+          "defaultValue": 5.0,
           "required": false,
           "phase": "init"
         },
@@ -2317,7 +2317,7 @@
           "phase": "init"
         },
         {
-          "key": "rippleSpeedRadS",
+          "key": "rippleVelocityRadS",
           "label": "辨识速度",
           "unit": "rad/s",
           "type": "number",
@@ -3370,7 +3370,7 @@
       ],
       "contracts": {
         "input": {
-          "name": "SpeedObserverInput",
+          "name": "VelocityObserverInput",
           "rate": "fast",
           "fields": [
             {
@@ -3520,7 +3520,7 @@
           ]
         },
         "output": {
-          "name": "SpeedObserverOutput",
+          "name": "VelocityObserverOutput",
           "rate": "fast",
           "fields": [
             {
@@ -3580,8 +3580,8 @@
               "count": 1
             },
             {
-              "id": "algo-observer-output-output_speed_valid",
-              "name": "output_speed_valid",
+              "id": "algo-observer-output-output_velocity_valid",
+              "name": "output_velocity_valid",
               "type": "bool",
               "unit": "",
               "meaning": "输出轴机械速度结果有效",
@@ -3604,8 +3604,8 @@
               "count": 1
             },
             {
-              "id": "algo-observer-output-speed_valid",
-              "name": "speed_valid",
+              "id": "algo-observer-output-velocity_valid",
+              "name": "velocity_valid",
               "type": "bool",
               "unit": "",
               "meaning": "机械速度结果有效",
@@ -3644,24 +3644,24 @@
               "count": 1
             },
             {
-              "id": "algo-observer-output-electrical_speed_valid",
-              "name": "electrical_speed_valid",
+              "id": "algo-observer-output-electrical_velocity_valid",
+              "name": "electrical_velocity_valid",
               "type": "bool",
               "unit": "",
               "meaning": "电角速度结果有效",
               "count": 1
             },
             {
-              "id": "algo-observer-output-electrical_speed_time_us",
-              "name": "electrical_speed_time_us",
+              "id": "algo-observer-output-electrical_velocity_time_us",
+              "name": "electrical_velocity_time_us",
               "type": "u32",
               "unit": "μs",
               "meaning": "电角速度结果的独立采样时间戳, 不占用六类既有结果的时间戳槽",
               "count": 1
             },
             {
-              "id": "algo-observer-output-electrical_speed_source_id",
-              "name": "electrical_speed_source_id",
+              "id": "algo-observer-output-electrical_velocity_source_id",
+              "name": "electrical_velocity_source_id",
               "type": "u8",
               "unit": "",
               "meaning": "电角速度结果的独立来源, 不占用六类既有结果的来源槽",
@@ -3670,7 +3670,7 @@
           ]
         },
         "state": {
-          "name": "SpeedObserverState",
+          "name": "VelocityObserverState",
           "rate": "fast",
           "fields": [
             {
@@ -3739,7 +3739,7 @@
           "defaultValue": "none"
         },
         {
-          "key": "speedOutput",
+          "key": "velocityOutput",
           "label": "发布电机轴机械速度",
           "type": "select",
           "options": [
@@ -3748,23 +3748,23 @@
               "label": "不发布"
             },
             {
-              "value": "motor_pll.speed",
+              "value": "motor_pll.velocity",
               "label": "电机轴速度锁相环 · 速度"
             },
             {
-              "value": "encoder_tracking_motor.speed",
+              "value": "encoder_tracking_motor.velocity",
               "label": "跟踪后的电机轴机械速度"
             },
             {
-              "value": "smo.speed",
+              "value": "smo.velocity",
               "label": "滑模速度 (按转子极对数换算)"
             },
             {
-              "value": "flux.speed",
+              "value": "flux.velocity",
               "label": "磁链速度 (按转子极对数换算)"
             },
             {
-              "value": "speed_fusion.speed",
+              "value": "velocity_fusion.velocity",
               "label": "融合机械速度"
             }
           ],
@@ -3820,7 +3820,7 @@
           "defaultValue": "none"
         },
         {
-          "key": "outputSpeedOutput",
+          "key": "outputVelocityOutput",
           "label": "发布输出轴机械速度",
           "type": "select",
           "options": [
@@ -3829,11 +3829,11 @@
               "label": "不发布"
             },
             {
-              "value": "output_pll.speed",
+              "value": "output_pll.velocity",
               "label": "输出轴速度锁相环 · 速度"
             },
             {
-              "value": "encoder_tracking_output.speed",
+              "value": "encoder_tracking_output.velocity",
               "label": "跟踪后的输出轴机械速度"
             }
           ],
@@ -4131,7 +4131,7 @@
         ],
         "functions": [
           "load_torque_low_pass",
-          "load_torque_motor_speed_notch",
+          "load_torque_motor_velocity_notch",
           "temperature_low_pass"
         ]
       }
@@ -8495,7 +8495,7 @@
           "routing": {
             "source": "",
             "angleOutput": "none",
-            "speedOutput": "none"
+            "velocityOutput": "none"
           },
           "parameters": {
             "bandwidthHz": null
@@ -8551,7 +8551,7 @@
             ]
           },
           {
-            "key": "speedFilterHz",
+            "key": "velocityFilterHz",
             "label": "速度滤波截止频率",
             "unit": "Hz",
             "type": "number",
@@ -8578,7 +8578,7 @@
           "parameters": {
             "extraction": "pll",
             "pllBandwidthHz": null,
-            "speedFilterHz": null
+            "velocityFilterHz": null
           }
         }
       },
@@ -8631,7 +8631,7 @@
             ]
           },
           {
-            "key": "speedFilterHz",
+            "key": "velocityFilterHz",
             "label": "速度滤波截止频率",
             "unit": "Hz",
             "type": "number",
@@ -8658,7 +8658,7 @@
           "parameters": {
             "extraction": "pll",
             "pllBandwidthHz": null,
-            "speedFilterHz": null
+            "velocityFilterHz": null
           }
         }
       },
@@ -8696,7 +8696,7 @@
           "compiled": true,
           "enabled": true,
           "routing": {
-            "source": "feedback.speed"
+            "source": "feedback.velocity"
           },
           "parameters": {
             "inertia": null,
@@ -8763,7 +8763,7 @@
         }
       },
       {
-        "id": "speed_fusion",
+        "id": "velocity_fusion",
         "title": "速度选择与融合",
         "fields": [
           {
@@ -8791,14 +8791,14 @@
           }
         ],
         "template": {
-          "id": "speed_fusion",
-          "type": "speed_fusion",
+          "id": "velocity_fusion",
+          "type": "velocity_fusion",
           "name": "速度选择与融合",
           "compiled": true,
           "enabled": true,
           "routing": {
-            "source": "feedback.speed",
-            "secondary": "encoder_tracking_motor.speed",
+            "source": "feedback.velocity",
+            "secondary": "encoder_tracking_motor.velocity",
             "method": "weighted"
           },
           "parameters": {
@@ -8831,10 +8831,10 @@
             "count": 1
           },
           {
-            "id": "motor_pll.speed",
-            "port": "speed",
+            "id": "motor_pll.velocity",
+            "port": "velocity",
             "label": "电机轴速度锁相环 · 速度",
-            "quantity": "motor-speed",
+            "quantity": "motor-velocity",
             "unit": "rad/s",
             "type": "f32",
             "count": 1
@@ -8889,10 +8889,10 @@
             "count": 1
           },
           {
-            "id": "output_pll.speed",
-            "port": "speed",
+            "id": "output_pll.velocity",
+            "port": "velocity",
             "label": "输出轴速度锁相环 · 速度",
-            "quantity": "output-speed",
+            "quantity": "output-velocity",
             "unit": "rad/s",
             "type": "f32",
             "count": 1
@@ -9119,7 +9119,7 @@
         }
       },
       {
-        "id": "load_torque_motor_speed_notch",
+        "id": "load_torque_motor_velocity_notch",
         "moduleId": "algo-filter",
         "title": "负载力矩动态陷波器",
         "source": "sensor.torque",
@@ -9242,13 +9242,13 @@
             "multiplier8"
           ],
           "sharedQKey": "q",
-          "speedInput": "motorAngle",
+          "velocityInput": "motorAngle",
           "formula": "abs(filtered angle derivative) / (2 * pi) * multiplier",
           "unit": "Hz"
         },
         "outputs": [
           {
-            "id": "load_torque_motor_speed_notch.output",
+            "id": "load_torque_motor_velocity_notch.output",
             "port": "output",
             "label": "动态陷波后的负载力矩",
             "quantity": "sensor-torque",
@@ -9259,8 +9259,8 @@
         ],
         "fixedFunction": true,
         "template": {
-          "id": "load_torque_motor_speed_notch",
-          "type": "load_torque_motor_speed_notch",
+          "id": "load_torque_motor_velocity_notch",
+          "type": "load_torque_motor_velocity_notch",
           "name": "负载力矩动态陷波器",
           "compiled": true,
           "enabled": false,
@@ -9431,7 +9431,7 @@
           "compiled": true,
           "enabled": false,
           "routing": {
-            "source": "feedback.speed"
+            "source": "feedback.velocity"
           },
           "parameters": {
             "gain": 1,
@@ -9664,7 +9664,7 @@
         "type": "friction",
         "name": "摩擦补偿",
         "routing": {
-          "source": "feedback.speed"
+          "source": "feedback.velocity"
         },
         "compiled": true,
         "enabled": false,
@@ -9683,7 +9683,7 @@
           "title": "低通"
         },
         {
-          "id": "load_torque_motor_speed_notch",
+          "id": "load_torque_motor_velocity_notch",
           "title": "陷波"
         }
       ],
@@ -10267,13 +10267,13 @@
       ]
     },
     {
-      "id": "speed",
-      "mode": "speed",
+      "id": "velocity",
+      "mode": "velocity",
       "title": "速度环",
       "controller": "PI",
       "fields": [
         {
-          "key": "speedKp",
+          "key": "velocityKp",
           "label": "Kp",
           "type": "number",
           "unit": "A/(rad/s)",
@@ -10284,7 +10284,7 @@
           "min": 0
         },
         {
-          "key": "speedKi",
+          "key": "velocityKi",
           "label": "Ki",
           "type": "number",
           "unit": "A/rad",
@@ -10296,8 +10296,8 @@
         }
       ],
       "keys": [
-        "speedKp",
-        "speedKi"
+        "velocityKp",
+        "velocityKi"
       ]
     },
     {
@@ -10478,7 +10478,7 @@
       "fields": [
         "nonlinearSource",
         "nonlinearCurrentA",
-        "nonlinearSpeedRadS"
+        "nonlinearVelocityRadS"
       ]
     },
     {
@@ -10491,7 +10491,7 @@
       "description": "按输出轴空载多段正反角速度匀速运行, 直接拟合实测 q 轴电流 (A) — 输出轴角速度库仑+黏滞摩擦模型",
       "fields": [
         "frictionCurrentA",
-        "frictionSpeedRadS"
+        "frictionVelocityRadS"
       ]
     },
     {
@@ -10504,7 +10504,7 @@
       "description": "低速整周扫描辨识与转子位置相关的齿槽/负载倍频力矩脉动谐波",
       "fields": [
         "rippleCurrentA",
-        "rippleSpeedRadS"
+        "rippleVelocityRadS"
       ]
     }
   ],
@@ -10857,13 +10857,13 @@
       }
     },
     {
-      "id": "overspeed",
+      "id": "overvelocity",
       "title": "超速",
       "source": "app-fault",
       "icon": "shield",
       "fields": [
         {
-          "key": "maxSpeedRadS",
+          "key": "maxVelocityRadS",
           "label": "超速阈值",
           "type": "number",
           "unit": "rad/s",
@@ -10884,7 +10884,7 @@
         }
       ],
       "template": {
-        "id": "fault-overspeed",
+        "id": "fault-overvelocity",
         "name": "超速",
         "source": "app-fault",
         "action": "brake",
@@ -10892,8 +10892,8 @@
         "recovery": "command",
         "description": "",
         "detection": {
-          "kind": "overspeed",
-          "maxSpeedRadS": null,
+          "kind": "overvelocity",
+          "maxVelocityRadS": null,
           "durationMs": 15
         }
       }
@@ -11175,7 +11175,7 @@
       }
     },
     {
-      "id": "gw_overspeed",
+      "id": "gw_overvelocity",
       "title": "电机超速",
       "source": "hw-drivers",
       "icon": "encoder",
@@ -11209,15 +11209,15 @@
       },
       "fields": [],
       "template": {
-        "id": "fault-gw_overspeed",
-        "name": "GW_OVERSPEED",
+        "id": "fault-gw_overvelocity",
+        "name": "GW_OVERVELOCITY",
         "source": "hw-drivers",
         "action": "warning",
         "latched": true,
         "recovery": "command",
         "description": "",
         "detection": {
-          "kind": "gw_overspeed"
+          "kind": "gw_overvelocity"
         }
       }
     },
@@ -11689,7 +11689,7 @@
         "description": "电机允许的短时最大峰值相电流上限, 限制 q 轴电流与过流保护阈值"
       },
       {
-        "key": "ratedSpeedRpm",
+        "key": "ratedVelocityRpm",
         "label": "额定转速",
         "unit": "rpm",
         "type": "number",
@@ -11699,7 +11699,7 @@
         "description": "电机额定工作转速"
       },
       {
-        "key": "maxSpeedRpm",
+        "key": "maxVelocityRpm",
         "label": "峰值转速",
         "unit": "rpm",
         "type": "number",
@@ -11949,8 +11949,8 @@
         "torqueConstantNmA": null,
         "ratedCurrentA": null,
         "maxCurrentA": null,
-        "ratedSpeedRpm": null,
-        "maxSpeedRpm": 10000
+        "ratedVelocityRpm": null,
+        "maxVelocityRpm": 10000
       },
       "reducer": {
         "ratio": null,
@@ -12138,7 +12138,7 @@
       }
     ]
   },
-  "speedFeedbackFields": [
+  "velocityFeedbackFields": [
     {
       "key": "method",
       "label": "速度计算方式",

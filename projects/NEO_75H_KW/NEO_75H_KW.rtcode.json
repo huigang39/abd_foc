@@ -14,7 +14,7 @@
     "mcu": "STM32H745",
     "power": {
       "busVoltageV": 48.0,
-      "busVoltageMinV": 18.0,
+      "busVoltageMinV": 24.0,
       "busVoltageMaxV": 60.0,
       "ratedCurrentA": 10.889,
       "maxCurrentA": 33.234,
@@ -269,8 +269,8 @@
       "fluxWb": 0.007977,
       "ratedCurrentA": 10.889,
       "maxCurrentA": 33.234,
-      "ratedSpeedRpm": 2500.0,
-      "maxSpeedRpm": 5500.0,
+      "ratedVelocityRpm": 2500.0,
+      "maxVelocityRpm": 5500.0,
       "ntcModel": "PT5_25E2",
       "inertiaKgM2": 2.61e-05,
       "ratedTorqueNm": 1.05,
@@ -495,20 +495,20 @@
         "parameters": {
           "controlLoops": [
             "torque",
-            "speed",
+            "velocity",
             "position",
             "pd"
           ],
-          "speedKp": 5,
-          "speedKi": 10,
+          "velocityKp": 5,
+          "velocityKi": 10,
           "positionKp": 5,
           "pdKp": 2,
           "pdKd": 0.2,
           "positionFeedback": "motor_reduction",
-          "activeMode": "speed",
+          "activeMode": "velocity",
           "commandSource": "local",
           "controlLoopSchemaVersion": 2,
-          "speedFeedback": {
+          "velocityFeedback": {
             "motor_reduction": {
               "method": "pll",
               "bandwidthHz": 50,
@@ -530,7 +530,7 @@
           "torqueVelocityCutoffHz": 60.0,
           "torqueOutputVelocityCutoffHz": 60.0,
           "torqueDivider": 1,
-          "speedDivider": 1,
+          "velocityDivider": 1,
           "positionDivider": 1,
           "pdDivider": 1
         }
@@ -569,11 +569,11 @@
           "electricalZeroCurrentA": 1,
           "nonlinearSource": "observer:flux:flux.angle",
           "nonlinearCurrentA": 1.2,
-          "nonlinearSpeedRadS": 0.3,
+          "nonlinearVelocityRadS": 0.3,
           "frictionCurrentA": 2.0,
-          "frictionSpeedRadS": 5.0,
+          "frictionVelocityRadS": 5.0,
           "rippleCurrentA": 2.0,
-          "rippleSpeedRadS": 0.08726646259971647
+          "rippleVelocityRadS": 0.08726646259971647
         }
       },
       "app-sdo": {
@@ -669,8 +669,8 @@
               }
             },
             {
-              "id": "load_torque_motor_speed_notch",
-              "type": "load_torque_motor_speed_notch",
+              "id": "load_torque_motor_velocity_notch",
+              "type": "load_torque_motor_velocity_notch",
               "name": "负载力矩动态陷波器",
               "compiled": true,
               "enabled": true,
@@ -725,7 +725,7 @@
               "compiled": true,
               "enabled": true,
               "routing": {
-                "source": "feedback.speed"
+                "source": "feedback.velocity"
               },
               "parameters": {
                 "gain": 1,
@@ -817,7 +817,7 @@
       "tasks": [
         {
           "id": "current",
-          "name": "$i18n:reference.example.design.schedule.tasks.0.name",
+          "name": "电流环",
           "trigger": "current",
           "frequencyHz": null,
           "priority": 0,
@@ -836,7 +836,7 @@
         },
         {
           "id": "diagnostics",
-          "name": "$i18n:reference.example.design.schedule.tasks.4.name",
+          "name": "故障",
           "trigger": "diagnostics",
           "frequencyHz": 1000,
           "priority": 1,
@@ -846,11 +846,22 @@
           ]
         },
         {
-          "id": "control",
-          "name": "$i18n:reference.example.design.schedule.tasks.1.name",
-          "trigger": "control",
+          "id": "communication",
+          "name": "通信",
+          "trigger": "periodic",
           "frequencyHz": 1000,
           "priority": 2,
+          "budgetUs": null,
+          "entries": [
+            "commands.step"
+          ]
+        },
+        {
+          "id": "control",
+          "name": "控制环",
+          "trigger": "control",
+          "frequencyHz": 1000,
+          "priority": 3,
           "budgetUs": null,
           "entries": [
             "state_machine.step",
@@ -858,19 +869,8 @@
           ]
         },
         {
-          "id": "communication",
-          "name": "$i18n:reference.example.design.schedule.tasks.2.name",
-          "trigger": "periodic",
-          "frequencyHz": 1000,
-          "priority": 3,
-          "budgetUs": null,
-          "entries": [
-            "commands.step"
-          ]
-        },
-        {
           "id": "calibration",
-          "name": "$i18n:reference.example.design.schedule.tasks.3.name",
+          "name": "校准",
           "trigger": "periodic",
           "frequencyHz": 1000,
           "priority": 4,
@@ -1027,7 +1027,7 @@
         }
       },
       {
-        "id": "fault-overspeed",
+        "id": "fault-overvelocity",
         "name": "超速",
         "source": "app-fault",
         "action": "brake",
@@ -1035,8 +1035,8 @@
         "recovery": "command",
         "description": "输出轴或电机换算转速持续超过配置的超速阈值达到触发时间, 立即执行配置的保护动作(默认 ASC 主动短路制动), 检查控制极性, 反馈或指令后手动复位",
         "detection": {
-          "kind": "overspeed",
-          "maxSpeedRadS": 23.5,
+          "kind": "overvelocity",
+          "maxVelocityRadS": 23.5,
           "durationMs": 15.0
         }
       },
@@ -1299,7 +1299,7 @@
         }
       },
       {
-        "id": "fault-gw_overspeed",
+        "id": "fault-gw_overvelocity",
         "name": "电机超速",
         "source": "hw-drivers",
         "action": "warning",
@@ -1307,7 +1307,7 @@
         "recovery": "command",
         "description": "弓望 0x3B 回复的状态字节 bit0: 电机超速. 检查转速限制与反馈; 异常消失后手动清除",
         "detection": {
-          "kind": "gw_overspeed"
+          "kind": "gw_overvelocity"
         }
       },
       {

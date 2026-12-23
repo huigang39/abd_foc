@@ -1788,7 +1788,7 @@ pub(in crate::daemon) fn build_txpdo_entries(
 ) -> Vec<Value> {
     let mut entries = vec![
         json!({ "id": "output_position_rad", "label": "输出轴位置", "group": "输出轴", "type": "f32", "unit": "rad", "binding": if layout.has_tx(0x4007, 0) { "0x4007:00" } else { "0x6064:00" } }),
-        json!({ "id": "output_speed_rad_s", "label": "输出轴速度", "group": "输出轴", "type": "f32", "unit": "rad/s", "binding": if layout.has_tx(0x4008, 0) { "0x4008:00" } else { "0x606C:00" } }),
+        json!({ "id": "output_velocity_rad_s", "label": "输出轴速度", "group": "输出轴", "type": "f32", "unit": "rad/s", "binding": if layout.has_tx(0x4008, 0) { "0x4008:00" } else { "0x606C:00" } }),
     ];
     if info.torque_sensor_enabled && (layout.has_tx(0x3C1A, 0) || layout.has_tx(0x303A, 0)) {
         let bind = if layout.has_tx(0x3C1A, 0) {
@@ -1802,7 +1802,7 @@ pub(in crate::daemon) fn build_txpdo_entries(
         entries.push(json!({ "id": "em_torque_nm", "label": "电磁力矩", "group": "输出轴", "type": "f32", "unit": "N·m", "binding": "0x6077:00" }));
     }
     entries.push(json!({ "id": "motor_position_rad", "label": "电机轴位置", "group": "电机轴", "type": "f32", "unit": "rad", "binding": "0x6064:00" }));
-    entries.push(json!({ "id": "motor_speed_rpm", "label": "电机轴速度", "group": "电机轴", "type": "f32", "unit": "rpm", "binding": "0x606C:00" }));
+    entries.push(json!({ "id": "motor_velocity_rpm", "label": "电机轴速度", "group": "电机轴", "type": "f32", "unit": "rpm", "binding": "0x606C:00" }));
     if layout.has_tx(0x300C, 0) || layout.has_tx(0x6077, 0) {
         let bind = if layout.has_tx(0x300C, 0) {
             "0x300C:00"
@@ -1844,7 +1844,7 @@ pub(in crate::daemon) fn build_rxpdo_entries(
 ) -> Vec<Value> {
     let mut entries = vec![
         json!({ "id": "rx_output_position_rad", "label": "输出轴目标位置", "group": "输出轴", "type": "f32", "unit": "rad", "binding": if mit_mapped { "0x4000:00" } else { "0x607A:00" } }),
-        json!({ "id": "rx_output_speed_rad_s", "label": "输出轴目标速度", "group": "输出轴", "type": "f32", "unit": "rad/s", "binding": if mit_mapped { "0x4001:00" } else { "0x60FF:00" } }),
+        json!({ "id": "rx_output_velocity_rad_s", "label": "输出轴目标速度", "group": "输出轴", "type": "f32", "unit": "rad/s", "binding": if mit_mapped { "0x4001:00" } else { "0x60FF:00" } }),
         json!({ "id": "rx_torque_nm", "label": "输出轴目标力矩", "group": "输出轴", "type": "f32", "unit": "N·m", "binding": if mit_mapped { "0x4002:00" } else { "0x6071:00" } }),
         json!({ "id": "rx_mode", "label": "控制模式", "group": "状态", "type": "i8", "unit": "", "options": mode_labels, "binding": "0x6060:00" }),
         json!({ "id": "rx_controlword", "label": "控制字", "group": "状态", "type": "u16", "unit": "", "format": "hex", "binding": "0x6040:00" }),
@@ -1861,7 +1861,7 @@ pub(in crate::daemon) fn build_host_command_entries(
 ) -> Vec<Value> {
     vec![
         json!({ "id": "cmd_output_position_rad", "label": "输出轴目标位置", "group": "输出轴", "type": "f32", "unit": "rad", "binding": "0x607A:00" }),
-        json!({ "id": "cmd_output_speed_rad_s", "label": "输出轴目标速度", "group": "输出轴", "type": "f32", "unit": "rad/s", "binding": "0x60FF:00" }),
+        json!({ "id": "cmd_output_velocity_rad_s", "label": "输出轴目标速度", "group": "输出轴", "type": "f32", "unit": "rad/s", "binding": "0x60FF:00" }),
         json!({ "id": "cmd_torque_nm", "label": "输出轴目标力矩", "group": "输出轴", "type": "f32", "unit": "N·m", "binding": "0x6071:00" }),
         json!({ "id": "cmd_mode", "label": "控制模式", "group": "状态", "type": "i8", "unit": "", "options": mode_labels, "binding": "0x6060:00" }),
         json!({ "id": "cmd_controlword", "label": "控制字", "group": "状态", "type": "u16", "unit": "", "format": "hex", "binding": "0x6040:00" }),

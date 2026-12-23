@@ -45,10 +45,6 @@ impl RtlinkDaemonState {
             .map(|v| v.round().clamp(0.0, 65535.0) as u16)
             .unwrap_or(6)
     }
-
-    pub(in crate::daemon) fn command_controlword(&self, stepped_cw: u16, statusword: u16) -> u16 {
-        self.pp_controlword(stepped_cw, statusword)
-    }
 }
 
 pub(in crate::daemon) fn step_cia402_enable(
@@ -77,17 +73,33 @@ mod tests {
     #[test]
     fn pp_setpoint_edge_cycles_through_lower_and_raise() {
         let mut s = RtlinkDaemonState::initialize(None, None);
+        let now = Instant::now();
         s.connected = true;
         s.rxpdo_values.insert("mode".into(), json!(1));
-        s.rxpdo_values.insert("controlword".into(), json!(6));
-        s.pp_hold = PositionEdge::Lower;
-        let sent = s.command_controlword(15, 0x27);
+        s.rxpdo_values.insert("controlword".into(), json!(15));
+        s.rxpdo_values.insert("target".into(), json!(1.25));
+        s.pp_setpoint.request_trigger();
+        s.pp_setpoint.require_lower_before_raise(now);
+        let (sent, _, next) = s.plan_pp_command(15, 0x27, 1, 1.25, now);
         assert_eq!(sent, 15);
-        s.pp_sent(sent);
-        assert_eq!(s.pp_hold, PositionEdge::Raise);
-        let raised = s.command_controlword(15, 0x27);
+        s.pp_setpoint = next;
+        assert_eq!(s.pp_setpoint.phase, motion::PpPhase::Lowering);
+        s.observe_pp_feedback(0x0027, Some(1), Some(15), now);
+        assert_eq!(s.pp_setpoint.phase, motion::PpPhase::Idle);
+        let (raised, target, next) = s.plan_pp_command(15, 0x27, 1, 1.25, now);
         assert_eq!(raised, 0x3f);
-        s.pp_sent(raised);
-        assert_eq!(s.pp_hold, PositionEdge::Idle);
+        assert_eq!(target, 1.25);
+        s.pp_setpoint = next;
+        assert!(matches!(
+            s.pp_setpoint.phase,
+            motion::PpPhase::Raising { .. }
+        ));
+        s.observe_pp_feedback(0x1027, Some(1), Some(0x3f), now);
+        assert_eq!(s.pp_setpoint.phase, motion::PpPhase::Lowering);
+        let (lowered, _, next) = s.plan_pp_command(15, 0x1027, 1, 1.25, now);
+        assert_eq!(lowered, 15);
+        s.pp_setpoint = next;
+        s.observe_pp_feedback(0x0027, Some(1), Some(15), now);
+        assert_eq!(s.pp_setpoint.phase, motion::PpPhase::Idle);
     }
 }

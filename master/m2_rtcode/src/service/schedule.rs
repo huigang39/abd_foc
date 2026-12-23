@@ -42,13 +42,13 @@ pub(super) fn build_schedule_view(config: &Value) -> (Vec<Value>, Vec<Value>, Ve
             }
             let name = t["name"].as_str().unwrap_or_default().trim();
             let tname = match tid {
-                "diagnostics" => "故障检测",
-                "sound" => "电机发声",
-                _ if !name.is_empty() && !name.starts_with("$i18n:") => name,
-                "control" => "运动控制",
+                "diagnostics" => "故障",
                 "communication" => "通信",
+                "control" => "控制环",
                 "calibration" => "校准",
                 "temperature" => "温度采样",
+                "sound" => "电机发声",
+                _ if !name.is_empty() && !name.starts_with("$i18n:") => name,
                 _ => tid,
             };
             let prio = t["priority"].as_i64().unwrap_or(1).clamp(1, 15);
@@ -115,7 +115,7 @@ fn scheduler_resolves_template_names_without_editing_the_project() {
     tasks.push(json!({"id":"custom","name":"自定义任务"}));
     let config = json!({"design":{"schedule":{"tasks":tasks}}});
     let (rows, fields, _) = build_schedule_view(&config);
-    for expected in ["运动控制", "通信", "校准", "自定义任务"] {
+    for expected in ["控制环", "通信", "校准", "自定义任务"] {
         assert!(rows.iter().any(|row| row["name"] == expected));
         assert!(
             fields
@@ -186,6 +186,22 @@ fn effective_phase_current_limit(
     }
 }
 
+fn phase_current_trip_limit(
+    config: &Value,
+    effective_limit: f64,
+    adc_rail_pct: f64,
+) -> (f64, bool) {
+    let desired = effective_limit * 1.25;
+    let rail_headroom = (0.5 - adc_rail_pct * 0.01).max(0.0);
+    let adc_ceiling = (rail_headroom > 0.0)
+        .then(|| phase_current_adc_scale_min(config).map(|s| s * rail_headroom))
+        .flatten();
+    match adc_ceiling {
+        Some(adc) if adc < desired => (adc.max(effective_limit), true),
+        _ => (desired, false),
+    }
+}
+
 fn readonly_fault_field(
     fid: &str,
     key: &str,
@@ -225,6 +241,8 @@ fn readonly_fault_fields(config: &Value, fid: &str, kind: &str, rule: &Value) ->
             if let Some((limit, adc_limited)) =
                 effective_phase_current_limit(config, offset_tol_pct, adc_rail_pct)
             {
+                let (trip, trip_adc_limited) =
+                    phase_current_trip_limit(config, limit, adc_rail_pct);
                 out.push(readonly_fault_field(
                     fid,
                     "effectiveMaxCurrentA",
@@ -236,6 +254,19 @@ fn readonly_fault_fields(config: &Value, fid: &str, kind: &str, rule: &Value) ->
                         "min(电机峰值电流, 驱动板峰值电流, ADC 量程)"
                     } else {
                         "min(电机峰值电流, 驱动板峰值电流)"
+                    },
+                ));
+                out.push(readonly_fault_field(
+                    fid,
+                    "phaseOvercurrentTripA",
+                    "过流保护阈值",
+                    "number",
+                    "A",
+                    json!(round_display(trip)),
+                    if trip_adc_limited {
+                        "min(1.25 × 峰值电流, ADC 线性上限)"
+                    } else {
+                        "1.25 × 峰值电流"
                     },
                 ));
             }
@@ -401,25 +432,25 @@ fn readonly_fault_fields(config: &Value, fid: &str, kind: &str, rule: &Value) ->
                     "min(校准电流, 峰值电流)",
                 ));
             }
-            if let Some(speed) = cal_p["frictionSpeedRadS"]
+            if let Some(velocity) = cal_p["frictionVelocityRadS"]
                 .as_f64()
                 .filter(|v| v.is_finite() && *v > 0.0)
             {
-                let factor = rule["detection"]["frictionSpeedFactor"]
+                let factor = rule["detection"]["frictionVelocityFactor"]
                     .as_f64()
                     .filter(|v| v.is_finite() && *v >= 1.0)
                     .unwrap_or(1.5);
-                let margin = rule["detection"]["frictionSpeedMargin"]
+                let margin = rule["detection"]["frictionVelocityMargin"]
                     .as_f64()
                     .filter(|v| v.is_finite() && *v >= 0.0)
                     .unwrap_or(0.02);
                 out.push(readonly_fault_field(
                     fid,
-                    "frictionSpeedLimitRadS",
+                    "frictionVelocityLimitRadS",
                     "辨识速度上限",
                     "number",
                     "rad/s",
-                    json!(round_display(speed * factor + margin)),
+                    json!(round_display(velocity * factor + margin)),
                     "辨识速度 × 倍数 + 裕量",
                 ));
             }
@@ -427,7 +458,7 @@ fn readonly_fault_fields(config: &Value, fid: &str, kind: &str, rule: &Value) ->
         "calibration_060b" => {
             out.push(readonly_fault_field(
                 fid,
-                "frictionSpeedLevels",
+                "frictionVelocityLevels",
                 "所需速度档位",
                 "integer",
                 "档",
@@ -437,7 +468,7 @@ fn readonly_fault_fields(config: &Value, fid: &str, kind: &str, rule: &Value) ->
         }
         "calibration_050f" => {
             let cal_p = &config["instances"]["app-calibration"]["parameters"];
-            if let Some(speed) = cal_p["rippleSpeedRadS"]
+            if let Some(velocity) = cal_p["rippleVelocityRadS"]
                 .as_f64()
                 .filter(|v| v.is_finite() && *v > 0.0)
             {
@@ -451,11 +482,11 @@ fn readonly_fault_fields(config: &Value, fid: &str, kind: &str, rule: &Value) ->
                     .unwrap_or(0.2);
                 out.push(readonly_fault_field(
                     fid,
-                    "rippleSpeedLimitRadS",
+                    "rippleVelocityLimitRadS",
                     "扫描速度上限",
                     "number",
                     "rad/s",
-                    json!(round_display((speed * factor).max(min_lim))),
+                    json!(round_display((velocity * factor).max(min_lim))),
                     "max(扫描速度 × 倍数, 下限)",
                 ));
             }
@@ -525,13 +556,15 @@ pub(super) fn build_fault_views(
                 _ => "—".to_owned(),
             };
             let explanation = match kind {
-                "phase_current" => "相电流超过电机峰值, 驱动板峰值和 ADC 可测电流三者中的最小值",
+                "phase_current" => {
+                    "相电流超过过流保护阈值 (1.25 倍有效电流上限, 且不超过 ADC 线性上限)"
+                }
                 "phase_current_offset" => "静态零偏偏离 ADC 中点超过设定的满量程百分比",
                 "adc" => "相电流采样进入 ADC 上下量程边界或采样无效",
                 "timing" => {
                     "整次 FOC 中断耗时超过设定裕量上限, 或相邻 FOC 中断间隔超限, 控制与通信数据过期"
                 }
-                "gw_overspeed" => "编码器上报电机超速 (状态帧 0x3B)",
+                "gw_overvelocity" => "编码器上报电机超速 (状态帧 0x3B)",
                 "gw_airgap" => "编码器上报电机轴安装气隙过近或过远 (状态帧 0x3B)",
                 "gw_overtemperature" => "编码器温度超过 125 °C (状态帧 0x3B)",
                 _ => match reason {

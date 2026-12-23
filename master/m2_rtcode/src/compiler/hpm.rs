@@ -148,9 +148,41 @@ fn fast_source(module: &str, source: &Path, layered: bool) -> bool {
     }
 }
 
+fn apply_fast_selectors(script: &str, fast_names: &[String]) -> String {
+    if fast_names.is_empty() {
+        return script.to_owned();
+    }
+    let text_selectors = fast_names
+        .iter()
+        .map(|name| format!("*{name} (.text .text.*)"))
+        .collect::<Vec<_>>()
+        .join("\n        ");
+    let rodata_selectors = fast_names
+        .iter()
+        .map(|name| format!("*{name} (.rodata .rodata.* .srodata .srodata.*)"))
+        .collect::<Vec<_>>()
+        .join("\n        ");
+    let updated = script.replace(
+        "        *(.fast)",
+        &format!("        {text_selectors}\n        *(.fast)"),
+    );
+    if updated.contains("        KEEP(*(.fast_ram.init.*))") {
+        updated.replace(
+            "        KEEP(*(.fast_ram.init.*))",
+            &format!("        KEEP(*(.fast_ram.init.*))\n        {rodata_selectors}"),
+        )
+    } else {
+        updated.replace(
+            "        *(.fast)",
+            &format!("        {rodata_selectors}\n        *(.fast)"),
+        )
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn compile(
     workspace: &Path,
+    assets: &Path,
     root: &Path,
     manifest: &mut Value,
     project: &Value,
@@ -226,6 +258,8 @@ pub(crate) fn compile(
         includes.push(file(root, text(rel))?);
     }
     let layout = crate::generator::hpm_board::flash(project)?;
+    let boot_config = crate::bootloader::resolve(project)?;
+    let managed_bootloader = boot_config.is_some();
     let layered = layout.get("layers").is_some_and(Value::is_object);
     let mut sources = Vec::new();
     let mut hashes = BTreeMap::new();
@@ -468,7 +502,11 @@ pub(crate) fn compile(
             partial_link("layer_app", &mut app_objects)?;
         }
     }
-    let linker = if fast_objects.is_empty() && !layered && flash_base == 0x80000000 {
+    let linker = if fast_objects.is_empty()
+        && !layered
+        && !managed_bootloader
+        && flash_base == 0x80000000
+    {
         linker
     } else {
         let mut optimized = fs::read_to_string(&linker).map_err(|e| e.to_string())?;
@@ -501,17 +539,7 @@ pub(crate) fn compile(
                 optimized.replace("EXCLUDE_FILE (nx*.o* *libm*.a:* *libgcc*.a:*)", &excluded);
         }
         if !fast_names.is_empty() {
-            let selectors = fast_names
-                .iter()
-                .map(|name| {
-                    format!("*{name} (.text .text.* .rodata .rodata.* .srodata .srodata.*)")
-                })
-                .collect::<Vec<_>>()
-                .join("\n        ");
-            optimized = optimized.replace(
-                "        *(.fast)",
-                &format!("        {selectors}\n        *(.fast)"),
-            );
+            optimized = apply_fast_selectors(&optimized, &fast_names);
         }
         let replace_flash_line = |text: &str, replacement: &str| -> Result<String, String> {
             let mut found = false;
@@ -580,6 +608,21 @@ pub(crate) fn compile(
                 ),
             )?;
         }
+        if managed_bootloader {
+            let old_addrs = "__nor_cfg_option_load_addr__ = ORIGIN(FLASH) + 0x400;\n__boot_header_load_addr__ = ORIGIN(FLASH) + 0x1000;\n__app_load_addr__ = ORIGIN(FLASH) + 0x3000;";
+            let new_addrs = "__boot_header_load_addr__ = ORIGIN(FLASH);\n__nor_cfg_option_load_addr__ = ORIGIN(FLASH) + 0xA0;\n__app_load_addr__ = ORIGIN(FLASH) + 0x100;";
+            let normalized = optimized.replace("\r\n", "\n");
+            let updated = normalized.replacen(old_addrs, new_addrs, 1);
+            if updated == normalized {
+                return Err("HPM 链接脚本缺少标准启动头地址声明".into());
+            }
+            let old_sections = "    .nor_cfg_option __nor_cfg_option_load_addr__ : {\n        KEEP(*(.nor_cfg_option))\n    } > FLASH\n\n    .boot_header __boot_header_load_addr__ : {\n        __boot_header_start__ = .;\n        KEEP(*(.boot_header))\n        KEEP(*(.fw_info_table))\n        KEEP(*(.dc_info))\n        __boot_header_end__ = .;\n    } > FLASH";
+            let new_sections = "    .boot_header __boot_header_load_addr__ : {\n        __boot_header_start__ = .;\n        KEEP(*(.boot_header))\n        KEEP(*(.fw_info_table))\n        KEEP(*(.dc_info))\n        __boot_header_end__ = .;\n    } > FLASH\n\n    .nor_cfg_option __nor_cfg_option_load_addr__ : {\n        KEEP(*(.nor_cfg_option))\n    } > FLASH";
+            optimized = updated.replacen(old_sections, new_sections, 1);
+            if optimized == updated {
+                return Err("HPM 链接脚本缺少标准启动头段声明".into());
+            }
+        }
         let path = build.join("rv32_realtime.ld");
         fs::write(&path, optimized).map_err(|e| e.to_string())?;
         path
@@ -633,9 +676,13 @@ pub(crate) fn compile(
     }
     let elf_bytes = fs::read(&elf).map_err(|e| e.to_string())?;
     let obj = object::File::parse(elf_bytes.as_slice()).map_err(|e| e.to_string())?;
-    if obj.architecture() != object::Architecture::Riscv32
-        || obj.entry() != flash_base + crate::generator::hpm_board::APP_ENTRY_OFFSET
-    {
+    let expected_entry = flash_base
+        + if managed_bootloader {
+            crate::generator::hpm_board::MANAGED_APP_ENTRY_OFFSET
+        } else {
+            crate::generator::hpm_board::APP_ENTRY_OFFSET
+        };
+    if obj.architecture() != object::Architecture::Riscv32 || obj.entry() != expected_entry {
         return Err("HPM ELF 架构或 ROM 启动入口不符".into());
     }
     let mut symbols = json!({});
@@ -663,12 +710,28 @@ pub(crate) fn compile(
             return Err(format!("HPM {name} 邮箱地址或 ABI 长度不符"));
         }
     }
+    if let Some(addr) = symbols["rv32.sound_pcm_stream"]["address"].as_u64() {
+        let size = symbols["rv32.sound_pcm_stream"]["size"]
+            .as_u64()
+            .unwrap_or(0);
+        if !(0xF020_0000..0xF020_7F00).contains(&addr) || addr.saturating_add(size) > 0xF020_7F00 {
+            return Err(format!(
+                "HPM sound_pcm_stream 必须位于非缓存 AHB_SRAM (当前 0x{addr:08X})"
+            ));
+        }
+        crate::firmware_image::verify_uninitialized(&obj, &["sound_pcm_stream"])?;
+    }
+    let (expected_header, expected_nor_cfg) = if managed_bootloader {
+        (flash_base, flash_base + 0xA0)
+    } else {
+        (flash_base + 0x1000, flash_base + 0x400)
+    };
     if obj
         .section_by_name(".boot_header")
-        .is_none_or(|s| s.address() != flash_base + 0x1000)
+        .is_none_or(|s| s.address() != expected_header)
         || obj
             .section_by_name(".nor_cfg_option")
-            .is_none_or(|s| s.address() != flash_base + 0x400)
+            .is_none_or(|s| s.address() != expected_nor_cfg)
     {
         return Err("HPM ROM 启动头缺失".into());
     }
@@ -731,16 +794,207 @@ pub(crate) fn compile(
             .ok_or("ELF 加载数据越界")?;
         hex_segments.push((seg.load_address as u32, slice.to_vec()));
     }
+    let mut artifacts = Vec::new();
+    if let Some(boot_cfg) = &boot_config {
+        progress(crate::terminal::tr(
+            "[bootloader] Generate and build bootloader",
+            "[bootloader] 生成并编译自研引导程序",
+        ));
+        let firmware_root = crate::generator::foc::locate(workspace, assets);
+        let boot_dir = build.join("bootloader");
+        fs::create_dir_all(&boot_dir).map_err(|e| e.to_string())?;
+        let boot_meta = crate::bootloader::generate(project, &firmware_root, &boot_dir)?;
+        let info = &boot_meta["platformStartup"]["coordinator"];
+        let b_addr = info["address"].as_u64().ok_or("缺少 Bootloader 分区地址")? as u32;
+        let b_max = info["bytes"].as_u64().ok_or("缺少 Bootloader 分区大小")?;
+        let mut b_flags = vec![
+            "-march=rv32imafdc_zicsr_zifencei".to_owned(),
+            "-mabi=ilp32d".into(),
+            "-mcmodel=medlow".into(),
+            "-Os".into(),
+            "-g".into(),
+            "-ffunction-sections".into(),
+            "-fdata-sections".into(),
+            "-fno-common".into(),
+            "-DCONFIG_DISABLE_GLOBAL_IRQ_ON_STARTUP=1".into(),
+            "-DCONFIG_NOT_ENABLE_DCACHE=1".into(),
+            "-DFLASH_XIP=1".into(),
+            "-D__HPM5E3Y__=1".into(),
+            "-DHPM_BUILD_TYPE=flash_xip".into(),
+        ];
+        if lto {
+            b_flags.push("-flto=auto".into());
+        }
+        let mut b_includes = vec![boot_dir.clone(), boot_dir.join("platform")];
+        for rel in [
+            "drivers/inc",
+            "arch",
+            "arch/riscv/intc",
+            "arch/riscv/l1c",
+            "soc/HPM5E00/HPM5E3Y",
+            "soc/HPM5E00/HPM5E31",
+            "soc/HPM5E00/ip",
+        ] {
+            b_includes.push(sdk.join(rel));
+        }
+        let b_sources = [
+            "bootloader.c",
+            "boot_hash.c",
+            "boot_handoff.c",
+            "boot_trial.c",
+            "boot_configuration.c",
+            "boot_shared.c",
+            "loader_entry.c",
+            "platform/boot_flash.c",
+            "platform/boot_flash_io.c",
+            "platform/boot_start.c",
+            "platform/boot_start_io.c",
+        ];
+        let b_sdk_sources = [
+            format!("{soc}/system.c"),
+            format!("{soc}/toolchains/gcc/start.S"),
+            format!("{soc}/toolchains/gcc/initfini.c"),
+            format!("{soc}/toolchains/reset.c"),
+            format!("{soc}/toolchains/trap.c"),
+            format!("{soc}/boot/hpm_bootheader.c"),
+            "drivers/src/hpm_pmp_drv.c".to_owned(),
+            "arch/riscv/l1c/hpm_l1c_drv.c".to_owned(),
+        ];
+        let mut b_objs = Vec::new();
+        for src_rel in b_sources {
+            let src_path = boot_dir.join(src_rel);
+            let obj_path = boot_dir.join(format!("loader_{}.o", src_rel.replace(['/', '.'], "_")));
+            let mut c_args = b_flags.clone();
+            c_args.extend([
+                "-std=gnu11".into(),
+                "-Wall".into(),
+                "-Wextra".into(),
+                "-Werror".into(),
+            ]);
+            for inc in &b_includes {
+                c_args.push(format!("-I{}", external(inc)));
+            }
+            c_args.extend([
+                "-c".into(),
+                external(&src_path),
+                "-o".into(),
+                external(&obj_path),
+            ]);
+            runner.run(&compiler, c_args)?;
+            b_objs.push(obj_path);
+        }
+        for (idx, rel) in b_sdk_sources.iter().enumerate() {
+            let src_path = file(&sdk, rel)?;
+            let obj_path = boot_dir.join(format!("loader_sdk_{idx}.o"));
+            let mut c_args = b_flags.clone();
+            if src_path.extension().is_some_and(|e| e == "c") {
+                c_args.push("-std=gnu11".into());
+            }
+            for inc in &b_includes {
+                c_args.push(format!("-I{}", external(inc)));
+            }
+            c_args.extend([
+                "-c".into(),
+                external(&src_path),
+                "-o".into(),
+                external(&obj_path),
+            ]);
+            runner.run(&compiler, c_args)?;
+            b_objs.push(obj_path);
+        }
+        let b_elf = boot_dir.join("boot_loader.elf");
+        let b_bin = boot_dir.join("boot_loader.bin");
+        let b_map = boot_dir.join("boot_loader.map");
+        let b_ld = boot_dir.join(text(&info["gccLinker"]));
+        let mut l_args = b_flags;
+        l_args.extend([
+            "-nostartfiles".into(),
+            "--specs=nano.specs".into(),
+            "--specs=nosys.specs".into(),
+            format!("-T{}", external(&b_ld)),
+            format!(
+                "-Wl,-Map={},--gc-sections,--undefined=main",
+                external(&b_map)
+            ),
+        ]);
+        l_args.extend(b_objs.iter().map(|p| external(p)));
+        l_args.extend(
+            ["-Wl,--start-group", "-lc", "-lgcc", "-Wl,--end-group", "-o"].map(str::to_owned),
+        );
+        l_args.push(external(&b_elf));
+        runner.run(&compiler, l_args)?;
+        let b_elf_bytes = fs::read(&b_elf).map_err(|e| e.to_string())?;
+        let b_obj = object::File::parse(b_elf_bytes.as_slice()).map_err(|e| e.to_string())?;
+        if b_obj.architecture() != object::Architecture::Riscv32
+            || b_obj.entry() != u64::from(b_addr) + crate::generator::hpm_board::APP_ENTRY_OFFSET
+            || b_obj
+                .section_by_name(".boot_header")
+                .is_none_or(|s| s.address() != u64::from(b_addr) + 0x1000)
+            || b_obj
+                .section_by_name(".nor_cfg_option")
+                .is_none_or(|s| s.address() != u64::from(b_addr) + 0x400)
+        {
+            return Err("HPM Bootloader ELF 启动头或入口不符".into());
+        }
+        let b_bytes = flash_image(&b_elf_bytes, b_addr, b_max)?;
+        if b_bytes.len() < 8 || b_bytes.len() as u64 > b_max {
+            return Err(format!(
+                "Bootloader 大小 {} 超出分区容量 {b_max}",
+                b_bytes.len()
+            ));
+        }
+        fs::write(&b_bin, &b_bytes).map_err(|e| e.to_string())?;
+        for seg in super::elf32_load_segments(&b_elf_bytes)? {
+            if seg.file_size == 0 {
+                continue;
+            }
+            let file_start = seg.file_offset as usize;
+            let file_end = file_start
+                .checked_add(seg.file_size as usize)
+                .ok_or("Bootloader ELF 加载数据越界")?;
+            let slice = b_elf_bytes
+                .get(file_start..file_end)
+                .ok_or("Bootloader ELF 加载数据越界")?;
+            hex_segments.push((seg.load_address as u32, slice.to_vec()));
+        }
+        artifacts.push(json!({
+            "kind": "bootloader-bin",
+            "core": "rv32",
+            "role": "loader",
+            "path": b_bin,
+            "size": b_bytes.len(),
+            "sha256": sha256(&b_bytes),
+            "loadAddress": b_addr
+        }));
+        let pkg = crate::bootloader::package(boot_cfg, 1, &[("rv32", binary.as_slice())])?;
+        let slave_bin = build.join(rt_shared::project::SLAVE_BIN_FILE);
+        fs::write(&slave_bin, &pkg.bytes).map_err(|e| e.to_string())?;
+        artifacts.push(json!({
+            "kind": "slave-image",
+            "format": "ota-package",
+            "path": slave_bin,
+            "size": pkg.bytes.len(),
+            "sha256": sha256(&pkg.bytes)
+        }));
+    } else {
+        let slave_bin = build.join(rt_shared::project::SLAVE_BIN_FILE);
+        fs::write(&slave_bin, &binary).map_err(|e| e.to_string())?;
+        artifacts.push(json!({
+            "kind": "slave-image",
+            "format": "raw-binary",
+            "core": "rv32",
+            "path": slave_bin,
+            "size": binary.len(),
+            "sha256": sha256(&binary),
+            "loadAddress": flash_base as u32
+        }));
+    }
     hex_segments.sort_by_key(|(addr, _)| *addr);
     let hex = encode_hex(&hex_segments)?;
     let hex_path = build.join("foc.hex");
     fs::write(&hex_path, &hex).map_err(|e| e.to_string())?;
-    let slave_bin = build.join(rt_shared::project::SLAVE_BIN_FILE);
-    fs::write(&slave_bin, &binary).map_err(|e| e.to_string())?;
-    let mut artifacts = Vec::new();
     for (kind, path) in [
         ("bin", &bin),
-        ("slave-image", &slave_bin),
         ("elf", &elf),
         ("hex", &hex_path),
         ("map", &map),
@@ -756,11 +1010,11 @@ pub(crate) fn compile(
     )?;
     let config = &report["parameters"]["config"];
     let encoder_active = config["angle_source"] == 1;
-    let speed = config["speed_feedback_enabled"] == true;
+    let velocity = config["velocity_feedback_enabled"] == true;
     let required_sensors = if encoder_active {
         if config["position_output_axis"] == true
             || config["position"]["full_closed_loop"] == true
-            || (speed && config["speed_output_axis"] == true)
+            || (velocity && config["velocity_output_axis"] == true)
         {
             3
         } else {
@@ -770,7 +1024,7 @@ pub(crate) fn compile(
         0
     };
     let canfd = crate::generator::foc_policy::canfd_enabled(project);
-    let updates = json!({"status":"built","profile":project["name"],"artifactKind":"firmware","firmwareReady":true,"artifacts":artifacts,"images":images,"flashaddresses":{"rv32":flash_base as u32},"flashLayout":layout,"toolchain":selected["label"],"toolchainId":selected["id"],"memoryPolicy":spec["memoryPolicy"],"effectiveCoreConfigs":spec["coreConfigs"],"identity":{"buildId":build_id,"mailboxAddress":0xF0201FC0u32,"imageAddress":flash_base as u32,"resetHandler":obj.entry()},"operationJlink":{"version":1,"address":0xF0200000u32,"size":256,"interface":"JTAG"},"operationParameters":{"revision":1,"groups":if speed {63} else {51}},"operationPolicy":{"controlDeadlineUs":config["command_timeout_us"],"currentLimitA":config["current"]["current_limit_a"],"allowedModes":config["supported_modes"],"modeMaskSchema":"cst-csv-pd-pp-pv-pt-hm-csp-if-vf-asc","requiredSensorMask":required_sensors,"outputZeroEnabled":config["output_zero_enabled"],"torqueZeroEnabled":config["torque"]["zero_enabled"],"encoderNonlinearityEnabled":false,"speedFeedbackEnabled":speed,"dynamicPidEnabled":false,"electricalOffsetRecovery":false},"operationTransports":{"jlink":true,"ethercat":false,"canfd":canfd,"exclusiveControl":true,"revision":1},"firmwarePolicy":report["parameters"]["policy"],"target":{"adapter":"hpm5e3y-ytd","protocol":"min-foc-jlink-v1"},"trace":{},"unsupported":["ethercat-esc","usb-protocol"],"hardwareVerified":true,"compiledAt":chrono::Utc::now().to_rfc3339()});
+    let updates = json!({"status":"built","profile":project["name"],"artifactKind":"firmware","firmwareReady":true,"artifacts":artifacts,"images":images,"flashaddresses":{"rv32":flash_base as u32},"flashLayout":layout,"toolchain":selected["label"],"toolchainId":selected["id"],"memoryPolicy":spec["memoryPolicy"],"effectiveCoreConfigs":spec["coreConfigs"],"identity":{"buildId":build_id,"mailboxAddress":0xF0201FC0u32,"imageAddress":flash_base as u32,"resetHandler":obj.entry()},"operationJlink":{"version":1,"address":0xF0200000u32,"size":256,"interface":"JTAG"},"operationParameters":{"revision":1,"groups":if velocity {63} else {51}},"operationPolicy":{"controlDeadlineUs":config["command_timeout_us"],"currentLimitA":config["current"]["current_limit_a"],"allowedModes":config["supported_modes"],"modeMaskSchema":"cst-csv-pd-pp-pv-pt-hm-csp-if-vf-asc","requiredSensorMask":required_sensors,"outputZeroEnabled":config["output_zero_enabled"],"torqueZeroEnabled":config["torque"]["zero_enabled"],"encoderNonlinearityEnabled":false,"velocityFeedbackEnabled":velocity,"dynamicPidEnabled":false,"electricalOffsetRecovery":false},"operationTransports":{"jlink":true,"ethercat":false,"canfd":canfd,"exclusiveControl":true,"revision":1},"firmwarePolicy":report["parameters"]["policy"],"target":{"adapter":"hpm5e3y-ytd","protocol":"min-foc-jlink-v1"},"trace":{},"unsupported":["ethercat-esc","usb-protocol"],"hardwareVerified":true,"compiledAt":chrono::Utc::now().to_rfc3339()});
     for (k, v) in updates.as_object().unwrap() {
         manifest[k] = v.clone();
     }
@@ -803,5 +1057,27 @@ mod tests {
                 assert!(!fast_source("app-calibration", Path::new(name), layered));
             }
         }
+    }
+
+    #[test]
+    fn fast_selectors_split_text_and_rodata_across_ilm_and_dlm() {
+        let template = concat!(
+            "    .fast : AT(__fast_load_addr__) ALIGN(8) {\n",
+            "        *(.fast)\n",
+            "    } > ILM\n",
+            "    .fast_ram.init : AT(__fast_ram_init_load_addr__) ALIGN(8) {\n",
+            "        KEEP(*(.fast_ram.init))\n",
+            "        KEEP(*(.fast_ram.init.*))\n",
+            "    } > DLM\n",
+        );
+        let generated = apply_fast_selectors(template, &["realtime.o".to_owned()]);
+        let fast_pos = generated.find(".fast :").unwrap();
+        let dlm_pos = generated.find(".fast_ram.init :").unwrap();
+        let text_pos = generated.find("*realtime.o (.text .text.*)").unwrap();
+        let rodata_pos = generated
+            .find("*realtime.o (.rodata .rodata.* .srodata .srodata.*)")
+            .unwrap();
+        assert!(fast_pos < text_pos && text_pos < dlm_pos);
+        assert!(dlm_pos < rodata_pos);
     }
 }

@@ -35,6 +35,8 @@
     "mailbox": 4028628992,
     "sdoMailbox": 4028629504,
     "imageAddress": 2147483648,
+    "uidAddress": 4078272864,
+    "uidBytes": 16,
     "identityAddress": 4028637120
   },
   "compilerTarget": "riscv32-unknown-elf",

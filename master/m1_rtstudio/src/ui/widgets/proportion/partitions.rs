@@ -99,11 +99,29 @@ pub fn render_proportion_bar(plan: &Value) -> AnyElement {
         let used = seg["usedKib"].as_f64().or_else(|| pending.then_some(0.0));
         if let Some(used) = used.filter(|&v| v >= 0.0) {
             let row = seg["meterRow"].as_u64().unwrap_or_default();
-            rows.entry(row).or_default().push(meter(
+            let slices: Vec<MeterSlice> = seg["layers"]
+                .as_array()
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| {
+                            let label = item["label"].as_str()?.to_owned();
+                            let kib = item["usedKib"].as_f64()?.max(0.0);
+                            Some(MeterSlice {
+                                label,
+                                used: kib * 1024.0,
+                                color: segment_color(item),
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            rows.entry(row).or_default().push(meter_with_slices(
                 title.to_owned(),
                 used * 1024.0,
                 size * 1024.0,
                 color,
+                &slices,
             ));
             continue;
         }

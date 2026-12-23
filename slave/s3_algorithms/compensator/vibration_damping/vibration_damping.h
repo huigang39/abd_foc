@@ -26,7 +26,7 @@ void vibration_damping_reset(VibrationDampingState *state);
 bool vibration_damping_step(const VibrationDampingConfig *config,
                             VibrationDampingState *state,
                             float load_torque_nm,
-                            float motor_speed_output_rad_s,
+                            float motor_velocity_output_rad_s,
                             float dt,
                             float *output_nm);
 

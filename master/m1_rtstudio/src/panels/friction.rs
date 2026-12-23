@@ -970,7 +970,7 @@ pub(super) fn render_torque(ctx: &StudioCtx, zero: bool) -> AnyElement {
 mod tests {
     use super::*;
     #[test]
-    fn saved_nine_level_report_draws_all_measured_points_even_after_speed_limit_reset() {
+    fn saved_nine_level_report_draws_all_measured_points_even_after_velocity_limit_reset() {
         let samples: Vec<_> = [0.02, 0.05, 0.10, 0.20, 0.50, 1., 2., 3.5, 5.]
             .into_iter()
             .cycle()

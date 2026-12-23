@@ -61,7 +61,7 @@ fn collect(dir: &Path, files: &mut Files, depth: u8) {
         if name.starts_with('.')
             || matches!(
                 &*name,
-                "build" | "vendor" | "target" | "devices" | "node_modules"
+                "build" | "vendor" | "target" | "devices" | "data" | "node_modules"
             )
         {
             continue;

@@ -91,10 +91,12 @@ impl ProjectService {
         let name = self.configuration["name"].as_str().unwrap_or("project");
         let out_dir = paths::project_output(name, self.project_path.as_deref());
         let devices_dir = paths::devices_directory(&self.root);
+        let data_dir = paths::storage_directory(&self.root);
         rtlink_profile::sync_running_daemons(
             || self.profile_view(),
             &out_dir,
             &devices_dir,
+            &data_dir,
             self.project_path.is_none(),
         );
     }

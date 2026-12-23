@@ -12,7 +12,7 @@ bool algorithm_exchange_init(CoreCallTransport *transport,
 bool algorithm_filter_step(const TorqueFilterConfig *config,
                            TorqueFilterState *state,
                            float value,
-                           float motor_speed,
+                           float motor_velocity,
                            float dt,
                            float *output) {
     if (!output)
@@ -21,7 +21,7 @@ bool algorithm_filter_step(const TorqueFilterConfig *config,
     if (!config || !state)
         return false;
     const TorqueFilterRequest request = {
-        .config = *config, .state = *state, .value = value, .motor_speed = motor_speed, .dt = dt};
+        .config = *config, .state = *state, .value = value, .motor_velocity = motor_velocity, .dt = dt};
     TorqueFilterResponse response;
     if (core_call_invoke(&algorithm_client,
                          TORQUE_PROCESS_FILTER,
@@ -40,8 +40,8 @@ bool algorithm_dob_step(const TorqueDobConfig *config,
                         TorqueDobState *state,
                         float actual,
                         float sensor,
-                        float output_speed,
-                        float motor_speed,
+                        float output_velocity,
+                        float motor_velocity,
                         float friction,
                         float limit,
                         bool limited,
@@ -57,8 +57,8 @@ bool algorithm_dob_step(const TorqueDobConfig *config,
                                       .state = *state,
                                       .actual = actual,
                                       .sensor = sensor,
-                                      .output_speed = output_speed,
-                                      .motor_speed = motor_speed,
+                                      .output_velocity = output_velocity,
+                                      .motor_velocity = motor_velocity,
                                       .friction = friction,
                                       .limit = limit,
                                       .limited = limited ? 1u : 0u,
@@ -77,7 +77,7 @@ bool algorithm_dob_step(const TorqueDobConfig *config,
 }
 
 bool algorithm_friction_step(
-    const FrictionConfig *config, FrictionState *state, float speed,
+    const FrictionConfig *config, FrictionState *state, float velocity,
     float reference, bool reference_valid, float dt, float *output) {
     if (!output)
         return false;
@@ -85,7 +85,7 @@ bool algorithm_friction_step(
     if (!config || !state)
         return false;
     const TorqueFrictionRequest request = {
-        .config = *config, .state = *state, .speed = speed, .dt = dt,
+        .config = *config, .state = *state, .velocity = velocity, .dt = dt,
         .reference = reference, .reference_valid = reference_valid};
     TorqueFrictionResponse response;
     if (core_call_invoke(&algorithm_client,
@@ -101,16 +101,16 @@ bool algorithm_friction_step(
 }
 
 bool algorithm_harmonic_correction(
-    const TorqueHarmonicConfig *config, float phase, float speed, float output_phase,
-    float output_speed, float dt, float *output) {
+    const TorqueHarmonicConfig *config, float phase, float velocity, float output_phase,
+    float output_velocity, float dt, float *output) {
     if (!output)
         return false;
     *output = 0;
     if (!config)
         return false;
     const TorqueHarmonicRequest request = {
-        .config = *config, .phase = phase, .speed = speed, .output_phase = output_phase,
-        .output_speed = output_speed, .dt = dt};
+        .config = *config, .phase = phase, .velocity = velocity, .output_phase = output_phase,
+        .output_velocity = output_velocity, .dt = dt};
     return core_call_invoke(&algorithm_client,
                             TORQUE_PROCESS_HARMONIC,
                             &request,

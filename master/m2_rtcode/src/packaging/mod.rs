@@ -1,6 +1,8 @@
 pub mod bootloader;
 pub mod layer_packages;
+mod layer_usage;
 mod memory_usage;
+pub(crate) use layer_usage::{LayerBytes, populate_manifest_layers};
 pub(crate) use memory_usage::planned_ram;
 pub mod reports;
 
@@ -152,6 +154,7 @@ pub(crate) mod firmware_image {
 }
 
 pub mod flash_usage {
+    use super::LayerBytes;
     use serde_json::Value;
 
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -159,6 +162,7 @@ pub mod flash_usage {
         pub id: String,
         pub used_bytes: u64,
         pub capacity_bytes: u64,
+        pub layers: Option<LayerBytes>,
     }
 
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -230,6 +234,7 @@ pub mod flash_usage {
             {
                 return None;
             }
+            let single_core_span = spans.len() == 1 && spans[0].0 == core;
             for (id, start, end) in spans {
                 if occupied.iter().any(|&(a, b)| start < b && end > a) {
                     return None;
@@ -241,10 +246,39 @@ pub mod flash_usage {
                     .map(|(_, b)| b - start)
                     .max()
                     .unwrap_or(0);
+                let layers = single_core_span
+                    .then(|| LayerBytes::from_value(&image["layerBreakdown"]))
+                    .flatten()
+                    .filter(|b| b.total() == used_bytes);
                 regions.push(FlashRegionUsage {
                     id: id.into(),
                     used_bytes,
                     capacity_bytes: end - start,
+                    layers,
+                });
+            }
+        }
+        if let Some((start, end)) = bounds(&layout["bootloader"]["loader"]) {
+            let mut loader_used = 0u64;
+            let mut found = false;
+            for artifact in manifest["artifacts"].as_array().into_iter().flatten() {
+                if artifact["kind"] == "bootloader-bin"
+                    && let (Some(addr), Some(size)) =
+                        (artifact["loadAddress"].as_u64(), artifact["size"].as_u64())
+                    && addr >= start
+                    && addr.checked_add(size).is_some_and(|e| e <= end)
+                {
+                    loader_used = loader_used.checked_add(size)?;
+                    found = true;
+                }
+            }
+            if found && !occupied.iter().any(|&(a, b)| start < b && end > a) {
+                occupied.push((start, end));
+                regions.push(FlashRegionUsage {
+                    id: "loader".into(),
+                    used_bytes: loader_used.min(end - start),
+                    capacity_bytes: end - start,
+                    layers: None,
                 });
             }
         }
@@ -381,6 +415,7 @@ pub mod seal {
             }
         }
         if !generate_only {
+            super::layer_usage::populate_manifest_layers(&output, &mut result["manifest"]);
             result["manifest"]["memoryRegions"] =
                 Value::Array(super::memory_usage::collect(&output, &result["manifest"]));
         }

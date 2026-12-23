@@ -16,7 +16,7 @@ pub(crate) struct HistoryScopeData {
     pub buffer: Rc<RefCell<ScopeSampleBuffer>>,
     pub initial_channels: Vec<String>,
     pub initial_cursors: [Option<f64>; 2],
-    pub unit_dir: Option<PathBuf>,
+    pub records_db: Option<PathBuf>,
     pub session_id: Option<i64>,
     pub calibration_id: Option<i64>,
 }
@@ -28,7 +28,7 @@ pub(crate) struct DecodedHistoryScope {
     pub channel_labels: BTreeMap<String, String>,
     pub preferred_channels: Vec<String>,
     pub flat_rows: Vec<f64>,
-    pub unit_dir: Option<PathBuf>,
+    pub records_db: Option<PathBuf>,
     pub session_id: Option<i64>,
     pub calibration_id: Option<i64>,
 }
@@ -107,8 +107,7 @@ fn open_ro(path: &Path) -> Result<Connection, String> {
     Ok(db)
 }
 
-fn session_started_at(unit_dir: &Path, session_id: i64) -> Option<String> {
-    let db = open_ro(&unit_dir.join("logs").join("logs.sqlite3")).ok()?;
+fn session_started_at(db: &Connection, session_id: i64) -> Option<String> {
     db.query_row(
         "SELECT started_at FROM sessions WHERE id = ?",
         [session_id],
@@ -287,17 +286,13 @@ fn load_blocks_range(
 }
 
 pub(crate) fn load_session_history_scope(
-    unit_dir: &Path,
+    db_path: &Path,
     sn: &str,
     session_id: i64,
 ) -> Result<DecodedHistoryScope, String> {
-    let scope_db = open_ro(
-        &unit_dir
-            .join(rt_shared::device_sn::SCOPE_DIR)
-            .join("scope.sqlite3"),
-    )?;
-    let all_channels = collect_session_channels(&scope_db, session_id)?;
-    let (total_rows, min_row, max_end): (i64, Option<i64>, Option<i64>) = scope_db
+    let db = open_ro(db_path)?;
+    let all_channels = collect_session_channels(&db, session_id)?;
+    let (total_rows, min_row, max_end): (i64, Option<i64>, Option<i64>) = db
         .query_row(
             "SELECT COALESCE(SUM(nrows), 0), MIN(first_row), MAX(first_row + nrows) \
              FROM blocks WHERE session_id = ?",
@@ -312,7 +307,7 @@ pub(crate) fn load_session_history_scope(
         return Err("该录波采样点不足 (少于 2 点)".to_owned());
     }
     let (flat_rows, loaded, stride, duration_s) = load_blocks_range(
-        &scope_db,
+        &db,
         session_id,
         &all_channels,
         first_row,
@@ -320,7 +315,7 @@ pub(crate) fn load_session_history_scope(
         total_rows as usize,
     )?;
 
-    let started = session_started_at(unit_dir, session_id).unwrap_or_default();
+    let started = session_started_at(&db, session_id).unwrap_or_default();
     let sn_label = format_sn_label(sn);
     let title = match format_time_hms(&started) {
         Some(hms) => format!("历史 · {sn_label} · {hms}"),
@@ -352,18 +347,18 @@ pub(crate) fn load_session_history_scope(
         channel_labels: BTreeMap::new(),
         preferred_channels: Vec::new(),
         flat_rows,
-        unit_dir: Some(unit_dir.to_path_buf()),
+        records_db: Some(db_path.to_path_buf()),
         session_id: Some(session_id),
         calibration_id: None,
     })
 }
 
 pub(crate) fn load_calibration_history_scope(
-    unit_dir: &Path,
+    db_path: &Path,
     sn: &str,
     calibration_id: i64,
 ) -> Result<DecodedHistoryScope, String> {
-    let cal_db = open_ro(&unit_dir.join("calibration").join("calibration.sqlite3"))?;
+    let db = open_ro(db_path)?;
     let (session_id, recorded_at, workflow, first_row, end_row, curve_raw): (
         i64,
         String,
@@ -371,7 +366,7 @@ pub(crate) fn load_calibration_history_scope(
         i64,
         i64,
         Option<String>,
-    ) = cal_db
+    ) = db
         .query_row(
             "SELECT session_id, recorded_at, workflow, first_row, end_row, curve_json \
              FROM runs WHERE id = ?",
@@ -392,15 +387,10 @@ pub(crate) fn load_calibration_history_scope(
         return Err("该校准记录缺少有效采样区间".to_owned());
     }
 
-    let scope_db = open_ro(
-        &unit_dir
-            .join(rt_shared::device_sn::SCOPE_DIR)
-            .join("scope.sqlite3"),
-    )?;
-    let all_channels = collect_session_channels(&scope_db, session_id)?;
+    let all_channels = collect_session_channels(&db, session_id)?;
     let total_rows = (end_row - first_row) as usize;
     let (flat_rows, loaded, stride, duration_s) = load_blocks_range(
-        &scope_db,
+        &db,
         session_id,
         &all_channels,
         first_row,
@@ -440,7 +430,7 @@ pub(crate) fn load_calibration_history_scope(
             "electrical_angle_rad",
             "motor_position_rad",
             "output_position_rad",
-            "output_speed_rad_s",
+            "output_velocity_rad_s",
             "iq_a",
             "load_torque_nm",
         ] {
@@ -478,7 +468,7 @@ pub(crate) fn load_calibration_history_scope(
         channel_labels,
         preferred_channels,
         flat_rows,
-        unit_dir: Some(unit_dir.to_path_buf()),
+        records_db: Some(db_path.to_path_buf()),
         session_id: None,
         calibration_id: Some(calibration_id),
     })
@@ -503,11 +493,11 @@ fn builtin_channel_meta(
             "#8B5CF6",
             false,
         ),
-        "output_speed_rad_s" => (
+        "output_velocity_rad_s" => (
             "输出轴速度",
             "TxPDO · 输出轴",
             "rad/s",
-            "speed",
+            "velocity",
             "#10B981",
             false,
         ),
@@ -535,7 +525,7 @@ fn builtin_channel_meta(
             "#EC4899",
             false,
         ),
-        "motor_speed_rpm" => (
+        "motor_velocity_rpm" => (
             "电机轴速度",
             "TxPDO · 电机轴",
             "rpm",
@@ -543,11 +533,11 @@ fn builtin_channel_meta(
             "#14B8A6",
             false,
         ),
-        "motor_speed_rad_s" => (
+        "motor_velocity_rad_s" => (
             "电机轴速度",
             "TxPDO · 电机轴",
             "rad/s",
-            "speed",
+            "velocity",
             "#14B8A6",
             false,
         ),
@@ -602,11 +592,11 @@ fn builtin_channel_meta(
             "#A78BFA",
             true,
         ),
-        "rx_output_speed_rad_s" => (
+        "rx_output_velocity_rad_s" => (
             "Rx 输出轴目标速度",
             "RxPDO · 实际接收",
             "rad/s",
-            "speed",
+            "velocity",
             "#34D399",
             true,
         ),
@@ -618,7 +608,7 @@ fn builtin_channel_meta(
             "#F472B6",
             true,
         ),
-        "rx_motor_speed_rpm" => (
+        "rx_motor_velocity_rpm" => (
             "Rx 电机轴目标速度",
             "RxPDO · 实际接收",
             "rpm",
@@ -642,11 +632,11 @@ fn builtin_channel_meta(
             "#C084FC",
             true,
         ),
-        "cmd_output_speed_rad_s" => (
+        "cmd_output_velocity_rad_s" => (
             "下发 输出轴目标速度",
             "工作台 · 下发指令",
             "rad/s",
-            "speed",
+            "velocity",
             "#6EE7B7",
             true,
         ),
@@ -658,7 +648,7 @@ fn builtin_channel_meta(
             "#F9A8D4",
             true,
         ),
-        "cmd_motor_speed_rpm" => (
+        "cmd_motor_velocity_rpm" => (
             "下发 电机轴目标速度",
             "工作台 · 下发指令",
             "rpm",
@@ -692,7 +682,14 @@ fn builtin_channel_meta(
         "controlword" => ("控制字", "控制与参数", "", "control", "#64748B", false),
         "mode" => ("控制模式", "控制与参数", "", "control", "#64748B", false),
         "target" => ("目标给定", "控制与参数", "", "control", "#3B82F6", true),
-        "velocity_ff" => ("速度前馈", "控制与参数", "rad/s", "speed", "#10B981", true),
+        "velocity_ff" => (
+            "速度前馈",
+            "控制与参数",
+            "rad/s",
+            "velocity",
+            "#10B981",
+            true,
+        ),
         "torque_ff" => ("电流前馈", "控制与参数", "A", "current", "#F59E0B", true),
         "torque_limit" => ("力矩限幅", "控制与参数", "N·m", "torque", "#F97316", true),
         "cal_command" => ("校准指令", "控制与参数", "", "control", "#64748B", false),
@@ -865,7 +862,7 @@ pub(crate) fn default_history_axis_groups(live_buf: &ScopeSampleBuffer) -> Value
     }
     json!({
         "current": { "title": "电流 (A)" },
-        "speed": { "title": "速度 (rad/s)" },
+        "velocity": { "title": "速度 (rad/s)" },
         "rpm": { "title": "速度 (rpm)" },
         "angle": { "title": "角度 (rad)" },
         "torque": { "title": "力矩 (N·m)" },
@@ -902,10 +899,10 @@ pub(crate) fn pick_initial_channels(
     }
     for candidate in [
         "iq_a",
-        "output_speed_rad_s",
+        "output_velocity_rad_s",
         "bus_voltage_v",
         "load_torque_nm",
-        "motor_speed_rpm",
+        "motor_velocity_rpm",
         "output_position_rad",
         "motor_position_rad",
     ] {
@@ -949,26 +946,18 @@ mod tests {
     #[test]
     fn session_loader_merges_multiple_layouts_and_populates_full_buffer() {
         let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path();
-        std::fs::create_dir_all(dir.join("scope")).unwrap();
-        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        let db_path = tmp.path().join(rt_shared::device_sn::DB_FILE);
 
-        let logs = Connection::open(dir.join("logs/logs.sqlite3")).unwrap();
-        logs.execute_batch(
-            "CREATE TABLE sessions (id INTEGER PRIMARY KEY, sn TEXT, project TEXT, transport TEXT, started_at TEXT);\
-             INSERT INTO sessions VALUES (101, '2', 'NEO', 'ethercat', '2026-12-20T20:16:24.500+08:00');",
+        let db = Connection::open(&db_path).unwrap();
+        db.execute_batch(
+            "CREATE TABLE sessions (id INTEGER PRIMARY KEY, model TEXT, unit_sn TEXT, sn TEXT, project TEXT, transport TEXT, started_at TEXT);\
+             INSERT INTO sessions VALUES (101, 'NEO', '2', '2', 'NEO', 'ethercat', '2026-12-20T20:16:24.500+08:00');\
+             CREATE TABLE layouts (id INTEGER PRIMARY KEY, channels_json TEXT NOT NULL UNIQUE);\
+             CREATE TABLE blocks (session_id INTEGER, first_row INTEGER, nrows INTEGER, start_s REAL, end_s REAL, layout_id INTEGER, codec TEXT, payload BLOB);\
+             INSERT INTO layouts VALUES (1, '[\"bus_voltage_v\",\"iq_a\"]');\
+             INSERT INTO layouts VALUES (2, '[\"bus_voltage_v\",\"iq_a\",\"fault_bits\",\"output_velocity_rad_s\"]');",
         )
         .unwrap();
-
-        let scope = Connection::open(dir.join("scope/scope.sqlite3")).unwrap();
-        scope
-            .execute_batch(
-                "CREATE TABLE layouts (id INTEGER PRIMARY KEY, channels_json TEXT NOT NULL UNIQUE);\
-                 CREATE TABLE blocks (session_id INTEGER, first_row INTEGER, nrows INTEGER, start_s REAL, end_s REAL, layout_id INTEGER, codec TEXT, payload BLOB);\
-                 INSERT INTO layouts VALUES (1, '[\"bus_voltage_v\",\"iq_a\"]');\
-                 INSERT INTO layouts VALUES (2, '[\"bus_voltage_v\",\"iq_a\",\"fault_bits\",\"output_speed_rad_s\"]');",
-            )
-            .unwrap();
 
         let b1_vals: Vec<f64> = (0..10)
             .flat_map(|i| [100.0 + i as f64 * 0.01, 48.0, i as f64 * 0.1])
@@ -976,23 +965,26 @@ mod tests {
         let b2_vals: Vec<f64> = (10..20)
             .flat_map(|i| [100.0 + i as f64 * 0.01, 47.5, i as f64 * 0.1, 2048.0, 3.5])
             .collect();
-        scope
-            .execute(
-                "INSERT INTO blocks VALUES (101, 0, 10, 100.0, 100.09, 1, ?1, ?2)",
-                params![SCOPE_CODEC, encode_block(&b1_vals, 3)],
-            )
-            .unwrap();
-        scope
-            .execute(
-                "INSERT INTO blocks VALUES (101, 10, 10, 100.10, 100.19, 2, ?1, ?2)",
-                params![SCOPE_CODEC, encode_block(&b2_vals, 5)],
-            )
-            .unwrap();
+        db.execute(
+            "INSERT INTO blocks VALUES (101, 0, 10, 100.0, 100.09, 1, ?1, ?2)",
+            params![SCOPE_CODEC, encode_block(&b1_vals, 3)],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO blocks VALUES (101, 10, 10, 100.10, 100.19, 2, ?1, ?2)",
+            params![SCOPE_CODEC, encode_block(&b2_vals, 5)],
+        )
+        .unwrap();
 
-        let decoded = load_session_history_scope(dir, "2", 101).unwrap();
+        let decoded = load_session_history_scope(&db_path, "2", 101).unwrap();
         assert_eq!(
             decoded.channels,
-            vec!["bus_voltage_v", "iq_a", "fault_bits", "output_speed_rad_s"]
+            vec![
+                "bus_voltage_v",
+                "iq_a",
+                "fault_bits",
+                "output_velocity_rad_s"
+            ]
         );
         assert_eq!(decoded.title, "历史 · SN 2 · 20:16:24");
         assert!(decoded.subtitle.contains("4 通道"));
@@ -1028,40 +1020,31 @@ mod tests {
     #[test]
     fn calibration_loader_slices_exact_row_range_and_preserves_all_channels() {
         let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path();
-        std::fs::create_dir_all(dir.join("scope")).unwrap();
-        std::fs::create_dir_all(dir.join("calibration")).unwrap();
+        let db_path = tmp.path().join(rt_shared::device_sn::DB_FILE);
 
-        let cal = Connection::open(dir.join("calibration/calibration.sqlite3")).unwrap();
-        cal.execute_batch(
+        let db = Connection::open(&db_path).unwrap();
+        db.execute_batch(
             "CREATE TABLE runs (id INTEGER PRIMARY KEY, session_id INTEGER, recorded_at TEXT, workflow TEXT, variant TEXT, first_row INTEGER, end_row INTEGER, friction_json TEXT, curve_json TEXT);\
-             INSERT INTO runs VALUES (7, 55, '2026-12-20T18:00:00+08:00', 'friction_id', NULL, 2, 7, NULL, '{\"title\":\"摩擦辨识\",\"columns\":[{\"id\":\"iq_a\",\"label\":\"实测电流 (A)\"}]}');",
+             INSERT INTO runs VALUES (7, 55, '2026-12-20T18:00:00+08:00', 'friction_id', NULL, 2, 7, NULL, '{\"title\":\"摩擦辨识\",\"columns\":[{\"id\":\"iq_a\",\"label\":\"实测电流 (A)\"}]}');\
+             CREATE TABLE layouts (id INTEGER PRIMARY KEY, channels_json TEXT NOT NULL UNIQUE);\
+             CREATE TABLE blocks (session_id INTEGER, first_row INTEGER, nrows INTEGER, start_s REAL, end_s REAL, layout_id INTEGER, codec TEXT, payload BLOB);\
+             INSERT INTO layouts VALUES (1, '[\"bus_voltage_v\",\"iq_a\",\"output_velocity_rad_s\"]');",
         )
         .unwrap();
-
-        let scope = Connection::open(dir.join("scope/scope.sqlite3")).unwrap();
-        scope
-            .execute_batch(
-                "CREATE TABLE layouts (id INTEGER PRIMARY KEY, channels_json TEXT NOT NULL UNIQUE);\
-                 CREATE TABLE blocks (session_id INTEGER, first_row INTEGER, nrows INTEGER, start_s REAL, end_s REAL, layout_id INTEGER, codec TEXT, payload BLOB);\
-                 INSERT INTO layouts VALUES (1, '[\"bus_voltage_v\",\"iq_a\",\"output_speed_rad_s\"]');",
-            )
-            .unwrap();
         let vals: Vec<f64> = (0..10)
             .flat_map(|i| [10.0 + i as f64 * 0.1, 48.0, i as f64, i as f64 * 2.0])
             .collect();
-        scope
-            .execute(
-                "INSERT INTO blocks VALUES (55, 0, 10, 10.0, 10.9, 1, ?1, ?2)",
-                params![SCOPE_CODEC, encode_block(&vals, 4)],
-            )
-            .unwrap();
+        db.execute(
+            "INSERT INTO blocks VALUES (55, 0, 10, 10.0, 10.9, 1, ?1, ?2)",
+            params![SCOPE_CODEC, encode_block(&vals, 4)],
+        )
+        .unwrap();
 
-        let decoded = load_calibration_history_scope(dir, "2", 7).unwrap();
+        let decoded = load_calibration_history_scope(&db_path, "2", 7).unwrap();
         assert_eq!(decoded.title, "校准 · 摩擦辨识");
         assert_eq!(
             decoded.channels,
-            vec!["bus_voltage_v", "iq_a", "output_speed_rad_s"]
+            vec!["bus_voltage_v", "iq_a", "output_velocity_rad_s"]
         );
         assert_eq!(decoded.preferred_channels, vec!["iq_a"]);
         assert_eq!(decoded.flat_rows.len(), 5 * 4);

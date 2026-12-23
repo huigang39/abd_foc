@@ -360,7 +360,7 @@ fn no_custom_outputs(child: &Value) -> bool {
     child["outputNames"]
         .as_object()
         .is_none_or(|values| values.values().all(|value| text(value).trim().is_empty()))
-        && ["angleOutput", "speedOutput", "output"]
+        && ["angleOutput", "velocityOutput", "output"]
             .iter()
             .all(|key| child["routing"].get(key).is_none() || child["routing"][key] == "none")
 }
@@ -402,7 +402,7 @@ pub(crate) fn legacy_child(child: &Value) -> bool {
         return false;
     }
     let fixed = match text(&child["type"]) {
-        "friction" => Some("feedback.speed"),
+        "friction" => Some("feedback.velocity"),
         "angle_delay" => Some("feedback.angle"),
         "current_calibration" => Some("sampling.current"),
         _ => None,
@@ -461,7 +461,7 @@ pub(crate) fn signal_label(project: &Value, reference: &str) -> String {
                     text(&child["name"]),
                     match port {
                         "angle" => "角度",
-                        "speed" => "角速度",
+                        "velocity" => "角速度",
                         _ => "输出",
                     }
                 );
@@ -545,21 +545,24 @@ pub(crate) fn observer_uses_model_angle(project: &Value) -> bool {
                 && matches!(text(&child["type"]), "pll" | "low_pass" | "notch")
         })
         .any(|child| {
-            ["angleOutput", "speedOutput", "output"].iter().any(|key| {
-                text(&child["routing"][key])
-                    .strip_prefix("field:")
-                    .and_then(|r| r.split_once(':'))
-                    .is_some_and(|(sid, fid)| {
-                        percent_encoding::percent_decode_str(sid)
-                            .decode_utf8()
-                            .is_ok_and(|s| s == output)
-                            && percent_encoding::percent_decode_str(fid)
-                                .decode_utf8()
-                                .is_ok_and(|f| f == text(&angle["id"]))
-                    })
-            }) && ["source", "secondary"]
+            ["angleOutput", "velocityOutput", "output"]
                 .iter()
-                .any(|key| trace(text(&child["routing"][key]), &nodes, &mut vec![]))
+                .any(|key| {
+                    text(&child["routing"][key])
+                        .strip_prefix("field:")
+                        .and_then(|r| r.split_once(':'))
+                        .is_some_and(|(sid, fid)| {
+                            percent_encoding::percent_decode_str(sid)
+                                .decode_utf8()
+                                .is_ok_and(|s| s == output)
+                                && percent_encoding::percent_decode_str(fid)
+                                    .decode_utf8()
+                                    .is_ok_and(|f| f == text(&angle["id"]))
+                        })
+                })
+                && ["source", "secondary"]
+                    .iter()
+                    .any(|key| trace(text(&child["routing"][key]), &nodes, &mut vec![]))
         })
 }
 pub(crate) fn legacy_consumers(project: &Value) -> Vec<Value> {

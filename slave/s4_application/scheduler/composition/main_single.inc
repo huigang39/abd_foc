@@ -147,6 +147,7 @@ static bool initialize(void *context, uint32_t session) {
         .current_divider = boot_config->current_divider,
         .control_interval_limit_us = boot_config->control_interval_limit_us,
         .adc_offset_tolerance = boot_config->adc_offset_tolerance,
+        .adc_rail = boot_config->adc_rail,
         .deadtime_fraction = boot_config->deadtime_fraction};
     if (!current_runtime_init(&control_transport,
                               boot_config->control_budget_us,
@@ -249,6 +250,9 @@ static void poll(void *context) {
 int main(void) {
     if (!hardware_runtime_prepare())
         board_emergency_stop();
+    const void *handoff = platform_boot_handoff();
+    if (handoff)
+        application_runtime_accept_boot_handoff((const BootHandoff *)handoff);
     publish_identity();
     uint32_t background_period_us = project_config.task_period_us[0];
     for (unsigned i = 1; i < TASK_COUNT; ++i)

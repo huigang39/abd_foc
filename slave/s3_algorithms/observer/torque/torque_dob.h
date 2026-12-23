@@ -9,7 +9,7 @@ typedef struct {
 } TorqueDobConfig;
 
 typedef struct {
-    float previous_speed, actual_filtered, sensor_filtered, inertia_filtered;
+    float previous_velocity, actual_filtered, sensor_filtered, inertia_filtered;
     float estimate_nm, compensation_nm;
     TorqueFilterState notch;
     bool ready;
@@ -23,8 +23,8 @@ bool torque_dob_step(const TorqueDobConfig *config,
                      TorqueDobState *state,
                      float actual_nm,
                      float sensor_nm,
-                     float motor_output_speed,
-                     float motor_speed,
+                     float motor_output_velocity,
+                     float motor_velocity,
                      float known_friction_nm,
                      float physical_limit_nm,
                      bool limited,

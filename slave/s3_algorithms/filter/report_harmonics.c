@@ -5,13 +5,13 @@
 
 float report_harmonics_step(ReportHarmonics *state,
                             float phase,
-                            float motor_speed,
+                            float motor_velocity,
                             float sample_dt,
                             float reported_raw_nm) {
     const float p2 = 2.0f * phase;
     const float c2 = cosf(p2), s2 = sinf(p2);
     const float c4 = c2 * c2 - s2 * s2, s4 = 2.0f * s2 * c2;
-    const float abs_wm = fabsf(motor_speed);
+    const float abs_wm = fabsf(motor_velocity);
     const float f2 = abs_wm / TAU * 2.0f * sample_dt;
     const float f4 = abs_wm / TAU * 4.0f * sample_dt;
     const float fade2 = fmaxf(0.0f, fminf(1.0f, (0.45f - f2) / 0.1f));

@@ -62,42 +62,43 @@ bool sensorless_drive_step(const SensorlessConfig *config,
         state->elapsed_us += elapsed_us;
     out->alpha_v = out->beta_v = 0;
     const bool observed_valid =
-        observed.valid && isfinite(observed.angle_rad) && isfinite(observed.speed_rad_s);
-    const float signed_speed = observed_valid ? observed.speed_rad_s : state->output.speed_rad_s;
-    const float actual_speed = fabsf(signed_speed);
+        observed.valid && isfinite(observed.angle_rad) && isfinite(observed.velocity_rad_s);
+    const float signed_velocity =
+        observed_valid ? observed.velocity_rad_s : state->output.velocity_rad_s;
+    const float actual_velocity = fabsf(signed_velocity);
     const bool reversing = config->startup && state->blend >= 1 &&
-                           (target_rad_s * signed_speed < -config->switch_rad_s * 5.0f) &&
-                           actual_speed <= config->switch_rad_s * 2.2f;
+                           (target_rad_s * signed_velocity < -config->switch_rad_s * 5.0f) &&
+                           actual_velocity <= config->switch_rad_s * 2.2f;
     if (config->startup && state->blend >= 1 &&
-        (reversing || (!observed_valid && actual_speed <= config->switch_rad_s * 1.8f) ||
+        (reversing || (!observed_valid && actual_velocity <= config->switch_rad_s * 1.8f) ||
          (fabsf(target_rad_s) <= config->switch_rad_s * 1.05f &&
-          actual_speed <= config->switch_rad_s * 1.6f) ||
-         actual_speed <= config->switch_rad_s * 0.95f)) {
+          actual_velocity <= config->switch_rad_s * 1.6f) ||
+         actual_velocity <= config->switch_rad_s * 0.95f)) {
         state->high_requested = false;
     } else if ((fabsf(target_rad_s) >= config->switch_rad_s * 1.15f ||
                 (config->startup && state->blend < 1 && observed_valid &&
-                 fabsf(observed.speed_rad_s) >= config->switch_rad_s * 1.8f)) &&
-               (!config->startup || state->blend < 1 || actual_speed >= config->switch_rad_s)) {
+                 fabsf(observed.velocity_rad_s) >= config->switch_rad_s * 1.8f)) &&
+               (!config->startup || state->blend < 1 || actual_velocity >= config->switch_rad_s)) {
         state->high_requested = true;
     } else if (fabsf(target_rad_s) <= config->switch_rad_s * 0.7f &&
                (!config->startup || state->blend < 1) &&
                (!config->startup || !observed_valid ||
-                fabsf(observed.speed_rad_s) < config->switch_rad_s * 1.35f)) {
+                fabsf(observed.velocity_rad_s) < config->switch_rad_s * 1.35f)) {
         state->high_requested = false;
     }
-    float low_angle, low_speed, low_id = 0, low_iq = 0;
+    float low_angle, low_velocity, low_id = 0, low_iq = 0;
     bool low_valid;
     if (state->blend >= 1 && state->high_requested) {
         if (observed_valid) {
             state->low_angle_rad = observed.angle_rad;
-            state->low_speed_rad_s = observed.speed_rad_s;
+            state->low_velocity_rad_s = observed.velocity_rad_s;
         } else {
             state->low_angle_rad =
-                angle_wrap_signed(state->low_angle_rad + state->low_speed_rad_s * dt);
+                angle_wrap_signed(state->low_angle_rad + state->low_velocity_rad_s * dt);
         }
         state->hfi_active = false;
         low_angle = state->low_angle_rad;
-        low_speed = state->low_speed_rad_s;
+        low_velocity = state->low_velocity_rad_s;
         low_valid = observed_valid;
         low_iq = iq_a;
     } else if (config->startup) {
@@ -115,9 +116,9 @@ bool sensorless_drive_step(const SensorlessConfig *config,
             }
             if (state->blend >= 1) {
                 state->hfi.angle_rad = observed_valid ? observed.angle_rad : state->low_angle_rad;
-                state->hfi.speed_rad_s =
-                    observed_valid ? observed.speed_rad_s : state->low_speed_rad_s;
-                state->hfi.speed_filtered_rad_s = state->hfi.speed_rad_s;
+                state->hfi.velocity_rad_s =
+                    observed_valid ? observed.velocity_rad_s : state->low_velocity_rad_s;
+                state->hfi.velocity_filtered_rad_s = state->hfi.velocity_rad_s;
                 state->hfi.initialized = true;
                 state->hfi.stage = 3;
                 if (had_probe) {
@@ -134,20 +135,20 @@ bool sensorless_drive_step(const SensorlessConfig *config,
             state->hfi_active = true;
         }
         const bool hfi_fadeout = state->high_requested && state->blend >= 0.5f && observed_valid &&
-                                 fabsf(observed.speed_rad_s) >= config->switch_rad_s * 0.8f;
+                                 fabsf(observed.velocity_rad_s) >= config->switch_rad_s * 0.8f;
         if (hfi_fadeout) {
             const float injection_gain = fmaxf(0.0f, 1.0f - (state->blend - 0.5f) * 2.0f);
             hfi_observer_fadeout(&config->hfi,
                                  &state->hfi,
                                  observed.angle_rad,
-                                 observed.speed_rad_s,
+                                 observed.velocity_rad_s,
                                  alpha_a,
                                  beta_a,
                                  injection_gain,
                                  elapsed_us,
                                  &out->hfi);
             low_angle = observed.angle_rad;
-            low_speed = observed.speed_rad_s;
+            low_velocity = observed.velocity_rad_s;
             low_id = 0;
             low_iq = iq_a;
             low_valid = true;
@@ -159,8 +160,8 @@ bool sensorless_drive_step(const SensorlessConfig *config,
                 ((!state->hfi.acquired && state->hfi.elapsed_us < 5000u) ||
                  fabsf(angle_wrap_signed(observed.angle_rad - state->hfi.angle_rad)) > 0.7f)) {
                 state->hfi.angle_rad = observed.angle_rad;
-                state->hfi.speed_rad_s = observed.speed_rad_s;
-                state->hfi.speed_filtered_rad_s = observed.speed_rad_s;
+                state->hfi.velocity_rad_s = observed.velocity_rad_s;
+                state->hfi.velocity_filtered_rad_s = observed.velocity_rad_s;
             }
             if (!hfi_observer_step(
                     &config->hfi, &state->hfi, alpha_a, beta_a, elapsed_us, &out->hfi)) {
@@ -168,7 +169,7 @@ bool sensorless_drive_step(const SensorlessConfig *config,
                 return false;
             }
             low_angle = out->hfi.angle_rad;
-            low_speed = out->hfi.valid ? out->hfi.speed_rad_s : 0;
+            low_velocity = out->hfi.valid ? out->hfi.velocity_rad_s : 0;
             low_id = out->hfi.bias_a;
             low_iq = out->hfi.valid ? iq_a : 0;
             low_valid = out->hfi.valid;
@@ -179,39 +180,41 @@ bool sensorless_drive_step(const SensorlessConfig *config,
         if (state->blend >= 1 && observed_valid) {
             state->low_angle_rad = angle_wrap_signed(
                 observed.angle_rad + asinf(fmaxf(-0.9f, fminf(0.9f, iq_a / config->current_a))));
-            state->low_speed_rad_s = observed.speed_rad_s;
+            state->low_velocity_rad_s = observed.velocity_rad_s;
         }
         const float target = state->elapsed_us < 300000u ? 0 : target_rad_s;
         const float step = config->acceleration_rad_s2 * dt;
-        state->low_speed_rad_s += fmaxf(-step, fminf(step, target - state->low_speed_rad_s));
+        state->low_velocity_rad_s += fmaxf(-step, fminf(step, target - state->low_velocity_rad_s));
         state->low_angle_rad =
-            angle_wrap_signed(state->low_angle_rad + state->low_speed_rad_s * dt);
+            angle_wrap_signed(state->low_angle_rad + state->low_velocity_rad_s * dt);
         low_angle = state->low_angle_rad;
-        low_speed = state->low_speed_rad_s;
+        low_velocity = state->low_velocity_rad_s;
         low_id = config->current_a * fminf(1, state->elapsed_us * 0.00001f);
         low_valid = true;
     }
     const bool dir_match = state->blend > 0 || fabsf(target_rad_s) <= config->switch_rad_s * 0.5f ||
-                           (observed.speed_rad_s * target_rad_s > 0.0f);
+                           (observed.velocity_rad_s * target_rad_s > 0.0f);
     const bool fast = state->high_requested && dir_match && observed_valid &&
-                      fabsf(observed.speed_rad_s) >= config->switch_rad_s * 0.8f;
+                      fabsf(observed.velocity_rad_s) >= config->switch_rad_s * 0.8f;
     const float delta = observed_valid ? angle_wrap_signed(observed.angle_rad - low_angle) : 0;
-    const float speed_ref = config->startup ? fabsf(observed.speed_rad_s) : fabsf(low_speed);
-    const float speed_ratio = config->startup ? 0.35f : SENSOR_SPEED_RATIO;
-    const float speed_err = config->startup
-                                ? fminf(fabsf(observed.speed_rad_s - low_speed),
-                                        fabsf(observed.speed_rad_s - state->hfi.speed_rad_s))
-                                : fabsf(observed.speed_rad_s - low_speed);
-    const bool high_speed_rescue = config->startup && fast &&
-                                   fabsf(observed.speed_rad_s) >= config->switch_rad_s * 2.5f &&
-                                   state->hfi.phase_error_power > 0.08f;
+    const float velocity_ref =
+        config->startup ? fabsf(observed.velocity_rad_s) : fabsf(low_velocity);
+    const float velocity_ratio = config->startup ? 0.35f : SENSOR_VELOCITY_RATIO;
+    const float velocity_err =
+        config->startup ? fminf(fabsf(observed.velocity_rad_s - low_velocity),
+                                fabsf(observed.velocity_rad_s - state->hfi.velocity_rad_s))
+                        : fabsf(observed.velocity_rad_s - low_velocity);
+    const bool high_velocity_rescue =
+        config->startup && fast && fabsf(observed.velocity_rad_s) >= config->switch_rad_s * 2.5f &&
+        state->hfi.phase_error_power > 0.08f;
     const bool settled =
-        high_speed_rescue || (low_valid && fast && fabsf(delta) < SENSOR_ANGLE_RAD &&
-                              speed_err < fmaxf(SENSOR_SPEED_FLOOR, speed_ref * speed_ratio));
+        high_velocity_rescue ||
+        (low_valid && fast && fabsf(delta) < SENSOR_ANGLE_RAD &&
+         velocity_err < fmaxf(SENSOR_VELOCITY_FLOOR, velocity_ref * velocity_ratio));
     const uint32_t handoff_lock_us =
-        high_speed_rescue ? 1000u
-        : (config->startup && fast && fabsf(observed.speed_rad_s) >= config->switch_rad_s * 1.8f &&
-           fabsf(delta) < 0.7f)
+        high_velocity_rescue ? 1000u
+        : (config->startup && fast &&
+           fabsf(observed.velocity_rad_s) >= config->switch_rad_s * 1.8f && fabsf(delta) < 0.7f)
             ? 4000u
             : ((config->startup && config->lock_us > 30000u) ? 30000u : config->lock_us);
     if (!state->blend) {
@@ -237,7 +240,7 @@ bool sensorless_drive_step(const SensorlessConfig *config,
             if (!low_valid) {
                 state->hfi.acquired = true;
                 low_valid = true;
-                low_speed = out->hfi.speed_rad_s;
+                low_velocity = out->hfi.velocity_rad_s;
                 low_iq = iq_a;
             }
             state->blend = 0;
@@ -256,15 +259,16 @@ bool sensorless_drive_step(const SensorlessConfig *config,
         }
     } else
         state->lost_us = 0;
-    if (high_speed_rescue && switch_high && state->blend < 0.5f) {
+    if (high_velocity_rescue && switch_high && state->blend < 0.5f) {
         state->blend = 0.5f;
     } else if (!(!switch_high && config->startup && (!low_valid || fabsf(delta) > 0.5f) &&
                  state->blend > 0)) {
         if ((switch_high && state->blend < 1.0f) || (!switch_high && state->blend > 0.0f)) {
-            const float eff_blend_s = (switch_high && config->startup &&
-                                       fabsf(observed.speed_rad_s) >= config->switch_rad_s * 1.8f)
-                                          ? fminf(config->blend_s, 0.04f)
-                                          : config->blend_s;
+            const float eff_blend_s =
+                (switch_high && config->startup &&
+                 fabsf(observed.velocity_rad_s) >= config->switch_rad_s * 1.8f)
+                    ? fminf(config->blend_s, 0.04f)
+                    : config->blend_s;
             state->blend =
                 fmaxf(0.0f, fminf(1.0f, state->blend + (switch_high ? dt : -dt) / eff_blend_s));
         }
@@ -279,12 +283,12 @@ bool sensorless_drive_step(const SensorlessConfig *config,
         state->startup_us = 0;
     if (state->blend <= 0) {
         out->angle_rad = low_angle;
-        out->speed_rad_s = low_speed;
+        out->velocity_rad_s = low_velocity;
         out->id_a = low_id;
         out->iq_a = low_iq;
     } else if (state->blend >= 1 && observed_valid) {
         out->angle_rad = observed.angle_rad;
-        out->speed_rad_s = observed.speed_rad_s;
+        out->velocity_rad_s = observed.velocity_rad_s;
         out->id_a = 0;
         out->iq_a = iq_a;
     } else {
@@ -293,12 +297,12 @@ bool sensorless_drive_step(const SensorlessConfig *config,
                               : state->blend;
         const float observed_angle =
             observed_valid ? observed.angle_rad
-                           : angle_wrap_signed(out->angle_rad + out->speed_rad_s * dt);
+                           : angle_wrap_signed(out->angle_rad + out->velocity_rad_s * dt);
         const float phase = angle_wrap_signed(observed_angle - low_angle);
         out->angle_rad = angle_wrap_signed(low_angle + mix * phase);
-        out->speed_rad_s =
-            low_speed +
-            mix * ((observed_valid ? observed.speed_rad_s : out->speed_rad_s) - low_speed);
+        out->velocity_rad_s =
+            low_velocity +
+            mix * ((observed_valid ? observed.velocity_rad_s : out->velocity_rad_s) - low_velocity);
         const float low_phase = low_angle - out->angle_rad;
         const float high_phase = observed_angle - out->angle_rad;
         float low_sine, low_cosine, high_sine, high_cosine;

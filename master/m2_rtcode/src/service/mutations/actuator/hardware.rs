@@ -109,6 +109,13 @@ pub(in crate::service::mutations) fn configure(
         driver["shuntResistanceOhm"] = json!(shunt);
         driver["currentAmplifierGain"] = json!(amp);
         driver["phaseCurrentScale"] = json!(scale);
+        for key in ["busVoltageScale", "terminalVoltageScale"] {
+            if let Some(v) = cfg.get(key).and_then(Value::as_f64).filter(|n| *n > 0.) {
+                driver[key] = json!(v);
+            } else if !base[key].is_null() {
+                driver[key] = base[key].clone();
+            }
+        }
         for key in ["busVoltageMinV", "busVoltageMaxV"] {
             if driver[key].is_null() {
                 driver[key] = base[key].clone();
@@ -159,6 +166,32 @@ pub(in crate::service::mutations) fn configure(
         {
             item["settings"]["currentGain"] = json!(gain);
         }
+        let default_motor_ntc_div = base["hardware"]["hw-peripherals"]["resources"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|r| {
+                matches!(
+                    r["id"].as_str(),
+                    Some("common-temperature" | "motor-temperature")
+                )
+            })
+            .and_then(|r| r["settings"]["dividerOhm"].as_f64())
+            .filter(|n| *n > 0.);
+        if let Some(divider) = cfg["motorNtcDividerOhm"]
+            .as_f64()
+            .filter(|n| *n > 0.)
+            .or(default_motor_ntc_div)
+        {
+            for item in resources.iter_mut().filter(|r| {
+                matches!(
+                    r["id"].as_str(),
+                    Some("common-temperature" | "motor-temperature")
+                )
+            }) {
+                item["settings"]["dividerOhm"] = json!(divider);
+            }
+        }
         for variant in [gate, torque] {
             resources.extend(
                 variant["resources"]
@@ -173,6 +206,7 @@ pub(in crate::service::mutations) fn configure(
     for patch in [
         &bindings["driverParameters"],
         &gate["parameters"],
+        &cfg["gateDriverParameters"],
         &torque["parameters"],
     ] {
         if let Some(params) = patch.as_object() {

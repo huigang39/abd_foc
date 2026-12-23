@@ -6,23 +6,23 @@
 #include <math.h>
 #define TAU 6.28318530717958647692f
 
-static float sweep_profile(float u, float *speed) {
+static float sweep_profile(float u, float *velocity) {
     const float t = fminf(u, 1.0f - u);
     const float edge = 1.0f / 12.0f;
     float distance;
     if (t < edge) {
-        *speed = 36.0f * t * t;
+        *velocity = 36.0f * t * t;
         distance = 12.0f * t * t * t;
     } else if (t < 0.25f) {
         const float d = t - edge;
-        *speed = 0.25f + 6.0f * d;
+        *velocity = 0.25f + 6.0f * d;
         distance = edge * edge + d * (0.25f + 3.0f * d);
     } else if (t < 1.0f / 3.0f) {
         const float d = 1.0f / 3.0f - t;
-        *speed = 1.5f - 36.0f * d * d;
+        *velocity = 1.5f - 36.0f * d * d;
         distance = 0.25f - d * (1.5f - 12.0f * d * d);
     } else {
-        *speed = 1.5f;
+        *velocity = 1.5f;
         distance = 0.5f - (0.5f - t) * 1.5f;
     }
     return u < 0.5f ? distance : 1.0f - distance;
@@ -154,10 +154,10 @@ void calibration_step(DriveState *drive_state, uint32_t elapsed_us) {
         const float u = fminf(1.0f, (drive_state->calibration_time_s + cal->start_s) / cal->ramp_s);
         id_ref *= calibration_blend(u);
         const float phase = fmaxf(0.0f, (u - 0.25f) / 0.75f);
-        float speed;
-        const float progress = sweep_profile(phase, &speed);
+        float velocity;
+        const float progress = sweep_profile(phase, &velocity);
         angle = drive_state->calibration_start_angle_rad * (1.0f - progress);
-        omega = -drive_state->calibration_start_angle_rad * speed / (0.75f * cal->ramp_s);
+        omega = -drive_state->calibration_start_angle_rad * velocity / (0.75f * cal->ramp_s);
     } else if (drive_state->calibration_cycles == total) {
         const float u = fminf(1.0f, drive_state->calibration_time_s / cal->ramp_s);
         id_ref *= 1.0f - calibration_blend(u);
@@ -178,11 +178,11 @@ void calibration_step(DriveState *drive_state, uint32_t elapsed_us) {
     } else {
 
         const float u = fminf(1.0f, drive_state->calibration_time_s / cal->sweep_s);
-        float speed;
-        const float progress = sweep_profile(u, &speed);
+        float velocity;
+        const float progress = sweep_profile(u, &velocity);
         angle = (reverse ? 1.0f - progress : progress) * TAU;
         if (drive_state->calibration_time_s < cal->sweep_s)
-            omega = direction * (speed / cal->sweep_s) * TAU;
+            omega = direction * (velocity / cal->sweep_s) * TAU;
         if (drive_state->calibration_time_s >= cal->sweep_s + cal->hold_s) {
             const float travel = fabsf(drive_state->calibration_motion) * drive_config->pole_pairs;
             if (!isfinite(travel) || travel <= ANGLE_MIN_TRAVEL) {
@@ -254,6 +254,6 @@ void calibration_step(DriveState *drive_state, uint32_t elapsed_us) {
     }
     drive_state->calibration_angle_rad = angle;
     drive_state->calibration_id_a = id_ref;
-    drive_state->forced_speed_rad_s = omega;
+    drive_state->forced_velocity_rad_s = omega;
     drive_state_update(drive_state, out);
 }

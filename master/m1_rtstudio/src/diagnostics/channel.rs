@@ -24,12 +24,7 @@ fn frequency(cfg: &Value, period_us: u32) -> String {
         .map(u64::from)
         .or_else(|| cfg["reportHz"].as_u64())
         .filter(|&n| n > 0);
-    let label = if cfg["id"] == "encoder" {
-        "请求频率"
-    } else {
-        "上报频率"
-    };
-    hz.map(|hz| format!("{label} {hz} Hz")).unwrap_or_default()
+    hz.map(|hz| format!("{hz} Hz")).unwrap_or_default()
 }
 
 fn status_bits<'a>(d: &ChannelStatistics, cfg: &'a Value) -> &'a [Value] {
@@ -145,13 +140,13 @@ pub(super) fn append(
                 let (pill_lbl, pill_tone) = if stale {
                     ("统计未更新", "warning")
                 } else if d.valid {
-                    ("通信正常", "success")
+                    ("正常", "success")
                 } else if d.last_valid_age_us.is_none() {
                     ("尚无有效数据", "warning")
                 } else {
                     ("反馈无效", "danger")
                 };
-                let hz_meta = frequency(cfg, d.sample_period_us);
+                let hz_label = frequency(cfg, d.sample_period_us);
                 let loss_lbl = if d.estimated_loss {
                     "丢帧数 (估算)"
                 } else {
@@ -185,7 +180,8 @@ pub(super) fn append(
                 cards.push(json!({
                     "id": format!("driver-{slot}"),
                     "title": title,
-                    "meta": hz_meta,
+                    "frequency": hz_label,
+                    "meta": "",
                     "badgeLabel": pill_lbl,
                     "badgeTone": pill_tone,
                     "metrics": [
@@ -212,7 +208,8 @@ pub(super) fn append(
                 cards.push(json!({
                     "id": format!("driver-{slot}"),
                     "title": name,
-                    "meta": frequency(cfg, 0),
+                    "frequency": frequency(cfg, 0),
+                    "meta": "",
                     "badgeLabel": pill_lbl,
                     "badgeTone": pill_tone,
                     "metrics": [

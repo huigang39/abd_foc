@@ -28,6 +28,8 @@ bool current_runtime_init(CurrentTransport *transport,
             boot.control_interval_limit_us = overrides->control_interval_limit_us;
         if (overrides->adc_offset_tolerance > 0.0f)
             boot.adc_offset_tolerance = overrides->adc_offset_tolerance;
+        if (overrides->adc_rail > 0.0f)
+            boot.adc_rail = overrides->adc_rail;
         if (overrides->deadtime_fraction >= 0.0f)
             boot.deadtime_fraction = overrides->deadtime_fraction;
     }

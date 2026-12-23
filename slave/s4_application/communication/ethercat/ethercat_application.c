@@ -227,6 +227,11 @@ void ethercat_task_init(void) {
     outputs = false;
     inputs_active = false;
     restart_pending = false;
+    memset(ethercat_mcu_uid, 0, sizeof(ethercat_mcu_uid));
+    uint32_t uid_len = ethercat_platform_uid(ethercat_mcu_uid + 4u);
+    if (uid_len > 16u)
+        uid_len = 16u;
+    ethercat_mcu_uid[0] = (uint8_t)uid_len;
     ethercat_pdo_plan_init_default(&pdo_plan);
     volatile VariableMonitorShared *monitor = platform_monitor_shared();
     monitor->magic = 0;

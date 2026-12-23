@@ -134,8 +134,27 @@ static inline uint32_t byte_contribution(uint8_t value, unsigned bytes_after) {
            crc32_nibbles[2u * bytes_after + 1u][value & 15u];
 }
 
+#if (defined(__GNUC__) || defined(__clang__)) && defined(__BYTE_ORDER__) &&                        \
+    (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+typedef uint32_t __attribute__((__may_alias__)) ChecksumWord;
+#endif
+
 uint32_t checksum_crc32_update(uint32_t crc, const volatile void *data, size_t size) {
     const volatile uint8_t *bytes = data;
+#if (defined(__GNUC__) || defined(__clang__)) && defined(__BYTE_ORDER__) &&                        \
+    (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+    if (((uintptr_t)bytes & 3u) == 0u) {
+        const volatile ChecksumWord *words = data;
+        while (size >= 4u) {
+            const uint32_t x = *words++ ^ crc;
+            crc = byte_contribution((uint8_t)x, 3) ^ byte_contribution((uint8_t)(x >> 8), 2) ^
+                  byte_contribution((uint8_t)(x >> 16), 1) ^
+                  byte_contribution((uint8_t)(x >> 24), 0);
+            size -= 4u;
+        }
+        bytes = (const volatile uint8_t *)words;
+    }
+#endif
     while (size >= 4u) {
         const uint8_t a = (uint8_t)(bytes[0] ^ crc);
         const uint8_t b = (uint8_t)(bytes[1] ^ (crc >> 8));

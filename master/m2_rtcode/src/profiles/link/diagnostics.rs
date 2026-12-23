@@ -170,7 +170,7 @@ pub(super) fn build_diagnostics_descriptor(project: &Value, parameters_addr: &st
             },
             "statusBits": {
                 "1": [
-                    { "mask": 1, "text": "电机超速", "faultSlot": wire_slot("gw_overspeed"), "faultMask": wire_mask("gw_overspeed") },
+                    { "mask": 1, "text": "电机超速", "faultSlot": wire_slot("gw_overvelocity"), "faultMask": wire_mask("gw_overvelocity") },
                     { "mask": 4, "text": "电机轴气隙异常 (过近或过远)", "faultSlot": wire_slot("gw_airgap"), "faultMask": wire_mask("gw_airgap") },
                     { "mask": 16, "text": "编码器过温(超过 125 °C)", "faultSlot": wire_slot("gw_overtemperature"), "faultMask": wire_mask("gw_overtemperature") }
                 ]

@@ -16,7 +16,7 @@ bool flux_observer_validate(const FluxObserverConfig *config) {
     if (config->extraction == FLUX_EXTRACTION_PLL)
         return isfinite(config->pll_bandwidth_hz) && config->pll_bandwidth_hz > 0;
     if (config->extraction == FLUX_EXTRACTION_ATAN2)
-        return isfinite(config->speed_filter_hz) && config->speed_filter_hz > 0;
+        return isfinite(config->velocity_filter_hz) && config->velocity_filter_hz > 0;
     return false;
 }
 
@@ -29,8 +29,9 @@ static inline bool flux_config_equal(const FluxObserverConfig *a, const FluxObse
     return a->resistance_ohm == b->resistance_ohm && a->inductance_d_h == b->inductance_d_h &&
            a->inductance_q_h == b->inductance_q_h && a->magnet_flux_wb == b->magnet_flux_wb &&
            a->drift_cutoff_hz == b->drift_cutoff_hz && a->pll_bandwidth_hz == b->pll_bandwidth_hz &&
-           a->speed_filter_hz == b->speed_filter_hz && a->signal_floor_wb == b->signal_floor_wb &&
-           a->valid_time_us == b->valid_time_us && a->extraction == b->extraction;
+           a->velocity_filter_hz == b->velocity_filter_hz &&
+           a->signal_floor_wb == b->signal_floor_wb && a->valid_time_us == b->valid_time_us &&
+           a->extraction == b->extraction;
 }
 
 bool flux_observer_seed(const FluxObserverConfig *config,
@@ -94,17 +95,17 @@ FAST_FUNC bool flux_observer_step(const FluxObserverConfig *config,
         const float drift = tau * config->drift_cutoff_hz;
         const float bandwidth =
             tau * (config->extraction == FLUX_EXTRACTION_PLL ? config->pll_bandwidth_hz
-                                                             : config->speed_filter_hz);
+                                                             : config->velocity_filter_hz);
         if (drift * dt > 0.2f || bandwidth * dt > 0.25f)
             return invalid(state, output);
         state->inverse_dt = 1 / dt;
         state->inductance_step = config->inductance_q_h / dt;
         state->drift_step = drift * dt;
         state->drift_weight = -observer_decay_delta(-state->drift_step);
-        state->speed_weight = -observer_decay_delta(-bandwidth * dt);
+        state->velocity_weight = -observer_decay_delta(-bandwidth * dt);
         state->pll_kp = 2 * bandwidth * dt;
         state->pll_ki = bandwidth * bandwidth * dt;
-        state->minimum_speed_rad_s = drift * 0.25f;
+        state->minimum_velocity_rad_s = drift * 0.25f;
         state->minimum_emf_v = drift * config->signal_floor_wb;
         state->coefficients_period_us = input->elapsed_us;
     }
@@ -152,7 +153,7 @@ FAST_FUNC bool flux_observer_step(const FluxObserverConfig *config,
         return invalid(state, output);
     const float ratio = magnitude / active;
     const float drift_gain =
-        fmaxf(state->drift_step, fminf(0.15f, 0.10f * fabsf(state->speed_rad_s) * dt));
+        fmaxf(state->drift_step, fminf(0.15f, 0.10f * fabsf(state->velocity_rad_s) * dt));
     const float correction = fmaxf(-0.2f, fminf(0.2f, drift_gain * (1.0f - ratio * ratio)));
     state->stator_alpha_wb += correction * alpha;
     state->stator_beta_wb += correction * beta;
@@ -163,33 +164,33 @@ FAST_FUNC bool flux_observer_step(const FluxObserverConfig *config,
         state->angle_rad = observer_wrap_angle(angle);
         state->have_angle = magnitude >= config->signal_floor_wb;
     } else if (config->extraction == FLUX_EXTRACTION_PLL) {
-        const float predicted = observer_wrap_angle(state->angle_rad + state->speed_rad_s * dt);
+        const float predicted = observer_wrap_angle(state->angle_rad + state->velocity_rad_s * dt);
         phase_error = angle_wrap_signed(angle - predicted);
-        state->speed_rad_s += state->pll_ki * phase_error;
+        state->velocity_rad_s += state->pll_ki * phase_error;
         state->angle_rad = observer_wrap_angle(predicted + state->pll_kp * phase_error);
     } else {
-        const float speed =
+        const float velocity =
             angle_wrap_signed(angle - state->previous_angle_rad) * state->inverse_dt;
-        state->speed_rad_s += (speed - state->speed_rad_s) * state->speed_weight;
+        state->velocity_rad_s += (velocity - state->velocity_rad_s) * state->velocity_weight;
         state->angle_rad = observer_wrap_angle(angle);
     }
     state->previous_angle_rad = angle;
-    if (!isfinite(state->angle_rad) || !isfinite(state->speed_rad_s) || !isfinite(state->emf_v))
+    if (!isfinite(state->angle_rad) || !isfinite(state->velocity_rad_s) || !isfinite(state->emf_v))
         return invalid(state, output);
     const bool qualified = magnitude >= config->signal_floor_wb && ratio >= 0.65f &&
                            ratio <= 1.35f && fabsf(phase_error) <= 0.75f &&
-                           fabsf(state->speed_rad_s) > state->minimum_speed_rad_s &&
+                           fabsf(state->velocity_rad_s) > state->minimum_velocity_rad_s &&
                            state->emf_v > state->minimum_emf_v;
     const uint32_t lock_step_us =
         !qualified ? input->elapsed_us
-        : (fabsf(state->speed_rad_s) > 250.0f && state->emf_v > state->minimum_emf_v * 3.0f)
+        : (fabsf(state->velocity_rad_s) > 250.0f && state->emf_v > state->minimum_emf_v * 3.0f)
             ? input->elapsed_us * 8u
-        : (fabsf(state->speed_rad_s) > 120.0f && fabsf(phase_error) <= 0.65f &&
+        : (fabsf(state->velocity_rad_s) > 120.0f && fabsf(phase_error) <= 0.65f &&
            state->emf_v > state->minimum_emf_v * 2.0f)
             ? input->elapsed_us * 4u
             : input->elapsed_us;
     output->angle_rad = state->angle_rad;
-    output->speed_rad_s = state->speed_rad_s;
+    output->velocity_rad_s = state->velocity_rad_s;
     output->magnitude_wb = magnitude;
     output->valid = observer_qualified(qualified,
                                        lock_step_us,

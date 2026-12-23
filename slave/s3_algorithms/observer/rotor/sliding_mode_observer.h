@@ -6,7 +6,7 @@
 
 typedef struct {
     float resistance_ohm, inductance_d_h, inductance_q_h;
-    float gain_v, boundary_a, emf_filter_hz, pll_bandwidth_hz, speed_filter_hz;
+    float gain_v, boundary_a, emf_filter_hz, pll_bandwidth_hz, velocity_filter_hz;
     float signal_floor_v;
     uint32_t valid_time_us, extraction;
 } SlidingModeObserverConfig;
@@ -19,8 +19,8 @@ typedef struct {
 typedef struct {
     float current_alpha_a, current_beta_a, emf_alpha_v, emf_beta_v;
     float previous_alpha_a, previous_beta_a, previous_angle_rad;
-    float angle_rad, speed_rad_s;
-    float model_decay, model_response, correction_scale, filter_weight, speed_weight;
+    float angle_rad, velocity_rad_s;
+    float model_decay, model_response, correction_scale, filter_weight, velocity_weight;
     float pll_kp, pll_ki;
     uint32_t coefficients_period_us;
     uint32_t valid_elapsed_us, invalid_elapsed_us, direction_elapsed_us;
@@ -30,7 +30,7 @@ typedef struct {
 } SlidingModeObserverState;
 
 typedef struct {
-    float angle_rad, speed_rad_s, magnitude_v;
+    float angle_rad, velocity_rad_s, magnitude_v;
     bool valid;
 } SlidingModeObserverOutput;
 
@@ -41,7 +41,7 @@ bool sliding_mode_observer_seed(const SlidingModeObserverConfig *config,
                                 float alpha_a,
                                 float beta_a,
                                 float angle_rad,
-                                float speed_rad_s);
+                                float velocity_rad_s);
 bool sliding_mode_observer_step(const SlidingModeObserverConfig *config,
                                 SlidingModeObserverState *state,
                                 const SlidingModeObserverInput *input,

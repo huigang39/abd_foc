@@ -16,7 +16,7 @@ pub const BACKGROUND_MAX_HZ: f64 = 1_000_000.0;
 pub fn background_frequency_hz(project: &Value, id: &str) -> Result<f64, String> {
     let title = match id {
         "communication" => crate::terminal::tr("Communication", "通信"),
-        "diagnostics" => crate::terminal::tr("Fault detection", "故障检测"),
+        "diagnostics" => crate::terminal::tr("Fault", "故障"),
         "calibration" => crate::terminal::tr("Calibration", "校准"),
         "control" => crate::terminal::tr("Control loop", "控制环"),
         "sound" => crate::terminal::tr("Motor sound", "电机发声"),

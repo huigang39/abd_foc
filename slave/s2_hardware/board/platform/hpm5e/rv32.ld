@@ -7,7 +7,8 @@ MEMORY
 {
     FLASH (rx) : ORIGIN = 0x80000000, LENGTH = _flash_size
     ILM (wx) : ORIGIN = 0x00000000, LENGTH = 128K
-    DLM (w) : ORIGIN = 0x00200000, LENGTH = 128K
+    DLM (w) : ORIGIN = 0x00200000, LENGTH = 128K - 512
+    DLM_TRIAL (rw) : ORIGIN = 0x0021FE00, LENGTH = 256
     AXI_SRAM (wx) : ORIGIN = 0x01200000, LENGTH = 256K - _noncacheable_size
     AXI_SRAM_NONCACHEABLE (wx) : ORIGIN = 0x01240000 - _noncacheable_size, LENGTH = _noncacheable_size
     AHB_SRAM (w) : ORIGIN = 0xF0200000, LENGTH = 32k
@@ -184,14 +185,10 @@ SECTIONS
         PROVIDE(__ramfunc_start__ = .);
         *(.fast)
         *(.fast.*)
-        *libm*.a:*(.text .text.* .rodata .rodata.* .srodata .srodata.*)
-        *libgcc*.a:*(.text .text.* .rodata .rodata.* .srodata .srodata.*)
+        *libm*.a:*(.text .text.*)
+        *libgcc*.a:*(.text .text.*)
         nx*.o*(.text)
         nx*.o*(.text*)
-        nx*.o*(.rodata)
-        nx*.o*(.rodata*)
-        nx*.o*(.srodata)
-        nx*.o*(.srodata*)
         . = ALIGN(8);
         PROVIDE(__ramfunc_end__ = .);
     } > ILM
@@ -232,6 +229,12 @@ SECTIONS
         __fast_ram_init_start__ = .;
         KEEP(*(.fast_ram.init))
         KEEP(*(.fast_ram.init.*))
+        *libm*.a:*(.rodata .rodata.* .srodata .srodata.*)
+        *libgcc*.a:*(.rodata .rodata.* .srodata .srodata.*)
+        nx*.o*(.rodata)
+        nx*.o*(.rodata*)
+        nx*.o*(.srodata)
+        nx*.o*(.srodata*)
         . = ALIGN(8);
         __fast_ram_init_end__ = .;
     } > DLM
@@ -276,6 +279,10 @@ SECTIONS
         KEEP(*(.ahb_sram))
         KEEP(*(.ahb_sram.*))
     } > AHB_SRAM
+
+    ASSERT(ADDR(.ahb_sram) + SIZEOF(.ahb_sram) <= 0xF0207F00, "AHB SRAM overlaps bootloader handoff")
+    .boot_trial_shared (NOLOAD) : { KEEP(*(.bss.boot_trial_shared)) } > DLM_TRIAL
+    .boot_handoff 0xF0207F00 (NOLOAD) : { KEEP(*(.bss.boot_handoff)) } > AHB_SRAM
 
     .fast_ram (NOLOAD) : {
         . = ALIGN(8);

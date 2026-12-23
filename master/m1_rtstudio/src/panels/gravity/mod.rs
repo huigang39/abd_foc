@@ -88,8 +88,8 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
     let swing_ext = computed(move || params.get()["swingDeg"].as_f64().unwrap_or(45.0));
     let swing_span = computed(|| 150.0_f64);
     let deg_unit = computed(|| "deg".to_owned());
-    let speed_ext = computed(move || params.get()["rampSpeedRadS"].as_f64().unwrap_or(0.25));
-    let speed_span = computed(|| 1.0_f64);
+    let velocity_ext = computed(move || params.get()["rampVelocityRadS"].as_f64().unwrap_or(0.25));
+    let velocity_span = computed(|| 1.0_f64);
     let rad_s_unit = computed(|| "rad/s".to_owned());
     let damp_ext = computed(move || params.get()["damping"].as_f64().unwrap_or(0.15));
     let damp_span = computed(|| 2.0_f64);
@@ -207,16 +207,16 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             let (param_label, param_slider) = if is_full_turn {
                 let c_sp = c_param.clone();
                 let (_, slider) = make_synced_slider(
-                    speed_ext.get_untracked(),
-                    speed_ext,
-                    speed_span,
+                    velocity_ext.get_untracked(),
+                    velocity_ext,
+                    velocity_span,
                     Some(0.05),
                     Some(1.5),
                     Some(1.0),
                     30.0,
                     locked,
                     rad_s_unit,
-                    live_parameter(c_sp, "gravity.set_params", "rampSpeedRadS"),
+                    live_parameter(c_sp, "gravity.set_params", "rampVelocityRadS"),
                 );
                 ("辨识速度", slider)
             } else {

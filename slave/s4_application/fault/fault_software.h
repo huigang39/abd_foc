@@ -42,60 +42,61 @@ static uint32_t sensorless_response(DriveState *state, uint32_t events, uint8_t 
     return events & ~bit;
 }
 
-static void overspeed_reset(DriveState *drive_state) {
-    drive_state->overspeed_have_angle = false;
-    drive_state->overspeed_filtered_rad_s = 0.0f;
-    drive_state->overspeed_elapsed_us = 0u;
+static void overvelocity_reset(DriveState *drive_state) {
+    drive_state->overvelocity_have_angle = false;
+    drive_state->overvelocity_filtered_rad_s = 0.0f;
+    drive_state->overvelocity_elapsed_us = 0u;
 }
 
-static void overspeed_check(DriveState *drive_state,
-                            const DriveFrame *sample_frame,
-                            uint32_t elapsed_us,
-                            bool running) {
+static void overvelocity_check(DriveState *drive_state,
+                               const DriveFrame *sample_frame,
+                               uint32_t elapsed_us,
+                               bool running) {
     const DriveConfig *cfg = &drive_state->config;
-    if (!cfg->overspeed_enabled || !fault_enabled(cfg, FAULT_OVERSPEED) || !running ||
-        !elapsed_us || cfg->overspeed_limit_rad_s <= 0.0f) {
-        overspeed_reset(drive_state);
+    if (!cfg->overvelocity_enabled || !fault_enabled(cfg, FAULT_OVERVELOCITY) || !running ||
+        !elapsed_us || cfg->overvelocity_limit_rad_s <= 0.0f) {
+        overvelocity_reset(drive_state);
         return;
     }
     const float dt = (float)elapsed_us * 1e-6f;
-    float speed_abs = isfinite(drive_state->previous_output.speed_rad_s)
-                          ? fabsf(drive_state->previous_output.speed_rad_s)
-                          : 0.0f;
+    float velocity_abs = isfinite(drive_state->previous_output.velocity_rad_s)
+                             ? fabsf(drive_state->previous_output.velocity_rad_s)
+                             : 0.0f;
     if (sample_frame->motor_valid && isfinite(sample_frame->motor_angle_rad) && cfg->ratio > 0.0f) {
-        if (!drive_state->overspeed_have_angle) {
-            drive_state->overspeed_prev_angle = sample_frame->motor_angle_rad;
-            drive_state->overspeed_have_angle = true;
+        if (!drive_state->overvelocity_have_angle) {
+            drive_state->overvelocity_prev_angle = sample_frame->motor_angle_rad;
+            drive_state->overvelocity_have_angle = true;
         } else {
-            const float delta =
-                remainderf(sample_frame->motor_angle_rad - drive_state->overspeed_prev_angle, TAU);
-            drive_state->overspeed_prev_angle = sample_frame->motor_angle_rad;
+            const float delta = remainderf(
+                sample_frame->motor_angle_rad - drive_state->overvelocity_prev_angle, TAU);
+            drive_state->overvelocity_prev_angle = sample_frame->motor_angle_rad;
             if (dt > 1e-6f && fabsf(delta) < PI * 0.9f) {
                 const float raw_out_rad_s = (delta / dt) / cfg->ratio;
                 const float alpha = dt / (0.004f + dt);
-                drive_state->overspeed_filtered_rad_s +=
-                    alpha * (raw_out_rad_s - drive_state->overspeed_filtered_rad_s);
-                const float motor_based = fabsf(drive_state->overspeed_filtered_rad_s);
-                if (motor_based > speed_abs)
-                    speed_abs = motor_based;
+                drive_state->overvelocity_filtered_rad_s +=
+                    alpha * (raw_out_rad_s - drive_state->overvelocity_filtered_rad_s);
+                const float motor_based = fabsf(drive_state->overvelocity_filtered_rad_s);
+                if (motor_based > velocity_abs)
+                    velocity_abs = motor_based;
             }
         }
     } else {
-        drive_state->overspeed_have_angle = false;
-        drive_state->overspeed_filtered_rad_s = 0.0f;
+        drive_state->overvelocity_have_angle = false;
+        drive_state->overvelocity_filtered_rad_s = 0.0f;
     }
-    if (speed_abs > cfg->overspeed_limit_rad_s) {
+    if (velocity_abs > cfg->overvelocity_limit_rad_s) {
         const uint32_t remaining =
-            cfg->overspeed_duration_us > drive_state->overspeed_elapsed_us
-                ? cfg->overspeed_duration_us - drive_state->overspeed_elapsed_us
+            cfg->overvelocity_duration_us > drive_state->overvelocity_elapsed_us
+                ? cfg->overvelocity_duration_us - drive_state->overvelocity_elapsed_us
                 : 0u;
-        drive_state->overspeed_elapsed_us += elapsed_us < remaining ? elapsed_us : remaining;
-        if (drive_state->overspeed_elapsed_us >= cfg->overspeed_duration_us)
-            drive_state->overspeed_active = true;
-    } else if (speed_abs < cfg->overspeed_limit_rad_s * 0.92f) {
-        drive_state->overspeed_elapsed_us = drive_state->overspeed_elapsed_us > elapsed_us
-                                                ? drive_state->overspeed_elapsed_us - elapsed_us
-                                                : 0u;
+        drive_state->overvelocity_elapsed_us += elapsed_us < remaining ? elapsed_us : remaining;
+        if (drive_state->overvelocity_elapsed_us >= cfg->overvelocity_duration_us)
+            drive_state->overvelocity_active = true;
+    } else if (velocity_abs < cfg->overvelocity_limit_rad_s * 0.92f) {
+        drive_state->overvelocity_elapsed_us =
+            drive_state->overvelocity_elapsed_us > elapsed_us
+                ? drive_state->overvelocity_elapsed_us - elapsed_us
+                : 0u;
     }
 }
 
@@ -113,8 +114,8 @@ static void stall_reset(DriveState *drive_state) {
 }
 
 static void fault_software_reset(DriveState *drive_state) {
-    drive_state->overspeed_active = false;
-    overspeed_reset(drive_state);
+    drive_state->overvelocity_active = false;
+    overvelocity_reset(drive_state);
     drive_state->oscillation_active = false;
     oscillation_reset(drive_state);
     drive_state->stall_active = false;
@@ -238,11 +239,11 @@ static void stall_check(DriveState *drive_state, uint32_t elapsed_us, bool runni
     const float iq_a =
         isfinite(drive_state->sample.output.iq_a) ? drive_state->sample.output.iq_a : 0.0f;
     const float current_abs = hypotf(id_a, iq_a);
-    const float speed_abs = isfinite(drive_state->previous_output.speed_rad_s)
-                                ? fabsf(drive_state->previous_output.speed_rad_s)
-                                : 0.0f;
+    const float velocity_abs = isfinite(drive_state->previous_output.velocity_rad_s)
+                                   ? fabsf(drive_state->previous_output.velocity_rad_s)
+                                   : 0.0f;
     const float allowed_s = actuator_stall_duration_s(&cfg->stall_curve, current_abs);
-    if (allowed_s > 0.0f && speed_abs <= 0.2f) {
+    if (allowed_s > 0.0f && velocity_abs <= 0.2f) {
         drive_state->stall_accumulator += dt / allowed_s;
         if (drive_state->stall_accumulator >= 1.0f) {
             drive_state->stall_accumulator = 1.0f;
@@ -266,14 +267,14 @@ static void fault_software_check(DriveState *drive_state,
     DriveOutput *out = &drive_state->previous_output;
     (void)monitor;
 
-    overspeed_check(drive_state,
-                    &drive_state->sample.frame,
-                    elapsed_us,
-                    out->gate_enabled && !out->short_circuit && (cmd->enable || cmd->calibrate));
-    if (drive_config->overspeed_enabled && drive_state->overspeed_active)
-        result->active |= FAULT_OVERSPEED;
-    if (drive_config->overspeed_latched)
-        result->latched |= FAULT_OVERSPEED;
+    overvelocity_check(drive_state,
+                       &drive_state->sample.frame,
+                       elapsed_us,
+                       out->gate_enabled && !out->short_circuit && (cmd->enable || cmd->calibrate));
+    if (drive_config->overvelocity_enabled && drive_state->overvelocity_active)
+        result->active |= FAULT_OVERVELOCITY;
+    if (drive_config->overvelocity_latched)
+        result->latched |= FAULT_OVERVELOCITY;
     oscillation_check(
         drive_state, now, elapsed_us, out->gate_enabled && !out->short_circuit && cmd->enable);
     if (drive_config->oscillation_enabled && drive_state->oscillation_active)
@@ -299,7 +300,7 @@ static void fault_software_check(DriveState *drive_state,
         result->events |= FAULT_COMMAND;
     if (cmd->enable &&
         ((!isfinite(cmd->id_a) || !isfinite(cmd->iq_a)) ||
-         (cmd->mode == CONTROL_MODE_CSV && !isfinite(cmd->speed_rad_s)) ||
+         (cmd->mode == CONTROL_MODE_CSV && !isfinite(cmd->velocity_rad_s)) ||
          (drive_config->angle_source == ANGLE_FORCED && !isfinite(cmd->forced_angle_rad))))
         result->events |= FAULT_NUMERIC;
     if (cmd->enable && (unsigned)cmd->mode >= CONTROL_MODE_COUNT)

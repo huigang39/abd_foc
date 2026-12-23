@@ -972,7 +972,7 @@ mod tests {
     }
 
     #[test]
-    fn bottom_bar_reports_the_running_phase_with_the_active_speed_limit() {
+    fn bottom_bar_reports_the_running_phase_with_the_active_velocity_limit() {
         let full = json!({"sdoEntries":[{"id":"sdo.9303","value":0.5,"activeValue":2.0}]});
         let mut fast = json!({"connected":true,"workflows":[{
             "phase":"running","title":"摩擦辨识","id":"friction_id",

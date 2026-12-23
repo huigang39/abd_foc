@@ -1,6 +1,6 @@
-    SpeedObserverState observer;
-    SpeedControllerState speed;
-    SpeedControllerState calibration_speed;
+    VelocityObserverState observer;
+    VelocityControllerState velocity;
+    VelocityControllerState calibration_velocity;
     bool position_ready;
-    bool speed_valid;
+    bool velocity_valid;
     int8_t feedback_direction;

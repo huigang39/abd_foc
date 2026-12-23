@@ -383,7 +383,7 @@ mod tests {
         assert_eq!(find_slot("torque_kv").unwrap().slot, 7);
         assert_eq!(find_slot("torque_limit").unwrap().slot, 8);
         assert_eq!(find_slot("sdo.4205").unwrap().bit, TUNING_TORQUE_LIMIT);
-        assert!(find_slot("speed_kd").is_none());
+        assert!(find_slot("velocity_kd").is_none());
         assert!(find_slot("position_ki").is_none());
         assert!(find_slot("position_kd").is_none());
     }

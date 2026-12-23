@@ -19,9 +19,9 @@ impl GravityModel {
         (-self.cos_coeff).atan2(self.sin_coeff)
     }
 
-    pub fn effort_at(self, position_rad: f64, speed_rad_s: f64, damping: f64) -> f64 {
+    pub fn effort_at(self, position_rad: f64, velocity_rad_s: f64, damping: f64) -> f64 {
         self.sin_coeff * position_rad.sin() + self.cos_coeff * position_rad.cos()
-            - damping * speed_rad_s
+            - damping * velocity_rad_s
     }
 
     pub fn is_valid(self) -> bool {

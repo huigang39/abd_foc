@@ -26,7 +26,23 @@ fn fill_fraction(used: f64, capacity: f64) -> f32 {
     }
 }
 
+pub(super) struct MeterSlice {
+    pub(super) label: String,
+    pub(super) used: f64,
+    pub(super) color: AdaptiveColor,
+}
+
 fn meter(title: String, used: f64, capacity: f64, color: AdaptiveColor) -> AnyElement {
+    meter_with_slices(title, used, capacity, color, &[])
+}
+
+fn meter_with_slices(
+    title: String,
+    used: f64,
+    capacity: f64,
+    color: AdaptiveColor,
+    slices: &[MeterSlice],
+) -> AnyElement {
     let fraction = used / capacity;
     let accent = if fraction > 1.0 {
         pal::DANGER
@@ -35,19 +51,69 @@ fn meter(title: String, used: f64, capacity: f64, color: AdaptiveColor) -> AnyEl
     } else {
         color
     };
-    let track = view()
-        .w_full()
-        .h(px(8.0))
-        .rounded(px(3.0))
-        .bg(pal::MUTED_BG)
-        .overflow_hidden()
-        .child(
-            view()
-                .h_full()
-                .w(relative(fill_fraction(used, capacity)))
-                .bg(accent),
-        );
-    let tile = view()
+    let track = if slices.is_empty() {
+        view()
+            .w_full()
+            .h(px(8.0))
+            .rounded(px(3.0))
+            .bg(pal::MUTED_BG)
+            .overflow_hidden()
+            .child(
+                view()
+                    .h_full()
+                    .w(relative(fill_fraction(used, capacity)))
+                    .bg(accent),
+            )
+    } else {
+        let fill_total = fill_fraction(used, capacity) as f64;
+        let slice_sum: f64 = slices.iter().map(|s| s.used.max(0.0)).sum();
+        let scale = if slice_sum > 0.0 {
+            fill_total / slice_sum
+        } else {
+            0.0
+        };
+        let mut bar = view()
+            .flex()
+            .flex_row()
+            .w_full()
+            .h(px(8.0))
+            .rounded(px(3.0))
+            .bg(pal::MUTED_BG)
+            .overflow_hidden();
+        for slice in slices {
+            let frac = (slice.used.max(0.0) * scale) as f32;
+            if frac > 0.0 {
+                let pct = if capacity > 0.0 {
+                    slice.used / capacity * 100.0
+                } else {
+                    0.0
+                };
+                bar = bar.child(
+                    view().h_full().w(relative(frac)).bg(slice.color).tooltip(
+                        view()
+                            .px_2()
+                            .py_1()
+                            .rounded(px(5.5))
+                            .bg(pal::POPOVER_BG)
+                            .border_1()
+                            .border_color(pal::control_border())
+                            .app_class("shadow-md")
+                            .child(
+                                text(format!(
+                                    "{} · {} ({pct:.1}%)",
+                                    slice.label,
+                                    amount(slice.used)
+                                ))
+                                .text_xs()
+                                .text_color(pal::TEXT_PRIMARY),
+                            ),
+                    ),
+                );
+            }
+        }
+        bar
+    };
+    let mut tile = view()
         .flex()
         .flex_col()
         .flex_auto()
@@ -91,6 +157,72 @@ fn meter(title: String, used: f64, capacity: f64, color: AdaptiveColor) -> AnyEl
                         }),
                 ),
         );
+    if !slices.is_empty() {
+        let mut breakdown = view()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .w_full()
+            .gap_2();
+        for slice in slices {
+            let pct = if capacity > 0.0 {
+                slice.used / capacity * 100.0
+            } else {
+                0.0
+            };
+            breakdown = breakdown.child(
+                view()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_1()
+                    .max_w(relative(1.0))
+                    .min_w(px(0.0))
+                    .child(
+                        view()
+                            .size(px(6.0))
+                            .rounded(px(2.0))
+                            .flex_shrink_0()
+                            .bg(slice.color),
+                    )
+                    .child(
+                        text(slice.label.clone())
+                            .min_w(px(0.0))
+                            .truncate()
+                            .text_xs()
+                            .text_color(pal::TEXT_SECONDARY),
+                    )
+                    .child(
+                        text(amount(slice.used))
+                            .text_xs()
+                            .flex_shrink_0()
+                            .app_class("tabular-nums")
+                            .text_color(pal::TEXT_PRIMARY),
+                    )
+                    .tooltip(
+                        view()
+                            .px_2()
+                            .py_1()
+                            .rounded(px(5.5))
+                            .bg(pal::POPOVER_BG)
+                            .border_1()
+                            .border_color(pal::control_border())
+                            .app_class("shadow-md")
+                            .child(
+                                text(format!(
+                                    "{} · {} ({pct:.1}%)",
+                                    slice.label,
+                                    amount(slice.used)
+                                ))
+                                .text_xs()
+                                .text_color(pal::TEXT_PRIMARY),
+                            ),
+                    ),
+            );
+        }
+        tile = tile.child(breakdown);
+    }
     tile.into_element()
 }
 
@@ -244,5 +376,84 @@ mod tests {
         assert_eq!(fill_fraction(48., 0.), 0.);
         assert_eq!(usage_label(64.0, 256.0), "64 / 256 B");
         assert_eq!(usage_label(33_280.0, 131_072.0), "32.5 / 128.0 KiB");
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct SegmentedFirmwareProps {}
+
+    #[component]
+    fn SegmentedFirmware(_props: SegmentedFirmwareProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+        let plan = json!({
+            "totalKib": 1024,
+            "freeKib": 0,
+            "segments": [
+                {"label": "引导程序", "color": "#6366F1", "kib": 32.0, "usedKib": 22.6, "isFirmware": true},
+                {
+                    "label": "应用固件",
+                    "color": "#0EA5E9",
+                    "kib": 324.0,
+                    "usedKib": 279.2,
+                    "isFirmware": true,
+                    "layers": [
+                        {"region": "hw", "label": "硬件层", "color": "#3B82F6", "usedKib": 70.0},
+                        {"region": "algo", "label": "算法层", "color": "#10B981", "usedKib": 82.0},
+                        {"region": "app", "label": "应用层", "color": "#8B5CF6", "usedKib": 127.2}
+                    ]
+                },
+                {"label": "升级包 A", "color": "#14B8A6", "kib": 324.0, "isFirmware": false},
+                {"label": "升级包 B", "color": "#0D9488", "kib": 324.0, "isFirmware": false}
+            ]
+        });
+        render_proportion_bar(&plan)
+    }
+
+    #[test]
+    fn segmented_firmware_layers_reflow_without_intersections() {
+        for width in [160., 220., 451., 452., 760., 900., 1408.] {
+            let mut core = Core::new(ApproxTextEngine, Size::new(px(width), px(800.)));
+            core.mount_root(&Root::new::<SegmentedFirmware>(
+                SegmentedFirmwareProps::default,
+            ));
+            let mount = core.commit().unwrap();
+            let mut boxes = Vec::new();
+            let mut texts = Vec::new();
+            for item in &mount.items {
+                let MountItem::Text { id, text, .. } = item else {
+                    continue;
+                };
+                texts.push(text.text.as_str());
+                let pos = core.measure(*id).unwrap();
+                let (x, y) = (pos.page.x.0, pos.page.y.0);
+                let (right, bottom) = (x + pos.frame.size.width.0, y + pos.frame.size.height.0);
+                assert!(
+                    x >= -0.5 && right <= width + 0.5 && right > x && bottom > y,
+                    "{width}: {pos:?}"
+                );
+                for &(l, t, r, b) in &boxes {
+                    assert!(
+                        right <= l + 0.5 || x >= r - 0.5 || bottom <= t + 0.5 || y >= b - 0.5,
+                        "{width}: {pos:?} overlaps {l},{t}..{r},{b}"
+                    );
+                }
+                boxes.push((x, y, right, bottom));
+            }
+            for needle in [
+                "引导程序",
+                "应用固件",
+                "279.2 / 324.0 KiB",
+                "86.2%",
+                "硬件层",
+                "70.0 KiB",
+                "算法层",
+                "82.0 KiB",
+                "应用层",
+                "127.2 KiB",
+            ] {
+                assert!(
+                    texts.contains(&needle),
+                    "{width}: missing {needle} in {texts:?}"
+                );
+            }
+        }
     }
 }

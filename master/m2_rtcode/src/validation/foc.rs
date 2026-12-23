@@ -67,7 +67,7 @@ pub(crate) fn capabilities(project: &Value) -> Value {
         &[]
     };
     for id in loops.iter().filter(|id| {
-        !matches!(id.as_str(), "speed" | "position" | "pd" | "torque")
+        !matches!(id.as_str(), "velocity" | "position" | "pd" | "torque")
             || !crate::configuration::function_available(project, "app-control", id)
     }) {
         add(
@@ -88,7 +88,7 @@ pub(crate) fn capabilities(project: &Value) -> Value {
     };
     if !matches!(
         mode,
-        "" | "unselected" | "current" | "speed" | "position" | "impedance" | "torque_feedback"
+        "" | "unselected" | "current" | "velocity" | "position" | "impedance" | "torque_feedback"
     ) {
         add(
             &mut issues,
@@ -147,14 +147,14 @@ pub(crate) fn capabilities(project: &Value) -> Value {
     }
     let required = loops
         .iter()
-        .any(|id| matches!(id.as_str(), "speed" | "position" | "pd"))
-        || mode == "speed"
+        .any(|id| matches!(id.as_str(), "velocity" | "position" | "pd"))
+        || mode == "velocity"
         || mode == "impedance"
         || mode == "position"
         || modes
             .iter()
             .any(|mode| matches!(text(mode), "pp" | "pv" | "hm" | "csp" | "csv" | "pd"));
-    let mut speed = json!({"required":required,"axis":null,"functionId":null,"childId":null,"bandwidthHz":null,"sampleHz":null,"ready":false});
+    let mut velocity = json!({"required":required,"axis":null,"functionId":null,"childId":null,"bandwidthHz":null,"sampleHz":null,"ready":false});
     if !required
         && modes.iter().any(|m| matches!(text(m), "pt" | "if" | "vf"))
         && !running(project, "app-control")
@@ -163,7 +163,7 @@ pub(crate) fn capabilities(project: &Value) -> Value {
             &mut issues,
             "motion-runtime",
             "控制任务未启用",
-            "PT 电流或力矩规划和开环模式需要启用控制环模块运行",
+            "PT 轮廓力矩和开环模式需要启用控制环模块运行",
             "app-control.runtimeEnabled",
             "app-control",
             "controlLoops",
@@ -171,12 +171,12 @@ pub(crate) fn capabilities(project: &Value) -> Value {
         );
     }
     if !required {
-        return json!({"ready":issues.is_empty(),"speed":speed,"issues":issues});
+        return json!({"ready":issues.is_empty(),"velocity":velocity,"issues":issues});
     }
     if !running(project, "app-control") {
         add(
             &mut issues,
-            "speed-motion-runtime",
+            "velocity-motion-runtime",
             "速度环未启用运行",
             "速度控制需要控制环模块同时编译并启用运行",
             "app-control.runtimeEnabled",
@@ -185,9 +185,9 @@ pub(crate) fn capabilities(project: &Value) -> Value {
             None,
         );
     }
-    if !loops.iter().any(|id| id == "speed")
+    if !loops.iter().any(|id| id == "velocity")
         && (loops.iter().any(|id| id == "position")
-            || mode == "speed"
+            || mode == "velocity"
             || mode == "position"
             || modes
                 .iter()
@@ -195,10 +195,10 @@ pub(crate) fn capabilities(project: &Value) -> Value {
     {
         add(
             &mut issues,
-            "speed-loop-missing",
+            "velocity-loop-missing",
             "速度模式缺少速度环",
             "请显式添加速度环后再生成速度模式",
-            "app-control.controlLoops.speed",
+            "app-control.controlLoops.velocity",
             "app-control",
             "controlLoops",
             None,
@@ -210,7 +210,7 @@ pub(crate) fn capabilities(project: &Value) -> Value {
         _ => {
             add(
                 &mut issues,
-                "speed-axis",
+                "velocity-axis",
                 "速度反馈来源待选择",
                 "请在\"速度环\"中选择\"电机轴编码器\"或\"输出轴编码器\"",
                 "app-control.positionFeedback",
@@ -218,15 +218,15 @@ pub(crate) fn capabilities(project: &Value) -> Value {
                 "positionFeedback",
                 None,
             );
-            return json!({"ready":false,"speed":speed,"issues":issues});
+            return json!({"ready":false,"velocity":velocity,"issues":issues});
         }
     };
-    let settings = crate::speed_feedback::settings(project, source_key);
+    let settings = crate::velocity_feedback::settings(project, source_key);
     let method = text(&settings["method"]);
-    let base = format!("app-control.speedFeedback.{source_key}");
-    speed["axis"] = json!(axis);
-    speed["method"] = json!(method);
-    speed["functionId"] = json!(format!("{axis}_{method}"));
+    let base = format!("app-control.velocityFeedback.{source_key}");
+    velocity["axis"] = json!(axis);
+    velocity["method"] = json!(method);
+    velocity["functionId"] = json!(format!("{axis}_{method}"));
     let before = issues.len();
     let homing_only = loops.is_empty()
         && modes.iter().any(|m| m == "hm")
@@ -236,7 +236,7 @@ pub(crate) fn capabilities(project: &Value) -> Value {
     if !homing_only && parameters(project, "algo-current")["angleSource"] != "encoder" {
         add(
             &mut issues,
-            "speed-angle-source",
+            "velocity-angle-source",
             "速度环需要编码器换相角度",
             "速度闭环需要编码器换相角度; 强拖仅用于电流控制与受限校准, 滑模和磁链换相尚未接入",
             "algo-current.angleSource",
@@ -248,12 +248,12 @@ pub(crate) fn capabilities(project: &Value) -> Value {
     if !matches!(method, "pll" | "difference") {
         add(
             &mut issues,
-            "speed-estimation-method",
+            "velocity-estimation-method",
             "速度计算方式未配置",
             "请在\"速度环\"中选择\"锁相环\"或\"角度差分 + 滤波\", 并填写对应参数",
             &format!("{base}.method"),
             "app-control",
-            "speedFeedback",
+            "velocityFeedback",
             None,
         );
     }
@@ -274,11 +274,11 @@ pub(crate) fn capabilities(project: &Value) -> Value {
         0.0
     };
     if rate.is_finite() && rate > 0.0 {
-        speed["sampleHz"] = json!(rate);
+        velocity["sampleHz"] = json!(rate);
     } else {
         add(
             &mut issues,
-            "speed-estimation-rate",
+            "velocity-estimation-rate",
             "速度计算频率未配置",
             "请配置有效的速度环任务频率",
             if background {
@@ -306,7 +306,7 @@ pub(crate) fn capabilities(project: &Value) -> Value {
         } else {
             "滤波截止频率"
         };
-        speed["bandwidthHz"] = settings[key].clone();
+        velocity["bandwidthHz"] = settings[key].clone();
         let bandwidth = settings[key].as_f64().unwrap_or(0.0);
         if !bandwidth.is_finite()
             || bandwidth <= 0.0
@@ -316,12 +316,12 @@ pub(crate) fn capabilities(project: &Value) -> Value {
         {
             add(
                 &mut issues,
-                "speed-estimation-bandwidth",
+                "velocity-estimation-bandwidth",
                 &format!("{title}无效"),
                 format!("{title}必须为大于 0 的有效数值, 并低于速度环任务频率的一半"),
                 &format!("{base}.{key}"),
                 "app-control",
-                "speedFeedback",
+                "velocityFeedback",
                 None,
             );
         }
@@ -331,7 +331,7 @@ pub(crate) fn capabilities(project: &Value) -> Value {
     {
         add(
             &mut issues,
-            "speed-estimation-input",
+            "velocity-estimation-input",
             "速度反馈编码器不可用",
             "速度计算需要已配置并运行的对应机械轴编码器",
             "app-control.positionFeedback",
@@ -342,12 +342,12 @@ pub(crate) fn capabilities(project: &Value) -> Value {
     }
     if method == "difference"
         && rate > 0.0
-        && let Ok(limit) = crate::model::speed_loop_limit_rad_s(project, axis == "output")
+        && let Ok(limit) = crate::model::velocity_loop_limit_rad_s(project, axis == "output")
         && (1_000_000.0 / rate).ceil() * 1e-6 * limit >= std::f64::consts::PI * 0.99
     {
         add(
             &mut issues,
-            "speed-difference-rate",
+            "velocity-difference-rate",
             "角度差分采样频率过低",
             "按所选编码器的最高转速, 每次采样的转角必须小于半圈; 请提高速度环任务频率",
             "design.schedule.control.frequencyHz",
@@ -356,25 +356,25 @@ pub(crate) fn capabilities(project: &Value) -> Value {
             None,
         );
     }
-    speed["ready"] = json!(
+    velocity["ready"] = json!(
         issues.len() == before
             && running(project, "app-control")
             && (loops
                 .iter()
-                .any(|id| matches!(id.as_str(), "speed" | "position" | "pd"))
+                .any(|id| matches!(id.as_str(), "velocity" | "position" | "pd"))
                 || modes.iter().any(|mode| mode == "hm"))
     );
-    if speed["ready"] != true {
+    if velocity["ready"] != true {
         add(
             &mut issues,
-            "speed-feedback",
+            "velocity-feedback",
             "速度环反馈依赖未满足",
             "请检查速度环中的计算方式, 参数及所选编码器",
-            "app-control.controlLoops.speed",
+            "app-control.controlLoops.velocity",
             "app-control",
             "controlLoops",
             None,
         );
     }
-    json!({"ready":issues.is_empty(),"speed":speed,"issues":issues})
+    json!({"ready":issues.is_empty(),"velocity":velocity,"issues":issues})
 }

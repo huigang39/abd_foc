@@ -128,7 +128,7 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
     };
 
     let boot_value = match dep.boot {
-        deployment::BootMode::None => "禁用 (直接启动)",
+        deployment::BootMode::None => "禁用",
         deployment::BootMode::Managed => "ABD 生成 (与外部保留核冲突)",
         deployment::BootMode::External => "外部保留",
     };

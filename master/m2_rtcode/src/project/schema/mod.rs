@@ -22,8 +22,8 @@ const MOTOR_KEYS: &[&str] = &[
     "torqueConstantNmA",
     "ratedCurrentA",
     "maxCurrentA",
-    "ratedSpeedRpm",
-    "maxSpeedRpm",
+    "ratedVelocityRpm",
+    "maxVelocityRpm",
     "ntcModel",
     "inertiaKgM2",
     "ratedTorqueNm",
@@ -40,7 +40,7 @@ const MOTOR_REQUIRED_NULLABLE: &[&str] = &[
     "torqueConstantNmA",
     "ratedCurrentA",
     "maxCurrentA",
-    "maxSpeedRpm",
+    "maxVelocityRpm",
 ];
 
 const REDUCER_KEYS: &[&str] = &[

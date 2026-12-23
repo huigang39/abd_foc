@@ -137,16 +137,16 @@ static void run_lock_scenario(const MotorPlant *init_plant,
             -0.5f * out.fundamental_alpha_a + 0.8660254037844386f * out.fundamental_beta_a,
             -0.5f * out.fundamental_alpha_a - 0.8660254037844386f * out.fundamental_beta_a};
         CurrentControllerOutput pi_out;
-        assert(current_controller_step_with_speed(&pi_cfg,
-                                                  &pi_state,
-                                                  phase_fund,
-                                                  out.angle_rad,
-                                                  out.valid ? out.speed_rad_s : 0.0f,
-                                                  id_ref,
-                                                  iq_ref,
-                                                  24.0f,
-                                                  dt,
-                                                  &pi_out));
+        assert(current_controller_step_with_velocity(&pi_cfg,
+                                                     &pi_state,
+                                                     phase_fund,
+                                                     out.angle_rad,
+                                                     out.valid ? out.velocity_rad_s : 0.0f,
+                                                     id_ref,
+                                                     iq_ref,
+                                                     24.0f,
+                                                     dt,
+                                                     &pi_out));
         plant_step(&plant, pi_out.alpha_v + out.alpha_v, pi_out.beta_v + out.beta_v, dt);
         if (out.valid)
             acquired = true;
@@ -229,16 +229,16 @@ static void test_adaptive_amplitude_and_spread_spectrum(void) {
             -0.5f * out.fundamental_alpha_a + 0.8660254037844386f * out.fundamental_beta_a,
             -0.5f * out.fundamental_alpha_a - 0.8660254037844386f * out.fundamental_beta_a};
         CurrentControllerOutput pi_out;
-        assert(current_controller_step_with_speed(&pi_cfg,
-                                                  &pi_state,
-                                                  phase_fund,
-                                                  out.angle_rad,
-                                                  out.valid ? out.speed_rad_s : 0.0f,
-                                                  out.bias_a,
-                                                  iq_ref,
-                                                  24.0f,
-                                                  dt,
-                                                  &pi_out));
+        assert(current_controller_step_with_velocity(&pi_cfg,
+                                                     &pi_state,
+                                                     phase_fund,
+                                                     out.angle_rad,
+                                                     out.valid ? out.velocity_rad_s : 0.0f,
+                                                     out.bias_a,
+                                                     iq_ref,
+                                                     24.0f,
+                                                     dt,
+                                                     &pi_out));
         plant_step(&plant, pi_out.alpha_v + out.alpha_v, pi_out.beta_v + out.beta_v, dt);
 
         if (step >= 12000u && step < 19000u) {
@@ -274,16 +274,16 @@ static void test_adaptive_amplitude_and_spread_spectrum(void) {
             -0.5f * out.fundamental_alpha_a + 0.8660254037844386f * out.fundamental_beta_a,
             -0.5f * out.fundamental_alpha_a - 0.8660254037844386f * out.fundamental_beta_a};
         CurrentControllerOutput pi_out;
-        assert(current_controller_step_with_speed(&pi_cfg,
-                                                  &pi_state,
-                                                  phase_fund,
-                                                  out.angle_rad,
-                                                  out.speed_rad_s,
-                                                  out.bias_a,
-                                                  6.0f,
-                                                  24.0f,
-                                                  dt,
-                                                  &pi_out));
+        assert(current_controller_step_with_velocity(&pi_cfg,
+                                                     &pi_state,
+                                                     phase_fund,
+                                                     out.angle_rad,
+                                                     out.velocity_rad_s,
+                                                     out.bias_a,
+                                                     6.0f,
+                                                     24.0f,
+                                                     dt,
+                                                     &pi_out));
         plant_step(&plant, pi_out.alpha_v + out.alpha_v, pi_out.beta_v + out.beta_v, dt);
     }
     assert(peak_boost > 0.70f);
@@ -347,7 +347,7 @@ static void test_legacy_2khz_and_sensorless_handoff(void) {
         float alpha = 0.0f, beta = 0.0f;
         plant_measure(&plant, &alpha, &beta);
         const RotorObserverFeedback obs = {.angle_rad = plant.theta_rad,
-                                           .speed_rad_s = plant.omega_rad_s,
+                                           .velocity_rad_s = plant.omega_rad_s,
                                            .valid = fabsf(plant.omega_rad_s) >= 40.0f};
         assert(sensorless_drive_step(&scfg, &sstate, obs, alpha, beta, target_w, 3.0f, 50u));
         const float *phase_in;
@@ -361,16 +361,16 @@ static void test_legacy_2khz_and_sensorless_handoff(void) {
                                    0.8660254037844386f * sstate.output.hfi.fundamental_beta_a};
         phase_in = sstate.hfi_active ? phase_fund : phase_raw;
         CurrentControllerOutput pi_out;
-        assert(current_controller_step_with_speed(&pi_cfg,
-                                                  &pi_state,
-                                                  phase_in,
-                                                  sstate.output.angle_rad,
-                                                  sstate.output.speed_rad_s,
-                                                  sstate.output.id_a,
-                                                  sstate.output.iq_a,
-                                                  24.0f,
-                                                  dt,
-                                                  &pi_out));
+        assert(current_controller_step_with_velocity(&pi_cfg,
+                                                     &pi_state,
+                                                     phase_in,
+                                                     sstate.output.angle_rad,
+                                                     sstate.output.velocity_rad_s,
+                                                     sstate.output.id_a,
+                                                     sstate.output.iq_a,
+                                                     24.0f,
+                                                     dt,
+                                                     &pi_out));
         plant_step(&plant,
                    pi_out.alpha_v + sstate.output.alpha_v,
                    pi_out.beta_v + sstate.output.beta_v,

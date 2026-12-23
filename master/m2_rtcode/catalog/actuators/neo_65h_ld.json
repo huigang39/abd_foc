@@ -14,8 +14,8 @@
       "torqueConstantNmA": null,
       "ratedCurrentA": 4.243,
       "maxCurrentA": 13.294,
-      "ratedSpeedRpm": 2500.0,
-      "maxSpeedRpm": 5000.0,
+      "ratedVelocityRpm": 2500.0,
+      "maxVelocityRpm": 5000.0,
       "inertiaKgM2": 7.89e-06,
       "ratedTorqueNm": 0.32,
       "maxTorqueNm": 1.02,
@@ -134,7 +134,10 @@
       "shuntResistanceOhm": 0.006,
       "currentAmplifierGain": 10.0,
       "phaseCurrentScale": 16.666666666666668,
-      "gateDriver": "DRV8353S"
+      "gateDriver": "DRV8353S",
+      "motorNtcDividerOhm": 30000,
+      "busVoltageScale": 19.065018181818182,
+      "terminalVoltageScale": 20.107636363636363
     }
   }
 }

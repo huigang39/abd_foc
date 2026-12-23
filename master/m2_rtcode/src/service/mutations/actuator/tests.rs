@@ -151,5 +151,99 @@ fn existing_presets_keep_their_gate_sensor_and_conversion_settings() {
         } else {
             assert!(hw["torqueSensorBitrate"].is_null());
         }
+        assert_eq!(
+            config["instances"]["app-calibration"]["parameters"]["frictionVelocityRadS"],
+            5.0
+        );
     }
+
+    let mut neo_45e: Value =
+        serde_json::from_str(include_str!("../../../../catalog/actuators/neo_45e.json")).unwrap();
+    apply(
+        &mut config,
+        0,
+        0,
+        neo_45e["asset"].take(),
+        std::slice::from_ref(&board),
+    )
+    .unwrap();
+    let hw = &config["instances"]["hw-drivers"]["parameters"];
+    assert_eq!(hw["gateDriverSourceHighMa"], "100");
+    assert_eq!(hw["gateDriverSinkHighMa"], "300");
+    assert_eq!(hw["gateDriverSourceLowMa"], "100");
+    assert_eq!(hw["gateDriverSinkLowMa"], "300");
+    let motor_ntc = config["instances"]["hw-peripherals"]["parameters"]["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == "common-temperature")
+        .unwrap();
+    assert_eq!(motor_ntc["settings"]["dividerOhm"], 30000.0);
+
+    let mut neo_80e: Value =
+        serde_json::from_str(include_str!("../../../../catalog/actuators/neo_80e.json")).unwrap();
+    apply(
+        &mut config,
+        0,
+        0,
+        neo_80e["asset"].take(),
+        std::slice::from_ref(&board),
+    )
+    .unwrap();
+    let drv = &config["catalog"]["drivers"][0];
+    assert!((drv["busVoltageScale"].as_f64().unwrap() - 19.11466666666667).abs() < 1e-6);
+    assert!((drv["terminalVoltageScale"].as_f64().unwrap() - 23.285139393939392).abs() < 1e-6);
+
+    let mut neo_75h: Value = serde_json::from_str(include_str!(
+        "../../../../catalog/actuators/neo_75h_ld.json"
+    ))
+    .unwrap();
+    apply(
+        &mut config,
+        0,
+        0,
+        neo_75h["asset"].take(),
+        std::slice::from_ref(&board),
+    )
+    .unwrap();
+    let drv = &config["catalog"]["drivers"][0];
+    assert!((drv["busVoltageScale"].as_f64().unwrap() - 19.0).abs() < 1e-5);
+    assert!((drv["terminalVoltageScale"].as_f64().unwrap() - 21.0).abs() < 1e-5);
+    let motor_ntc = config["instances"]["hw-peripherals"]["parameters"]["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == "common-temperature")
+        .unwrap();
+    assert_eq!(motor_ntc["settings"]["dividerOhm"], 10000.0);
+}
+
+#[test]
+fn actuator_defaults_clamp_friction_velocity_to_output_limit() {
+    let board = json!({
+        "id":"kit",
+        "driver":{"mcu":"sim", "board":"Demo", "shuntResistanceOhm":0.01,"currentAmplifierGain":2.},
+        "actuatorBindings":{
+            "defaultGateDriver":"low",
+            "gateDrivers":{"low":{"parameters":{"gateDriverModel":"external"},"resources":[]}},
+            "torqueSensors":{"none":{"parameters":{"torqueCapability":"absent"},"resources":[]}}
+        }
+    });
+    let mut config = json!({
+        "target":{"mcu":"sim"},
+        "catalog":{"drivers":[{"id":"kit"}],"assemblies":[{}]},
+        "instances":{"hw-peripherals":{"parameters":{"resources":[]}}}
+    });
+    let slow = json!({
+        "id":"slow",
+        "sensors":{"torque":"none"},
+        "motor":{"ratedCurrentA":4.0,"maxVelocityRpm":3000.0},
+        "reducer":{"ratio":100.0},
+        "boardConfig":{}
+    });
+    apply(&mut config, 0, 0, slow, std::slice::from_ref(&board)).unwrap();
+    assert_eq!(
+        config["instances"]["app-calibration"]["parameters"]["frictionVelocityRadS"],
+        3.14
+    );
 }

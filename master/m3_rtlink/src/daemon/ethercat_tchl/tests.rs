@@ -216,7 +216,7 @@ fn standard_and_mit_pdo_layouts_pack_and_decode_exact_offsets() {
     assert_eq!(decoded.mode_display, 8);
     assert_eq!(decoded.error_code, 0x000A);
     assert!((decoded.output_position_rad.unwrap() - std::f64::consts::FRAC_PI_2).abs() < 1e-4);
-    assert!((decoded.output_speed_rad_s.unwrap() - std::f64::consts::FRAC_PI_2).abs() < 1e-4);
+    assert!((decoded.output_velocity_rad_s.unwrap() - std::f64::consts::FRAC_PI_2).abs() < 1e-4);
     assert!((decoded.em_torque_nm.unwrap() - 30.3).abs() < 1e-3);
     assert!((decoded.load_torque_nm.unwrap() - 12.5).abs() < 1e-4);
     assert!((decoded.bus_voltage_v.unwrap() - 48.1).abs() < 1e-4);
@@ -565,12 +565,12 @@ fn tchl_and_serial_devices_isolate_recordings_outside_project_folder() {
     assert!(!state.device_project_bound());
     state.begin_records(&json!("LD-001")).unwrap();
     state.finish_records();
-    assert!(
-        workspace
-            .path()
-            .join("devices/ld_torque/LD-001/logs/logs.sqlite3")
-            .is_file()
-    );
+    let db_path = workspace
+        .path()
+        .join(rt_shared::device_sn::DATA_DIR)
+        .join(rt_shared::device_sn::DB_FILE);
+    assert!(db_path.is_file());
+    assert!(!workspace.path().join("devices").exists());
     assert!(!project_dir.join("devices").exists());
 
     state.transport = "ethercat".into();
@@ -608,19 +608,19 @@ fn tchl_and_serial_devices_isolate_recordings_outside_project_folder() {
 
     tchl_state.begin_records(&json!("TC-001")).unwrap();
     tchl_state.finish_records();
-    let db_path = workspace
-        .path()
-        .join("devices/TCHL/TC-001/logs/logs.sqlite3");
     assert!(db_path.is_file());
+    assert!(!workspace.path().join("devices/TCHL").exists());
     assert!(!project_dir.join("devices").exists());
-    let db = rusqlite::Connection::open(db_path).unwrap();
-    let recorded_project: String = db
+    let db = rusqlite::Connection::open(&db_path).unwrap();
+    let (recorded_model, recorded_sn, recorded_project): (String, String, String) = db
         .query_row(
-            "SELECT project FROM sessions ORDER BY id DESC LIMIT 1",
+            "SELECT model, unit_sn, project FROM sessions ORDER BY id DESC LIMIT 1",
             [],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .unwrap();
+    assert_eq!(recorded_model, "TCHL");
+    assert_eq!(recorded_sn, "TC-001");
     assert_eq!(recorded_project, "TCHL_17 (TC600E)");
 
     state.scanned_slaves = RtlinkDaemonState::format_ethercat_slaves(&[ethercat::Slave {

@@ -11,6 +11,7 @@
 extern TOBJECT ApplicationObjDic[];
 extern EthercatCommand ethercat_rx_command;
 extern EthercatFeedback ethercat_tx_feedback;
+extern uint8_t ethercat_mcu_uid[20];
 extern EthercatRxPdoAssign ethercat_rx_pdo_assign;
 extern EthercatTxPdoAssign ethercat_tx_pdo_assign;
 void APPL_Application(void);

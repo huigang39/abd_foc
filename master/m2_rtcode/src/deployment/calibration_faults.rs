@@ -183,7 +183,7 @@ pub fn applicable(project: &Value, kind: &str) -> bool {
 
 pub fn subgroup(kind: &str) -> Option<&'static str> {
     match kind {
-        "gw_overspeed" | "gw_airgap" | "gw_overtemperature" => Some("弓望"),
+        "gw_overvelocity" | "gw_airgap" | "gw_overtemperature" => Some("弓望"),
         _ => reason(kind).map(|r| {
             if r.project == rt_shared::drive_error::SOFTWARE {
                 "无感控制"

@@ -12,7 +12,7 @@ pub mod firmware_policy {
         (1 << 3, "encoder_checksum", "编码器数据校验失败"),
         (1 << 4, "torque_timeout", "力矩传感器通信超时"),
         (1 << 5, "torque_checksum", "力矩传感器数据校验失败"),
-        (1 << 6, "gw_overspeed", "电机超速"),
+        (1 << 6, "gw_overvelocity", "电机超速"),
         (1 << 7, "gw_airgap", "电机轴气隙异常"),
         (1 << 8, "gw_overtemperature", "编码器过温"),
         (
@@ -34,7 +34,7 @@ pub mod firmware_policy {
         (1 << 17, "timing", "FOC 周期异常"),
         (1 << 18, "encoder_electrical_offset", "电角度零位未校准"),
         (1 << 19, "command", "指令超时或无效"),
-        (1 << 20, "overspeed", "超速"),
+        (1 << 20, "overvelocity", "超速"),
         (1 << 21, "control_oscillation", "振荡"),
         (1 << 22, "stall", "堵转"),
     ];
@@ -66,8 +66,8 @@ pub mod firmware_policy {
             "phase_current_offset" | "adc" | "gate_driver" => "硬件",
             "numeric" | "timing" | "encoder_electrical_offset" => "软件",
             "encoder_timeout" | "encoder_checksum" | "torque_timeout" | "torque_checksum"
-            | "gw_overspeed" | "gw_airgap" | "gw_overtemperature" => "传感器",
-            "command" | "overspeed" | "control_oscillation" | "stall" => "监控",
+            | "gw_overvelocity" | "gw_airgap" | "gw_overtemperature" => "传感器",
+            "command" | "overvelocity" | "control_oscillation" | "stall" => "监控",
             id if crate::deployment::calibration_faults::reason(id)
                 .is_some_and(|r| r.project == rt_shared::drive_error::SOFTWARE) =>
             {
@@ -87,7 +87,7 @@ pub mod firmware_policy {
             "torque_checksum" => {
                 "力矩传感器数据帧的 CRC, 异或校验或帧尾检查失败. 请检查通信干扰与接线; 收到正常数据后手动清除"
             }
-            "gw_overspeed" => {
+            "gw_overvelocity" => {
                 "弓望编码器上报电机超速 (状态帧 0x3B bit0). 请检查转速限制与反馈, 异常消除后手动清除"
             }
             "gw_airgap" => {
@@ -106,7 +106,7 @@ pub mod firmware_policy {
                 "电流 ADC 转换未完成, 发生溢出, 或采样值无效, 达到配置的量程边界. 请检查采样通道, 采样时序和电流检测电路"
             }
             "phase_current" => {
-                "任一相采样电流的绝对值超过有效电流上限. 上限取电机, 驱动板和电流采样可测范围中的最小值"
+                "任一相采样电流的绝对值超过过流保护阈值. 保护阈值按 1.25 倍有效电流上限留出动态裕量, 且不超过 ADC 线性可测上限"
             }
             "bus_undervoltage" => "母线电压低于欠压阈值",
             "bus_overvoltage" => "母线电压高于过压阈值",
@@ -134,7 +134,7 @@ pub mod firmware_policy {
             "timing" => {
                 "整次 FOC 中断耗时超过周期乘以 (100% − 裕量百分比), 或相邻 FOC 中断间隔超限, 控制与通信数据过期. 触发后执行配置的保护动作, 排查后手动复位"
             }
-            "overspeed" => {
+            "overvelocity" => {
                 "输出轴或电机换算转速持续超过配置的超速阈值达到触发时间, 立即执行配置的保护动作 (默认主动短路制动), 请检查控制极性, 反馈或指令后手动复位"
             }
             "control_oscillation" => {
@@ -246,7 +246,7 @@ pub mod firmware_policy {
                     return Some("需先在\"执行器\"中添加编码器");
                 }
             }
-            "gw_overspeed" | "gw_airgap" | "gw_overtemperature" => {
+            "gw_overvelocity" | "gw_airgap" | "gw_overtemperature" => {
                 if !has_encoder || hw_drv["motorEncoderVendor"].as_str() != Some("gongwang") {
                     return Some("需在\"执行器\"中选择弓望编码器");
                 }
@@ -270,7 +270,7 @@ pub mod firmware_policy {
                 "adc"
                     | "encoder_timeout"
                     | "encoder_checksum"
-                    | "gw_overspeed"
+                    | "gw_overvelocity"
                     | "gw_airgap"
                     | "gw_overtemperature"
                     | "torque_timeout"
@@ -288,7 +288,7 @@ pub mod firmware_policy {
                     | "hardware"
                     | "gate_driver"
                     | "phase_loss"
-                    | "overspeed"
+                    | "overvelocity"
                     | "control_oscillation"
                     | "stall"
             )
@@ -314,9 +314,9 @@ pub mod firmware_policy {
         let actuator = items(&catalog["actuators"])
             .iter()
             .find(|a| a["id"].as_str() == actuator_id);
-        let default_overspeed_rad_s = actuator
+        let default_overvelocity_rad_s = actuator
             .and_then(|a| {
-                let rpm = a["motor"]["maxSpeedRpm"].as_f64()?;
+                let rpm = a["motor"]["maxVelocityRpm"].as_f64()?;
                 let ratio = a["reducer"]["ratio"].as_f64().filter(|r| *r > 0.0)?;
                 let out_rad_s = (rpm * std::f64::consts::TAU / 60.0) / ratio;
                 (out_rad_s.is_finite() && out_rad_s > 0.0)
@@ -388,9 +388,9 @@ pub mod firmware_policy {
                         fault["detection"]["thresholdV"] = json!(maximum);
                     }
                 }
-                "overspeed" => {
-                    if fault["detection"]["maxSpeedRadS"].is_null() {
-                        fault["detection"]["maxSpeedRadS"] = json!(default_overspeed_rad_s);
+                "overvelocity" => {
+                    if fault["detection"]["maxVelocityRadS"].is_null() {
+                        fault["detection"]["maxVelocityRadS"] = json!(default_overvelocity_rad_s);
                     }
                     if fault["detection"]["durationMs"].is_null() {
                         fault["detection"]["durationMs"] = json!(15.0);

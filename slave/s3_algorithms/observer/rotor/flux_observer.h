@@ -11,7 +11,7 @@ typedef enum {
 
 typedef struct {
     float resistance_ohm, inductance_d_h, inductance_q_h, magnet_flux_wb;
-    float drift_cutoff_hz, pll_bandwidth_hz, speed_filter_hz, signal_floor_wb;
+    float drift_cutoff_hz, pll_bandwidth_hz, velocity_filter_hz, signal_floor_wb;
     uint32_t valid_time_us;
     FluxExtraction extraction;
 } FluxObserverConfig;
@@ -23,16 +23,16 @@ typedef struct {
 
 typedef struct {
     float stator_alpha_wb, stator_beta_wb, previous_alpha_a, previous_beta_a;
-    float previous_angle_rad, angle_rad, speed_rad_s, emf_v;
-    float drift_step, drift_weight, speed_weight, inverse_dt, inductance_step;
-    float pll_kp, pll_ki, minimum_speed_rad_s, minimum_emf_v;
+    float previous_angle_rad, angle_rad, velocity_rad_s, emf_v;
+    float drift_step, drift_weight, velocity_weight, inverse_dt, inductance_step;
+    float pll_kp, pll_ki, minimum_velocity_rad_s, minimum_emf_v;
     uint32_t coefficients_period_us, valid_elapsed_us, invalid_elapsed_us;
     bool initialized, have_angle, configuration_valid;
     FluxObserverConfig configuration;
 } FluxObserverState;
 
 typedef struct {
-    float angle_rad, speed_rad_s, magnitude_wb;
+    float angle_rad, velocity_rad_s, magnitude_wb;
     bool valid;
 } FluxObserverOutput;
 

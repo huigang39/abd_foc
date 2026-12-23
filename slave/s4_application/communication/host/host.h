@@ -36,7 +36,7 @@ typedef struct {
     uint8_t previous_flags, previous_review_flag;
     uint8_t calibration_kind, friction_points;
     int8_t mode;
-    float iq_a, speed_rad_s;
+    float iq_a, velocity_rad_s;
     float effort, position_rad, pd_kp, pd_kd;
     bool pd_override;
     uint32_t command_commit, command_session;

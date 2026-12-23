@@ -857,12 +857,14 @@ impl RtlinkDaemonState {
     }
 
     pub(super) fn open_ethercat_session(&mut self) -> Result<Option<LiveEthercatSession>, String> {
-        self.open_ethercat_session_with_sn(&Value::Null)
+        self.open_ethercat_session_with_identity(&Value::Null, None, false)
     }
 
-    pub(super) fn open_ethercat_session_with_sn(
+    pub(super) fn open_ethercat_session_with_identity(
         &mut self,
         sn_param: &Value,
+        explicit_label: Option<Option<String>>,
+        use_uid_identity: bool,
     ) -> Result<Option<LiveEthercatSession>, String> {
         if crate::session_share::find_ethercat_session_any(Some(&self.ethercat_nic))
             .ok()
@@ -870,8 +872,8 @@ impl RtlinkDaemonState {
             .is_some()
         {
             self.ethercat_pdo_unsupported = true;
-            let (root, target_name, _) = self.active_device_target();
-            self.ensure_records_for(sn_param, &root, &target_name)?;
+            let (root, model, target_name, _) = self.active_device_target();
+            self.ensure_records_for(sn_param, &root, &model, &target_name)?;
             self.push_log(
                 "info",
                 "ethercat",
@@ -907,10 +909,22 @@ impl RtlinkDaemonState {
             return Err("未检测到任何 EtherCAT 从站".into());
         };
         if slave_info.vendor == ethercat_tchl::TCHL_VENDOR_ID {
-            return self.open_tchl_session(master, slave, &slave_info, sn_param);
+            return self.open_tchl_session(
+                master,
+                slave,
+                &slave_info,
+                sn_param,
+                explicit_label,
+                use_uid_identity,
+            );
         }
         let is_fsaneo =
             slave_info.vendor == FSANEO_VENDOR_ID && slave_info.product == FSANEO_PRODUCT_CODE;
+        let probed_uid = if is_fsaneo {
+            None
+        } else {
+            Self::read_ethercat_uid_from_master(&mut master, slave, &slave_info)
+        };
 
         let (rx_read, tx_read) = if is_fsaneo {
             (None, None)
@@ -926,7 +940,8 @@ impl RtlinkDaemonState {
                 } else {
                     slave_info.name.trim()
                 };
-                self.ensure_records_for(sn_param, &ext_root, ext_name)?;
+                self.ensure_records_for(sn_param, &ext_root, "ethercat", ext_name)?;
+                self.remember_active_uid(probed_uid, explicit_label, use_uid_identity);
                 self.push_log(
                     "info",
                     "ethercat",
@@ -958,7 +973,7 @@ impl RtlinkDaemonState {
             } else {
                 self.ethercat_pdo_unsupported = true;
                 let fsaneo_root = self.external_devices_base().join("FSANeo");
-                self.ensure_records_for(sn_param, &fsaneo_root, "FSANeo")?;
+                self.ensure_records_for(sn_param, &fsaneo_root, "FSANeo", "FSANeo")?;
                 self.push_log(
                     "info",
                     "ethercat",
@@ -980,7 +995,8 @@ impl RtlinkDaemonState {
             } else {
                 slave_info.name.trim()
             };
-            self.ensure_records_for(sn_param, &ext_root, ext_name)?;
+            self.ensure_records_for(sn_param, &ext_root, "ethercat", ext_name)?;
+            self.remember_active_uid(probed_uid, explicit_label, use_uid_identity);
             self.push_log(
                 "info",
                 "ethercat",
@@ -993,11 +1009,13 @@ impl RtlinkDaemonState {
 
         if matches!(protocol, EthercatProtocol::Fsaneo) {
             let fsaneo_root = self.external_devices_base().join("FSANeo");
-            self.ensure_records_for(sn_param, &fsaneo_root, "FSANeo")?;
+            self.ensure_records_for(sn_param, &fsaneo_root, "FSANeo", "FSANeo")?;
         } else {
             let root = self.project_device_root();
+            let model = self.project_model_key();
             let project_name = self.profile.name.clone();
-            self.ensure_records_for(sn_param, &root, &project_name)?;
+            self.ensure_records_for(sn_param, &root, &model, &project_name)?;
+            self.remember_active_uid(probed_uid, explicit_label, use_uid_identity);
         }
 
         let desired_mode = self
@@ -1087,16 +1105,38 @@ impl RtlinkDaemonState {
         match echo_owned {
             Some(true) => {
                 if !self.ethercat_session_claimed {
+                    if self.comm_timeout_count > 0 {
+                        self.comm_reclaim_count = self.comm_reclaim_count.saturating_add(1);
+                    }
                     self.ethercat_session_claimed = true;
                     self.ethercat_claim_warned = false;
                 }
             }
             Some(false) => {
                 if self.ethercat_session_claimed {
+                    self.comm_timeout_count = self.comm_timeout_count.saturating_add(1);
+                    self.last_comm_fault_status = Some(4);
                     self.ethercat_session_claimed = false;
                     self.ethercat_claim_started = Some(now);
                     self.ethercat_claim_cycles = 0;
                     self.ethercat_claim_warned = false;
+                    if !self.can_auto_reclaim_idle() {
+                        self.reset_motion_commands();
+                        self.workflow_states.clear();
+                        self.archive.cancel();
+                        if self
+                            .last_session_loss_log_at
+                            .is_none_or(|t| t.elapsed() >= Duration::from_millis(1500))
+                        {
+                            self.last_session_loss_log_at = Some(Instant::now());
+                            self.push_log(
+                                "error",
+                                "ethercat",
+                                "EtherCAT 控制会话已超时, 已撤销使能并保持在线自动重握",
+                            );
+                        }
+                        self.revision += 1;
+                    }
                 } else if self.ethercat_claim_started.is_none() {
                     self.ethercat_claim_started = Some(now);
                 }
@@ -1164,12 +1204,17 @@ impl RtlinkDaemonState {
             self.revision += 1;
         }
 
-        let (eff_ctrl, eff_flags, force_tx) = if unclaimed {
-            (0u16, 0u8, false)
+        let (raw_t, eff_v, eff_q) = if unclaimed {
+            (0.0, 0.0, 0.0)
+        } else {
+            self.compute_effective_motion_commands(cur_statusword, now_s)
+        };
+        let (eff_ctrl, eff_flags, force_tx, eff_t, next_pp) = if unclaimed {
+            (0u16, 0u8, false, raw_t, None)
         } else if waiting_echo || holding_pulse {
-            (last_cw, last_flags, false)
+            (last_cw, last_flags, false, raw_t, None)
         } else if let Some(&pulse_cw) = self.pending_ctrl_pulses.front() {
-            (pulse_cw, 0u8, true)
+            (pulse_cw, 0u8, true, raw_t, None)
         } else {
             if is_fsaneo && self.ethercat_fsaneo_cal_flags.is_some() {
                 while self.pending_flag_pulses.front() == Some(&0) {
@@ -1177,7 +1222,7 @@ impl RtlinkDaemonState {
                 }
             }
             if let Some(&pulse_fl) = self.pending_flag_pulses.front() {
-                (6u16, pulse_fl, true)
+                (6u16, pulse_fl, true, raw_t, None)
             } else {
                 if is_fsaneo
                     && self.ethercat_fsaneo_cal_flags.is_some()
@@ -1186,7 +1231,7 @@ impl RtlinkDaemonState {
                     self.ethercat_fsaneo_cal_flags = None;
                 }
                 if is_fsaneo && let Some(held) = self.ethercat_fsaneo_cal_flags {
-                    (6u16, held, false)
+                    (6u16, held, false, raw_t, None)
                 } else {
                     let enable_seq = self
                         .profile
@@ -1198,24 +1243,26 @@ impl RtlinkDaemonState {
                         .unwrap_or(&[6, 7, 15]);
                     let want_cw = self.desired_controlword();
                     let stepped_cw = step_cia402_enable(want_cw, cur_statusword, enable_seq);
-                    (
-                        self.command_controlword(stepped_cw, cur_statusword),
-                        0u8,
-                        false,
-                    )
+                    let (pp_cw, pp_target, next_pp) = self.plan_pp_command(
+                        stepped_cw,
+                        cur_statusword,
+                        desired_mode,
+                        raw_t as f32,
+                        now,
+                    );
+                    let eff_t = if desired_mode == 1 {
+                        f64::from(pp_target)
+                    } else {
+                        raw_t
+                    };
+                    (pp_cw, 0u8, false, eff_t, Some(next_pp))
                 }
             }
         };
 
-        let (eff_t, eff_v, eff_q) = if unclaimed {
-            (0.0, 0.0, 0.0)
-        } else {
-            self.compute_effective_motion_commands(cur_statusword, now_s)
-        };
         let mut sig_h = std::collections::hash_map::DefaultHasher::new();
         use std::hash::{Hash, Hasher};
         eff_ctrl.hash(&mut sig_h);
-        self.pp_hold.hash(&mut sig_h);
         desired_mode.hash(&mut sig_h);
         eff_flags.hash(&mut sig_h);
         eff_t.to_bits().hash(&mut sig_h);
@@ -1308,8 +1355,8 @@ impl RtlinkDaemonState {
         };
         write_outputs(wire)?;
         self.ethercat_last_cmd = cmd;
-        if !unclaimed {
-            self.pp_sent(eff_ctrl);
+        if !unclaimed && let Some(next_pp) = next_pp {
+            self.pp_setpoint = next_pp;
         }
         if force_tx {
             let was_ctrl = !self.pending_ctrl_pulses.is_empty();
@@ -1356,7 +1403,33 @@ impl RtlinkDaemonState {
             EthercatProtocol::Tchl(session) => self.decode_tchl_feedback(session, inputs),
         };
         if let Some((statusword, fb_seq, echo_owned)) = decoded {
+            let (fb_mode, echo_cw) = match protocol {
+                EthercatProtocol::AbdFoc(mapping) => mapping
+                    .unpack_tx(inputs)
+                    .map(|full| {
+                        let echo = mapping
+                            .has_tx_echo()
+                            .then(|| u16::from_le_bytes([full[124], full[125]]));
+                        (Some(full[2] as i8), echo)
+                    })
+                    .unwrap_or((None, None)),
+                EthercatProtocol::Fsaneo => {
+                    let mode = inputs.get(10).map(|&b| b as i8);
+                    let echo = (self.ethercat_has_tx_echo && inputs.len() >= 35)
+                        .then(|| u16::from_le_bytes([inputs[33], inputs[34]]));
+                    (mode, echo)
+                }
+                EthercatProtocol::Tchl(_) => (
+                    self.txpdo_values
+                        .get("feedback_mode")
+                        .copied()
+                        .filter(|v| v.is_finite())
+                        .map(|v| v.round() as i8),
+                    None,
+                ),
+            };
             self.observe_ethercat_ownership(echo_owned, now);
+            self.observe_pp_feedback(statusword, fb_mode, echo_cw, now);
             self.revoke_faulted_enable(statusword);
             self.can_echo_received();
             self.record_hardware_sample();
@@ -1486,6 +1559,8 @@ impl RtlinkDaemonState {
         slave: u16,
         slave_info: &ethercat::Slave,
         sn_param: &Value,
+        explicit_label: Option<Option<String>>,
+        use_uid_identity: bool,
     ) -> Result<Option<LiveEthercatSession>, String> {
         if !slave_info.coe() {
             return Err("TCHL EtherCAT 从站不支持 CoE 协议".into());
@@ -1535,7 +1610,12 @@ impl RtlinkDaemonState {
         );
         let tchl_root = self.external_devices_base().join("TCHL");
         let display_model = info.display_model();
-        self.ensure_records_for(sn_param, &tchl_root, &display_model)?;
+        self.ensure_records_for(sn_param, &tchl_root, "TCHL", &display_model)?;
+        self.remember_active_uid(
+            identify::normalize_tchl_serial(&info.serial_number),
+            explicit_label,
+            use_uid_identity,
+        );
         self.record_parameter_entries("sdo.read", "coe", &tchl_state.sdo.entries);
 
         let init_cmd = ethercat_tchl::TchlRxCommand {
@@ -1939,7 +2019,11 @@ impl RtlinkDaemonState {
                     }
                     _ => {}
                 }
-                let ext_raise = self.pp_hold == motion::PositionEdge::Raise;
+                let tchl_enabled_pp =
+                    desired_mode == 1 && eff_cw == 15 && (cur_sw & 0x006F) == 0x27;
+                let ext_raise = tchl_enabled_pp
+                    && self.pp_setpoint.force_trigger
+                    && self.pp_setpoint.phase != motion::PpPhase::Lowering;
                 cmd.controlword = tchl.step_pp_controlword(
                     eff_cw,
                     cur_sw,
@@ -1947,7 +2031,9 @@ impl RtlinkDaemonState {
                     cmd.target_pos_counts,
                     ext_raise,
                 );
-                consumed_pp_hold = ext_raise || self.pp_hold == motion::PositionEdge::Lower;
+                consumed_pp_hold = tchl_enabled_pp
+                    && (self.pp_setpoint.force_trigger
+                        || self.pp_setpoint.phase == motion::PpPhase::Lowering);
             }
             tchl.last_rx = cmd;
             tchl.last_rx_phys = rx_phys;
@@ -1957,7 +2043,7 @@ impl RtlinkDaemonState {
         write_outputs(&wire)?;
 
         if consumed_pp_hold {
-            self.pp_sent(cmd.controlword);
+            let _ = self.pp_setpoint.take_tchl_raise();
         }
         if consumed_pulse {
             self.can_pulse_sent(now);
@@ -1969,7 +2055,7 @@ impl RtlinkDaemonState {
         );
         update_value(
             &mut self.rxpdo_actual_values,
-            "rx_output_speed_rad_s",
+            "rx_output_velocity_rad_s",
             rx_phys.1,
         );
         update_value(&mut self.rxpdo_actual_values, "rx_torque_nm", rx_phys.2);
@@ -2035,14 +2121,14 @@ impl RtlinkDaemonState {
             update_value(&mut self.txpdo_values, "output_position_rad", v);
             valid |= 2;
         }
-        if let Some(v) = decoded.output_speed_rad_s {
-            update_value(&mut self.txpdo_values, "output_speed_rad_s", v);
+        if let Some(v) = decoded.output_velocity_rad_s {
+            update_value(&mut self.txpdo_values, "output_velocity_rad_s", v);
         }
         if let Some(v) = decoded.motor_position_rad {
             update_value(&mut self.txpdo_values, "motor_position_rad", v);
         }
-        if let Some(v) = decoded.motor_speed_rpm {
-            update_value(&mut self.txpdo_values, "motor_speed_rpm", v);
+        if let Some(v) = decoded.motor_velocity_rpm {
+            update_value(&mut self.txpdo_values, "motor_velocity_rpm", v);
         }
         if let Some(v) = decoded.em_torque_nm {
             update_value(&mut self.txpdo_values, "em_torque_nm", v);
@@ -2485,7 +2571,7 @@ mod tests {
             {"id":"fault_bits","name":"fault_bits","type":"u32","binding":{"mailboxOffset":128}},
             {"id":"motor_position_rad","name":"motor_position_rad","type":"f32","binding":{"mailboxOffset":140}},
             {"id":"output_position_rad","name":"output_position_rad","type":"f32","binding":{"mailboxOffset":148}},
-            {"id":"output_speed_rad_s","name":"output_speed_rad_s","type":"f32","binding":{"mailboxOffset":152}},
+            {"id":"output_velocity_rad_s","name":"output_velocity_rad_s","type":"f32","binding":{"mailboxOffset":152}},
             {"id":"iq_a","name":"iq_a","type":"f32","binding":{"mailboxOffset":156}},
             {"id":"em_torque_nm","name":"em_torque_nm","type":"f32","binding":{"mailboxOffset":160}},
             {"id":"load_torque_nm","name":"load_torque_nm","type":"f32","binding":{"mailboxOffset":164}},
@@ -2529,7 +2615,7 @@ mod tests {
         assert_eq!(s.txpdo_values["feedback_mode"], 9.0);
         assert_eq!(s.txpdo_values["fault_bits"], 2.0);
         assert!((s.txpdo_values["output_position_rad"] - 1.234).abs() < 1e-4);
-        assert_eq!(s.txpdo_values["output_speed_rad_s"], 2.5);
+        assert_eq!(s.txpdo_values["output_velocity_rad_s"], 2.5);
         assert_eq!(s.txpdo_values["iq_a"], -1.5);
         assert_eq!(s.txpdo_values["load_torque_nm"], 4.0);
         assert_eq!(s.txpdo_values["em_torque_nm"], 4.5);
@@ -2970,6 +3056,89 @@ mod tests {
         );
         assert_eq!(sent_reset, vec![0, 0]);
         assert_eq!(reset_state.pending_ctrl_pulses, [6, 128, 6]);
+    }
+
+    #[test]
+    fn ethercat_abdfoc_pp_handshake_raises_and_clears_on_feedback_ack() {
+        let mut s = RtlinkDaemonState::initialize(None, None);
+        s.connected = true;
+        s.transport = "ethercat".into();
+        s.ethercat_pdo_active = true;
+        s.ethercat_session_claimed = true;
+        s.ethercat_has_tx_echo = true;
+        s.profile.pdo.txpdo = serde_json::from_value(json!([
+            {"id":"statusword","name":"statusword","type":"u16","binding":{"mailboxOffset":124}},
+            {"id":"feedback_mode","name":"feedback_mode","type":"i8","binding":{"mailboxOffset":126}}
+        ]))
+        .unwrap();
+        s.rxpdo_values.insert("mode".into(), json!(1));
+        s.rxpdo_values.insert("controlword".into(), json!(15));
+        s.rxpdo_values.insert("target".into(), json!(0.0));
+        let proto = EthercatProtocol::AbdFoc(EthercatPdoMapping::standard());
+        let make_tx = |sw: u16, mode: i8, echo_cw: u16, seq: u32| -> Vec<u8> {
+            let mut full = [0u8; ETHERCAT_TX_BYTES];
+            full[0..2].copy_from_slice(&sw.to_le_bytes());
+            full[2] = mode as u8;
+            full[3] = 0x0f;
+            full[8..12].copy_from_slice(&seq.to_le_bytes());
+            full[100..104].copy_from_slice(&0x3144_4D43u32.to_le_bytes());
+            full[112..116].copy_from_slice(&3u32.to_le_bytes());
+            full[124..126].copy_from_slice(&echo_cw.to_le_bytes());
+            full[126] = mode as u8;
+            full[..EthercatPdoMapping::standard().tx_bytes].to_vec()
+        };
+        let t0 = Instant::now();
+        assert!(s.ingest_ethercat_rx(&proto, &make_tx(0x0027, 1, 0x000f, 1), t0, 0.0));
+        let mut last = Vec::new();
+        assert!(
+            s.step_ethercat_tx(&proto, t0, 0.0, |w| {
+                last = w.to_vec();
+                Ok(())
+            })
+            .unwrap()
+        );
+        assert_eq!(u16::from_le_bytes([last[0], last[1]]), 0x000f);
+
+        let reply = handle_rpc_request(
+            &mut s,
+            &json!({"method":"pdo.write","params":{"writes":{"rxpdo.target":0.75}}}),
+        );
+        assert!(reply["error"].is_null(), "{reply}");
+        assert!(
+            s.step_ethercat_tx(&proto, t0 + Duration::from_millis(2), 0.002, |w| {
+                last = w.to_vec();
+                Ok(())
+            })
+            .unwrap()
+        );
+        assert_eq!(u16::from_le_bytes([last[0], last[1]]), 0x003f);
+        assert_eq!(f32::from_le_bytes(last[8..12].try_into().unwrap()), 0.75);
+
+        assert!(s.ingest_ethercat_rx(
+            &proto,
+            &make_tx(0x1027, 1, 0x003f, 2),
+            t0 + Duration::from_millis(4),
+            0.004
+        ));
+        assert!(
+            s.step_ethercat_tx(&proto, t0 + Duration::from_millis(4), 0.004, |w| {
+                last = w.to_vec();
+                Ok(())
+            })
+            .unwrap()
+        );
+        assert_eq!(u16::from_le_bytes([last[0], last[1]]), 0x000f);
+
+        assert!(s.ingest_ethercat_rx(
+            &proto,
+            &make_tx(0x0027, 1, 0x000f, 3),
+            t0 + Duration::from_millis(6),
+            0.006
+        ));
+        assert!(
+            !s.step_ethercat_tx(&proto, t0 + Duration::from_millis(6), 0.006, |_| Ok(()))
+                .unwrap()
+        );
     }
 
     #[test]

@@ -97,15 +97,15 @@ float sdo_config_value(const DriveConfig *drive_config, uint32_t id) {
     case 0x9401:
         return drive_config->torque_ripple_identification.current_a;
     case 0x9402:
-        return drive_config->torque_ripple_identification.speed_rad_s;
+        return drive_config->torque_ripple_identification.velocity_rad_s;
     case 0x9403:
-        return drive_config->torque_ripple_identification.speed_kp;
+        return drive_config->torque_ripple_identification.velocity_kp;
     case 0x9404:
-        return drive_config->torque_ripple_identification.speed_ki;
+        return drive_config->torque_ripple_identification.velocity_ki;
     case 0x9501:
-        return drive_config->torque.zero.speed_kp;
+        return drive_config->torque.zero.velocity_kp;
     case 0x9502:
-        return drive_config->torque.zero.speed_ki;
+        return drive_config->torque.zero.velocity_ki;
     case 0x7301:
         return drive_config->motor_temperature_filter_us
                    ? 159154.943091895f / drive_config->motor_temperature_filter_us
@@ -149,9 +149,9 @@ float sdo_config_value(const DriveConfig *drive_config, uint32_t id) {
     case 0x2403:
         return (float)drive_config->board_pwm_timer;
     case 0xD401:
-        return drive_config->overspeed_limit_rad_s;
+        return drive_config->overvelocity_limit_rad_s;
     case 0xD402:
-        return (float)drive_config->overspeed_duration_us * 0.001f;
+        return (float)drive_config->overvelocity_duration_us * 0.001f;
     case 0xD403:
         return drive_config->oscillation_amplitude_a;
     case 0x2501:
@@ -215,17 +215,17 @@ float sdo_config_value(const DriveConfig *drive_config, uint32_t id) {
     case 0x9102:
         return drive_config->encoder_calibration_current_a;
     case 0x9103:
-        return drive_config->encoder_calibration_speed_rad_s;
+        return drive_config->encoder_calibration_velocity_rad_s;
     case 0x9101:
         return drive_config->encoder_calibration_observer ? 1.0f : 0.0f;
     case 0x9302:
         return drive_config->friction_identification.current_a;
     case 0x9303:
-        return drive_config->friction_identification.speed_rad_s;
+        return drive_config->friction_identification.velocity_rad_s;
     case 0x9304:
-        return drive_config->friction_identification.speed_kp;
+        return drive_config->friction_identification.velocity_kp;
     case 0x9305:
-        return drive_config->friction_identification.speed_ki;
+        return drive_config->friction_identification.velocity_ki;
     case 0x9306:
         return drive_config->friction_heat_limit_a;
     case 0x9307:
@@ -389,19 +389,19 @@ void sdo_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
         drive_config->torque_ripple_identification.current_a = v;
         break;
     case 0x9402:
-        drive_config->torque_ripple_identification.speed_rad_s = v;
+        drive_config->torque_ripple_identification.velocity_rad_s = v;
         break;
     case 0x9403:
-        drive_config->torque_ripple_identification.speed_kp = v;
+        drive_config->torque_ripple_identification.velocity_kp = v;
         break;
     case 0x9404:
-        drive_config->torque_ripple_identification.speed_ki = v;
+        drive_config->torque_ripple_identification.velocity_ki = v;
         break;
     case 0x9501:
-        drive_config->torque.zero.speed_kp = v;
+        drive_config->torque.zero.velocity_kp = v;
         break;
     case 0x9502:
-        drive_config->torque.zero.speed_ki = v;
+        drive_config->torque.zero.velocity_ki = v;
         break;
     case 0x7301:
         drive_config->motor_temperature_filter_us =
@@ -436,18 +436,19 @@ void sdo_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
         if (v > 0.0f && drive_config->ratio > 0.0f) {
             const float scale = v / drive_config->ratio;
             drive_config->torque.dob.inertia_output_kg_m2 *= scale * scale;
-            drive_config->torque.zero.max_speed_rad_s /= scale;
+            drive_config->torque.zero.max_velocity_rad_s /= scale;
             drive_config->calibration.sweep_s /= scale;
-            drive_config->open_loop.speed_limit_rad_s /= scale;
+            drive_config->open_loop.velocity_limit_rad_s /= scale;
         }
         drive_config->torque_ripple_identification.ratio = v;
         drive_config->ratio = v;
         break;
     }
     case 0x110A:
-        drive_config->motor_max_speed_rpm = v;
+        drive_config->motor_max_velocity_rpm = v;
         if (drive_config->ratio > 0.0f)
-            drive_config->open_loop.speed_limit_rad_s = (v / drive_config->ratio) * 0.10471975512f;
+            drive_config->open_loop.velocity_limit_rad_s =
+                (v / drive_config->ratio) * 0.10471975512f;
         break;
     case 0x1101:
     case 0x1102:
@@ -599,10 +600,10 @@ void sdo_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
         drive_config->current.current_limit_a = current_limit(drive_config);
         break;
     case 0xD401:
-        drive_config->overspeed_limit_rad_s = v;
+        drive_config->overvelocity_limit_rad_s = v;
         break;
     case 0xD402:
-        drive_config->overspeed_duration_us = (uint32_t)roundf(v * 1000.0f);
+        drive_config->overvelocity_duration_us = (uint32_t)roundf(v * 1000.0f);
         break;
     case 0xD403:
         drive_config->oscillation_amplitude_a = v;
@@ -615,7 +616,7 @@ void sdo_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
         break;
     case 0xB102:
         drive_config->default_mode = (int32_t)roundf(v);
-        drive_config->default_speed_mode = drive_config->default_mode == 9;
+        drive_config->default_velocity_mode = drive_config->default_mode == 9;
         drive_config->default_pd_mode = drive_config->default_mode == -128;
         break;
     case 0xB103:
@@ -718,7 +719,7 @@ void sdo_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
         drive_config->encoder_calibration_current_a = v;
         break;
     case 0x9103:
-        drive_config->encoder_calibration_speed_rad_s = v;
+        drive_config->encoder_calibration_velocity_rad_s = v;
         break;
     case 0x9101:
         if (v == 0.0f) {
@@ -738,13 +739,13 @@ void sdo_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
         drive_config->friction_identification.current_a = v;
         break;
     case 0x9303:
-        drive_config->friction_identification.speed_rad_s = v;
+        drive_config->friction_identification.velocity_rad_s = v;
         break;
     case 0x9304:
-        drive_config->friction_identification.speed_kp = v;
+        drive_config->friction_identification.velocity_kp = v;
         break;
     case 0x9305:
-        drive_config->friction_identification.speed_ki = v;
+        drive_config->friction_identification.velocity_ki = v;
         break;
     case 0x9306:
         drive_config->friction_heat_limit_a = v;
@@ -1116,18 +1117,18 @@ static bool runtime_limits_valid(const DriveConfig *config) {
          !(config->phase_scale_a >= .001f && config->phase_scale_a <= 1e6f)))
         return false;
     if (config->actuator_rated_current_a > config->actuator_peak_current_a ||
-        config->motor_rated_speed_rpm > config->motor_max_speed_rpm ||
+        config->motor_rated_velocity_rpm > config->motor_max_velocity_rpm ||
         config->rated_output_torque_nm > config->max_output_torque_nm ||
         !isfinite(config->torque.dob.inertia_output_kg_m2))
         return false;
-    if (config->calibration_enabled && config->motor_max_speed_rpm > 0 &&
+    if (config->calibration_enabled && config->motor_max_velocity_rpm > 0 &&
         (!(config->calibration.sweep_s >= 0.01f && config->calibration.sweep_s <= 30.0f) ||
-         sdo_config_value(config, 0x9202) > config->open_loop.speed_limit_rad_s))
+         sdo_config_value(config, 0x9202) > config->open_loop.velocity_limit_rad_s))
         return false;
     const ControlDividers *d = &config->loop_dividers;
     const float period = config->task_period_us[TASK_CONTROL];
-    if (!d->torque || !d->speed || !d->position || !d->pd ||
-        period * d->torque * d->speed * d->position > 1000000.0f ||
+    if (!d->torque || !d->velocity || !d->position || !d->pd ||
+        period * d->torque * d->velocity * d->position > 1000000.0f ||
         period * d->torque * d->pd > 1000000.0f)
         return false;
     if (!(config->modulation.duty_min >= 0 && config->modulation.duty_max <= 1 &&
@@ -1141,7 +1142,7 @@ static bool runtime_limits_valid(const DriveConfig *config) {
         !temperature_validate(&config->inverter_temperature))
         return false;
     if ((config->supported_modes & CONTROL_MODE_BIT(CONTROL_MODE_PP)) &&
-        config->profile.velocity_limit > config->open_loop.speed_limit_rad_s)
+        config->profile.velocity_limit > config->open_loop.velocity_limit_rad_s)
         return false;
     return true;
 }
@@ -1180,14 +1181,14 @@ bool sdo_config_valid(const DriveConfig *drive_config) {
         (!torque_ripple_identification_validate(&drive_config->torque_ripple_identification) ||
          drive_config->torque_ripple_identification.current_a >
              drive_config->current.current_limit_a ||
-         drive_config->torque_ripple_identification.speed_rad_s >
-             drive_config->open_loop.speed_limit_rad_s))
+         drive_config->torque_ripple_identification.velocity_rad_s >
+             drive_config->open_loop.velocity_limit_rad_s))
         return false;
     if (drive_config->friction_identification_enabled &&
         (!friction_identification_validate(&drive_config->friction_identification) ||
          drive_config->friction_identification.current_a > drive_config->current.current_limit_a ||
-         drive_config->friction_identification.speed_rad_s >
-             drive_config->open_loop.speed_limit_rad_s))
+         drive_config->friction_identification.velocity_rad_s >
+             drive_config->open_loop.velocity_limit_rad_s))
         return false;
     if (!calibration_validate(&drive_config->calibration) ||
         !isfinite(drive_config->calibration_current_a) ||
@@ -1198,21 +1199,21 @@ bool sdo_config_valid(const DriveConfig *drive_config) {
         (!isfinite(drive_config->encoder_calibration_current_a) ||
          drive_config->encoder_calibration_current_a <= 0 ||
          drive_config->encoder_calibration_current_a > drive_config->current.current_limit_a ||
-         !isfinite(drive_config->encoder_calibration_speed_rad_s) ||
-         drive_config->encoder_calibration_speed_rad_s <= 0 ||
-         drive_config->encoder_calibration_speed_rad_s >
-             drive_config->open_loop.speed_limit_rad_s ||
+         !isfinite(drive_config->encoder_calibration_velocity_rad_s) ||
+         drive_config->encoder_calibration_velocity_rad_s <= 0 ||
+         drive_config->encoder_calibration_velocity_rad_s >
+             drive_config->open_loop.velocity_limit_rad_s ||
          drive_config->encoder_calibration_observer > ROTOR_OBSERVER_SLIDING_MODE ||
          (drive_config->encoder_calibration_observer &&
-          (drive_config->speed.kp <= 0 || drive_config->speed.ki <= 0)) ||
+          (drive_config->velocity.kp <= 0 || drive_config->velocity.ki <= 0)) ||
          (drive_config->encoder_calibration_observer == ROTOR_OBSERVER_FLUX &&
           (!drive_config->flux_observer_enabled ||
-           drive_config->encoder_calibration_speed_rad_s * drive_config->ratio *
+           drive_config->encoder_calibration_velocity_rad_s * drive_config->ratio *
                    drive_config->pole_pairs <=
                3.141592653589793f * drive_config->flux_observer.drift_cutoff_hz)) ||
          (drive_config->encoder_calibration_observer == ROTOR_OBSERVER_SLIDING_MODE &&
           (!drive_config->sliding_mode_observer_enabled ||
-           drive_config->encoder_calibration_speed_rad_s * drive_config->ratio *
+           drive_config->encoder_calibration_velocity_rad_s * drive_config->ratio *
                    drive_config->pole_pairs * drive_config->current.flux_wb <=
                2 * drive_config->sliding_mode_observer.signal_floor_v))))
         return false;
@@ -1231,11 +1232,11 @@ bool sdo_config_valid(const DriveConfig *drive_config) {
         return false;
     if (!current_controller_validate(&drive_config->current))
         return false;
-    if (drive_config->overspeed_enabled && (!isfinite(drive_config->overspeed_limit_rad_s) ||
-                                            drive_config->overspeed_limit_rad_s < 0.1f ||
-                                            drive_config->overspeed_limit_rad_s > 10000.0f ||
-                                            drive_config->overspeed_duration_us < 1000u ||
-                                            drive_config->overspeed_duration_us > 10000000u))
+    if (drive_config->overvelocity_enabled && (!isfinite(drive_config->overvelocity_limit_rad_s) ||
+                                               drive_config->overvelocity_limit_rad_s < 0.1f ||
+                                               drive_config->overvelocity_limit_rad_s > 10000.0f ||
+                                               drive_config->overvelocity_duration_us < 1000u ||
+                                               drive_config->overvelocity_duration_us > 10000000u))
         return false;
     if (drive_config->oscillation_enabled &&
         (!isfinite(drive_config->oscillation_amplitude_a) ||
@@ -1294,9 +1295,9 @@ void sdo_config_apply(DriveState *drive, const DriveConfig *drive_config) {
             drive->torque.filter.tracking[i] = (TorqueNotchState){0};
         torque_dob_reset(&drive->torque.dob);
     }
-    if (drive->config.overspeed_limit_rad_s != drive_config->overspeed_limit_rad_s ||
-        drive->config.overspeed_duration_us != drive_config->overspeed_duration_us) {
-        drive->overspeed_elapsed_us = 0u;
+    if (drive->config.overvelocity_limit_rad_s != drive_config->overvelocity_limit_rad_s ||
+        drive->config.overvelocity_duration_us != drive_config->overvelocity_duration_us) {
+        drive->overvelocity_elapsed_us = 0u;
     }
     if (drive->config.oscillation_amplitude_a != drive_config->oscillation_amplitude_a ||
         drive->config.oscillation_cycles != drive_config->oscillation_cycles ||
@@ -1771,7 +1772,7 @@ void sdo_catalog_init(SdoService *sdo, const DriveConfig *limits) {
             0,
             100);
     }
-    if (limits->overspeed_enabled) {
+    if (limits->overvelocity_enabled) {
         add(sdo,
             limits,
             0xD401,
@@ -1994,7 +1995,7 @@ void sdo_catalog_init(SdoService *sdo, const DriveConfig *limits) {
             "扫描速度",
             "rad/s",
             .01f,
-            limits->open_loop.speed_limit_rad_s);
+            limits->open_loop.velocity_limit_rad_s);
         add(sdo,
             limits,
             0x9403,
@@ -2068,7 +2069,7 @@ void sdo_catalog_init(SdoService *sdo, const DriveConfig *limits) {
             "最高速度",
             "rad/s",
             .02f,
-            limits->open_loop.speed_limit_rad_s);
+            limits->open_loop.velocity_limit_rad_s);
         add(sdo,
             limits,
             0x9304,
@@ -2356,12 +2357,12 @@ void sdo_catalog_init(SdoService *sdo, const DriveConfig *limits) {
             "强拖峰值速度",
             "rad/s",
             coefficient / 30.0f,
-            fminf(coefficient / 0.01f, limits->open_loop.speed_limit_rad_s));
+            fminf(coefficient / 0.01f, limits->open_loop.velocity_limit_rad_s));
     }
     if (limits->encoder_calibration_enabled) {
         const bool sensorless_cal_available =
             (limits->flux_observer_enabled || limits->sliding_mode_observer_enabled) &&
-            limits->speed.kp > 0 && limits->speed.ki > 0;
+            limits->velocity.kp > 0 && limits->velocity.ki > 0;
         add(sdo,
             limits,
             0x9101,
@@ -2391,6 +2392,6 @@ void sdo_catalog_init(SdoService *sdo, const DriveConfig *limits) {
             "标定速度",
             "rad/s",
             0.001f,
-            limits->open_loop.speed_limit_rad_s);
+            limits->open_loop.velocity_limit_rad_s);
     }
 }

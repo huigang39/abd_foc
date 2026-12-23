@@ -87,6 +87,9 @@ fn remember_friction(reports: &mut FrictionReports, report: &Value) -> Option<()
 
 pub(super) struct DeviceSession {
     pub sn: Option<String>,
+    pub model: String,
+    pub unit_sn: String,
+    pub db_path: PathBuf,
     pub dir: PathBuf,
     pub id: i64,
     pub count: i64,
@@ -119,11 +122,15 @@ fn checked_directory(path: &Path) -> io::Result<()> {
 }
 
 impl DeviceSession {
-    fn open(root: &Path, sn: Option<&str>, project: &str, transport: &str) -> Result<Self> {
-        checked_directory(root)?;
-        let dir = root.join(sn.unwrap_or(device_sn::UNASSIGNED));
-        checked_directory(&dir)?;
-        let store = database::Store::open(&dir, sn, project, transport)?;
+    fn open(
+        db_path: &Path,
+        dir: PathBuf,
+        model: &str,
+        sn: Option<&str>,
+        project: &str,
+        transport: &str,
+    ) -> Result<Self> {
+        let store = database::Store::open(db_path, model, sn, project, transport)?;
         let id = store.id;
         let friction_reports = store.friction_reports()?;
         let (tx, rx) = mpsc::sync_channel(512);
@@ -134,6 +141,9 @@ impl DeviceSession {
             .spawn(move || store.run(rx, writer_error))?;
         Ok(Self {
             sn: sn.map(str::to_owned),
+            model: model.to_owned(),
+            unit_sn: sn.unwrap_or(device_sn::UNASSIGNED).to_owned(),
+            db_path: db_path.to_path_buf(),
             dir,
             id,
             count: 0,
@@ -414,6 +424,49 @@ impl RtlinkDaemonState {
         std::env::temp_dir().join("rtlink").join("devices")
     }
 
+    pub(super) fn records_db_path(&self) -> PathBuf {
+        if let Some(dir) = &self.profile.data_dir {
+            return dir.join(device_sn::DB_FILE);
+        }
+        if let Some(dir) = &self.profile.devices_dir {
+            let data_dir = if dir
+                .file_name()
+                .is_some_and(|n| n.eq_ignore_ascii_case("devices"))
+                && let Some(parent) = dir.parent()
+            {
+                parent.join(device_sn::DATA_DIR)
+            } else {
+                dir.join(device_sn::DATA_DIR)
+            };
+            return data_dir.join(device_sn::DB_FILE);
+        }
+        if let Some(base) = &self.profile.base_dir {
+            if let Some(parent) = base.parent()
+                && parent.file_name().is_some_and(|n| n == "projects")
+                && let Some(workspace_root) = parent.parent()
+            {
+                return workspace_root
+                    .join(device_sn::DATA_DIR)
+                    .join(device_sn::DB_FILE);
+            }
+            return base.join(device_sn::DATA_DIR).join(device_sn::DB_FILE);
+        }
+        std::env::temp_dir()
+            .join("rtlink")
+            .join(device_sn::DATA_DIR)
+            .join(device_sn::DB_FILE)
+    }
+
+    pub(super) fn project_model_key(&self) -> String {
+        if self.profile.project_unsaved {
+            self.unsaved_project_folder()
+        } else if !self.profile.name.trim().is_empty() {
+            self.profile.name.clone()
+        } else {
+            "New FOC".to_owned()
+        }
+    }
+
     fn selected_scanned_slave(&self) -> Option<&Value> {
         if self.ethercat_slave > 0 {
             self.scanned_slaves
@@ -425,11 +478,12 @@ impl RtlinkDaemonState {
         }
     }
 
-    pub(super) fn active_device_target(&self) -> (PathBuf, String, bool) {
+    pub(super) fn active_device_target(&self) -> (PathBuf, String, String, bool) {
         if let Some(dev) = &self.external_device {
             let desc = dev.descriptor();
             return (
                 self.external_devices_base().join(desc.id),
+                desc.id.to_owned(),
                 desc.label.to_owned(),
                 false,
             );
@@ -442,6 +496,7 @@ impl RtlinkDaemonState {
             let folder = if id.trim().is_empty() { "serial" } else { id };
             return (
                 self.external_devices_base().join(folder),
+                folder.to_owned(),
                 label.to_owned(),
                 false,
             );
@@ -449,6 +504,7 @@ impl RtlinkDaemonState {
         if let Some(tchl) = &self.tchl_active {
             return (
                 self.external_devices_base().join("TCHL"),
+                "TCHL".to_owned(),
                 tchl.info.display_model(),
                 false,
             );
@@ -464,7 +520,12 @@ impl RtlinkDaemonState {
                     } else {
                         format!("TCHL ({raw_name})")
                     };
-                    return (self.external_devices_base().join("TCHL"), label, false);
+                    return (
+                        self.external_devices_base().join("TCHL"),
+                        "TCHL".to_owned(),
+                        label,
+                        false,
+                    );
                 }
                 if family == "fsaneo" {
                     let label = if raw_name.is_empty() {
@@ -472,7 +533,12 @@ impl RtlinkDaemonState {
                     } else {
                         format!("FSANeo ({raw_name})")
                     };
-                    return (self.external_devices_base().join("FSANeo"), label, false);
+                    return (
+                        self.external_devices_base().join("FSANeo"),
+                        "FSANeo".to_owned(),
+                        label,
+                        false,
+                    );
                 }
                 if self.connected && self.ethercat_pdo_unsupported {
                     let label = if raw_name.is_empty() {
@@ -480,29 +546,44 @@ impl RtlinkDaemonState {
                     } else {
                         raw_name.to_owned()
                     };
-                    return (self.external_devices_base().join("ethercat"), label, false);
+                    return (
+                        self.external_devices_base().join("ethercat"),
+                        "ethercat".to_owned(),
+                        label,
+                        false,
+                    );
                 }
             } else if self.connected && self.ethercat_pdo_unsupported {
                 return (
                     self.external_devices_base().join("ethercat"),
+                    "ethercat".to_owned(),
                     "EtherCAT 从站".to_owned(),
                     false,
                 );
             }
         }
-        (self.project_device_root(), self.profile.name.clone(), true)
+        (
+            self.project_device_root(),
+            self.project_model_key(),
+            self.profile.name.clone(),
+            true,
+        )
     }
 
     pub(super) fn device_root(&self) -> PathBuf {
         self.active_device_target().0
     }
 
-    pub(super) fn device_target_name(&self) -> String {
+    pub(super) fn device_model_key(&self) -> String {
         self.active_device_target().1
     }
 
-    pub(super) fn device_project_bound(&self) -> bool {
+    pub(super) fn device_target_name(&self) -> String {
         self.active_device_target().2
+    }
+
+    pub(super) fn device_project_bound(&self) -> bool {
+        self.active_device_target().3
     }
 
     pub(super) fn validate_device_sn(&self, value: &Value) -> std::result::Result<(), String> {
@@ -516,26 +597,28 @@ impl RtlinkDaemonState {
     }
 
     pub(super) fn begin_records(&mut self, value: &Value) -> std::result::Result<(), String> {
-        let (root, target_name, _) = self.active_device_target();
-        self.begin_records_for(value, &root, &target_name)
+        let (root, model, target_name, _) = self.active_device_target();
+        self.begin_records_for(value, &root, &model, &target_name)
     }
 
     pub(super) fn ensure_records_for(
         &mut self,
         value: &Value,
         root: &Path,
+        model: &str,
         target_name: &str,
     ) -> std::result::Result<(), String> {
         if self.device_session.is_some() {
             return Ok(());
         }
-        self.begin_records_for(value, root, target_name)
+        self.begin_records_for(value, root, model, target_name)
     }
 
     pub(super) fn begin_records_for(
         &mut self,
         value: &Value,
         root: &Path,
+        model: &str,
         target_name: &str,
     ) -> std::result::Result<(), String> {
         let input = match value {
@@ -544,9 +627,17 @@ impl RtlinkDaemonState {
             _ => return Err("设备 SN 应为文本".into()),
         };
         let sn = device_sn::normalize(input)?;
-        let session = DeviceSession::open(root, sn, target_name, &self.transport)
-            .map_err(|e| format!("无法打开设备记录数据库 {}, {e}", root.display()))?;
-        let dir = session.dir.display().to_string();
+        let db_path = self.records_db_path();
+        let logical_dir = root.join(sn.unwrap_or(device_sn::UNASSIGNED));
+        let session = DeviceSession::open(
+            &db_path,
+            logical_dir,
+            model,
+            sn,
+            target_name,
+            &self.transport,
+        )
+        .map_err(|e| format!("无法打开设备记录数据库 {}, {e}", db_path.display()))?;
         self.device_session = Some(session);
         self.last_recording_error = None;
         self.last_device_faults = (
@@ -560,9 +651,10 @@ impl RtlinkDaemonState {
             "info",
             "connect",
             format!(
-                "目标 {} · 设备 SN {} · {dir}",
+                "目标 {} · 设备 SN {} · {}",
                 target_name,
-                sn.unwrap_or("未填写")
+                sn.unwrap_or("未填写"),
+                db_path.display()
             ),
         );
         Ok(())

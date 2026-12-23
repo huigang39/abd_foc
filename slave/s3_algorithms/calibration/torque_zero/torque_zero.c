@@ -18,39 +18,40 @@ bool torque_zero_validate(const TorqueZeroConfig *config) {
         config->pairs < 2u || config->pairs > 8u || config->warmup_cycles > 20u)
         return false;
     return isfinite(config->output_step_rad) && config->output_step_rad >= 0 &&
-           positive(config->max_speed_rad_s) && positive(config->max_std_nm) &&
+           positive(config->max_velocity_rad_s) && positive(config->max_std_nm) &&
            positive(config->max_drift_nm) && positive(config->travel_rad) &&
            positive(config->velocity_rad_s) && positive(config->acceleration_rad_s2) &&
            positive(config->position_tolerance_rad) &&
            config->position_tolerance_rad < config->travel_rad * .25f &&
-           positive(config->sample_current_a) && positive(config->speed_kp) &&
-           isfinite(config->speed_ki) && config->speed_ki >= 0 && positive(config->pair_gap_nm) &&
-           positive(config->repeat_nm) && positive(config->direction_repeat_nm) &&
+           positive(config->sample_current_a) && positive(config->velocity_kp) &&
+           isfinite(config->velocity_ki) && config->velocity_ki >= 0 &&
+           positive(config->pair_gap_nm) && positive(config->repeat_nm) &&
+           positive(config->direction_repeat_nm) &&
            2ull * config->pairs * (config->settle_us + (uint64_t)config->sample_us) <
                config->timeout_us;
 }
 
 bool torque_zero_stationary(const TorqueZeroConfig *config,
                             TorqueZeroMotion *state,
-                            float motor_speed_rad_s,
-                            float output_speed_rad_s,
+                            float motor_velocity_rad_s,
+                            float output_velocity_rad_s,
                             bool motor_valid,
                             bool output_valid,
                             float dt_s) {
-    if (!motor_valid || !isfinite(motor_speed_rad_s) ||
-        (output_valid && !isfinite(output_speed_rad_s)) || !positive(dt_s)) {
+    if (!motor_valid || !isfinite(motor_velocity_rad_s) ||
+        (output_valid && !isfinite(output_velocity_rad_s)) || !positive(dt_s)) {
         *state = (TorqueZeroMotion){0};
         return false;
     }
     const float alpha = dt_s / (.02f + dt_s);
-    state->motor_speed_rad_s += alpha * (motor_speed_rad_s - state->motor_speed_rad_s);
-    state->output_speed_rad_s =
-        output_valid
-            ? state->output_speed_rad_s + alpha * (output_speed_rad_s - state->output_speed_rad_s)
-            : 0;
-    return fabsf(state->motor_speed_rad_s) <= config->max_speed_rad_s &&
-           fabsf(state->output_speed_rad_s) <= config->max_speed_rad_s &&
-           fabsf(motor_speed_rad_s) <= ZERO_SPEED_PEAK * config->max_speed_rad_s;
+    state->motor_velocity_rad_s += alpha * (motor_velocity_rad_s - state->motor_velocity_rad_s);
+    state->output_velocity_rad_s =
+        output_valid ? state->output_velocity_rad_s +
+                           alpha * (output_velocity_rad_s - state->output_velocity_rad_s)
+                     : 0;
+    return fabsf(state->motor_velocity_rad_s) <= config->max_velocity_rad_s &&
+           fabsf(state->output_velocity_rad_s) <= config->max_velocity_rad_s &&
+           fabsf(motor_velocity_rad_s) <= ZERO_VELOCITY_PEAK * config->max_velocity_rad_s;
 }
 
 static void fail(TorqueZeroState *state, uint8_t error) {
@@ -61,11 +62,12 @@ static void fail(TorqueZeroState *state, uint8_t error) {
 }
 
 static bool feedback_valid(const TorqueZeroInput *input) {
-    return input && input->valid && isfinite(input->position_rad) && isfinite(input->speed_rad_s) &&
-           isfinite(input->measured_nm) && isfinite(input->sensor_gain) &&
-           input->sensor_gain != 0 && isfinite(input->id_a) && isfinite(input->iq_a) &&
-           isfinite(input->minimum_effort) && isfinite(input->maximum_effort) &&
-           input->minimum_effort < 0 && input->maximum_effort > 0;
+    return input && input->valid && isfinite(input->position_rad) &&
+           isfinite(input->velocity_rad_s) && isfinite(input->measured_nm) &&
+           isfinite(input->sensor_gain) && input->sensor_gain != 0 && isfinite(input->id_a) &&
+           isfinite(input->iq_a) && isfinite(input->minimum_effort) &&
+           isfinite(input->maximum_effort) && input->minimum_effort < 0 &&
+           input->maximum_effort > 0;
 }
 
 static bool unpowered(const TorqueZeroConfig *config,
@@ -219,10 +221,10 @@ static void move(const TorqueZeroConfig *config,
     const float tracking = (float)(state->planned_rad - input->position_rad);
     const float velocity =
         clamp(state->velocity + 8 * tracking, -config->velocity_rad_s, config->velocity_rad_s);
-    const float arrival_speed =
+    const float arrival_velocity =
         fminf(config->velocity_rad_s,
               sqrtf(2 * config->acceleration_rad_s2 * config->position_tolerance_rad));
-    if (arrived && fabsf(error) <= tolerance && fabsf(input->speed_rad_s) <= arrival_speed) {
+    if (arrived && fabsf(error) <= tolerance && fabsf(input->velocity_rad_s) <= arrival_velocity) {
         state->planned = false;
         if (state->stage == TORQUE_ZERO_WARMUP) {
             if (++state->warmup_leg == 2u * config->warmup_cycles)
@@ -241,11 +243,11 @@ static void move(const TorqueZeroConfig *config,
             return;
         }
     }
-    const float velocity_error = velocity - input->speed_rad_s;
-    const float integral = clamp(state->integral + config->speed_ki * velocity_error * dt,
+    const float velocity_error = velocity - input->velocity_rad_s;
+    const float integral = clamp(state->integral + config->velocity_ki * velocity_error * dt,
                                  input->minimum_effort,
                                  input->maximum_effort);
-    const float output = config->speed_kp * velocity_error + integral;
+    const float output = config->velocity_kp * velocity_error + integral;
     if (!isfinite(output)) {
         fail(state, CAL_REASON_TORQUE_ZERO_PRECONDITION);
         return;
@@ -253,7 +255,7 @@ static void move(const TorqueZeroConfig *config,
     if (!((output > input->maximum_effort && velocity_error > 0) ||
           (output < input->minimum_effort && velocity_error < 0)))
         state->integral = integral;
-    state->effort = clamp(config->speed_kp * velocity_error + state->integral,
+    state->effort = clamp(config->velocity_kp * velocity_error + state->integral,
                           input->minimum_effort,
                           input->maximum_effort);
     state->driving = true;

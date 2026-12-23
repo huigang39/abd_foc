@@ -15,7 +15,7 @@ pub mod assembly_reports {
     const CONDITION: &[&str] = &[
         "busVoltageV",
         "busCurrentA",
-        "speedRpm",
+        "velocityRpm",
         "torqueNm",
         "iqA",
         "durationS",
@@ -28,7 +28,7 @@ pub mod assembly_reports {
             &["busVoltageV", "busCurrentA", "torqueNm", "iqA", "durationS"],
         ),
         ("kt", &["iqA", "torqueNm"]),
-        ("tn", &["speedRpm", "torqueNm"]),
+        ("tn", &["velocityRpm", "torqueNm"]),
         ("accuracy", &["referenceNm", "measuredNm"]),
         ("noise", &["minNm", "maxNm", "rmsNoiseNm"]),
         ("custom", &["value"]),

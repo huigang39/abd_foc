@@ -17,5 +17,6 @@ bool canfd_port_poll_rx(CanFdRawFrame *out_frame);
 bool canfd_port_send(uint16_t std_id, const uint8_t *data, uint8_t length, bool brs);
 void canfd_port_service_busoff(uint32_t now_us);
 void canfd_port_software_reboot(void);
+uint32_t canfd_port_uid(uint8_t output[16]);
 
 #endif

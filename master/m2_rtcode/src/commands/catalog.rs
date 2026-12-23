@@ -13,7 +13,7 @@ fn english_module(id: &str) -> (&'static str, &'static str) {
             "Current loop",
             "Electrical angle and d/q current regulation",
         ),
-        "app-control" => ("Control loops", "Torque, PD, speed and position control"),
+        "app-control" => ("Control loops", "Torque, PD, velocity and position control"),
         "algo-modulation" => ("Modulator", "SVPWM and SPWM duty cycles"),
         "algo-observer" => ("Observer", "Electrical state estimation"),
         "algo-filter" => ("Filter", "Low-pass and notch filters"),

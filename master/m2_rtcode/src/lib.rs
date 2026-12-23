@@ -38,8 +38,8 @@ pub use config::{
     i18n, model as config_model, paths, platforms, units, validation as config_validation,
 };
 pub use control::{
-    control_loops, control_modes, control_timing, module_layout, schedule, sensorless,
-    speed_feedback, temperature, temperature_filters, torque_sensor,
+    control_loops, control_modes, control_timing, module_layout, schedule, sensorless, temperature,
+    temperature_filters, torque_sensor, velocity_feedback,
 };
 pub use deployment::{communication, execution, fault_timing, firmware_policy};
 pub use packaging::{assembly_reports, build_review, flash_usage, layer_packages, seal};

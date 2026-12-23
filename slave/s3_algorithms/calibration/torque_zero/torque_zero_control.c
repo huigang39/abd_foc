@@ -40,7 +40,7 @@ static bool torque_zero_control_update(DriveState *drive, TorqueMotion motion, b
         .sequence = frame->load_torque_sequence,
         .position_rad = output_axis ? drive->sample.output_position_rad
                                     : drive->sample.motor_position_rad / drive->config.ratio,
-        .speed_rad_s = motion.motor_at_output_rad_s,
+        .velocity_rad_s = motion.motor_at_output_rad_s,
         .measured_nm = frame->raw_load_torque_nm * config->sensor_gain - state->harmonic_nm,
         .sensor_gain = config->sensor_gain,
         .id_a = output->id_a,
@@ -106,7 +106,7 @@ bool torque_zero_control_step(DriveState *drive, TorqueMotion motion, float dt) 
     const bool stationary = torque_zero_stationary(&drive->config.torque.zero,
                                                    &state->zero_motion,
                                                    motion.motor_at_output_rad_s,
-                                                   state->output_speed,
+                                                   state->output_velocity,
                                                    motion.motor_ready,
                                                    motion.output_ready,
                                                    dt);

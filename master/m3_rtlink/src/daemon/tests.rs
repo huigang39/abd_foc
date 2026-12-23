@@ -798,12 +798,12 @@ fn virtual_actuator_full_lifecycle_seqlock_sdo_calibration_and_fault_reset() {
     assert!(res.get("error").is_none(), "{res}");
     thread::sleep(Duration::from_millis(120));
     let fast = call("device.query", json!({"view": "fast"}));
-    let speed = fast["result"]["txpdoValues"]["output_speed_rad_s"]
+    let velocity = fast["result"]["txpdoValues"]["output_velocity_rad_s"]
         .as_f64()
         .unwrap_or(0.0);
     assert!(
-        speed > 0.5,
-        "expected virtual output speed > 0.5, got {speed}"
+        velocity > 0.5,
+        "expected virtual output velocity > 0.5, got {velocity}"
     );
 
     let res = call(
@@ -1073,4 +1073,337 @@ fn fast_slider_rpc_updates_parameters_without_rebuilding_full_state() {
     assert!(grav_body.get("sdoEntries").is_none());
     assert_eq!(grav_body["gravity"]["damping"], 0.45);
     assert_eq!(grav_body["fullRevision"].as_u64(), Some(before_rev));
+}
+
+#[test]
+fn persisted_settings_round_trip_across_restart_and_isolate_projects() {
+    let dir = tempfile::tempdir().unwrap();
+    let prefs_file = dir.path().join("rtlink_settings.json");
+    let proj_a = dir.path().join("proj_a");
+    let proj_b = dir.path().join("proj_b");
+    fs::create_dir_all(&proj_a).unwrap();
+    fs::create_dir_all(&proj_b).unwrap();
+    let custom_elf = proj_a.join("custom.elf");
+    let custom_fw = proj_a.join("custom.bin");
+    fs::write(&custom_elf, b"elf").unwrap();
+    fs::write(&custom_fw, b"bin").unwrap();
+
+    let prof_a = json!({
+        "schemaVersion": 1,
+        "name": "PROJ_A",
+        "baseDir": proj_a.display().to_string(),
+        "connection": {
+            "transport": "jlink",
+            "device": "STM32H745II",
+            "interface": "swd",
+            "speedKhz": 4000,
+            "supportsEthercat": true,
+            "supportsCanfd": true
+        },
+        "pdo": { "mode": "dmr", "defaultHz": 1000.0 }
+    });
+    let prof_b = json!({
+        "schemaVersion": 1,
+        "name": "PROJ_B",
+        "baseDir": proj_b.display().to_string(),
+        "connection": {
+            "transport": "jlink",
+            "device": "STM32G474RE",
+            "interface": "swd",
+            "speedKhz": 4000,
+            "supportsEthercat": false,
+            "supportsCanfd": false
+        },
+        "pdo": { "mode": "dmr", "defaultHz": 1000.0 }
+    });
+
+    {
+        let mut s = RtlinkDaemonState::initialize_with_prefs(None, None, Some(prefs_file.clone()));
+        let _ = handle_rpc_request(
+            &mut s,
+            &json!({"jsonrpc": "2.0", "id": 1, "method": "device.load_description", "params": {"profile": prof_a}}),
+        );
+        let _ = handle_rpc_request(
+            &mut s,
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "device.configure",
+                "params": {
+                    "realtimeMode": "high_performance",
+                    "jlinkProbe": "175070328",
+                    "jlinkInterface": "jtag",
+                    "jlinkMode": "hss",
+                    "jlinkSpeedKhz": 12000,
+                    "sampleHz": 2500.0,
+                    "elfPath": custom_elf.display().to_string(),
+                    "firmwareFile": custom_fw.display().to_string(),
+                    "flashOptions": ["clear_calibration"],
+                    "ethercatNic": "eth0",
+                    "ethercatSlave": 2,
+                    "ethercatPdoProfile": "compact",
+                    "canfdAdapter": "zlg0",
+                    "canfdNodeId": 7,
+                    "canfdNominalBitrate": 500000,
+                    "canfdDataBitrate": 2000000,
+                    "canfdTermination": false,
+                    "serialPort": "COM9",
+                    "serialBaudRate": 921600,
+                    "serialAddress": 5
+                }
+            }),
+        );
+        let _ = handle_rpc_request(
+            &mut s,
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "sound.set",
+                "params": {
+                    "torqueAxis": "q",
+                    "amplitudeA": 5.0,
+                    "rate": 1.25,
+                    "transpose": 3,
+                    "loop": true,
+                    "bassDb": 4.0,
+                    "midDb": -2.0,
+                    "trebleDb": 3.0,
+                    "effects": ["echo", "reverb"],
+                    "voiceMode": "cartoon",
+                    "drumMode": "pop",
+                    "drumVolumePct": 90.0,
+                    "velocityLink": "music_to_velocity",
+                    "fast": true
+                }
+            }),
+        );
+        let _ = handle_rpc_request(
+            &mut s,
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "audio.mic_set",
+                "params": { "gain": 1.5, "noiseGate": true, "source": "mic" }
+            }),
+        );
+        let _ = handle_rpc_request(
+            &mut s,
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "waveform.set",
+                "params": {
+                    "channel": "target",
+                    "patch": { "shape": "square", "amplitude": 2.5, "frequencyHz": 3.0, "dutyPct": 35.0 }
+                }
+            }),
+        );
+        let _ = handle_rpc_request(
+            &mut s,
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 6,
+                "method": "gravity.set_params",
+                "params": { "idMode": "swing", "swingDeg": 60.0, "damping": 0.4, "sinCoeff": 1.2, "cosCoeff": -0.3 }
+            }),
+        );
+    }
+
+    let mut restarted =
+        RtlinkDaemonState::initialize_with_prefs(None, None, Some(prefs_file.clone()));
+    let _ = handle_rpc_request(
+        &mut restarted,
+        &json!({"jsonrpc": "2.0", "id": 10, "method": "device.load_description", "params": {"profile": prof_a}}),
+    );
+    assert!(!restarted.connected);
+    assert!(!restarted.waveform_running);
+    assert!(!restarted.midi.playing);
+    assert!(!restarted.audio.playing);
+    assert!(!restarted.audio.mic_active);
+    assert!(!restarted.gravity.running());
+    assert_eq!(
+        restarted.realtime_mode,
+        realtime::RealtimeMode::HighPerformance
+    );
+    assert_eq!(restarted.jlink_probe, "175070328");
+    assert_eq!(restarted.jlink_interface, "jtag");
+    assert_eq!(restarted.jlink_mode, "hss");
+    assert_eq!(restarted.jlink_speed_khz, 12000);
+    assert!(restarted.jlink_speed_user_set);
+    assert_eq!(restarted.configured_sample_hz, 2500.0);
+    assert_eq!(restarted.elf_path, custom_elf.display().to_string());
+    assert_eq!(restarted.firmware_file, custom_fw.display().to_string());
+    assert!(!restarted.flash_overwrite_parameters);
+    assert!(restarted.flash_clear_calibration);
+    assert!(!restarted.flash_clear_logs);
+    assert_eq!(restarted.ethercat_nic, "eth0");
+    assert_eq!(restarted.ethercat_slave, 2);
+    assert_eq!(restarted.ethercat_pdo_profile, "compact");
+    assert_eq!(restarted.canfd_adapter, "zlg0");
+    assert_eq!(restarted.canfd_node_id, 7);
+    assert_eq!(restarted.canfd_nominal_bps, 500_000);
+    assert_eq!(restarted.canfd_data_bps, 2_000_000);
+    assert!(!restarted.canfd_termination);
+    assert_eq!(restarted.serial_settings.port, "COM9");
+    assert_eq!(restarted.serial_settings.baud_rate, 921_600);
+    assert_eq!(restarted.serial_settings.address, 5);
+    assert_eq!(restarted.midi.axis_mode, rt_shared::sound::SoundAxisMode::Q);
+    assert_eq!(restarted.midi.amplitude_a, 5.0);
+    assert_eq!(restarted.midi.rate, 1.25);
+    assert_eq!(restarted.midi.transpose, 3);
+    assert!(restarted.midi.loop_enabled);
+    assert_eq!(restarted.midi.tone.bass_db, 4.0);
+    assert_eq!(restarted.midi.tone.mid_db, -2.0);
+    assert_eq!(restarted.midi.tone.treble_db, 3.0);
+    assert_eq!(restarted.midi.tone.voice_pitch_st, 5);
+    assert_eq!(restarted.midi.drum_mode, rt_shared::sound::DrumMode::Pop);
+    assert!((restarted.midi.drum_volume - 0.9).abs() < 1e-6);
+    assert_eq!(
+        restarted.midi.velocity_link,
+        rt_shared::sound::VelocityLinkMode::MusicToVelocity
+    );
+    assert!((restarted.audio.mic_gain - 1.5).abs() < 1e-4);
+    assert!(restarted.audio.mic_noise_gate);
+    assert_eq!(restarted.wave_target.shape, "square");
+    assert_eq!(restarted.wave_target.amplitude, 2.5);
+    assert_eq!(restarted.wave_target.frequency_hz, 3.0);
+    assert_eq!(restarted.wave_target.duty_pct, 35.0);
+    assert_eq!(
+        restarted.gravity.mode,
+        rt_shared::gravity::GravityIdMode::Swing
+    );
+    assert_eq!(restarted.gravity.swing_deg, 60.0);
+    assert_eq!(restarted.gravity.damping, 0.4);
+    assert_eq!(restarted.gravity.manual_sin, 1.2);
+    assert_eq!(restarted.gravity.manual_cos, -0.3);
+
+    let _ = handle_rpc_request(
+        &mut restarted,
+        &json!({"jsonrpc": "2.0", "id": 11, "method": "device.load_description", "params": {"profile": prof_b}}),
+    );
+    assert_eq!(
+        restarted.realtime_mode,
+        realtime::RealtimeMode::HighPerformance
+    );
+    assert_eq!(restarted.jlink_mode, "hss");
+    assert!(!restarted.flash_overwrite_parameters);
+    assert!(restarted.flash_clear_calibration);
+    assert_eq!(restarted.midi.axis_mode, rt_shared::sound::SoundAxisMode::Q);
+    assert_eq!(restarted.midi.tone.bass_db, 4.0);
+    assert_eq!(restarted.jlink_device, "STM32G474RE");
+    assert_eq!(restarted.jlink_interface, "swd");
+    assert_eq!(restarted.jlink_speed_khz, 4000);
+    assert_eq!(restarted.configured_sample_hz, 1000.0);
+    assert_eq!(restarted.midi.amplitude_a, 1.0);
+    assert_eq!(restarted.wave_target.shape, "sine");
+    assert_eq!(restarted.gravity.swing_deg, 45.0);
+}
+
+#[test]
+fn virtual_actuator_pp_mode_requires_setpoint_edge_and_tracks_multiple_targets() {
+    let path = yita_rtlink_path();
+    let shared = Arc::new(Mutex::new(RtlinkDaemonState::initialize(Some(&path), None)));
+    let tick_shared = Arc::clone(&shared);
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let tick_stop = Arc::clone(&stop);
+    let ticker = thread::spawn(move || {
+        let mut live_jlink = None;
+        let mut live_canfd = None;
+        let mut live_ethercat = None;
+        while !tick_stop.load(std::sync::atomic::Ordering::Relaxed) {
+            if let Ok(mut g) = tick_shared.lock() {
+                g.tick_hardware(&mut live_jlink, &mut live_canfd, &mut live_ethercat);
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+    });
+
+    let call = |method: &str, params: Value| -> Value {
+        let req = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+        sdo::dispatch(&shared, &req)
+    };
+
+    assert!(
+        call(
+            "device.configure",
+            json!({"transport": "virtual", "sampleHz": 200.0}),
+        )
+        .get("error")
+        .is_none()
+    );
+    assert!(
+        call("device.connect", json!({"deviceSn": "VIRT-PP"}))
+            .get("error")
+            .is_none()
+    );
+    thread::sleep(Duration::from_millis(40));
+
+    assert!(
+        call("pdo.write", json!({"writes": {"rxpdo.mode": 1}}))
+            .get("error")
+            .is_none()
+    );
+    assert!(call("device.enable", json!({})).get("error").is_none());
+    let mut enabled_pp = false;
+    for _ in 0..40 {
+        thread::sleep(Duration::from_millis(20));
+        let st = call("device.query", json!({"view": "fast"}));
+        if st["result"]["enabled"] == true && st["result"]["txpdoValues"]["feedback_mode"] == 1.0 {
+            enabled_pp = true;
+            break;
+        }
+    }
+    assert!(enabled_pp, "virtual drive did not enable in PP mode");
+
+    let start_pos = call("device.query", json!({"view": "fast"}))["result"]["txpdoValues"]
+        ["output_position_rad"]
+        .as_f64()
+        .unwrap();
+
+    assert!(
+        call(
+            "pdo.write",
+            json!({"writes": {"rxpdo.target": start_pos + 0.8}})
+        )
+        .get("error")
+        .is_none()
+    );
+    let mut moved_fwd = false;
+    for _ in 0..80 {
+        thread::sleep(Duration::from_millis(20));
+        let pos = call("device.query", json!({"view": "fast"}))["result"]["txpdoValues"]
+            ["output_position_rad"]
+            .as_f64()
+            .unwrap_or(0.0);
+        if pos > start_pos + 0.45 {
+            moved_fwd = true;
+            break;
+        }
+    }
+    assert!(moved_fwd, "PP mode failed to move to first target");
+
+    assert!(
+        call(
+            "pdo.write",
+            json!({"writes": {"rxpdo.target": start_pos - 0.6}})
+        )
+        .get("error")
+        .is_none()
+    );
+    let mut moved_back = false;
+    for _ in 0..100 {
+        thread::sleep(Duration::from_millis(20));
+        let pos = call("device.query", json!({"view": "fast"}))["result"]["txpdoValues"]
+            ["output_position_rad"]
+            .as_f64()
+            .unwrap_or(0.0);
+        if pos < start_pos - 0.2 {
+            moved_back = true;
+            break;
+        }
+    }
+    assert!(moved_back, "PP mode failed to move to second target");
+
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    let _ = ticker.join();
 }

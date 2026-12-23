@@ -2,7 +2,9 @@ mod config;
 mod discovery;
 mod rpc;
 mod workspace;
-pub use config::{AppearanceMode, DiscoveredTools, StudioPreferences, ToolPathsConfig};
+pub use config::{
+    AppearanceMode, DiscoveredTools, StudioPreferences, ToolPathsConfig, WorkspaceViewState,
+};
 use discovery::*;
 pub use rpc::JobUpdate;
 use rpc::ProviderEndpoint;

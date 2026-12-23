@@ -70,8 +70,8 @@ pub(super) fn parameter(value: &Value, field: &Value, location: &str) -> Result<
             true
         }
         "core-config" => value.is_object(),
-        "speed-feedback" => {
-            crate::speed_feedback::validate_shape(value)?;
+        "velocity-feedback" => {
+            crate::velocity_feedback::validate_shape(value)?;
             true
         }
         "comms-buses" => {
@@ -142,7 +142,7 @@ fn check_children(value: &Value, module: &str) -> Result<(), String> {
         }
         if let Some(names) = child.get("outputNames") {
             let ports: &[&str] = match text(&child["type"]) {
-                "pll" => &["angle", "speed"],
+                "pll" => &["angle", "velocity"],
                 "low_pass" | "notch" => &["output"],
                 _ => &[],
             };
@@ -165,13 +165,13 @@ fn check_children(value: &Value, module: &str) -> Result<(), String> {
                 let reference = text(value);
                 let valid = if key == "method" {
                     matches!(reference, "weighted" | "fallback")
-                } else if matches!(key.as_str(), "angleOutput" | "speedOutput" | "output") {
+                } else if matches!(key.as_str(), "angleOutput" | "velocityOutput" | "output") {
                     reference == "none" || algorithms::field_ref(reference).is_some()
                 } else if reference
                     .strip_prefix("instance:")
                     .and_then(|s| s.rsplit_once(':'))
                     .is_some_and(|(id, port)| {
-                        !id.is_empty() && matches!(port, "angle" | "speed" | "output")
+                        !id.is_empty() && matches!(port, "angle" | "velocity" | "output")
                     })
                 {
                     true

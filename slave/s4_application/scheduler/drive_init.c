@@ -46,12 +46,12 @@ bool drive_init(DriveState *drive_state, const DriveConfig *drive_config) {
          (!drive_config->selected_fault_policies || !drive_config->phase_loss_latched ||
           drive_config->phase_loss_duration_us == 0 ||
           drive_config->phase_loss_duration_us > 10000000u)) ||
-        (drive_config->overspeed_enabled &&
-         (!drive_config->selected_fault_policies || !drive_config->overspeed_latched ||
-          !positive(drive_config->overspeed_limit_rad_s) ||
-          drive_config->overspeed_limit_rad_s > 10000.0f ||
-          drive_config->overspeed_duration_us < 1000u ||
-          drive_config->overspeed_duration_us > 10000000u)) ||
+        (drive_config->overvelocity_enabled &&
+         (!drive_config->selected_fault_policies || !drive_config->overvelocity_latched ||
+          !positive(drive_config->overvelocity_limit_rad_s) ||
+          drive_config->overvelocity_limit_rad_s > 10000.0f ||
+          drive_config->overvelocity_duration_us < 1000u ||
+          drive_config->overvelocity_duration_us > 10000000u)) ||
         (drive_config->oscillation_enabled &&
          (!drive_config->selected_fault_policies || !drive_config->oscillation_latched ||
           !positive(drive_config->oscillation_amplitude_a) ||
@@ -84,21 +84,21 @@ bool drive_init(DriveState *drive_state, const DriveConfig *drive_config) {
         (!friction_identification_validate(&drive_config->friction_identification) ||
          !drive_config->friction_configured || drive_config->angle_source == ANGLE_FORCED ||
          drive_config->friction_identification.current_a > drive_config->current.current_limit_a ||
-         drive_config->friction_identification.speed_rad_s >
-             drive_config->open_loop.speed_limit_rad_s))
+         drive_config->friction_identification.velocity_rad_s >
+             drive_config->open_loop.velocity_limit_rad_s))
         return false;
     if (drive_config->torque_ripple_identification_enabled &&
         (!torque_ripple_identification_validate(&drive_config->torque_ripple_identification) ||
          !drive_config->harmonic_configured || !drive_config->torque.sensor_enabled ||
          drive_config->torque_ripple_identification.current_a >
              drive_config->current.current_limit_a ||
-         drive_config->torque_ripple_identification.speed_rad_s >
-             drive_config->open_loop.speed_limit_rad_s))
+         drive_config->torque_ripple_identification.velocity_rad_s >
+             drive_config->open_loop.velocity_limit_rad_s))
         return false;
     if (drive_config->encoder_calibration_enabled &&
         (!positive(drive_config->encoder_calibration_current_a) ||
          drive_config->encoder_calibration_current_a > drive_config->current.current_limit_a ||
-         !positive(drive_config->encoder_calibration_speed_rad_s)))
+         !positive(drive_config->encoder_calibration_velocity_rad_s)))
         return false;
     if (drive_config->encoder_calibration_observer &&
         (!drive_config->encoder_calibration_enabled ||
@@ -139,7 +139,7 @@ bool drive_init(DriveState *drive_state, const DriveConfig *drive_config) {
     if ((drive_config->supported_modes &
          (CONTROL_MODE_BIT(CONTROL_MODE_IF) | CONTROL_MODE_BIT(CONTROL_MODE_VF))) &&
         (!positive(drive_config->open_loop.acceleration) ||
-         !positive(drive_config->open_loop.speed_limit_rad_s)))
+         !positive(drive_config->open_loop.velocity_limit_rad_s)))
         return false;
     if ((drive_config->supported_modes & CONTROL_MODE_BIT(CONTROL_MODE_IF)) &&
         (!positive(drive_config->open_loop.current_a) ||

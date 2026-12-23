@@ -284,15 +284,15 @@ impl ProjectService {
                             .unwrap_or(obs_kind);
                         let observer_val = format!("observer:{obs_id}:{obs_kind}.angle");
                         let ctrl_p = &self.configuration["instances"]["app-control"]["parameters"];
-                        let has_speed = crate::generator::modules::motion_loops(ctrl_p)
+                        let has_velocity = crate::generator::modules::motion_loops(ctrl_p)
                             .iter()
-                            .any(|l| l == "speed")
-                            && ctrl_p["speedKp"].as_f64().is_some_and(|v| v > 0.0)
-                            && ctrl_p["speedKi"].as_f64().is_some_and(|v| v > 0.0);
-                        let can_sensorless = has_sensorless && has_speed;
+                            .any(|l| l == "velocity")
+                            && ctrl_p["velocityKp"].as_f64().is_some_and(|v| v > 0.0)
+                            && ctrl_p["velocityKi"].as_f64().is_some_and(|v| v > 0.0);
+                        let can_sensorless = has_sensorless && has_velocity;
                         let disabled_reason = if !has_sensorless {
                             "需先在\"观测器\"中启用\"无感控制\""
-                        } else if !has_speed {
+                        } else if !has_velocity {
                             "需先在\"控制环\"中启用\"速度环\"并配置有效的 Kp, Ki"
                         } else {
                             ""
@@ -321,15 +321,15 @@ impl ProjectService {
             if mod_id == "app-control" {
                 let pos_fb = inst_params["positionFeedback"].as_str().unwrap_or("");
                 if matches!(pos_fb, "motor_reduction" | "output_encoder") {
-                    let sf = crate::speed_feedback::settings(&self.configuration, pos_fb);
+                    let sf = crate::velocity_feedback::settings(&self.configuration, pos_fb);
                     let sf_method = sf["method"]
                         .as_str()
                         .filter(|m| matches!(*m, "pll" | "difference"))
                         .map(|m| json!(m))
                         .unwrap_or(Value::Null);
                     visible_params.push(json!({
-                        "key": "speedFeedbackMethod",
-                        "pointer": format!("/instances/app-control/parameters/speedFeedback/{pos_fb}/method"),
+                        "key": "velocityFeedbackMethod",
+                        "pointer": format!("/instances/app-control/parameters/velocityFeedback/{pos_fb}/method"),
                         "label": "速度计算方式",
                         "description": "从编码器位置解算速度反馈的滤波器或观测器方式",
                         "type": "select",
@@ -345,8 +345,8 @@ impl ProjectService {
                     }));
                     if sf["method"].as_str() == Some("pll") {
                         visible_params.push(json!({
-                            "key": "speedFeedbackBandwidthHz",
-                            "pointer": format!("/instances/app-control/parameters/speedFeedback/{pos_fb}/bandwidthHz"),
+                            "key": "velocityFeedbackBandwidthHz",
+                            "pointer": format!("/instances/app-control/parameters/velocityFeedback/{pos_fb}/bandwidthHz"),
                             "label": "锁相环带宽",
                             "description": "速度解算锁相环带宽频率",
                             "type": "number",
@@ -359,8 +359,8 @@ impl ProjectService {
                         }));
                     } else if sf["method"].as_str() == Some("difference") {
                         visible_params.push(json!({
-                            "key": "speedFeedbackFilterHz",
-                            "pointer": format!("/instances/app-control/parameters/speedFeedback/{pos_fb}/filterHz"),
+                            "key": "velocityFeedbackFilterHz",
+                            "pointer": format!("/instances/app-control/parameters/velocityFeedback/{pos_fb}/filterHz"),
                             "label": "速度滤波截止频率",
                             "description": "角度差分速度低通滤波截止频率",
                             "type": "number",
@@ -387,7 +387,7 @@ impl ProjectService {
                 } else {
                     ctrl_base_hz
                 };
-                let speed_hz = torque_hz / div_val("speedDivider");
+                let velocity_hz = torque_hz / div_val("velocityDivider");
                 for param in &mut visible_params {
                     if param["key"] == "positionFullClosedLoop"
                         && !has_output_encoder
@@ -397,8 +397,8 @@ impl ProjectService {
                     }
                     let (rename_outer, upstream) = match param["key"].as_str().unwrap_or("") {
                         "torqueDivider" => (false, Some(ctrl_base_hz)),
-                        "pdDivider" | "speedDivider" => (!has_torque_loop, Some(torque_hz)),
-                        "positionDivider" => (false, Some(speed_hz)),
+                        "pdDivider" | "velocityDivider" => (!has_torque_loop, Some(torque_hz)),
+                        "positionDivider" => (false, Some(velocity_hz)),
                         _ => (false, None),
                     };
                     if rename_outer {

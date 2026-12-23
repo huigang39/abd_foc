@@ -53,12 +53,13 @@ static void hfi_begin_segment(const HfiObserverConfig *config,
     const uint32_t r = hfi_prng_next(state);
     const bool wide_spread =
         (m == 1u) && state->probe_done && state->stage != 1u && state->stage != 2u;
-    const float spd_abs = fmaxf(fabsf(state->speed_filtered_rad_s), fabsf(state->speed_rad_s));
+    const float vel_abs =
+        fmaxf(fabsf(state->velocity_filtered_rad_s), fabsf(state->velocity_rad_s));
     const bool calm = fabsf(state->error_filtered) < 0.05f;
     const uint16_t k = wide_spread
-                           ? ((calm && spd_abs < 40.0f && state->phase_error_power < 0.012f)
+                           ? ((calm && vel_abs < 40.0f && state->phase_error_power < 0.012f)
                                   ? (uint16_t)(8u + ((r >> 1) & 7u))
-                                  : ((calm && spd_abs < 160.0f && state->phase_error_power < 0.025f)
+                                  : ((calm && vel_abs < 160.0f && state->phase_error_power < 0.025f)
                                          ? (uint16_t)(5u + ((r >> 1) & 7u))
                                          : (uint16_t)(2u + ((r >> 1) & 1u))))
                            : (uint16_t)(1u + ((r >> 1) & 1u));
@@ -66,7 +67,7 @@ static void hfi_begin_segment(const HfiObserverConfig *config,
     const float mid_dt = 0.5f * (float)((uint32_t)slots * (uint32_t)m) * dt;
     const float axis_offset = axis ? tau * 0.25f : 0.0f;
     const float inj_angle =
-        angle_wrap_signed(state->angle_rad + state->speed_rad_s * mid_dt + axis_offset);
+        angle_wrap_signed(state->angle_rad + state->velocity_rad_s * mid_dt + axis_offset);
     angle_sincos(inj_angle, &state->seg_sin, &state->seg_cos);
     state->seg_voltage_v = voltage_v;
     state->seg_sign = (r & 1u) ? 1 : -1;
@@ -223,7 +224,7 @@ bool hfi_observer_step(const HfiObserverConfig *config,
     float fund_alpha = alpha_a, fund_beta = beta_a;
     hfi_observer_subtract_carrier(state, m, 1u, alpha_a, beta_a, &fund_alpha, &fund_beta);
 
-    state->angle_rad = angle_wrap_signed(state->angle_rad + state->speed_rad_s * dt);
+    state->angle_rad = angle_wrap_signed(state->angle_rad + state->velocity_rad_s * dt);
 
     const float ramp = fminf(1.0f, state->elapsed_us * 0.0002f);
     const uint32_t min_probe_us = (uint32_t)(32u * (uint32_t)m * elapsed_us);
@@ -438,8 +439,8 @@ bool hfi_observer_step(const HfiObserverConfig *config,
                 state->stage == 3u && !state->acquired && state->stage_us < 15000u &&
                 (state->positive_samples > 0u || fabsf(state->bias_a) > 1e-3f);
             if (state->stage == 1u || state->stage == 2u || polarity_settling) {
-                state->speed_rad_s = 0.0f;
-                state->speed_filtered_rad_s = 0.0f;
+                state->velocity_rad_s = 0.0f;
+                state->velocity_filtered_rad_s = 0.0f;
                 state->error_filtered = 0.0f;
                 state->signal_a = qualified ? sal_a : 0.0f;
             } else if (qualified) {
@@ -453,18 +454,20 @@ bool hfi_observer_step(const HfiObserverConfig *config,
                 const float bw_scale =
                     err_mag <= 0.06f ? 1.0f : fminf(2.4f, 1.0f + (err_mag - 0.06f) * 10.0f);
                 const float bandwidth = tau * config->bandwidth_hz * bw_scale;
-                const float max_speed = fminf(1500.0f, config->frequency_hz * tau * 0.1f);
-                state->speed_rad_s += bandwidth * bandwidth * sample_dt * error;
-                state->speed_rad_s = fmaxf(-max_speed, fminf(max_speed, state->speed_rad_s));
-                state->speed_filtered_rad_s += (sample_dt / (0.008f + sample_dt)) *
-                                               (state->speed_rad_s - state->speed_filtered_rad_s);
+                const float max_velocity = fminf(1500.0f, config->frequency_hz * tau * 0.1f);
+                state->velocity_rad_s += bandwidth * bandwidth * sample_dt * error;
+                state->velocity_rad_s =
+                    fmaxf(-max_velocity, fminf(max_velocity, state->velocity_rad_s));
+                state->velocity_filtered_rad_s +=
+                    (sample_dt / (0.008f + sample_dt)) *
+                    (state->velocity_rad_s - state->velocity_filtered_rad_s);
                 state->angle_rad = angle_wrap_signed(state->angle_rad +
                                                      sample_dt * 1.41421356f * bandwidth * error);
                 state->phase_error_power +=
                     (error * error - state->phase_error_power) * sample_dt / (0.02f + sample_dt);
                 const float lock_pep =
-                    (state->stage == 3u && fabsf(state->speed_filtered_rad_s) > 30.0f) ? 0.09f
-                                                                                       : 0.0324f;
+                    (state->stage == 3u && fabsf(state->velocity_filtered_rad_s) > 30.0f) ? 0.09f
+                                                                                          : 0.0324f;
                 if (state->phase_error_power < lock_pep) {
                     if (state->stable_us < config->lock_us)
                         state->stable_us += state->demod_us;
@@ -488,11 +491,11 @@ bool hfi_observer_step(const HfiObserverConfig *config,
                 abs_err_filt > 0.08f || state->phase_error_power > 0.045f || fabsf(error) > 0.25f;
             if (state->acquired && state->stage == 3u && qualified) {
                 const float min_gain = sal_ratio >= 0.06f ? 0.25f : 0.35f;
-                const float spd_abs = fabsf(state->speed_filtered_rad_s);
-                const float spd_ramp = spd_abs <= 10.0f    ? 0.0f
-                                       : spd_abs >= 150.0f ? 1.0f
-                                                           : (spd_abs - 10.0f) * (1.0f / 140.0f);
-                const float spd_floor = min_gain + (0.65f - min_gain) * spd_ramp;
+                const float vel_abs = fabsf(state->velocity_filtered_rad_s);
+                const float vel_ramp = vel_abs <= 10.0f    ? 0.0f
+                                       : vel_abs >= 150.0f ? 1.0f
+                                                           : (vel_abs - 10.0f) * (1.0f / 140.0f);
+                const float vel_floor = min_gain + (0.65f - min_gain) * vel_ramp;
                 const float full_sal_a = config->voltage_v * slot_dt * state->y_delta;
                 const float full_car_a = config->voltage_v * slot_dt * state->y_d_track;
                 const float n_edges = fmaxf(1.0f, (float)state->demod_edges);
@@ -501,7 +504,7 @@ bool hfi_observer_step(const HfiObserverConfig *config,
                 const float sigma_demod = sqrtf(fmaxf(0.0f, demod_var));
                 const float target_sal_a = fmaxf(config->signal_floor_a * 3.0f, sigma_demod * 3.0f);
                 const float target_car_a = config->signal_floor_a * 8.0f;
-                float g_snr = spd_floor;
+                float g_snr = vel_floor;
                 if (full_sal_a > 1e-9f)
                     g_snr = fmaxf(g_snr, target_sal_a / full_sal_a);
                 if (full_car_a > 1e-9f)
@@ -583,7 +586,7 @@ bool hfi_observer_step(const HfiObserverConfig *config,
     hfi_emit_segment(config, state, emit_v, axis, dt, &alpha_v, &beta_v);
 
     *output = (HfiObserverOutput){.angle_rad = state->angle_rad,
-                                  .speed_rad_s = state->speed_filtered_rad_s,
+                                  .velocity_rad_s = state->velocity_filtered_rad_s,
                                   .alpha_v = alpha_v,
                                   .beta_v = beta_v,
                                   .fundamental_alpha_a = fund_alpha,
@@ -599,7 +602,7 @@ bool hfi_observer_step(const HfiObserverConfig *config,
 void hfi_observer_fadeout(const HfiObserverConfig *config,
                           HfiObserverState *state,
                           float angle_rad,
-                          float speed_rad_s,
+                          float velocity_rad_s,
                           float alpha_a,
                           float beta_a,
                           float injection_gain,
@@ -616,15 +619,15 @@ void hfi_observer_fadeout(const HfiObserverConfig *config,
     float fund_alpha = alpha_a, fund_beta = beta_a;
     hfi_observer_subtract_carrier(state, m, 1u, alpha_a, beta_a, &fund_alpha, &fund_beta);
     state->angle_rad = angle_rad;
-    state->speed_rad_s = speed_rad_s;
-    state->speed_filtered_rad_s = speed_rad_s;
+    state->velocity_rad_s = velocity_rad_s;
+    state->velocity_filtered_rad_s = velocity_rad_s;
     const float gain = fmaxf(0.0f, fminf(1.0f, injection_gain));
     const float amp = state->amp_gain > 0.0f ? state->amp_gain : 1.0f;
     const float emit_v = gain > 1e-3f ? (config->voltage_v * amp * gain) : 0.0f;
     float alpha_v = 0.0f, beta_v = 0.0f;
     hfi_emit_segment(config, state, emit_v, 0u, dt, &alpha_v, &beta_v);
     *output = (HfiObserverOutput){.angle_rad = angle_rad,
-                                  .speed_rad_s = speed_rad_s,
+                                  .velocity_rad_s = velocity_rad_s,
                                   .alpha_v = alpha_v,
                                   .beta_v = beta_v,
                                   .fundamental_alpha_a = fund_alpha,

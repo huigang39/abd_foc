@@ -28,7 +28,7 @@ use crate::ui::{
     data_bind::DataContext,
     renderer::render_workspace,
     state::{
-        ScopeSampleBuffer, StudioCtx, ToastItem, collect_layout_panels,
+        PianoKeyRouter, ScopeSampleBuffer, StudioCtx, ToastItem, collect_layout_panels,
         initial_workspace_states_for_mode, layout_has_panel,
     },
     theme::{animated_tab_icon, icon_svg, pal, toast_kind_icon_and_color},
@@ -148,6 +148,42 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
 
     let (show_value_labels, position_view, scope_selections, scope_groups) =
         StudioCtx::load_scope_settings();
+    let view_state = crate::ui::cli_client::WorkspaceViewState::load();
+    let init_nav_collapsed: std::collections::BTreeSet<String> =
+        view_state.nav_collapsed.iter().cloned().collect();
+    let init_pdo_group = view_state
+        .pdo_group
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("全部")
+        .to_owned();
+    let init_pdo_collapsed: std::collections::BTreeSet<String> =
+        view_state.pdo_collapsed.iter().cloned().collect();
+    let init_sdo_layer = view_state
+        .sdo_layer
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("全部")
+        .to_owned();
+    let init_sdo_group = view_state
+        .sdo_group
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("全部")
+        .to_owned();
+    let init_fault_expanded: std::collections::BTreeSet<String> =
+        view_state.fault_expanded.iter().cloned().collect();
+    let init_motion_input_mode = match view_state.motion_input_mode.as_deref() {
+        Some("waveform") => "waveform",
+        _ => "manual",
+    }
+    .to_owned();
+    let init_motion_wave_channel = match view_state.motion_wave_channel.as_deref() {
+        Some("velocityFf") => "velocityFf",
+        Some("torqueFf") => "torqueFf",
+        _ => "target",
+    }
+    .to_owned();
     let workbench = signal(Rc::new(loaded_wb.doc));
     let developer_mode = signal(prefs.developer_mode);
     let initial_stage = if provided {
@@ -170,7 +206,7 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         design: signal(initial_design),
         preview_design: signal(None),
         viewport_width: signal((win_w - 56.0).max(960.0)),
-        nav_collapsed: signal(std::collections::BTreeSet::new()),
+        nav_collapsed: signal(init_nav_collapsed),
         page_columns: Default::default(),
         workbench_path: signal(loaded_wb.workbench_path),
         active_workspace: signal(init_ws),
@@ -209,6 +245,7 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         active_scope_channels: signal(Vec::new()),
         scope_channels_rev: signal(0),
         media_panel: signal(String::new()),
+        piano_keys: PianoKeyRouter::new(),
         active_job: signal(None),
         pending_edits: signal(0),
         connection_pending: signal(false),
@@ -216,13 +253,15 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         connection_prompt: signal(None),
         job_reply: Default::default(),
         job_progress: signal(None),
-        pdo_group: signal("全部".into()),
-        pdo_collapsed: signal(std::collections::BTreeSet::new()),
-        sdo_layer: signal("全部".into()),
-        sdo_group: signal("全部".into()),
+        pdo_group: signal(init_pdo_group),
+        pdo_collapsed: signal(init_pdo_collapsed),
+        sdo_layer: signal(init_sdo_layer),
+        sdo_group: signal(init_sdo_group),
         sdo_search: signal(String::new()),
         table_search: signal(String::new()),
-        fault_expanded: signal(std::collections::BTreeSet::new()),
+        fault_expanded: signal(init_fault_expanded),
+        motion_input_mode: signal(init_motion_input_mode),
+        motion_wave_channel: signal(init_motion_wave_channel),
         show_exit_modal: signal(false),
         show_tools_modal: signal(false),
         show_connection_settings: signal(matches!(
@@ -254,6 +293,39 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
 
     ctx.bind_workflow_scopes();
     (crate::ui::extension::current().bind)(&ctx);
+    {
+        let c_save = ctx.clone();
+        let active_workspace = ctx.active_workspace;
+        let active_pages = ctx.active_pages;
+        let nav_collapsed = ctx.nav_collapsed;
+        let pdo_group = ctx.pdo_group;
+        let pdo_collapsed = ctx.pdo_collapsed;
+        let sdo_layer = ctx.sdo_layer;
+        let sdo_group = ctx.sdo_group;
+        let fault_expanded = ctx.fault_expanded;
+        let motion_input_mode = ctx.motion_input_mode;
+        let motion_wave_channel = ctx.motion_wave_channel;
+        let last_saved = Rc::new(RefCell::new(ctx.snapshot_view_state()));
+        effect(move || {
+            let current = crate::ui::cli_client::WorkspaceViewState {
+                active_workspace: Some(active_workspace.get()),
+                active_pages: active_pages.get(),
+                nav_collapsed: nav_collapsed.get().into_iter().collect(),
+                pdo_group: Some(pdo_group.get()),
+                pdo_collapsed: pdo_collapsed.get().into_iter().collect(),
+                sdo_layer: Some(sdo_layer.get()),
+                sdo_group: Some(sdo_group.get()),
+                fault_expanded: fault_expanded.get().into_iter().collect(),
+                motion_input_mode: Some(motion_input_mode.get()),
+                motion_wave_channel: Some(motion_wave_channel.get()),
+            };
+            let mut prev = last_saved.borrow_mut();
+            if *prev != current {
+                *prev = current;
+                c_save.save_view_state();
+            }
+        });
+    }
     let full = ctx.link_full;
     let fast_sdo = ctx.link_fast;
     let reader = ctx.clone();
@@ -412,6 +484,15 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         });
     }
 
+    {
+        let life_ctx = ctx.clone();
+        effect(move || {
+            if nsh_core::element::lifecycle() != nsh_core::platform::Lifecycle::Active {
+                life_ctx.piano_keys.trigger_release_all();
+            }
+        });
+    }
+
     ctx.bind_playback_key();
     capture::start_recording_ticker(&ctx);
     start_automation(&ctx);
@@ -438,15 +519,40 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
     let make_shell = move || {
         let root = root_ctx.clone();
         root.bind_scope_clear_key();
-        dynamic(move || {
-            let style = root
-                .preview_design
-                .get()
-                .unwrap_or_else(|| root.design.get());
-            crate::ui::theme::live::install(style);
-            nsh_core::element::untracked(|| render_workbench(&root))
-        })
-        .into_element()
+        let c_cap = root.clone();
+        let c_kdown = root.clone();
+        let c_kup = root.clone();
+        view()
+            .size_full()
+            .capture_keys(move || {
+                if c_cap.piano_keys.active.get() && !c_cap.has_blocking_modal() {
+                    nsh_core::KeyCapture::All
+                } else {
+                    nsh_core::KeyCapture::None
+                }
+            })
+            .on_key_down(move |e: &nsh_core::KeyEvent| {
+                if c_kdown.piano_keys.active.get_untracked()
+                    && !c_kdown.has_blocking_modal()
+                    && e.default_prevented
+                {
+                    c_kdown.piano_keys.handle_down(e);
+                }
+            })
+            .on_key_up(move |e: &nsh_core::KeyEvent| {
+                if c_kup.piano_keys.active.get_untracked() {
+                    c_kup.piano_keys.handle_up(e);
+                }
+            })
+            .child(dynamic(move || {
+                let style = root
+                    .preview_design
+                    .get()
+                    .unwrap_or_else(|| root.design.get());
+                crate::ui::theme::live::install(style);
+                nsh_core::element::untracked(|| render_workbench(&root))
+            }))
+            .into_element()
     };
 
     if is_desktop() && idiom() != nsh_core::platform::Idiom::Terminal {

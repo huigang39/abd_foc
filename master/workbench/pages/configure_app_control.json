@@ -37,10 +37,10 @@
           "title": "速度源",
           "keys": [
             "positionFeedback",
-            "speedFeedbackMethod",
-            "speedFeedbackBandwidthHz",
-            "speedFeedbackFilterHz",
-            "speedFeedback",
+            "velocityFeedbackMethod",
+            "velocityFeedbackBandwidthHz",
+            "velocityFeedbackFilterHz",
+            "velocityFeedback",
             "commandSource",
             "activeMode"
           ]
@@ -71,15 +71,15 @@
         },
         {
           "title": "速度环",
-          "rightText": "{{$code/loopRates/speedHz:.0}} Hz",
+          "rightText": "{{$code/loopRates/velocityHz:.0}} Hz",
           "when": {
             "path": "$code/configuration/instances/app-control/parameters/controlLoops",
-            "contains": "speed"
+            "contains": "velocity"
           },
           "keys": [
-            "speedDivider",
-            "speedKp",
-            "speedKi"
+            "velocityDivider",
+            "velocityKp",
+            "velocityKi"
           ]
         },
         {

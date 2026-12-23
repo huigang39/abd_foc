@@ -178,8 +178,8 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     }
     let capabilities = crate::model_validation::foc_capabilities(project);
     errors.extend(array(&capabilities["issues"]).to_vec());
-    let speed = capabilities["speed"]["required"] == true;
-    let control = speed
+    let velocity = capabilities["velocity"]["required"] == true;
+    let control = velocity
         || array(&params("app-control")["controlLoops"])
             .iter()
             .any(|mode| mode == "torque")
@@ -223,7 +223,7 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         }
     }
     if !distributed && assigned.len() > 1 {
-        errors.push(problem("execution.assignments",crate::terminal::tr("Assign FOC, modulation, current control and active PLL or speed loops to the same core.", "FOC 运行, 调制, 电流环及已启用的 PLL/速度环必须位于同一个控制核; 尚未实现跨核控制链")));
+        errors.push(problem("execution.assignments",crate::terminal::tr("Assign FOC, modulation, current control and active PLL or velocity loops to the same core.", "FOC 运行, 调制, 电流环及已启用的 PLL/速度环必须位于同一个控制核; 尚未实现跨核控制链")));
     }
     if !assigned.is_empty()
         && control_modules
@@ -934,8 +934,8 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     }
     for (field, value) in [
         ("actuator_rated_current_a", &motor["ratedCurrentA"]),
-        ("motor_rated_speed_rpm", &motor["ratedSpeedRpm"]),
-        ("motor_max_speed_rpm", &motor["maxSpeedRpm"]),
+        ("motor_rated_velocity_rpm", &motor["ratedVelocityRpm"]),
+        ("motor_max_velocity_rpm", &motor["maxVelocityRpm"]),
         (
             "rated_output_torque_nm",
             &actuator["reducer"]["ratedOutputTorqueNm"],
@@ -1093,9 +1093,9 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     config["phase_loss_enabled"] = json!(false);
     config["electrical_fault_enabled"] = json!(false);
     config["phase_loss_duration_us"] = json!(0);
-    config["overspeed_enabled"] = json!(false);
-    config["overspeed_limit_rad_s"] = json!(0.0);
-    config["overspeed_duration_us"] = json!(0);
+    config["overvelocity_enabled"] = json!(false);
+    config["overvelocity_limit_rad_s"] = json!(0.0);
+    config["overvelocity_duration_us"] = json!(0);
     config["oscillation_enabled"] = json!(false);
     config["oscillation_amplitude_a"] = json!(0.0);
     config["oscillation_cycles"] = json!(0);
@@ -1119,7 +1119,11 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             "electrical_fault_enabled",
             "electrical_fault_latched",
         ),
-        ("overspeed", "overspeed_enabled", "overspeed_latched"),
+        (
+            "overvelocity",
+            "overvelocity_enabled",
+            "overvelocity_latched",
+        ),
         (
             "control_oscillation",
             "oscillation_enabled",
@@ -1172,12 +1176,12 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
                 &mut errors
             ));
         }
-        if kind == "overspeed"
+        if kind == "overvelocity"
             && let Some(fault) = entries.first()
         {
-            let max_speed = number(
-                &fault["detection"]["maxSpeedRadS"],
-                "design.faults.overspeed.maxSpeedRadS",
+            let max_velocity = number(
+                &fault["detection"]["maxVelocityRadS"],
+                "design.faults.overvelocity.maxVelocityRadS",
                 0.1,
                 10000.0,
                 false,
@@ -1185,16 +1189,16 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             );
             let duration = number(
                 &fault["detection"]["durationMs"],
-                "design.faults.overspeed.durationMs",
+                "design.faults.overvelocity.durationMs",
                 1.0,
                 10000.0,
                 false,
                 &mut errors,
             );
-            config["overspeed_limit_rad_s"] = json!(max_speed);
-            config["overspeed_duration_us"] = json!(integer(
+            config["overvelocity_limit_rad_s"] = json!(max_velocity);
+            config["overvelocity_duration_us"] = json!(integer(
                 duration * 1000.0,
-                "design.faults.overspeed.durationMs",
+                "design.faults.overvelocity.durationMs",
                 10000000.0,
                 &mut errors
             ));
@@ -1252,7 +1256,7 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     }
     let current_period = f64::from(sample_period) * f64::from(divider);
 
-    if speed {
+    if velocity {
         let motion = params("app-control");
         let outer = match crate::schedule::background_frequency_hz(project, "control") {
             Ok(hz) => hz,
@@ -1261,19 +1265,19 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
                 0.0
             }
         };
-        if capabilities["speed"]["bandwidthHz"]
+        if capabilities["velocity"]["bandwidthHz"]
             .as_f64()
             .is_some_and(|hz| hz >= outer * 0.5)
         {
             errors.push(problem(
                 "app-scheduler",
                 crate::terminal::tr(
-                    "The control rate must exceed twice the speed observer bandwidth.",
+                    "The control rate must exceed twice the velocity observer bandwidth.",
                     "控制环频率应大于速度观测带宽的两倍",
                 ),
             ));
         }
-        let output_axis = capabilities["speed"]["axis"] == "output";
+        let output_axis = capabilities["velocity"]["axis"] == "output";
         let timeout_key = if output_axis {
             "outputEncoderTimeoutUs"
         } else {
@@ -1296,17 +1300,17 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
                 ),
             ));
         }
-        let speed_limit = match crate::model::max_output_speed_rad_s(project) {
+        let velocity_limit = match crate::model::max_output_velocity_rad_s(project) {
             Ok(limit) => number(
                 &json!(limit),
-                "actuator.motor.maxSpeedRpm",
+                "actuator.motor.maxVelocityRpm",
                 0.0,
                 f32::MAX as f64,
                 true,
                 &mut errors,
             ),
             Err(error) => {
-                errors.push(problem("actuator.motor.maxSpeedRpm", error));
+                errors.push(problem("actuator.motor.maxVelocityRpm", error));
                 0.0
             }
         };
@@ -1315,7 +1319,7 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         } else {
             0.0
         };
-        let axis_limit = speed_limit * if output_axis { 1.0 } else { ratio };
+        let axis_limit = velocity_limit * if output_axis { 1.0 } else { ratio };
         let phase_window_s = if axis_limit > 0.0 {
             std::f64::consts::PI * 0.99 / axis_limit
         } else {
@@ -1333,7 +1337,7 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             errors.push(problem(
                 &format!("hw-drivers.{counts_key}"),
                 crate::terminal::tr(
-                    "Specify valid encoder counts per revolution for speed feedback.",
+                    "Specify valid encoder counts per revolution for velocity feedback.",
                     "速度反馈需要有效的编码器每圈计数",
                 ),
             ));
@@ -1343,21 +1347,21 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         } else {
             0.0
         };
-        config["speed_observer"] = json!({
-            "bandwidth_hz": capabilities["speed"]["bandwidthHz"],
+        config["velocity_observer"] = json!({
+            "bandwidth_hz": capabilities["velocity"]["bandwidthHz"],
             "max_sample_age_s": max_sample_age,
             "max_sample_interval_s": max_sample_interval,
             "direction": 1,
-            "method": if capabilities["speed"]["method"] == "difference" { 1u32 } else { 0u32 },
+            "method": if capabilities["velocity"]["method"] == "difference" { 1u32 } else { 0u32 },
             "resolution_rad": resolution
         });
         config["position_output_axis"] = json!(output_axis);
-        let speed_loop = array(&motion["controlLoops"])
+        let velocity_loop = array(&motion["controlLoops"])
             .iter()
-            .any(|id| id == "speed");
+            .any(|id| id == "velocity");
         let mut gains = Vec::new();
-        for key in ["speedKp", "speedKi"] {
-            gains.push(if speed_loop {
+        for key in ["velocityKp", "velocityKi"] {
+            gains.push(if velocity_loop {
                 number(
                     &motion[key],
                     &format!("app-control.{key}"),
@@ -1372,8 +1376,8 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         }
         let torque = |current| crate::actuator::torque_at_current(&torque_curve, current);
         let output_limit = torque(limit).min(-torque(-limit));
-        config["speed"] = json!({"kp":gains[0],"ki":gains[1],"kd":0.0,"output_limit":output_limit,"speed_limit_rad_s":speed_limit});
-        config["speed_output_axis"] = json!(output_axis);
+        config["velocity"] = json!({"kp":gains[0],"ki":gains[1],"kd":0.0,"output_limit":output_limit,"velocity_limit_rad_s":velocity_limit});
+        config["velocity_output_axis"] = json!(output_axis);
     }
     let flux_observer = match crate::generator::foc_flux::configure(project, &mut config) {
         Ok(selected) => selected,
@@ -1415,7 +1419,7 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
                 (
                     "algo-filter",
                     "load_torque_low_pass"
-                        | "load_torque_motor_speed_notch"
+                        | "load_torque_motor_velocity_notch"
                         | "temperature_low_pass"
                 ) | (
                     "algo-compensator",
@@ -1468,7 +1472,7 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             if child["type"] != "torque_dob"
                 && child["type"] != "flux"
                 && child["type"] != "smo"
-                && (!speed || child["type"] != capabilities["speed"]["functionId"])
+                && (!velocity || child["type"] != capabilities["velocity"]["functionId"])
             {
                 errors.push(problem(
                     &format!("algo-observer.children.{}", text(&child["id"])),
@@ -1485,7 +1489,7 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         .any(|task| task["id"] == crate::schedule::SOUND_TASK);
     if errors.is_empty() {
         Ok(
-            json!({"speedEnabled":speed,"soundEnabled":sound_enabled,"fluxObserver":flux_observer,"slidingModeObserver":sliding_mode_observer,"config":config,"capabilities":capabilities,"policy":crate::generator::foc_policy::report(project,&config,&policy)}),
+            json!({"velocityEnabled":velocity,"soundEnabled":sound_enabled,"fluxObserver":flux_observer,"slidingModeObserver":sliding_mode_observer,"config":config,"capabilities":capabilities,"policy":crate::generator::foc_policy::report(project,&config,&policy)}),
         )
     } else {
         Err(errors)
@@ -1632,7 +1636,7 @@ pub(crate) fn c_value_at(value: &Value, key: &str, depth: usize) -> Result<Strin
                     | "startup_delay_us"
                     | "motor_temperature_filter_us"
                     | "inverter_temperature_filter_us"
-                    | "overspeed_duration_us"
+                    | "overvelocity_duration_us"
                     | "oscillation_cycles"
                     | "oscillation_window_us"
                     | "method"
@@ -1811,7 +1815,7 @@ pub fn write_project(
     let clang_format = std::fs::read_to_string(library_root.join(".clang-format"))
         .unwrap_or_else(|_| include_str!("../../../../../slave/.clang-format").to_owned());
     write(&root.join("firmware/.clang-format"), &clang_format)?;
-    let speed = values["speedEnabled"] == true;
+    let velocity = values["velocityEnabled"] == true;
 
     let adapter = crate::generator::foc_board::inspect(project);
     let board_ready = adapter["ready"] == true;
@@ -1838,8 +1842,8 @@ pub fn write_project(
         sound: array(&project["design"]["schedule"]["tasks"])
             .iter()
             .any(|task| task["id"] == crate::schedule::SOUND_TASK),
-        speed,
-        speed_difference: values["capabilities"]["speed"]["method"] == "difference",
+        velocity,
+        velocity_difference: values["capabilities"]["velocity"]["method"] == "difference",
         ethercat,
         shared_memory,
         timebase_tim5,
@@ -1858,9 +1862,9 @@ pub fn write_project(
             != 0
             || (values["config"]["encoder_calibration_enabled"] == true
                 && (values["fluxObserver"] == true || values["slidingModeObserver"] == true)
-                && values["config"]["speed"].is_object()
-                && values["config"]["speed"]["kp"].as_f64().unwrap_or(0.0) > 0.0
-                && values["config"]["speed"]["ki"].as_f64().unwrap_or(0.0) > 0.0),
+                && values["config"]["velocity"].is_object()
+                && values["config"]["velocity"]["kp"].as_f64().unwrap_or(0.0) > 0.0
+                && values["config"]["velocity"]["ki"].as_f64().unwrap_or(0.0) > 0.0),
         profiling: true,
         event_log: true,
     };
@@ -1971,7 +1975,7 @@ pub fn write_project(
             "flux-observer" => components.flux_observer,
             "sliding-mode-observer" => components.sliding_mode_observer,
             "sensorless-calibration" => components.sensorless_calibration,
-            "speed" => speed,
+            "velocity" => velocity,
             "ethercat" => {
                 board_ready && ethercat && platform.is_some_and(|p| p.supports("ethercat"))
             }

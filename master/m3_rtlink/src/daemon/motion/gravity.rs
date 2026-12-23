@@ -1,5 +1,5 @@
 use super::*;
-use rt_shared::gravity::{GravityIdRunner, GravityStep, POSITION_WINDOW_RAD, STOP_SPEED_RAD_S};
+use rt_shared::gravity::{GravityIdRunner, GravityStep, POSITION_WINDOW_RAD, STOP_VELOCITY_RAD_S};
 
 #[derive(Default)]
 pub(in crate::daemon) struct GravityLink {
@@ -62,11 +62,11 @@ impl RtlinkDaemonState {
             .get("output_position_rad")
             .filter(|v| v.is_finite())
             .ok_or("缺少有效的输出轴位置反馈")?;
-        let speed = tx
-            .get("output_speed_rad_s")
+        let velocity = tx
+            .get("output_velocity_rad_s")
             .filter(|v| v.is_finite())
             .ok_or("缺少有效的输出轴速度反馈")?;
-        Ok((*pos, *speed))
+        Ok((*pos, *velocity))
     }
 
     fn gravity_effort(&self, unit: &str) -> Result<f64, String> {
@@ -114,8 +114,8 @@ impl RtlinkDaemonState {
     }
 
     pub(in crate::daemon) fn gravity_reference_position(&self) -> Result<f64, String> {
-        let (pos, speed) = self.check_gravity_start()?;
-        if speed.abs() > STOP_SPEED_RAD_S {
+        let (pos, velocity) = self.check_gravity_start()?;
+        if velocity.abs() > STOP_VELOCITY_RAD_S {
             return Err("输出轴尚未静止, 请等待摆臂稳定".into());
         }
         Ok(pos)
@@ -156,7 +156,7 @@ impl RtlinkDaemonState {
     }
 
     fn advance_gravity(&mut self, dt_s: f64) -> Result<(), String> {
-        let (pos, speed) = self.gravity_pose()?;
+        let (pos, velocity) = self.gravity_pose()?;
         let unit = self.active_motion_catalog().effort_unit.clone();
         let unit = unit.as_str();
         let identifying = self.gravity.identifying();
@@ -189,7 +189,9 @@ impl RtlinkDaemonState {
                     .get("target")
                     .and_then(as_f64)
                     .ok_or("缺少位置指令")?;
-                if (pos - target).abs() > POSITION_WINDOW_RAD || speed.abs() > STOP_SPEED_RAD_S {
+                if (pos - target).abs() > POSITION_WINDOW_RAD
+                    || velocity.abs() > STOP_VELOCITY_RAD_S
+                {
                     return Err("使能过程中输出轴偏移或未静止, 已中止\"重力辨识\"".into());
                 }
             }
@@ -205,7 +207,7 @@ impl RtlinkDaemonState {
             return Err("驱动器失能或模式改变, 已中止重力控制".into());
         }
 
-        match self.gravity.step(dt_s, pos, speed, effort)? {
+        match self.gravity.step(dt_s, pos, velocity, effort)? {
             GravityStep::Command {
                 target,
                 waypoint_changed,

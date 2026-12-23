@@ -3,6 +3,7 @@ use crate::bootloader::{
 };
 use serde_json::{Value, json};
 use std::{fmt::Write, path::Path};
+mod hpm;
 mod stm32;
 
 fn region(value: &BootRegion) -> String {
@@ -125,6 +126,39 @@ pub fn generate(project: &Value, library: &Path, output: &Path) -> Result<Value,
             "requires":["quiesce-callback","supply-voltage-millivolts","ramfunc-linker-placement",
                 "boot_flash_fault-exception-handler","boot_flash_nmi-exception-handler"]});
         platform_startup = stm32::generate(&configuration, output)?;
+    } else if configuration.platform == "hpm5e" {
+        let source = bootloader.join("platform/hpm5e");
+        if !source.is_dir() {
+            return Err(format!(
+                "当前源码库 ({}) 缺少 HPM5E3Y Bootloader 平台源码 (s1_boot/platform/hpm5e), 请在\"组件管理\"中更新源码库或选择工作区 slave 目录",
+                library.display()
+            ));
+        }
+        for name in [
+            "boot_flash.h",
+            "boot_flash.c",
+            "boot_start.h",
+            "boot_start.c",
+            "boot_start_io.c",
+        ] {
+            let bytes = std::fs::read(source.join(name)).map_err(|e| format!("{name}: {e}"))?;
+            crate::generator::write(&output.join("platform").join(name), bytes)?;
+        }
+        let source = library.join("s2_hardware/board/platform/hpm5e");
+        for name in ["boot_flash_io.h", "boot_flash_io.c"] {
+            let bytes = std::fs::read(source.join(name)).map_err(|e| format!("{name}: {e}"))?;
+            crate::generator::write(&output.join("platform").join(name), bytes)?;
+        }
+        platform_storage = json!({
+            "provided": true,
+            "runtimeIntegrated": true,
+            "entry": "boot_flash_open",
+            "sources": ["platform/boot_flash.c", "platform/boot_flash_io.c"],
+            "includeDirectories": [".", "platform"],
+            "sdk": "hpm_sdk",
+            "requires": ["quiesce-callback", "ramfunc-linker-placement"]
+        });
+        platform_startup = hpm::generate(&configuration, output)?;
     }
     let result = json!({"schema":1,"artifactKind":"portable-bootloader-core","configuration":configuration,
         "sources":["bootloader.c","boot_hash.c","boot_handoff.c","boot_foe.c","boot_trial.c","boot_service.c","boot_configuration.c"],

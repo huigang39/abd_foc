@@ -107,7 +107,7 @@ fn full_workbench_shell_thrashing_all_workspaces_and_invalid_inputs() {
                 "motor_temp_c": 36.0,
                 "inverter_temp_c": 35.0,
                 "output_position_rad": 1.25,
-                "output_speed_rad_s": 0.0,
+                "output_velocity_rad_s": 0.0,
                 "valid_flags": 2
             }
         })));

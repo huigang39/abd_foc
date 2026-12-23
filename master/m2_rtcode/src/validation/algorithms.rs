@@ -78,7 +78,7 @@ fn resolve(project: &Value, reference: &str, visited: &mut HashSet<String>) -> O
         .into_iter()
         .find(|(_, c)| c["id"] == id && repeatable(c))?;
     if !(if child["type"] == "pll" {
-        matches!(port, "angle" | "speed")
+        matches!(port, "angle" | "velocity")
     } else {
         port == "output"
     }) {
@@ -101,21 +101,21 @@ fn resolve(project: &Value, reference: &str, visited: &mut HashSet<String>) -> O
     if source["quantity"].is_null() || source["count"] != 1 {
         return Some(result);
     }
-    let speed = match text(&source["quantity"]) {
-        "motor-angle" => "motor-speed",
-        "output-angle" => "output-speed",
-        "electrical-angle" => "electrical-speed",
+    let velocity = match text(&source["quantity"]) {
+        "motor-angle" => "motor-velocity",
+        "output-angle" => "output-velocity",
+        "electrical-angle" => "electrical-velocity",
         _ => "",
     };
-    if child["type"] == "pll" && speed.is_empty() {
+    if child["type"] == "pll" && velocity.is_empty() {
         return Some(result);
     }
-    result["quantity"] = if port == "speed" {
-        speed.into()
+    result["quantity"] = if port == "velocity" {
+        velocity.into()
     } else {
         source["quantity"].clone()
     };
-    result["unit"] = if port == "speed" {
+    result["unit"] = if port == "velocity" {
         "rad/s".into()
     } else {
         source["unit"].clone()
@@ -260,7 +260,7 @@ pub(super) fn available(project: &Value, reference: &str, visited: &mut HashSet<
                 .then_some(());
         }
         let ok = match reference {
-            "sensor.motor_angle" | "feedback.speed" => sensor_configured(project, "motor"),
+            "sensor.motor_angle" | "feedback.velocity" => sensor_configured(project, "motor"),
             "sensor.output_angle" => sensor_configured(project, "output"),
             "sensor.torque" => sensor_configured(project, "torque"),
             "sampling.bus_voltage" => sampling_configured(project, "bus-voltage"),
@@ -333,11 +333,11 @@ fn output_field(project: &Value, module: &str, reference: &str) -> Option<Value>
     let quantity = if own {
         match (module, semantic) {
             ("algo-observer", "angle") => "electrical-angle",
-            ("algo-observer", "electrical_velocity") => "electrical-speed",
+            ("algo-observer", "electrical_velocity") => "electrical-velocity",
             ("algo-observer", "motor_angle") => "motor-angle",
             ("algo-observer", "output_angle") => "output-angle",
-            (_, "motor_velocity") => "motor-speed",
-            (_, "output_velocity") => "output-speed",
+            (_, "motor_velocity") => "motor-velocity",
+            (_, "output_velocity") => "output-velocity",
             ("algo-observer", "disturbance_torque") => "motor-disturbance-torque",
             ("algo-filter", "bus_voltage") => "bus-voltage",
             ("algo-filter", "torque") => "sensor-torque",
@@ -372,7 +372,7 @@ fn output_field(project: &Value, module: &str, reference: &str) -> Option<Value>
 }
 fn output_ports(child: &Value) -> Vec<(&'static str, &'static str)> {
     if child["type"] == "pll" {
-        vec![("angleOutput", "angle"), ("speedOutput", "speed")]
+        vec![("angleOutput", "angle"), ("velocityOutput", "velocity")]
     } else {
         vec![("output", "output")]
     }
@@ -398,10 +398,10 @@ fn writers(project: &Value) -> Vec<Value> {
         {
             for (key, name) in [
                 ("angleOutput", "angle"),
-                ("speedOutput", "motor_velocity"),
+                ("velocityOutput", "motor_velocity"),
                 ("motorAngleOutput", "motor_angle"),
                 ("outputAngleOutput", "output_angle"),
-                ("outputSpeedOutput", "output_velocity"),
+                ("outputVelocityOutput", "output_velocity"),
                 ("torqueOutput", "disturbance_torque"),
             ] {
                 if !known(&p[key]) || p[key] == "none" {

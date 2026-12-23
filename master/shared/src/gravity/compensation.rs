@@ -3,7 +3,7 @@ use super::GravityModel;
 pub struct GravityCompRunner {
     pub initial_effort: f64,
     pub elapsed_s: f64,
-    pub max_speed_rad_s: f64,
+    pub max_velocity_rad_s: f64,
 }
 
 impl GravityCompRunner {
@@ -16,7 +16,7 @@ impl GravityCompRunner {
         Self {
             initial_effort: init,
             elapsed_s: 0.0,
-            max_speed_rad_s: 8.0,
+            max_velocity_rad_s: 8.0,
         }
     }
 
@@ -27,19 +27,19 @@ impl GravityCompRunner {
         damping: f64,
         max_effort: f64,
         pos_rad: Option<f64>,
-        speed_rad_s: f64,
+        velocity_rad_s: f64,
     ) -> Result<f64, String> {
         let Some(pos) = pos_rad.filter(|v| v.is_finite()) else {
             return Err("位置反馈无效, 已停止重力补偿".into());
         };
-        if !speed_rad_s.is_finite() || speed_rad_s.abs() > self.max_speed_rad_s {
+        if !velocity_rad_s.is_finite() || velocity_rad_s.abs() > self.max_velocity_rad_s {
             return Err(format!(
-                "速度超过保护阈值 ({speed_rad_s:.2} rad/s), 已停止重力补偿"
+                "速度超过保护阈值 ({velocity_rad_s:.2} rad/s), 已停止重力补偿"
             ));
         }
         self.elapsed_s += dt_s.clamp(0.0, 0.05);
         let ramp = (self.elapsed_s / 0.25).clamp(0.0, 1.0);
-        let desired = model.effort_at(pos, speed_rad_s, damping);
+        let desired = model.effort_at(pos, velocity_rad_s, damping);
         let lim = max_effort.abs().max(0.1);
         let target = ((1.0 - ramp) * self.initial_effort + ramp * desired).clamp(-lim, lim);
         if !target.is_finite() {

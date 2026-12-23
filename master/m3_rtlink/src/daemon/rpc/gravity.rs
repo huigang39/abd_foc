@@ -20,6 +20,7 @@ pub(super) fn handle(
                     pos.to_degrees()
                 ),
             );
+            state.record_gravity_prefs(false);
             state.revision += 1;
             Ok(state.build_full_state())
         }
@@ -37,6 +38,7 @@ pub(super) fn handle(
                 state.gravity.reference_rad = Some(reference);
             }
             state.gravity.set_params(params);
+            state.record_gravity_prefs(params["fast"] == true);
             state.revision += 1;
             if params["fast"] == true {
                 Ok(state.build_fast_state())
@@ -63,7 +65,7 @@ pub(super) fn handle(
                 "referenceRad": reference,
                 "errorRad": position.zip(reference).map(|(p, r)| p - r),
                 "positionWindowRad": rt_shared::gravity::POSITION_WINDOW_RAD,
-                "stopSpeedRadS": rt_shared::gravity::STOP_SPEED_RAD_S,
+                "stopVelocityRadS": rt_shared::gravity::STOP_VELOCITY_RAD_S,
                 "maxFeedbackGapS": rt_shared::gravity::MAX_FEEDBACK_GAP_S
             }))
         }
@@ -85,7 +87,7 @@ pub(super) fn handle(
                 rt_shared::gravity::GravityIdMode::FullTurn => format!(
                     "已启动整圈慢速重力辨识 (起点 {:.1} deg · 速度 {:.2} rad/s · 360° 均匀采样)",
                     center.to_degrees(),
-                    state.gravity.ramp_speed_rad_s
+                    state.gravity.ramp_velocity_rad_s
                 ),
                 rt_shared::gravity::GravityIdMode::Swing => format!(
                     "已启动单摆重力辨识 (中心 {:.1} deg · 摆角 ±{:.0} deg · {count} 个双向驻留点)",
@@ -112,6 +114,7 @@ pub(super) fn handle(
                     m.zero_angle_rad().to_degrees()
                 ),
             );
+            state.record_gravity_prefs(false);
             state.revision += 1;
             Ok(state.build_full_state())
         }

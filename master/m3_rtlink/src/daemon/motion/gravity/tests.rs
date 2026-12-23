@@ -7,7 +7,7 @@ fn fixture() -> RtlinkDaemonState {
     s.stop_gravity();
     s.gravity.mode = rt_shared::gravity::GravityIdMode::Swing;
     s.gravity.swing_deg = 10.;
-    s.gravity.ramp_speed_rad_s = 0.1;
+    s.gravity.ramp_velocity_rad_s = 0.1;
     s.gravity.hold_s = 0.5;
     for (key, val) in [
         ("statusword", 33.),
@@ -15,7 +15,7 @@ fn fixture() -> RtlinkDaemonState {
         ("valid_flags", 239.),
         ("feedback_mode", 9.),
         ("output_position_rad", 1.83),
-        ("output_speed_rad_s", 0.),
+        ("output_velocity_rad_s", 0.),
         ("load_torque_nm", 0.2),
         ("em_torque_nm", 0.3),
         ("iq_a", 0.4),
@@ -68,9 +68,9 @@ fn invalid_start_never_requests_enable_or_reuses_motor_angle() {
     s.txpdo_values.insert("valid_flags".into(), 237.);
     assert!(s.prepare_gravity_id(s.gravity.reference_rad).is_err());
     s.txpdo_values.insert("valid_flags".into(), 239.);
-    s.txpdo_values.remove("output_speed_rad_s");
+    s.txpdo_values.remove("output_velocity_rad_s");
     assert!(s.prepare_gravity_id(s.gravity.reference_rad).is_err());
-    s.txpdo_values.insert("output_speed_rad_s".into(), 0.);
+    s.txpdo_values.insert("output_velocity_rad_s".into(), 0.);
     s.txpdo_values.remove("output_position_rad");
     s.txpdo_values.insert("motor_position_rad".into(), 1.83);
     assert!(s.prepare_gravity_id(s.gravity.reference_rad).is_err());
@@ -255,7 +255,7 @@ fn compensation_stops_on_missing_position_or_gap() {
 fn full_turn_starts_from_any_resting_angle_and_completes_model() {
     let mut s = fixture();
     s.gravity.mode = rt_shared::gravity::GravityIdMode::FullTurn;
-    s.gravity.ramp_speed_rad_s = 0.5;
+    s.gravity.ramp_velocity_rad_s = 0.5;
     s.gravity.reference_rad = Some(0.1);
     let mut t = start(&mut s);
     let reject = handle_rpc_request(
@@ -272,11 +272,12 @@ fn full_turn_starts_from_any_resting_angle_and_completes_model() {
     for _ in 0..2_500 {
         t += Duration::from_millis(10);
         let cmd = s.rxpdo_values["target"].as_f64().unwrap();
-        let speed = (cmd - pos) / 0.01;
+        let velocity = (cmd - pos) / 0.01;
         pos = cmd;
         let torque = true_g * (pos - true_zero).sin() + 0.6;
         s.txpdo_values.insert("output_position_rad".into(), pos);
-        s.txpdo_values.insert("output_speed_rad_s".into(), speed);
+        s.txpdo_values
+            .insert("output_velocity_rad_s".into(), velocity);
         s.txpdo_values.insert("load_torque_nm".into(), torque);
         s.txpdo_values.insert("em_torque_nm".into(), torque);
         s.txpdo_values.insert("iq_a".into(), torque);
@@ -297,7 +298,7 @@ fn full_turn_starts_from_any_resting_angle_and_completes_model() {
 
     s.txpdo_values.insert("statusword".into(), 33.);
     s.txpdo_values.insert("feedback_mode".into(), 9.);
-    s.txpdo_values.insert("output_speed_rad_s".into(), 0.);
+    s.txpdo_values.insert("output_velocity_rad_s".into(), 0.);
     s.observe_motion_feedback(Instant::now(), Some(seq));
     let restart = handle_rpc_request(&mut s, &json!({"method": "gravity.start_id", "params": {}}));
     assert!(restart.get("error").is_none(), "{restart}");

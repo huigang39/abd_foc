@@ -1,5 +1,5 @@
 if (run_flux && ref->enabled) {
-    if (realtime->observer_voltage_ready && previous.gate_enabled && !hfi_low_speed_seed) {
+    if (realtime->observer_voltage_ready && previous.gate_enabled && !hfi_low_velocity_seed) {
         const FluxObserverInput observation = {.current_alpha_a = observer_alpha_a,
                                                .current_beta_a = observer_beta_a,
                                                .voltage_alpha_v = observer_v_alpha_v,

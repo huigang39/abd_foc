@@ -30,7 +30,19 @@ fn assisted_commands_are_rechecked_on_the_active_daemon() {
 #[test]
 fn calibration_history_plot_returns_curve_channels_and_samples() {
     let root = tempfile::tempdir().unwrap();
-    let mut device = DeviceSession::open(root.path(), Some("7"), "joint", "jlink").unwrap();
+    let db_path = root
+        .path()
+        .join(device_sn::DATA_DIR)
+        .join(device_sn::DB_FILE);
+    let mut device = DeviceSession::open(
+        &db_path,
+        root.path().join("devices/7"),
+        "joint",
+        Some("7"),
+        "joint",
+        "jlink",
+    )
+    .unwrap();
     let session_id = device.id;
     let keys = vec![
         "electrical_angle_rad".to_owned(),
@@ -49,10 +61,9 @@ fn calibration_history_plot_returns_curve_channels_and_samples() {
             ],
         );
     }
-    let dir = device.dir.clone();
     drop(device);
 
-    let cal = Connection::open(dir.join("calibration/calibration.sqlite3")).unwrap();
+    let cal = Connection::open(&db_path).unwrap();
     let curve = json!({
         "name": "electrical_zero",
         "title": "电角度零位校准",
@@ -71,7 +82,8 @@ fn calibration_history_plot_returns_curve_channels_and_samples() {
     drop(cal);
 
     let plotted = recording_history(
-        root.path(),
+        &db_path,
+        "joint",
         &json!({"action": "plot", "sn": "7", "calibration": cal_id}).to_string(),
     )
     .unwrap();
@@ -91,9 +103,23 @@ fn calibration_history_plot_returns_curve_channels_and_samples() {
 #[test]
 fn reconnect_restores_the_matching_measured_friction_run_only() {
     let root = tempfile::tempdir().unwrap();
-    let open = |sn| DeviceSession::open(root.path(), Some(sn), "joint", "jlink").unwrap();
+    let db_path = root
+        .path()
+        .join(device_sn::DATA_DIR)
+        .join(device_sn::DB_FILE);
+    let open = |sn: &str| {
+        DeviceSession::open(
+            &db_path,
+            root.path().join("devices").join(sn),
+            "joint",
+            Some(sn),
+            "joint",
+            "jlink",
+        )
+        .unwrap()
+    };
     let device = open("002");
-    let db = Connection::open(device.dir.join("calibration/calibration.sqlite3")).unwrap();
+    let db = Connection::open(&db_path).unwrap();
     let captured = json!({
         "coulomb":0.4, "viscous":0.2, "positive":0.5, "negative":0.6, "width":0.12,
         "bias":0.01, "lugre":{"sigma0":625.0,"sigma1":2.5,"residual":0.02},
@@ -117,7 +143,8 @@ fn reconnect_restores_the_matching_measured_friction_run_only() {
     }
     drop(db);
     drop(device);
-    let list = recording_history(root.path(), r#"{"action":"calibrations","sn":"002"}"#).unwrap();
+    let list =
+        recording_history(&db_path, "joint", r#"{"action":"calibrations","sn":"002"}"#).unwrap();
     assert_eq!(list["calibrations"].as_array().unwrap().len(), 4);
     assert_eq!(list["calibrations"][0]["workflow"], "friction_id");
     let mut params: Vec<_> = [
@@ -211,16 +238,17 @@ fn automatic_recording_survives_scope_clears_and_reconnects() {
     s.queue_scope_sample(1.034);
     disconnect(&mut s);
     assert_eq!(s.recording_error(), None);
-    assert_eq!(fs::read_dir(&device).unwrap().count(), 4);
-    for (_, category, file) in database::FILES {
-        assert!(device.join(category).join(file).is_file());
-        assert_eq!(fs::read_dir(device.join(category)).unwrap().count(), 1);
-    }
-    let listing = recordings(&device, None, None).unwrap();
+    let data_dir = root.path().join(device_sn::DATA_DIR);
+    let db_path = data_dir.join(device_sn::DB_FILE);
+    let model = s.device_model_key();
+    assert!(db_path.is_file());
+    assert!(!device.exists());
+    assert!(!root.path().join("devices").exists());
+    assert_eq!(fs::read_dir(&data_dir).unwrap().count(), 1);
+    let listing = recordings(&db_path, &model, "002", None, None).unwrap();
     let session = &listing["sessions"][0];
     assert_eq!(session["samples"], 1034);
-    let devices = root.path().join("devices");
-    let get = |q: Value| recording_history(&devices, &q.to_string());
+    let get = |q: Value| recording_history(&db_path, &model, &q.to_string());
     assert_eq!(
         get(json!({"action":"devices"})).unwrap()["devices"],
         json!(["002"])
@@ -250,13 +278,11 @@ fn automatic_recording_survives_scope_clears_and_reconnects() {
     assert_eq!(plot["stats"]["extra"]["count"], 1);
     assert!(get(json!({"action":"samples","sn":"002","session":id,"channels":["extra"],"startS":-0.1,"endS":0})).is_err());
     assert!(get(json!({"action":"samples","sn":"002","session":id,"channels":["invalid"],"startS":0.0,"endS":0.1})).is_err());
-    assert_eq!(fs::read_dir(device.join("scope")).unwrap().count(), 1);
     assert!(session["connectedAt"].is_string() && session["endedAt"].is_string());
-    let export = recordings(&device, Some(id), None).unwrap();
+    let export = recordings(&db_path, &model, "002", Some(id), None).unwrap();
     let exported = Path::new(export["exportedPath"].as_str().unwrap());
-    assert_eq!(exported.parent(), Some(device.join("scope").as_path()));
-    assert!(device.join("scope/scope.sqlite3").is_file());
-    assert!(!device.join("data").exists());
+    assert_eq!(exported.parent(), Some(data_dir.as_path()));
+    assert!(!device.exists());
     let csv = fs::read_to_string(exported).unwrap();
     let lines = csv.lines().collect::<Vec<_>>();
     assert_eq!(lines.len(), 1035);
@@ -270,23 +296,18 @@ fn automatic_recording_survives_scope_clears_and_reconnects() {
     disconnect(&mut s);
     connect(&mut s, "002");
     disconnect(&mut s);
-    let listing = recordings(&device, None, None).unwrap();
+    let listing = recordings(&db_path, &model, "002", None, None).unwrap();
     assert_eq!(listing["sessions"].as_array().unwrap().len(), 2);
-    assert!(!device.join("data").exists());
-    assert!(
-        root.path()
-            .join("devices/_unassigned/scope/scope.sqlite3")
-            .is_file()
-    );
+    assert!(!root.path().join("devices/_unassigned").exists());
     assert_eq!(listing["sessions"][0]["samples"], 0);
 
-    let db = Connection::open(device.join("logs/logs.sqlite3")).unwrap();
+    let db = Connection::open(&db_path).unwrap();
     db.execute(
         "UPDATE sessions SET ended_at = NULL, samples = 0 WHERE id = ?",
         [id],
     )
     .unwrap();
-    let recovered = recordings(&device, None, None).unwrap();
+    let recovered = recordings(&db_path, &model, "002", None, None).unwrap();
     assert_eq!(recovered["sessions"][1]["samples"], 1034);
     assert!(recovered["sessions"][1]["endedAt"].is_null());
 }
@@ -306,13 +327,16 @@ fn failed_attempts_are_logged_without_starting_capture_or_leaking_snapshots() {
     let result = connect(&mut s, "A");
     assert_eq!(result["result"]["connected"], false);
     assert!(s.device_session.is_none());
-    let dir = root.path().join("devices/A");
-    let db = Connection::open(dir.join("logs/logs.sqlite3")).unwrap();
+    let db_path = root
+        .path()
+        .join(device_sn::DATA_DIR)
+        .join(device_sn::DB_FILE);
+    let db = Connection::open(&db_path).unwrap();
     let errors: i64 = db
         .query_row("SELECT COUNT(*) FROM errors", [], |r| r.get(0))
         .unwrap();
     assert_eq!(errors, 1);
-    let listing = recordings(&dir, None, None).unwrap();
+    let listing = recordings(&db_path, &s.device_model_key(), "A", None, None).unwrap();
     assert!(listing["sessions"][0]["connectedAt"].is_null());
     assert_eq!(listing["sessions"][0]["samples"], 0);
 }
@@ -331,8 +355,11 @@ fn records_only_confirmed_parameters_and_fault_transitions() {
     s.txpdo_values.insert("fault_bits".into(), 0.);
     s.track_device_faults();
     disconnect(&mut s);
-    let dir = root.path().join("devices/2");
-    let db = Connection::open(dir.join("parameters/parameters.sqlite3")).unwrap();
+    let db_path = root
+        .path()
+        .join(device_sn::DATA_DIR)
+        .join(device_sn::DB_FILE);
+    let db = Connection::open(&db_path).unwrap();
     let (n, entries): (i64, String) = db
         .query_row("SELECT COUNT(*),entries_json FROM snapshots", [], |r| {
             Ok((r.get(0)?, r.get(1)?))
@@ -340,8 +367,7 @@ fn records_only_confirmed_parameters_and_fault_transitions() {
         .unwrap();
     assert_eq!(n, 1);
     assert!(entries.contains("real") && !entries.contains("ignore"));
-    let log = Connection::open(dir.join("logs/logs.sqlite3")).unwrap();
-    let n: i64 = log
+    let n: i64 = db
         .query_row(
             "SELECT COUNT(*) FROM events WHERE source='device'",
             [],
@@ -349,7 +375,7 @@ fn records_only_confirmed_parameters_and_fault_transitions() {
         )
         .unwrap();
     assert_eq!(n, 2);
-    let n: i64 = log
+    let n: i64 = db
         .query_row(
             "SELECT COUNT(*) FROM errors WHERE message LIKE '%0810%'",
             [],
@@ -413,8 +439,11 @@ fn fault_clear_never_emits_phantom_error_from_stale_diagnostics() {
     s.track_device_faults();
     disconnect(&mut s);
 
-    let dir = root.path().join("devices/2");
-    let log = Connection::open(dir.join("logs/logs.sqlite3")).unwrap();
+    let db_path = root
+        .path()
+        .join(device_sn::DATA_DIR)
+        .join(device_sn::DB_FILE);
+    let log = Connection::open(&db_path).unwrap();
     let mut stmt = log
         .prepare("SELECT level, message FROM events WHERE source='device' ORDER BY id")
         .unwrap();
@@ -603,7 +632,7 @@ fn recordings_to_exports_scope_csv_into_selected_folder() {
     let custom_out = tempfile::tempdir().unwrap();
     let mut s = test_state(root.path());
     connect(&mut s, "007");
-    let channels = vec!["iq_a".into(), "speed_rad_s".into()];
+    let channels = vec!["iq_a".into(), "velocity_rad_s".into()];
     s.device_session
         .as_mut()
         .unwrap()
@@ -614,17 +643,29 @@ fn recordings_to_exports_scope_csv_into_selected_folder() {
         .sample(&channels, &[0.001, 1.5, -0.25]);
     disconnect(&mut s);
 
-    let device = root.path().join("devices/007");
-    let listing = recordings(&device, None, None).unwrap();
+    let db_path = root
+        .path()
+        .join(device_sn::DATA_DIR)
+        .join(device_sn::DB_FILE);
+    let model = s.device_model_key();
+    let listing = recordings(&db_path, &model, "007", None, None).unwrap();
     let id = listing["sessions"][0]["id"].as_i64().unwrap();
-    let export = recordings_to(&device, Some(id), None, Some(custom_out.path())).unwrap();
+    let export = recordings_to(
+        &db_path,
+        Some(&model),
+        Some("007"),
+        Some(id),
+        None,
+        Some(custom_out.path()),
+    )
+    .unwrap();
     let exported = Path::new(export["exportedPath"].as_str().unwrap());
     assert_eq!(exported.parent(), Some(custom_out.path()));
     assert!(exported.is_file());
     let csv = fs::read_to_string(exported).unwrap();
     let lines: Vec<_> = csv.lines().collect();
     assert_eq!(lines.len(), 3);
-    assert_eq!(lines[0], "time_s,iq_a,speed_rad_s");
+    assert_eq!(lines[0], "time_s,iq_a,velocity_rad_s");
     assert_eq!(lines[1], "0,1.25,-0.5");
     assert_eq!(lines[2], "0.001,1.5,-0.25");
 }

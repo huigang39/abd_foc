@@ -23,7 +23,7 @@
 #define HOST_CAPABILITY_CST (1u << 12)
 #define HOST_CAPABILITY_TORQUE_UNITS (1u << 11)
 #define HOST_CAPABILITY_PD (1u << 13)
-#define HOST_CAPABILITY_SPEED (1u << 7)
+#define HOST_CAPABILITY_VELOCITY (1u << 7)
 #define HOST_CAPABILITY_TUNING (1u << 8)
 #define HOST_CAPABILITY_MOTOR_TEMPERATURE (1u << 9)
 #define HOST_CAPABILITY_INVERTER_TEMPERATURE (1u << 10)
@@ -52,7 +52,7 @@ typedef struct {
 
 typedef struct {
     uint32_t magic, commit, session, flags;
-    float speed_rad_s, iq_a;
+    float velocity_rad_s, iq_a;
     uint16_t controlword;
     int8_t mode;
     uint8_t features;

@@ -30,7 +30,7 @@ fn allowed(name: &str, write: bool) -> bool {
                 || p.chars().any(char::is_control)
                 || matches!(
                     p,
-                    "build" | "target" | "vendor" | "devices" | "node_modules"
+                    "build" | "target" | "vendor" | "devices" | "data" | "node_modules"
                 )
         })
     {

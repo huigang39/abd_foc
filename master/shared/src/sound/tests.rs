@@ -338,10 +338,10 @@ fn torque_axis_can_switch_between_d_and_q_and_persists_across_retune() {
 }
 
 #[test]
-fn music_to_speed_follows_pitch_and_direction_and_decays_on_rests() {
+fn music_to_velocity_follows_pitch_and_direction_and_decays_on_rests() {
     let mut rt = MidiRuntime::default();
     rt.song = MidiSong {
-        name: "speed-link".into(),
+        name: "velocity-link".into(),
         tracks: vec![MidiTrackData {
             title: "melody".into(),
             duration_s: 1.5,
@@ -369,52 +369,52 @@ fn music_to_speed_follows_pitch_and_direction_and_decays_on_rests() {
     };
     rt.auto_tune_track();
     rt.set_params(&serde_json::json!({
-        "speedLink": "music_to_speed",
-        "speedLinkMaxRadS": 4.0,
-        "speedLinkDirection": "bidirectional"
+        "velocityLink": "music_to_velocity",
+        "velocityLinkMaxRadS": 4.0,
+        "velocityLinkDirection": "bidirectional"
     }));
     rt.playing = true;
-    let _ = rt.step_mailbox_sound_with_speed(0.01, 10.0, None);
+    let _ = rt.step_mailbox_sound_with_velocity(0.01, 10.0, None);
     for _ in 0..12 {
-        let _ = rt.step_mailbox_sound_with_speed(0.02, 10.0, None);
+        let _ = rt.step_mailbox_sound_with_velocity(0.02, 10.0, None);
     }
     assert!(
-        rt.linked_speed_rad_s < -1.0,
+        rt.linked_velocity_rad_s < -1.0,
         "lowest pitch in bidirectional mode should spin negative, got {}",
-        rt.linked_speed_rad_s
+        rt.linked_velocity_rad_s
     );
     rt.seek(0.42);
     for _ in 0..15 {
-        let _ = rt.step_mailbox_sound_with_speed(0.02, 10.0, None);
+        let _ = rt.step_mailbox_sound_with_velocity(0.02, 10.0, None);
     }
     assert!(
-        rt.linked_speed_rad_s > 1.0,
+        rt.linked_velocity_rad_s > 1.0,
         "highest pitch in bidirectional mode should spin positive, got {}",
-        rt.linked_speed_rad_s
+        rt.linked_velocity_rad_s
     );
     rt.seek(0.90);
     for _ in 0..25 {
-        let _ = rt.step_mailbox_sound_with_speed(0.02, 10.0, None);
+        let _ = rt.step_mailbox_sound_with_velocity(0.02, 10.0, None);
     }
     assert!(
-        rt.linked_speed_rad_s.abs() < 0.05,
-        "rest should smoothly decay linked speed toward 0, got {}",
-        rt.linked_speed_rad_s
+        rt.linked_velocity_rad_s.abs() < 0.05,
+        "rest should smoothly decay linked velocity toward 0, got {}",
+        rt.linked_velocity_rad_s
     );
 }
 
 #[test]
-fn speed_to_music_scales_rate_and_stalls_cleanly_below_deadband() {
+fn velocity_to_music_scales_rate_and_stalls_cleanly_below_deadband() {
     let mut rt = MidiRuntime::default();
     rt.set_params(&serde_json::json!({
-        "speedLink": "speed_to_music",
-        "speedLinkRefRadS": 2.0
+        "velocityLink": "velocity_to_music",
+        "velocityLinkRefRadS": 2.0
     }));
     rt.playing = true;
-    let _ = rt.step_mailbox_sound_with_speed(0.01, 10.0, Some(0.0));
+    let _ = rt.step_mailbox_sound_with_velocity(0.01, 10.0, Some(0.0));
     let start_pos = rt.position_s;
     for _ in 0..5 {
-        let _ = rt.step_mailbox_sound_with_speed(0.02, 10.0, Some(0.02));
+        let _ = rt.step_mailbox_sound_with_velocity(0.02, 10.0, Some(0.02));
     }
     assert_eq!(
         rt.position_s, start_pos,
@@ -423,7 +423,7 @@ fn speed_to_music_scales_rate_and_stalls_cleanly_below_deadband() {
     assert_eq!(rt.effective_rate, 0.0);
 
     for _ in 0..12 {
-        let _ = rt.step_mailbox_sound_with_speed(0.02, 10.0, Some(4.0));
+        let _ = rt.step_mailbox_sound_with_velocity(0.02, 10.0, Some(4.0));
     }
     assert!(
         rt.effective_rate > 1.5,
@@ -642,6 +642,80 @@ fn live_sustain_fades_out_gradually_and_terminates() {
     assert!(!rt.is_live_active());
     for pair in amps.windows(2) {
         assert!(pair[1] <= pair[0], "sustain fade must be monotonic");
+    }
+}
+
+#[test]
+fn midi_bass_boost_does_not_crush_mid_and_high_melody_notes() {
+    let mut rt = MidiRuntime::default();
+    rt.amplitude_a = 4.0;
+    rt.volume = 1.0;
+    rt.set_params(&serde_json::json!({"bassDb": 12.0}));
+    rt.playing = true;
+    rt.paused = false;
+    rt.position_s = 0.0;
+    let mut max_amp6 = 0u8;
+    for _ in 0..80 {
+        if let Some(frame) = rt.step_mailbox_sound(0.01, 10.0)
+            && let Some((_, _, voices)) = unpack_chord_frame(frame)
+        {
+            for v in voices {
+                max_amp6 = max_amp6.max(v.amp6);
+            }
+        }
+    }
+    assert!(
+        max_amp6 >= 58,
+        "boosting bass EQ must not attenuate melody notes; got max amp6={max_amp6}"
+    );
+}
+
+#[test]
+fn midi_song_from_notes_sorts_and_loads_into_runtime() {
+    let mut rt = MidiRuntime::default();
+    rt.load_notes(
+        Some("键盘录谱".into()),
+        vec![
+            (67, 1.0, 0.4, 108),
+            (60, 0.2, 0.5, 100),
+            (64, 0.2, 0.5, 104),
+        ],
+    );
+    assert_eq!(rt.song.name, "键盘录谱");
+    assert_eq!(rt.track_index, 0);
+    let trk = &rt.song.tracks[rt.track_index];
+    assert_eq!(trk.notes.len(), 3);
+    assert_eq!(trk.notes[0].pitch, 60);
+    assert_eq!(trk.notes[1].pitch, 64);
+    assert_eq!(trk.notes[2].pitch, 67);
+    assert!(trk.duration_s >= 4.0);
+
+    rt.load_notes(Some("空白乐谱".into()), Vec::new());
+    let empty = &rt.song.tracks[rt.track_index];
+    assert!(empty.notes.is_empty());
+    assert!(empty.duration_s >= 4.0);
+    assert!(empty.min_pitch < empty.max_pitch);
+}
+
+#[test]
+fn output_scale_follows_system_volume_and_mutes_to_zero() {
+    let mut rt = MidiRuntime::default();
+    rt.amplitude_a = 4.0;
+    rt.volume = 1.0;
+    rt.set_output_scale(1.0);
+    assert!((rt.effective_amplitude_a() - 4.0).abs() < 1e-9);
+
+    rt.set_output_scale(0.5);
+    assert!((rt.effective_amplitude_a() - 2.0).abs() < 1e-9);
+
+    rt.set_output_scale(0.0);
+    assert_eq!(rt.effective_amplitude_a(), 0.0);
+    rt.live_note_on(69, 110);
+    let _ = rt.step_live_mailbox_sound(0.004, 10.0);
+    if let Some(frame) = rt.step_live_mailbox_sound(0.004, 10.0)
+        && let Some((_, _, voices)) = unpack_chord_frame(frame)
+    {
+        assert!(voices.iter().all(|v| v.amp6 == 0));
     }
 }
 

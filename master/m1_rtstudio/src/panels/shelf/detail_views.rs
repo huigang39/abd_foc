@@ -591,10 +591,14 @@ fn render_calibration_runs_card(ctx: &StudioCtx, state: ShelfState) -> AnyElemen
         format!("校准数据 ({total})")
     });
     let cal_memo = computed(move || {
-        state
-            .detail
-            .get()
-            .map(|d| Rc::new((d.calibrations.clone(), d.dir.clone(), d.sn.clone())))
+        state.detail.get().map(|d| {
+            Rc::new((
+                d.calibrations.clone(),
+                d.records_db_path.clone(),
+                d.dir.clone(),
+                d.sn.clone(),
+            ))
+        })
     });
     let c_tbl = ctx.clone();
     let table = view()
@@ -638,7 +642,7 @@ fn render_calibration_runs_card(ctx: &StudioCtx, state: ShelfState) -> AnyElemen
                     let Some(data) = cal_memo.get() else {
                         return empty_state("target", "暂无校准数据");
                     };
-                    let (rows, dir, sn) = data.as_ref();
+                    let (rows, db_path, dir, sn) = data.as_ref();
                     if rows.is_empty() {
                         empty_state("target", "暂无校准数据")
                     } else {
@@ -646,7 +650,9 @@ fn render_calibration_runs_card(ctx: &StudioCtx, state: ShelfState) -> AnyElemen
                             .flex_1()
                             .w_full()
                             .min_h(px(0.0))
-                            .child(render_calibration_rows(&c_tbl, state, rows, dir, sn))
+                            .child(render_calibration_rows(
+                                &c_tbl, state, rows, db_path, dir, sn,
+                            ))
                             .into_element()
                     }
                 })),
@@ -658,6 +664,7 @@ fn render_calibration_rows(
     ctx: &StudioCtx,
     state: ShelfState,
     rows: &[CalibrationRow],
+    db_path: &Path,
     dir: &Path,
     sn: &str,
 ) -> AnyElement {
@@ -679,9 +686,10 @@ fn render_calibration_rows(
         };
         let has_samples = row.samples > 1;
         let c_plot = ctx.clone();
-        let dir_plot = dir.to_path_buf();
+        let db_plot = db_path.to_path_buf();
         let sn_plot = sn.to_owned();
         let c_exp = ctx.clone();
+        let db_exp = db_path.to_path_buf();
         let dir_exp = dir.to_path_buf();
         let cal_id = row.id;
 
@@ -756,7 +764,7 @@ fn render_calibration_rows(
                             v.child(dynamic(move || {
                                 let busy = state.busy_action.get();
                                 let c = c_plot.clone();
-                                let dir = dir_plot.clone();
+                                let db = db_plot.clone();
                                 let sn = sn_plot.clone();
                                 action_btn(
                                     "波形",
@@ -766,7 +774,7 @@ fn render_calibration_rows(
                                     move || {
                                         state.plot_calibration_waveform(
                                             &c,
-                                            dir.clone(),
+                                            db.clone(),
                                             sn.clone(),
                                             cal_id,
                                         );
@@ -777,9 +785,16 @@ fn render_calibration_rows(
                         .child(dynamic(move || {
                             let busy = state.busy_action.get();
                             let c = c_exp.clone();
+                            let db = db_exp.clone();
                             let d = dir_exp.clone();
                             action_btn("导出曲线", None, BtnTone::Outline, busy, move || {
-                                state.export_record(&c, d.clone(), "--calibration", cal_id);
+                                state.export_record(
+                                    &c,
+                                    db.clone(),
+                                    d.clone(),
+                                    "--calibration",
+                                    cal_id,
+                                );
                             })
                         })),
                 ),
@@ -876,11 +891,11 @@ pub(super) fn render_database_tab(ctx: &StudioCtx, state: ShelfState) -> AnyElem
             .map(|d| d.db_files.clone())
             .unwrap_or_default()
     });
-    let dir_memo = computed(move || {
+    let db_path_memo = computed(move || {
         state
             .detail
             .get()
-            .map(|d| d.dir.display().to_string())
+            .map(|d| d.records_db_path.display().to_string())
             .unwrap_or_default()
     });
 
@@ -938,7 +953,7 @@ pub(super) fn render_database_tab(ctx: &StudioCtx, state: ShelfState) -> AnyElem
                 .justify_end()
                 .w_full()
                 .child(dynamic(move || {
-                    text(format!("数据目录: {}", dir_memo.get()))
+                    text(format!("数据库: {}", db_path_memo.get()))
                         .text_xs()
                         .font_family(pal::FONT_MONO)
                         .text_color(pal::TEXT_FAINT)
@@ -1259,10 +1274,13 @@ fn render_session_row(
                         }),
                 )
                 .child(
-                    text(format!("ID {}", row.id))
-                        .text_xs()
-                        .font_family(pal::FONT_MONO)
-                        .text_color(pal::TEXT_FAINT),
+                    text(match row.uploaded_by.as_deref().filter(|s| !s.is_empty()) {
+                        Some(u) => format!("ID {} · @{u}", row.id),
+                        None => format!("ID {}", row.id),
+                    })
+                    .text_xs()
+                    .font_family(pal::FONT_MONO)
+                    .text_color(pal::TEXT_FAINT),
                 ),
         )
         .child(
@@ -1637,6 +1655,7 @@ fn render_scope_section(ctx: &StudioCtx, state: ShelfState) -> AnyElement {
             Rc::new((
                 d.scope_sessions.clone(),
                 d.scope_layouts.clone(),
+                d.records_db_path.clone(),
                 d.dir.clone(),
                 d.sn.clone(),
             ))
@@ -1686,7 +1705,7 @@ fn render_scope_section(ctx: &StudioCtx, state: ShelfState) -> AnyElement {
                     let Some(data) = scope_memo.get() else {
                         return empty_state("scope", "暂无示波器录波块");
                     };
-                    let (sessions, layouts, dir, sn) = data.as_ref();
+                    let (sessions, layouts, db_path, dir, sn) = data.as_ref();
                     if sessions.is_empty() {
                         return empty_state("scope", "暂无示波器录波块");
                     }
@@ -1694,7 +1713,7 @@ fn render_scope_section(ctx: &StudioCtx, state: ShelfState) -> AnyElement {
                     let total_rows = sessions.len();
                     for (idx, row) in sessions.iter().enumerate() {
                         rows_col = rows_col.child(render_scope_session_row(
-                            &c_body, state, dir, sn, row, idx, total_rows,
+                            &c_body, state, db_path, dir, sn, row, idx, total_rows,
                         ));
                     }
                     if !layouts.is_empty() {
@@ -1723,6 +1742,7 @@ fn render_scope_section(ctx: &StudioCtx, state: ShelfState) -> AnyElement {
 fn render_scope_session_row(
     ctx: &StudioCtx,
     state: ShelfState,
+    db_path: &Path,
     dir: &Path,
     sn: &str,
     row: &ScopeSessionRow,
@@ -1733,7 +1753,10 @@ fn render_scope_session_row(
         .duration_s
         .map(|d| format!("{d:.2} s"))
         .unwrap_or_else(|| "—".into());
-    let ch_preview = if row.channels.len() <= 5 {
+    let remote_only = !row.blocks_local_cached && row.blocks_remote_ready;
+    let ch_preview = if row.channels.is_empty() && remote_only {
+        "云端按需拉取".to_owned()
+    } else if row.channels.len() <= 5 {
         row.channels.join(", ")
     } else {
         format!(
@@ -1743,11 +1766,18 @@ fn render_scope_session_row(
         )
     };
     let c_plot = ctx.clone();
-    let dir_plot = dir.to_path_buf();
+    let db_plot = db_path.to_path_buf();
     let sn_plot = sn.to_owned();
     let sid = row.session_id;
     let c_csv = ctx.clone();
+    let db_csv = db_path.to_path_buf();
     let dir_csv = dir.to_path_buf();
+    let id_sub = match row.uploaded_by.as_deref().filter(|s| !s.is_empty()) {
+        Some(u) if remote_only => format!("ID {} · 云端 · @{u}", row.session_id),
+        Some(u) => format!("ID {} · @{u}", row.session_id),
+        None if remote_only => format!("ID {} · 云端", row.session_id),
+        None => format!("ID {}", row.session_id),
+    };
 
     view()
         .flex()
@@ -1780,7 +1810,7 @@ fn render_scope_session_row(
                     .text_color(pal::TEXT_PRIMARY),
                 )
                 .child(
-                    text(format!("ID {}", row.session_id))
+                    text(id_sub)
                         .text_xs()
                         .font_family(pal::FONT_MONO)
                         .text_color(pal::TEXT_FAINT),
@@ -1832,18 +1862,25 @@ fn render_scope_session_row(
                 .child(dynamic(move || {
                     let busy = state.busy_action.get();
                     let c = c_plot.clone();
-                    let dir = dir_plot.clone();
+                    let db = db_plot.clone();
                     let sn = sn_plot.clone();
-                    action_btn("波形", Some("scope"), BtnTone::Subtle, busy, move || {
-                        state.plot_session_waveform(&c, dir.clone(), sn.clone(), sid);
+                    let lbl = if remote_only {
+                        "拉取波形"
+                    } else {
+                        "波形"
+                    };
+                    let icon = if remote_only { "download" } else { "scope" };
+                    action_btn(lbl, Some(icon), BtnTone::Subtle, busy, move || {
+                        state.plot_session_waveform(&c, db.clone(), sn.clone(), sid);
                     })
                 }))
                 .child(dynamic(move || {
                     let busy = state.busy_action.get();
                     let c = c_csv.clone();
+                    let db = db_csv.clone();
                     let dir = dir_csv.clone();
                     action_btn("导出 CSV", None, BtnTone::Outline, busy, move || {
-                        state.export_record(&c, dir.clone(), "--session", sid);
+                        state.export_record(&c, db.clone(), dir.clone(), "--session", sid);
                     })
                 })),
         )
@@ -1852,7 +1889,7 @@ fn render_scope_session_row(
 
 fn render_layouts_summary(layouts: &[ScopeLayoutRow]) -> AnyElement {
     let mut wrap = view().flex().flex_col().w_full().gap_1p5().pt_1().child(
-        text("通道布局定义 (scope.layouts)")
+        text("通道布局定义 (layouts)")
             .text_xs()
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(pal::TEXT_MUTED),

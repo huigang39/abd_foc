@@ -24,20 +24,30 @@ static const EncoderDriver *driver_for(uint8_t model) {
     return model < encoder_driver_count ? encoder_drivers[model] : NULL;
 }
 
+PLATFORM_RAMFUNC static bool is_gw_packed(const EncoderConfig *encoder_config) {
+    return encoder_config != NULL && encoder_config->model == ENCODER_MODEL_GW &&
+           encoder_config->request_byte == 0x9au && encoder_config->header_byte == 0x9au &&
+           encoder_config->header_offset == 0u && encoder_config->frame_bytes == 10u &&
+           encoder_config->motor_offset == 1u && encoder_config->output_offset == 3u &&
+           encoder_config->status_offset == 8u;
+}
+
 static bool config_valid(const EncoderConfig *encoder_config) {
     if (encoder_config == NULL)
         return false;
     const EncoderDriver *driver = driver_for(encoder_config->model);
     const bool dual = encoder_config->output_offset != 0u;
+    const bool packed = is_gw_packed(encoder_config);
+    const uint32_t max_counts = packed ? UINT32_C(0x100000) : UINT32_C(0x1000000);
     if (driver == NULL || (dual && !driver->dual_axis))
         return false;
-    if (encoder_config == NULL || encoder_config->frame_bytes < 9u ||
-        encoder_config->frame_bytes > ENCODER_MAX_FRAME_BYTES ||
+    if (encoder_config->frame_bytes < 8u || encoder_config->frame_bytes > ENCODER_MAX_FRAME_BYTES ||
         encoder_config->motor_offset == 0u || encoder_config->header_offset > 1u ||
         (unsigned)encoder_config->motor_offset + 3u >= encoder_config->frame_bytes ||
-        (dual && ((unsigned)encoder_config->output_offset + 3u >= encoder_config->frame_bytes ||
-                  includes(encoder_config->motor_offset, encoder_config->output_offset) ||
-                  includes(encoder_config->output_offset, encoder_config->motor_offset))) ||
+        (dual &&
+         ((unsigned)encoder_config->output_offset + 3u >= encoder_config->frame_bytes ||
+          (!packed && (includes(encoder_config->motor_offset, encoder_config->output_offset) ||
+                       includes(encoder_config->output_offset, encoder_config->motor_offset))))) ||
         encoder_config->status_offset == 0u ||
         encoder_config->status_offset >= encoder_config->frame_bytes - 1u ||
         includes(encoder_config->motor_offset, encoder_config->status_offset) ||
@@ -45,9 +55,9 @@ static bool config_valid(const EncoderConfig *encoder_config) {
         encoder_config->checksum_start >= encoder_config->frame_bytes - 1u ||
         (encoder_config->status_expected & (uint8_t)~encoder_config->status_mask) != 0u ||
         encoder_config->motor_counts_per_rev == 0u ||
-        encoder_config->motor_counts_per_rev > UINT32_C(0x1000000) ||
+        encoder_config->motor_counts_per_rev > max_counts ||
         (dual && encoder_config->output_counts_per_rev == 0u) ||
-        encoder_config->output_counts_per_rev > UINT32_C(0x1000000) ||
+        encoder_config->output_counts_per_rev > max_counts ||
         !isfinite(encoder_config->motor_scale_rad) || encoder_config->motor_scale_rad == 0.0f ||
         !isfinite(encoder_config->output_scale_rad) ||
         (dual && encoder_config->output_scale_rad == 0.0f) ||
@@ -257,10 +267,19 @@ PLATFORM_RAMFUNC void encoder_receive(EncoderState *encoder_state, uint8_t byte,
         memmove(encoder_state->frame, encoder_state->frame + 1, encoder_state->used);
         return;
     }
-    const uint32_t motor = read_le24(encoder_state->frame + encoder_state->config.motor_offset);
     const bool dual = encoder_state->config.output_offset != 0u;
-    const uint32_t output =
-        dual ? read_le24(encoder_state->frame + encoder_state->config.output_offset) : 0u;
+    uint32_t motor;
+    uint32_t output;
+    if (is_gw_packed(&encoder_state->config)) {
+        motor = (uint32_t)encoder_state->frame[1] | ((uint32_t)encoder_state->frame[2] << 8) |
+                (((uint32_t)(encoder_state->frame[3] >> 4)) << 16);
+        output = (uint32_t)(encoder_state->frame[3] & 0x0fu) |
+                 ((uint32_t)encoder_state->frame[4] << 4) |
+                 ((uint32_t)encoder_state->frame[5] << 12);
+    } else {
+        motor = read_le24(encoder_state->frame + encoder_state->config.motor_offset);
+        output = dual ? read_le24(encoder_state->frame + encoder_state->config.output_offset) : 0u;
+    }
     if ((encoder_state->frame[encoder_state->config.status_offset] &
          encoder_state->config.status_mask) != encoder_state->config.status_expected ||
         motor >= encoder_state->config.motor_counts_per_rev ||

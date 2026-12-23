@@ -21,7 +21,10 @@ fn fault_views_share_selector_order_without_rewriting_rules() {
         ["电流", "电压", "温度", "硬件", "软件", "传感器", "监控"]
     );
     assert_eq!(
-        faults.iter().find(|o| o["value"] == "overspeed").unwrap()["group"],
+        faults
+            .iter()
+            .find(|o| o["value"] == "overvelocity")
+            .unwrap()["group"],
         "监控"
     );
     assert_eq!(
@@ -61,7 +64,7 @@ fn fault_views_share_selector_order_without_rewriting_rules() {
             "encoder_checksum",
             "torque_timeout",
             "torque_checksum",
-            "gw_overspeed",
+            "gw_overvelocity",
             "gw_airgap",
             "gw_overtemperature",
         ]
@@ -576,25 +579,25 @@ fn reverting_edits_compares_against_build_and_save_independently() {
         .apply_mutation(&json!({
             "op": "set_pointer",
             "pointer": "/instances/app-control/parameters/controlLoops",
-            "value": ["speed", "position", "pd"]
+            "value": ["velocity", "position", "pd"]
         }))
         .unwrap();
     assert_eq!(off["dirty"], true);
     assert_eq!(off["rebuildPending"], true);
-    assert_eq!(label(&off, "speedDivider"), "控制任务分频系数");
+    assert_eq!(label(&off, "velocityDivider"), "控制任务分频系数");
     assert_eq!(label(&off, "pdDivider"), "控制任务分频系数");
     assert_eq!(label(&off, "positionDivider"), "速度环分频系数");
     let on = loop_state
         .apply_mutation(&json!({
             "op": "set_pointer",
             "pointer": "/instances/app-control/parameters/controlLoops",
-            "value": ["speed", "position", "pd", "torque"]
+            "value": ["velocity", "position", "pd", "torque"]
         }))
         .unwrap();
     assert_eq!(on["dirty"], false);
     assert_eq!(on["rebuildPending"], false);
     assert_eq!(label(&on, "torqueDivider"), "控制任务分频系数");
-    assert_eq!(label(&on, "speedDivider"), "力矩环分频系数");
+    assert_eq!(label(&on, "velocityDivider"), "力矩环分频系数");
     assert_eq!(label(&on, "pdDivider"), "力矩环分频系数");
     assert_eq!(label(&on, "positionDivider"), "速度环分频系数");
 }
@@ -635,7 +638,7 @@ fn loop_tables_use_selected_controller_fields_and_put_dividers_first() {
     for key in [
         "torqueDivider",
         "pdDivider",
-        "speedDivider",
+        "velocityDivider",
         "positionDivider",
     ] {
         let div = control.iter().find(|p| p["key"] == key).unwrap();
@@ -690,7 +693,7 @@ fn loop_tables_use_selected_controller_fields_and_put_dividers_first() {
         .unwrap();
     assert_eq!(state.configuration.pointer(ptr), Some(&json!(12.25)));
     state.configuration["instances"]["app-control"]["parameters"]["controlLoops"] =
-        json!(["speed", "pd"]);
+        json!(["velocity", "pd"]);
     let catalog = state.build_localized_module_catalog();
     let control = catalog.iter().find(|m| m["id"] == "app-control").unwrap();
     assert!(!configuration::items(&control["params"]).iter().any(|p| {
@@ -715,8 +718,8 @@ fn configuration_rows_and_firmware_use_the_same_sdo_indices() {
     for (path, index) in [
         ("$act/motor/polePairs", "0x1107"),
         ("$act/motor/ratedCurrentA", "0x1108"),
-        ("$act/motor/ratedSpeedRpm", "0x1109"),
-        ("$act/motor/maxSpeedRpm", "0x110A"),
+        ("$act/motor/ratedVelocityRpm", "0x1109"),
+        ("$act/motor/maxVelocityRpm", "0x110A"),
         ("$act/reducer/ratio", "0x1301"),
         (
             "$code/project/actuator/reducer/ratedOutputTorqueNm",
@@ -752,7 +755,7 @@ fn configuration_rows_and_firmware_use_the_same_sdo_indices() {
         ("torqueKv", "0x4204"),
         ("torqueLimitNm", "0x4205"),
         ("pdDivider", "0x4301"),
-        ("speedDivider", "0x4401"),
+        ("velocityDivider", "0x4401"),
         ("positionDivider", "0x4502"),
     ] {
         let row = controls.iter().find(|p| p["key"] == key).unwrap();
@@ -946,7 +949,7 @@ fn profile_objects_follow_the_device_indices_and_configuration_pages() {
         "通信",
         "故障",
     ];
-    for (name, speed, pd) in [
+    for (name, velocity, pd) in [
         ("YITA_100P", "0x4402", "0x4302"),
         ("NEO_75H_LD", "0x4404", "0x4304"),
     ] {
@@ -993,8 +996,8 @@ fn profile_objects_follow_the_device_indices_and_configuration_pages() {
             "0x7302"
         );
         assert_eq!(by_id["app-control.pdKp"], pd);
-        assert_eq!(by_id["app-control.speedKp"], speed);
-        assert_eq!(by_id["app-scheduler.taskControlHz"], "0xA304");
+        assert_eq!(by_id["app-control.velocityKp"], velocity);
+        assert_eq!(by_id["app-scheduler.taskControlHz"], "0xA303");
     }
 }
 
@@ -1037,7 +1040,7 @@ fn sdo_entries_strictly_mirror_configuration_cards_and_prerequisites() {
             .iter()
             .map(|item| item["value"].as_str().unwrap())
             .collect::<Vec<_>>(),
-        ["torque", "pd", "speed", "position"]
+        ["torque", "pd", "velocity", "position"]
     );
     let tq_loop = loop_opts.iter().find(|o| o["value"] == "torque").unwrap();
     assert_eq!(tq_loop["disabled"], true);
@@ -1342,8 +1345,8 @@ fn blank_project_configures_yita_100p_field_by_field_with_zero_errors() {
         json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/motor/inertiaKgM2", "value": 0.00001}),
         json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/motor/ratedCurrentA", "value": 6.0}),
         json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/motor/maxCurrentA", "value": 8.0}),
-        json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/motor/ratedSpeedRpm", "value": 1000.0}),
-        json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/motor/maxSpeedRpm", "value": 3000.0}),
+        json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/motor/ratedVelocityRpm", "value": 1000.0}),
+        json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/motor/maxVelocityRpm", "value": 3000.0}),
         json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/motor/ntcModel", "value": "B3900_100K"}),
         json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/motor/warningTemperatureC", "value": 85.0}),
         json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/motor/maxTemperatureC", "value": 105.0}),
@@ -1364,12 +1367,12 @@ fn blank_project_configures_yita_100p_field_by_field_with_zero_errors() {
         json!({"op": "set_pointer", "pointer": "/instances/algo-filter/parameters/children/0/parameters/boardCutoffHz", "value": 1.2}),
         json!({"op": "set_schedule_task_freq", "taskId": "diagnostics", "frequencyHz": 1000.0}),
         json!({"op": "set_schedule_task_freq", "taskId": "control", "frequencyHz": 4000.0}),
-        json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/controlLoops", "value": ["speed", "position", "pd"]}),
+        json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/controlLoops", "value": ["velocity", "position", "pd"]}),
         json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/positionFeedback", "value": "motor_reduction"}),
-        json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/speedFeedback/motor_reduction/method", "value": "pll"}),
-        json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/speedFeedback/motor_reduction/bandwidthHz", "value": 159.0}),
-        json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/speedKp", "value": 7.0}),
-        json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/speedKi", "value": 10.0}),
+        json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/velocityFeedback/motor_reduction/method", "value": "pll"}),
+        json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/velocityFeedback/motor_reduction/bandwidthHz", "value": 159.0}),
+        json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/velocityKp", "value": 7.0}),
+        json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/velocityKi", "value": 10.0}),
         json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/positionKp", "value": 15.0}),
         json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/pdKp", "value": 0.5}),
         json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/pdKd", "value": 0.05}),
@@ -1389,7 +1392,7 @@ fn blank_project_configures_yita_100p_field_by_field_with_zero_errors() {
             "phase_current", "bus_undervoltage", "bus_overvoltage",
             "encoder_electrical_offset", "phase_current_offset", "adc",
             "motor_overtemperature", "inverter_overtemperature", "timing",
-            "encoder_timeout", "encoder_checksum", "overspeed", "control_oscillation"
+            "encoder_timeout", "encoder_checksum", "overvelocity", "control_oscillation"
         ]}),
         json!({"op": "set_pointer", "pointer": "/build/optimization", "value": "O3"}),
         json!({"op": "set_pointer", "pointer": "/build/lto", "value": true}),
@@ -1677,7 +1680,7 @@ fn offline_parameters_follow_compiled_features_and_are_read_only() {
                 .as_array()
                 .unwrap()
                 .iter()
-                .find(|c| c["type"] == "load_torque_motor_speed_notch")
+                .find(|c| c["type"] == "load_torque_motor_velocity_notch")
                 .unwrap();
             let notch_indices: Vec<&str> = notch["fields"]
                 .as_array()
@@ -1723,10 +1726,11 @@ fn offline_parameters_follow_compiled_features_and_are_read_only() {
                 );
             }
         }
-        assert!(
-            rows.iter()
-                .all(|e| e["label"] != "控制环" && e["label"] != "可选控制环")
-        );
+        assert!(rows.iter().all(|e| {
+            e["label"] != "可选控制环"
+                && (e["label"] != "控制环"
+                    || matches!(e["group"].as_str(), Some("调度任务优先级" | "调度任务频率")))
+        }));
     }
 }
 
@@ -3205,8 +3209,8 @@ fn sdo_preview_emits_divider_frequency_notes_and_timer_scoped_pwm_pins() {
     assert_eq!(trq_div["optionNotes"]["1"], "1 kHz");
     assert_eq!(trq_div["optionNotes"]["2"], "500 Hz");
 
-    let spd_div = sdo(0x4401);
-    assert_eq!(spd_div["optionNotes"]["1"], "1 kHz");
+    let vel_div = sdo(0x4401);
+    assert_eq!(vel_div["optionNotes"]["1"], "1 kHz");
 
     let pos_div = sdo(0x4502);
     assert_eq!(pos_div["optionNotes"]["1"], "1 kHz");

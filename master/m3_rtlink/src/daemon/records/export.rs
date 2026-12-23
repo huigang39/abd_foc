@@ -2,53 +2,65 @@ use super::*;
 use rusqlite::{Connection, OpenFlags, params};
 use std::io::BufWriter;
 
-pub(super) fn read(dir: &Path, file: usize) -> Result<Connection> {
-    let (_, category, name) = database::FILES[file];
-    let db = Connection::open_with_flags(
-        dir.join(category).join(name),
-        OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )?;
+pub(super) fn open_ro(db_path: &Path) -> Result<Connection> {
+    let db = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     db.busy_timeout(Duration::from_millis(5000))?;
+    db.execute_batch("PRAGMA query_only=ON; PRAGMA trusted_schema=OFF;")?;
     Ok(db)
 }
 
-fn list(dir: &Path) -> Result<Value> {
-    let logs = read(dir, 0)?;
-    let mut query=logs.prepare("SELECT id,sn,started_at,connected_at,ended_at,samples,recording_error FROM sessions ORDER BY id DESC")?;
+fn list(db_path: &Path, model: &str, unit_sn: &str) -> Result<Value> {
+    let db = open_ro(db_path)?;
+    let mut query = db.prepare(
+        "SELECT id, sn, started_at, connected_at, ended_at, samples, recording_error
+         FROM sessions
+         WHERE model = ?1 AND unit_sn = ?2
+         ORDER BY id DESC",
+    )?;
     let mut sessions = query
-        .query_map([], |r| {
+        .query_map(params![model, unit_sn], |r| {
             Ok(json!({
-                "id":r.get::<_,i64>(0)?, "sn":r.get::<_,Option<String>>(1)?,
-                "startedAt":r.get::<_,String>(2)?, "connectedAt":r.get::<_,Option<String>>(3)?,
-                "endedAt":r.get::<_,Option<String>>(4)?, "samples":r.get::<_,i64>(5)?,
-                "recordingError":r.get::<_,Option<String>>(6)?
+                "id": r.get::<_, i64>(0)?,
+                "sn": r.get::<_, Option<String>>(1)?,
+                "startedAt": r.get::<_, String>(2)?,
+                "connectedAt": r.get::<_, Option<String>>(3)?,
+                "endedAt": r.get::<_, Option<String>>(4)?,
+                "samples": r.get::<_, i64>(5)?,
+                "recordingError": r.get::<_, Option<String>>(6)?
             }))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     if sessions.iter().any(|s| s["endedAt"].is_null()) {
-        let scope = read(dir, 3)?;
         let mut counts =
-            scope.prepare("SELECT COALESCE(SUM(nrows),0) FROM blocks WHERE session_id=?")?;
+            db.prepare("SELECT COALESCE(SUM(nrows),0) FROM blocks WHERE session_id=?")?;
         for s in sessions.iter_mut().filter(|s| s["endedAt"].is_null()) {
             let id = s["id"].as_i64().ok_or("连接编号无效")?;
             let n: i64 = counts.query_row([id], |r| r.get(0))?;
             s["samples"] = json!(n);
         }
     }
-    let cal = read(dir, 2)?;
-    let mut query = cal.prepare(
-        "SELECT id,session_id,recorded_at,workflow,variant,end_row-first_row,\
-         CASE WHEN json_valid(curve_json) THEN json_extract(curve_json,'$.title') END \
-         FROM runs ORDER BY id DESC",
+    let mut query = db.prepare(
+        "SELECT r.id, r.session_id, r.recorded_at, r.workflow, r.variant, r.end_row - r.first_row,
+         CASE WHEN json_valid(r.curve_json) THEN json_extract(r.curve_json, '$.title') END
+         FROM runs r
+         JOIN sessions s ON s.id = r.session_id
+         WHERE s.model = ?1 AND s.unit_sn = ?2
+         ORDER BY r.id DESC",
     )?;
-    let runs = query.query_map([], |r| {
-        Ok(json!({
-            "id":r.get::<_,i64>(0)?,"session":r.get::<_,i64>(1)?,"recordedAt":r.get::<_,String>(2)?,
-            "workflow":r.get::<_,String>(3)?,"variant":r.get::<_,Option<String>>(4)?,
-            "title":r.get::<_,Option<String>>(6)?,"samples":r.get::<_,i64>(5)?
-        }))
-    })?.collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(json!({"sessions":sessions,"calibrations":runs}))
+    let runs = query
+        .query_map(params![model, unit_sn], |r| {
+            Ok(json!({
+                "id": r.get::<_, i64>(0)?,
+                "session": r.get::<_, i64>(1)?,
+                "recordedAt": r.get::<_, String>(2)?,
+                "workflow": r.get::<_, String>(3)?,
+                "variant": r.get::<_, Option<String>>(4)?,
+                "title": r.get::<_, Option<String>>(6)?,
+                "samples": r.get::<_, i64>(5)?
+            }))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(json!({"sessions": sessions, "calibrations": runs}))
 }
 
 pub(super) fn sample_blocks(
@@ -58,8 +70,13 @@ pub(super) fn sample_blocks(
     end: i64,
     mut consume: impl FnMut(&[String], &[f64]) -> io::Result<()>,
 ) -> Result<i64> {
-    let mut query=db.prepare("SELECT first_row,nrows,channels_json,codec,payload,layout_id FROM blocks
-       JOIN layouts ON layout_id=layouts.id WHERE session_id=? AND first_row>=? AND first_row<? ORDER BY first_row")?;
+    let mut query = db.prepare(
+        "SELECT first_row, nrows, channels_json, codec, payload, layout_id
+         FROM blocks
+         JOIN layouts ON layout_id = layouts.id
+         WHERE session_id = ? AND first_row >= ? AND first_row < ?
+         ORDER BY first_row",
+    )?;
     let mut blocks = query.query(params![
         session,
         first.saturating_sub(codec::ROWS as i64),
@@ -109,9 +126,13 @@ fn unique_scope_export_path(target_dir: &Path, id: i64) -> PathBuf {
     path
 }
 
-fn export_scope(dir: &Path, id: i64, output_dir: Option<&Path>) -> Result<PathBuf> {
-    let db = read(dir, 3)?;
-    let mut q=db.prepare("SELECT channels_json FROM layouts WHERE id IN (SELECT DISTINCT layout_id FROM blocks WHERE session_id=?) ORDER BY id")?;
+fn export_scope(db_path: &Path, id: i64, output_dir: Option<&Path>) -> Result<PathBuf> {
+    let db = open_ro(db_path)?;
+    let mut q = db.prepare(
+        "SELECT channels_json FROM layouts
+         WHERE id IN (SELECT DISTINCT layout_id FROM blocks WHERE session_id=?)
+         ORDER BY id",
+    )?;
     let mut columns: Vec<String> = Vec::new();
     for json in q.query_map([id], |r| r.get::<_, String>(0))? {
         for key in serde_json::from_str::<Vec<String>>(&json?)? {
@@ -125,7 +146,7 @@ fn export_scope(dir: &Path, id: i64, output_dir: Option<&Path>) -> Result<PathBu
     }
     let target_dir = output_dir
         .map(Path::to_path_buf)
-        .unwrap_or_else(|| dir.join(device_sn::SCOPE_DIR));
+        .unwrap_or_else(|| db_path.parent().unwrap_or(Path::new(".")).to_path_buf());
     fs::create_dir_all(&target_dir)?;
     let path = unique_scope_export_path(&target_dir, id);
     let mut out = BufWriter::new(fs::File::create_new(&path)?);
@@ -162,10 +183,10 @@ fn export_scope(dir: &Path, id: i64, output_dir: Option<&Path>) -> Result<PathBu
     Ok(path)
 }
 
-fn export_curve(dir: &Path, id: i64, output_dir: Option<&Path>) -> Result<PathBuf> {
-    let cal = read(dir, 2)?;
-    let (session, first, end, report, spec) = cal.query_row(
-        "SELECT session_id,first_row,end_row,friction_json,curve_json FROM runs WHERE id=?",
+fn export_curve(db_path: &Path, id: i64, output_dir: Option<&Path>) -> Result<PathBuf> {
+    let db = open_ro(db_path)?;
+    let (session, first, end, report, spec) = db.query_row(
+        "SELECT session_id, first_row, end_row, friction_json, curve_json FROM runs WHERE id=?",
         [id],
         |r| {
             Ok((
@@ -180,10 +201,10 @@ fn export_curve(dir: &Path, id: i64, output_dir: Option<&Path>) -> Result<PathBu
     let spec = serde_json::from_str(&spec.ok_or("缺少曲线配置, 请导出对应连接的示波器数据")?)?;
     let target_dir = output_dir
         .map(Path::to_path_buf)
-        .unwrap_or_else(|| dir.join("calibration"));
+        .unwrap_or_else(|| db_path.parent().unwrap_or(Path::new(".")).to_path_buf());
     let mut curve = archive::Capture::new(&target_dir, spec).ok_or("曲线配置缺少通道")?;
     let report: Option<Value> = report.map(|s| serde_json::from_str(&s)).transpose()?;
-    let count = sample_blocks(&read(dir, 3)?, session, first, end, |keys, block| {
+    let count = sample_blocks(&db, session, first, end, |keys, block| {
         curve.add_block(keys, block);
         Ok(())
     })?;
@@ -194,23 +215,39 @@ fn export_curve(dir: &Path, id: i64, output_dir: Option<&Path>) -> Result<PathBu
 }
 
 pub fn recordings(
-    dir: &Path,
+    db_path: &Path,
+    model: &str,
+    sn: &str,
     session: Option<i64>,
     calibration: Option<i64>,
 ) -> std::result::Result<Value, String> {
-    recordings_to(dir, session, calibration, None)
+    recordings_to(db_path, Some(model), Some(sn), session, calibration, None)
 }
 
 pub fn recordings_to(
-    dir: &Path,
+    db_path: &Path,
+    model: Option<&str>,
+    sn: Option<&str>,
     session: Option<i64>,
     calibration: Option<i64>,
     output_dir: Option<&Path>,
 ) -> std::result::Result<Value, String> {
     let result = match (session, calibration) {
-        (None, None) => list(dir),
-        (Some(id), None) => export_scope(dir, id, output_dir).map(|p| json!({"exportedPath":p})),
-        (None, Some(id)) => export_curve(dir, id, output_dir).map(|p| json!({"exportedPath":p})),
+        (None, None) => {
+            let model = model
+                .filter(|s| !s.trim().is_empty())
+                .ok_or_else(|| "缺少 --model 参数".to_owned())?;
+            let unit_sn = sn
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(device_sn::UNASSIGNED);
+            list(db_path, model, unit_sn)
+        }
+        (Some(id), None) => {
+            export_scope(db_path, id, output_dir).map(|p| json!({"exportedPath": p}))
+        }
+        (None, Some(id)) => {
+            export_curve(db_path, id, output_dir).map(|p| json!({"exportedPath": p}))
+        }
         _ => return Err("每次请选择一项记录导出".into()),
     };
     result.map_err(|e| format!("读取设备记录失败, {e}"))
@@ -223,7 +260,8 @@ fn range_export_visits_one_batch_per_block_and_checks_continuity() {
         r#"CREATE TABLE layouts(id INTEGER, channels_json TEXT);
            CREATE TABLE blocks(session_id INTEGER, first_row INTEGER, nrows INTEGER, layout_id INTEGER, codec TEXT, payload BLOB);
            INSERT INTO layouts VALUES (1,'["a"]'), (2,'["b"]');"#,
-    ).unwrap();
+    )
+    .unwrap();
     let n = codec::ROWS;
     for i in 0..3 {
         let rows = (i * n..(i + 1) * n)

@@ -29,14 +29,17 @@ fn sample(s: &mut RtlinkDaemonState, t: f64, active: bool, stage: f64, progress:
 
 fn exports(root: &Path, s: &mut RtlinkDaemonState) -> Vec<PathBuf> {
     s.finish_records();
-    let device = root.join("devices/2");
-    let listing = recordings(&device, None, None).unwrap();
+    let db_path = root
+        .join(rt_shared::device_sn::DATA_DIR)
+        .join(rt_shared::device_sn::DB_FILE);
+    let model = s.device_model_key();
+    let listing = recordings(&db_path, &model, "2", None, None).unwrap();
     listing["calibrations"]
         .as_array()
         .unwrap()
         .iter()
         .map(|run| {
-            let exported = recordings(&device, None, run["id"].as_i64()).unwrap();
+            let exported = recordings(&db_path, &model, "2", None, run["id"].as_i64()).unwrap();
             PathBuf::from(exported["exportedPath"].as_str().unwrap())
         })
         .collect()
@@ -77,11 +80,15 @@ fn exported_custom_workflow_uses_the_recorded_profile_after_a_profile_change() {
     s.profile.workflows.clear();
     s.profile.pdo.txpdo.clear();
     let saved = exports(root.path(), &mut s).pop().unwrap();
-    let list = recordings(&root.path().join("devices/2"), None, None).unwrap();
+    let db_path = root
+        .path()
+        .join(rt_shared::device_sn::DATA_DIR)
+        .join(rt_shared::device_sn::DB_FILE);
+    let list = recordings(&db_path, &s.device_model_key(), "2", None, None).unwrap();
     assert_eq!(list["calibrations"][0]["title"], "A < B & C");
     assert_eq!(
         saved.parent().unwrap(),
-        root.path().join("devices/2/calibration")
+        root.path().join(rt_shared::device_sn::DATA_DIR)
     );
     let data = fs::read_to_string(saved.join("samples.csv")).unwrap();
     assert_eq!(data.lines().next(), Some("time_s,\"sensor,a\",b,c,d,e,f"));

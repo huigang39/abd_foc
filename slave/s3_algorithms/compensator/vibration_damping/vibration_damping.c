@@ -5,11 +5,11 @@
 bool vibration_damping_step(const VibrationDampingConfig *config,
                             VibrationDampingState *state,
                             float load_torque_nm,
-                            float motor_speed_output_rad_s,
+                            float motor_velocity_output_rad_s,
                             float dt,
                             float *output_nm) {
     if (!config || !state || !output_nm || !isfinite(load_torque_nm) ||
-        !isfinite(motor_speed_output_rad_s) || !isfinite(dt) || dt <= 0.0f)
+        !isfinite(motor_velocity_output_rad_s) || !isfinite(dt) || dt <= 0.0f)
         return false;
     if (config->gain <= 0.0f || config->limit_nm <= 0.0f || config->highpass_hz <= 0.0f ||
         config->lowpass_hz <= config->highpass_hz) {
@@ -23,7 +23,7 @@ bool vibration_damping_step(const VibrationDampingConfig *config,
         state->lp1 = 0.0f;
         state->lp2 = 0.0f;
         state->prev_lp2 = 0.0f;
-        state->velocity_lp_hp = motor_speed_output_rad_s;
+        state->velocity_lp_hp = motor_velocity_output_rad_s;
         state->output_nm = 0.0f;
         state->ready = true;
         *output_nm = 0.0f;
@@ -43,8 +43,8 @@ bool vibration_damping_step(const VibrationDampingConfig *config,
     const float tau_rate = (state->lp2 - state->prev_lp2) / dt;
     state->prev_lp2 = state->lp2;
 
-    state->velocity_lp_hp += a_hp * (motor_speed_output_rad_s - state->velocity_lp_hp);
-    const float vel_ac = motor_speed_output_rad_s - state->velocity_lp_hp;
+    state->velocity_lp_hp += a_hp * (motor_velocity_output_rad_s - state->velocity_lp_hp);
+    const float vel_ac = motor_velocity_output_rad_s - state->velocity_lp_hp;
 
     const float raw =
         -config->gain * state->lp2 - config->rate_gain * tau_rate - config->velocity_gain * vel_ac;

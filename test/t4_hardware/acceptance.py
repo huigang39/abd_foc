@@ -18,7 +18,7 @@ def unsigned(value, label, maximum=0xffffffff):
 
 
 def validate_options(args, board):
-    for name in ("zero_hold_s", "motion_s", "stability_s", "low_speed_rad_s", "sample_hz"):
+    for name in ("zero_hold_s", "motion_s", "stability_s", "low_velocity_rad_s", "sample_hz"):
         if finite(getattr(args, name), name) <= 0:
             raise ValueError(f"{name} 必须为正数")
     if not board.min_sample_hz <= args.sample_hz <= 50000:
@@ -70,11 +70,11 @@ def check_feedback(state, board, session, enabled=None, mode=None):
     if not board.min_bus_v <= vbus <= board.max_bus_v:
         raise RuntimeError(f"母线电压超限: {vbus:.2f} V")
     iq = abs(finite(tx.get("iq_a"), "iq_a"))
-    if iq > board.max_low_speed_current_a:
+    if iq > board.max_low_velocity_current_a:
         raise RuntimeError(f"q 轴过流: {iq:.3f} A")
     if "id_a" in tx:
         id_val = abs(finite(tx.get("id_a"), "id_a"))
-        if id_val > board.max_low_speed_current_a * 1.25:
+        if id_val > board.max_low_velocity_current_a * 1.25:
             raise RuntimeError(f"d 轴过流: {id_val:.3f} A")
     for key in ("motor_temp_c", "inverter_temp_c"):
         temperature = finite(tx.get(key), key)

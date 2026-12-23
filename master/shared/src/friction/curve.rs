@@ -36,20 +36,20 @@ pub fn fit(result: &Value) -> Option<FrictionCurve> {
     let model = (-384i32..=384)
         .filter(|i| *i != 0)
         .map(|i| {
-            let speed = if i < 0 { -min } else { max } * f64::from(i) / 384.;
+            let velocity = if i < 0 { -min } else { max } * f64::from(i) / 384.;
             let current = if width > 0.0 {
-                let peak = if speed < 0. { negative } else { positive };
-                let ratio = speed / width;
+                let peak = if velocity < 0. { negative } else { positive };
+                let ratio = velocity / width;
                 let weight = if ratio.abs() < 8. {
                     (-ratio * ratio).exp()
                 } else {
                     0.
                 };
-                (coulomb + (peak - coulomb) * weight).copysign(speed) + viscous * speed + bias
+                (coulomb + (peak - coulomb) * weight).copysign(velocity) + viscous * velocity + bias
             } else {
-                coulomb.copysign(speed) + viscous * speed + bias
+                coulomb.copysign(velocity) + viscous * velocity + bias
             };
-            [speed, current]
+            [velocity, current]
         })
         .collect::<Vec<_>>();
     Some(FrictionCurve {

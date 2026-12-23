@@ -38,13 +38,13 @@ fn fault_thresholds_round_trip_and_reach_firmware_without_changing_response_code
         );
         if matches!(
             r["kind"].as_str().unwrap(),
-            "gw_overspeed" | "gw_airgap" | "calibration_0407"
+            "gw_overvelocity" | "gw_airgap" | "calibration_0407"
         ) {
             assert!(card.is_none());
         }
     }
     let phase_cur = fields("phase_current");
-    assert_eq!(phase_cur.len(), 1);
+    assert_eq!(phase_cur.len(), 2);
     assert_eq!(phase_cur[0]["key"], "effectiveMaxCurrentA");
     assert_eq!(phase_cur[0]["label"], "峰值电流");
     assert_eq!(phase_cur[0]["value"], 33.234);
@@ -54,6 +54,12 @@ fn fault_thresholds_round_trip_and_reach_firmware_without_changing_response_code
         phase_cur[0]["rangeText"],
         "min(电机峰值电流, 驱动板峰值电流)"
     );
+    assert_eq!(phase_cur[1]["key"], "phaseOvercurrentTripA");
+    assert_eq!(phase_cur[1]["label"], "过流保护阈值");
+    assert_eq!(phase_cur[1]["value"], 41.5425);
+    assert_eq!(phase_cur[1]["disabled"], true);
+    assert_eq!(phase_cur[1]["readonly"], true);
+    assert_eq!(phase_cur[1]["rangeText"], "1.25 × 峰值电流");
     assert_eq!(fields("phase_current_offset")[0]["value"], 2.5);
     assert_eq!(
         fields("phase_current_offset")
@@ -125,14 +131,14 @@ fn fault_thresholds_round_trip_and_reach_firmware_without_changing_response_code
     assert_eq!(
         fields("calibration_060b")
             .iter()
-            .find(|f| f["key"] == "frictionSpeedLevels")
+            .find(|f| f["key"] == "frictionVelocityLevels")
             .map(|f| (f["value"].as_i64(), f["readonly"].as_bool())),
         Some((Some(9), Some(true)))
     );
     assert_eq!(
         fields("calibration_050f")
             .iter()
-            .find(|f| f["key"] == "rippleSpeedLimitRadS")
+            .find(|f| f["key"] == "rippleVelocityLimitRadS")
             .map(|f| (f["value"].as_f64(), f["readonly"].as_bool())),
         Some((Some(0.2182), Some(true)))
     );

@@ -7,6 +7,21 @@ uint32_t platform_entry(void) {
     return (uint32_t)(uintptr_t)Reset_Handler;
 }
 
+uint32_t platform_uid(uint8_t output[16]) {
+    const uint32_t words[3] = {HAL_GetUIDw0(), HAL_GetUIDw1(), HAL_GetUIDw2()};
+    for (unsigned i = 0u; i < 3u; ++i) {
+        output[4u * i + 0u] = (uint8_t)(words[i] & 0xffu);
+        output[4u * i + 1u] = (uint8_t)((words[i] >> 8) & 0xffu);
+        output[4u * i + 2u] = (uint8_t)((words[i] >> 16) & 0xffu);
+        output[4u * i + 3u] = (uint8_t)((words[i] >> 24) & 0xffu);
+    }
+    return 12u;
+}
+
+const void *platform_boot_handoff(void) {
+    return (const void *)0;
+}
+
 uint32_t platform_clock_hz(void) {
     return SystemCoreClock;
 }

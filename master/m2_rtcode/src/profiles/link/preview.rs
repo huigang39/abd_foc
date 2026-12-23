@@ -126,10 +126,10 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
     } else {
         ctrl_hz
     };
-    let speed_div = number(&config["loop_dividers"]["speed"]);
-    let speed_hz = torque_hz
-        / if speed_div.is_finite() && speed_div >= 1.0 {
-            speed_div
+    let velocity_div = number(&config["loop_dividers"]["velocity"]);
+    let velocity_hz = torque_hz
+        / if velocity_div.is_finite() && velocity_div >= 1.0 {
+            velocity_div
         } else {
             1.0
         };
@@ -160,9 +160,9 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
                 let mut notes = serde_json::Map::new();
                 opts.insert("0".into(), json!("等待主站指定"));
                 for (bit, code, label, note) in [
-                    (3u32, 1i32, "PP", "位置规划"),
-                    (4, 3, "PV", "速度规划"),
-                    (5, 4, "PT", "力矩规划"),
+                    (3u32, 1i32, "PP", "轮廓位置"),
+                    (4, 3, "PV", "轮廓速度"),
+                    (5, 4, "PT", "轮廓力矩"),
                     (6, 6, "HM", "回零"),
                     (7, 8, "CSP", "周期同步位置"),
                     (1, 9, "CSV", "周期同步速度"),
@@ -295,7 +295,7 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
                 let upstream_hz = match storage {
                     0x4201 => ctrl_hz,
                     0x4301 | 0x4401 => torque_hz,
-                    0x4502 => speed_hz,
+                    0x4502 => velocity_hz,
                     _ => f64::NAN,
                 };
                 let (opts, notes) = divider_options_and_notes(upstream_hz, cur, 1.0, max_div);
@@ -547,14 +547,14 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
             1000.,
         );
     }
-    if values["speedEnabled"] == true {
+    if values["velocityEnabled"] == true {
         rows.0.push(json!({
             "sdoId":0x4101, "group":"速度源", "label":"速度计算方式", "unit":"",
-            "value":number(&config["speed_observer"]["method"]), "min":0., "max":1., "integer":true,
+            "value":number(&config["velocity_observer"]["method"]), "min":0., "max":1., "integer":true,
             "options":{"0":"锁相环 (PLL)","1":"差分 + 低通"},
             "requiresDisabled":true, "writable":false, "preview":true
         }));
-        let (id, name) = if values["capabilities"]["speed"]["method"] == "difference" {
+        let (id, name) = if values["capabilities"]["velocity"]["method"] == "difference" {
             (0x4103, "滤波截止频率")
         } else {
             (0x4102, "锁相环带宽")
@@ -564,7 +564,7 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
             "速度环",
             name,
             "Hz",
-            number(&config["speed_observer"]["bandwidth_hz"]),
+            number(&config["velocity_observer"]["bandwidth_hz"]),
             0.001,
             500000. / control_us,
         );
@@ -574,7 +574,7 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
             "速度环",
             "Kp",
             &format!("{effort}/(rad/s)"),
-            number(&config["speed"]["kp"]),
+            number(&config["velocity"]["kp"]),
             0.,
             1000.,
         );
@@ -583,18 +583,18 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
             "速度环",
             "Ki",
             &format!("{effort}/rad"),
-            number(&config["speed"]["ki"]),
+            number(&config["velocity"]["ki"]),
             0.,
             1000.,
         );
     }
-    if config["overspeed_enabled"] == true {
+    if config["overvelocity_enabled"] == true {
         rows.add(
             0xD401,
             "安全保护",
             "超速阈值",
             "rad/s",
-            number(&config["overspeed_limit_rad_s"]),
+            number(&config["overvelocity_limit_rad_s"]),
             0.1,
             10000.,
         );
@@ -603,7 +603,7 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
             "安全保护",
             "超速触发时间",
             "ms",
-            number(&config["overspeed_duration_us"]) / 1000.,
+            number(&config["overvelocity_duration_us"]) / 1000.,
             1.,
             10000.,
         );
@@ -667,7 +667,7 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
 
 fn calibration(rows: &mut Catalog, c: &Value) {
     let current = number(&c["current"]["current_limit_a"]);
-    let speed = number(&c["open_loop"]["speed_limit_rad_s"]);
+    let velocity = number(&c["open_loop"]["velocity_limit_rad_s"]);
     if c["calibration_enabled"] == true {
         let scale = 3. * PI / (number(&c["pole_pairs"]) * number(&c["ratio"]));
         rows.add(
@@ -686,15 +686,15 @@ fn calibration(rows: &mut Catalog, c: &Value) {
             "rad/s",
             scale / number(&c["calibration"]["sweep_s"]),
             scale / 30.,
-            (scale / 0.01).min(speed),
+            (scale / 0.01).min(velocity),
         );
     }
     if c["encoder_calibration_enabled"] == true {
         let has_sensorless_cal = (c["flux_observer_enabled"] == true
             || c["sliding_mode_observer_enabled"] == true)
-            && c["speed"].is_object()
-            && number(&c["speed"]["kp"]) > 0.0
-            && number(&c["speed"]["ki"]) > 0.0;
+            && c["velocity"].is_object()
+            && number(&c["velocity"]["kp"]) > 0.0
+            && number(&c["velocity"]["ki"]) > 0.0;
         rows.0.push(json!({
             "sdoId":0x9101, "group":"编码器校准", "label":"校准方式", "unit":"",
             "value":if c["encoder_calibration_observer"] == 0 { 0 } else { 1 },
@@ -716,11 +716,11 @@ fn calibration(rows: &mut Catalog, c: &Value) {
                 ),
                 (
                     0x9103,
-                    "encoder_calibration_speed_rad_s",
+                    "encoder_calibration_velocity_rad_s",
                     "校准速度",
                     "rad/s",
                     0.001,
-                    speed,
+                    velocity,
                 ),
             ],
         );
@@ -738,7 +738,14 @@ fn calibration(rows: &mut Catalog, c: &Value) {
             "摩擦辨识",
             &[
                 (0x9302, "current_a", "电流限幅", "A", 0.01, current),
-                (0x9303, "speed_rad_s", "最高速度", "rad/s", 0.02, speed),
+                (
+                    0x9303,
+                    "velocity_rad_s",
+                    "最高速度",
+                    "rad/s",
+                    0.02,
+                    velocity,
+                ),
             ],
         );
         rows.fields(
@@ -760,8 +767,8 @@ fn calibration(rows: &mut Catalog, c: &Value) {
             f,
             "摩擦辨识速度环",
             &[
-                (0x9304, "speed_kp", "Kp", "A·s/rad", 0.01, 200.),
-                (0x9305, "speed_ki", "Ki", "A/rad", 0., 200.),
+                (0x9304, "velocity_kp", "Kp", "A·s/rad", 0.01, 200.),
+                (0x9305, "velocity_ki", "Ki", "A/rad", 0., 200.),
             ],
         );
     }
@@ -771,9 +778,16 @@ fn calibration(rows: &mut Catalog, c: &Value) {
             "负载力矩倍频辨识",
             &[
                 (0x9401, "current_a", "电流限幅", "A", 0.01, current),
-                (0x9402, "speed_rad_s", "辨识速度", "rad/s", 0.01, speed),
-                (0x9403, "speed_kp", "Kp", "N·m·s/rad", 0.01, 200.),
-                (0x9404, "speed_ki", "Ki", "N·m/rad", 0.01, 200.),
+                (
+                    0x9402,
+                    "velocity_rad_s",
+                    "辨识速度",
+                    "rad/s",
+                    0.01,
+                    velocity,
+                ),
+                (0x9403, "velocity_kp", "Kp", "N·m·s/rad", 0.01, 200.),
+                (0x9404, "velocity_ki", "Ki", "N·m/rad", 0.01, 200.),
             ],
         );
     }
@@ -782,8 +796,8 @@ fn calibration(rows: &mut Catalog, c: &Value) {
             &c["torque"]["zero"],
             "力矩传感器零位校准",
             &[
-                (0x9501, "speed_kp", "Kp", "N·m·s/rad", 0.01, 200.),
-                (0x9502, "speed_ki", "Ki", "N·m/rad", 0., 200.),
+                (0x9501, "velocity_kp", "Kp", "N·m·s/rad", 0.01, 200.),
+                (0x9502, "velocity_ki", "Ki", "N·m/rad", 0., 200.),
             ],
         );
     }

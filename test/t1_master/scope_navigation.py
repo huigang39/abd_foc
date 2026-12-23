@@ -89,7 +89,7 @@ def run(bin_dir, project, work):
             friction = live["live-friction_id"]
             assert friction["title"] == "摩擦辨识 · 实时观测"
             assert friction["channels"] == [
-                "iq_a", "output_speed_rad_s", "id_a", "motor_temp_c", "inverter_temp_c"
+                "iq_a", "output_velocity_rad_s", "id_a", "motor_temp_c", "inverter_temp_c"
             ]
             check(False, 2048)
             command("scope", "fft", "on")

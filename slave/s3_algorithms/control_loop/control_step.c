@@ -11,7 +11,7 @@ bool control_step(DriveState *state, const ControlStepInput *input, ControlStepO
     state->command.enable = prev_enable;
     *output = (ControlStepOutput){.id_a = state->command.id_a,
                                   .iq_a = state->held_iq_a,
-                                  .forced_speed_rad_s = state->forced_speed_rad_s,
+                                  .forced_velocity_rad_s = state->forced_velocity_rad_s,
                                   .mode_status = state->previous_output.mode_status,
                                   .faults = state->faults | state->policy_faults,
                                   .active = input->output_permitted && state->command.valid &&

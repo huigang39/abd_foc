@@ -313,16 +313,16 @@ def run_position_mode(ctx: SimContext, mode: int, label: str, delta: float) -> s
         ctx.ensure_disabled()
 
 
-def run_velocity_mode(ctx: SimContext, mode: int, label: str, speed: float) -> str:
+def run_velocity_mode(ctx: SimContext, mode: int, label: str, velocity: float) -> str:
     ctx.ensure_disabled()
     ctx.link.call("pdo.write", {"writes": {"rxpdo.mode": mode, "rxpdo.target": 0.0}})
     ctx.ensure_enabled()
     try:
-        ctx.link.call("pdo.write", {"writes": {"rxpdo.mode": mode, "rxpdo.target": speed}})
+        ctx.link.call("pdo.write", {"writes": {"rxpdo.mode": mode, "rxpdo.target": velocity}})
         wait_until(
             lambda: (
                 (st := ctx.link.call("test.virtual_state")["result"])["mode"] == mode
-                and st["physics"]["outputVelRadS"] > speed * 0.4
+                and st["physics"]["outputVelRadS"] > velocity * 0.4
             ),
             timeout=3.0,
             desc=f"{label} response",
@@ -384,29 +384,29 @@ def case_ctrl_mode_csp(ctx: SimContext) -> str:
 
 def case_ctrl_mode_csv(ctx: SimContext) -> str:
     d = ctx.defaults
-    spd = abs(float(d["lowSpeedRadS"]))
+    vel = abs(float(d["lowVelocityRadS"]))
     ctx.link.call("pdo.write", {"writes": {"rxpdo.mode": 9, "rxpdo.target": 0.0}})
     ctx.ensure_enabled()
     try:
         time.sleep(0.14)
         zero_samples = sample_telemetry(ctx.link, 0.30, min_samples=6)
-        spd_rms = rms([s["output_speed_rad_s"] for s in zero_samples])
+        vel_rms = rms([s["output_velocity_rad_s"] for s in zero_samples])
         iq_rms = rms([s["iq_a"] for s in zero_samples])
-        assert spd_rms <= float(d["maxZeroSpeedRms"]), f"zero_speed_rms={spd_rms}"
+        assert vel_rms <= float(d["maxZeroVelocityRms"]), f"zero_velocity_rms={vel_rms}"
         assert iq_rms <= float(d["maxZeroCurrentRms"]), f"zero_iq_rms={iq_rms}"
 
-        ctx.link.call("pdo.write", {"writes": {"rxpdo.mode": 9, "rxpdo.target": spd}})
+        ctx.link.call("pdo.write", {"writes": {"rxpdo.mode": 9, "rxpdo.target": vel}})
         fwd = sample_telemetry(ctx.link, 0.40, min_samples=8)
-        ctx.link.call("pdo.write", {"writes": {"rxpdo.mode": 9, "rxpdo.target": -spd}})
+        ctx.link.call("pdo.write", {"writes": {"rxpdo.mode": 9, "rxpdo.target": -vel}})
         rev = sample_telemetry(ctx.link, 0.40, min_samples=8)
         ctx.link.call("pdo.write", {"writes": {"rxpdo.mode": 9, "rxpdo.target": 0.0}})
-        fwd_mean = statistics.fmean(s["output_speed_rad_s"] for s in fwd[len(fwd) // 2 :])
-        rev_mean = statistics.fmean(s["output_speed_rad_s"] for s in rev[len(rev) // 2 :])
+        fwd_mean = statistics.fmean(s["output_velocity_rad_s"] for s in fwd[len(fwd) // 2 :])
+        rev_mean = statistics.fmean(s["output_velocity_rad_s"] for s in rev[len(rev) // 2 :])
         peak_iq = max(abs(s["iq_a"]) for s in (fwd + rev))
-        assert fwd_mean > spd * 0.45, f"fwd_mean={fwd_mean}"
-        assert rev_mean < -spd * 0.45, f"rev_mean={rev_mean}"
-        assert peak_iq <= float(d["maxLowSpeedCurrentA"]), f"peak_iq={peak_iq}"
-        return f"CSV(9) 零速RMS={spd_rms:.4f}, 正转={fwd_mean:+.3f}, 反转={rev_mean:+.3f}, 峰值Iq={peak_iq:.2f} A"
+        assert fwd_mean > vel * 0.45, f"fwd_mean={fwd_mean}"
+        assert rev_mean < -vel * 0.45, f"rev_mean={rev_mean}"
+        assert peak_iq <= float(d["maxLowVelocityCurrentA"]), f"peak_iq={peak_iq}"
+        return f"CSV(9) 零速RMS={vel_rms:.4f}, 正转={fwd_mean:+.3f}, 反转={rev_mean:+.3f}, 峰值Iq={peak_iq:.2f} A"
     finally:
         ctx.ensure_disabled()
 
@@ -441,7 +441,7 @@ def case_perf_rated_load(ctx: SimContext) -> str:
     ctx.ensure_enabled()
     try:
         samples = sample_telemetry(ctx.link, 0.30, min_samples=6)
-        vel = statistics.fmean(s["output_speed_rad_s"] for s in samples[len(samples) // 2 :])
+        vel = statistics.fmean(s["output_velocity_rad_s"] for s in samples[len(samples) // 2 :])
         temp = statistics.fmean(s["motor_temp_c"] for s in samples)
         assert vel > 1.0 and math.isfinite(temp)
         return f"额定试跑速度={vel:.2f} rad/s, 电机={temp:.1f}°C"
@@ -470,10 +470,10 @@ def case_perf_dynamic_response(ctx: SimContext) -> str:
     ctx.link.call("waveform.toggle", {"running": True})
     try:
         samples = sample_telemetry(ctx.link, 0.40, min_samples=8)
-        speeds = [s["output_speed_rad_s"] for s in samples]
-        span_spd = max(speeds) - min(speeds)
-        assert span_spd > 0.4, f"span_spd={span_spd}"
-        return f"正弦激励动态跟踪峰峰值={span_spd:.2f} rad/s"
+        velocitys = [s["output_velocity_rad_s"] for s in samples]
+        span_vel = max(velocitys) - min(velocitys)
+        assert span_vel > 0.4, f"span_vel={span_vel}"
+        return f"正弦激励动态跟踪峰峰值={span_vel:.2f} rad/s"
     finally:
         ctx.ensure_disabled()
 
@@ -519,6 +519,7 @@ def case_fault_safety_manual(ctx: SimContext) -> str:
 
 def case_sdo_flash_reboot(ctx: SimContext) -> str:
     ctx.ensure_disabled()
+    ctx.link.call_sdo("sdo.read")
     full = ctx.link.call_sdo("sdo.write", {"key": "sdo.4402", "value": 2.75})["result"]
     e_kp = next(e for e in full["sdoEntries"] if e["id"] == "sdo.4402")
     assert abs(e_kp["value"] - 2.75) < 1e-4 and e_kp["modified"] is True
@@ -581,7 +582,7 @@ def case_scope_live_stream(ctx: SimContext) -> str:
             lambda: (
                 d
                 if (d := ctx.scope.call("scope.read", {"view": "diagnostics"})["result"])["bufferedRows"] >= 30
-                and (sp := d["channelStats"].get("output_speed_rad_s"))
+                and (sp := d["channelStats"].get("output_velocity_rad_s"))
                 and (sp["max"] - sp["min"]) > 0.5
                 and (iq := d["channelStats"].get("iq_a"))
                 and (iq["max"] - iq["min"]) > 0.1
@@ -610,7 +611,7 @@ def case_scope_live_stream(ctx: SimContext) -> str:
 def case_gravity_comp_manual(ctx: SimContext) -> str:
     ctx.ensure_disabled()
     wait_until(
-        lambda: abs(float(ctx.link.call("device.query", {"view": "fast"})["result"].get("txpdoValues", {}).get("output_speed_rad_s", 0.0)))
+        lambda: abs(float(ctx.link.call("device.query", {"view": "fast"})["result"].get("txpdoValues", {}).get("output_velocity_rad_s", 0.0)))
         < 0.02,
         timeout=4.0,
         desc="output shaft settled",

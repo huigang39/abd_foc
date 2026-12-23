@@ -184,12 +184,12 @@ mod tests {
     #[test]
     fn missing_presets_use_workflow_and_default_signals() {
         let mut buf = ScopeSampleBuffer::default();
-        buf.ingest_delta(&json!({"defaultVisible":["speed"], "defaultWindowS":3.0}));
+        buf.ingest_delta(&json!({"defaultVisible":["velocity"], "defaultWindowS":3.0}));
         let mut frame = json!({"connected":true,"workflows":[{"id":"tune","title":"调试","phase":"running","openScopeTab":"live-trace"}]});
         let run = active_workflow_scope(&frame, &buf).unwrap();
         assert_eq!(run.id, "trace");
         assert_eq!(buf.scope_title("trace", &frame), "调试");
-        assert_eq!(run.selection.channels, ["speed"]);
+        assert_eq!(run.selection.channels, ["velocity"]);
         assert_eq!(run.selection.window, Some(3.0));
         frame["workflows"][0]["channels"] = json!(["position"]);
         assert_eq!(

@@ -508,8 +508,8 @@ impl Configuration {
                 }
             }
         }
-        crate::speed_feedback::validate_shape(
-            &value["instances"]["app-control"]["parameters"]["speedFeedback"],
+        crate::velocity_feedback::validate_shape(
+            &value["instances"]["app-control"]["parameters"]["velocityFeedback"],
         )?;
         Ok(Self(value))
     }
@@ -639,7 +639,7 @@ impl Project {
         self.motor.lq_mh = number(&actuator["motor"]["inductanceQH"]) * 1000.0;
         self.motor.rated_current_a = number(&actuator["motor"]["ratedCurrentA"]);
         self.motor.peak_current_a = number(&actuator["motor"]["maxCurrentA"]);
-        self.motor.max_speed_rpm = number(&actuator["motor"]["maxSpeedRpm"]);
+        self.motor.max_velocity_rpm = number(&actuator["motor"]["maxVelocityRpm"]);
         self.motor.gear_ratio = number(&actuator["reducer"]["ratio"]);
         let driver = c.selected("driver");
         self.target.mcu = string(&c.0["target"]["mcu"]).into();
@@ -677,7 +677,7 @@ impl Project {
         }
         let motion = c.parameters("app-control");
         self.control.mode = match string(&motion["activeMode"]) {
-            "speed" => ControlMode::Speed,
+            "velocity" => ControlMode::Velocity,
             "impedance" => ControlMode::Pd,
             _ => ControlMode::Current,
         };
@@ -686,11 +686,11 @@ impl Project {
         }) {
             self.control.mode = mode;
         }
-        self.control.speed_kp = number(&motion["speedKp"]);
-        self.control.speed_ki = number(&motion["speedKi"]);
-        let speed_hz = crate::schedule::background_frequency_hz(&c.0, "control").unwrap_or(0.0);
-        self.control.speed_divider = if speed_hz > 0.0 {
-            (self.current_hz() / speed_hz).round().max(1.0) as u32
+        self.control.velocity_kp = number(&motion["velocityKp"]);
+        self.control.velocity_ki = number(&motion["velocityKi"]);
+        let velocity_hz = crate::schedule::background_frequency_hz(&c.0, "control").unwrap_or(0.0);
+        self.control.velocity_divider = if velocity_hz > 0.0 {
+            (self.current_hz() / velocity_hz).round().max(1.0) as u32
         } else {
             0
         };

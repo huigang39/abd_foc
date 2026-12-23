@@ -31,7 +31,7 @@ void friction_calibration_step(DriveState *drive, uint32_t elapsed_us) {
         .sequence = frame->motor_sample_us,
         .position_sample_us = frame->motor_sample_us,
         .position_rad = drive->sample.motor_position_rad / drive->config.ratio,
-        .speed_rad_s = drive->torque.motor_speed / drive->config.ratio,
+        .velocity_rad_s = drive->torque.motor_velocity / drive->config.ratio,
         .id_a = sample->id_a,
         .iq_a = sample->iq_a,
         .limit_a = limit_a,
@@ -49,7 +49,7 @@ void friction_calibration_step(DriveState *drive, uint32_t elapsed_us) {
         .resistance = cfg->current.resistance_ohm,
         .imax = cfg->current.current_limit_a,
         .rated = fminf(cfg->board_rated_current_a, cfg->actuator_rated_current_a),
-        .speed_limit = cfg->open_loop.speed_limit_rad_s,
+        .velocity_limit = cfg->open_loop.velocity_limit_rad_s,
         .modulation = drive->sample.modulation_fraction,
         .heat_limit = cfg->friction_heat_limit_a,
         .heat_rate = cfg->friction_heat_rate,
@@ -82,8 +82,8 @@ void friction_calibration_step(DriveState *drive, uint32_t elapsed_us) {
             thermal->previous_us = state->previous_us = frame->now_us;
             state->previous_sample_us = input.position_sample_us;
             state->previous_rad = state->rest_rad = input.position_rad;
-            state->feedback_speed_rad_s = state->mean_speed_rad_s = input.speed_rad_s;
-            state->filtered_speed_rad_s = input.speed_rad_s;
+            state->feedback_velocity_rad_s = state->mean_velocity_rad_s = input.velocity_rad_s;
+            state->filtered_velocity_rad_s = input.velocity_rad_s;
             if (frame->now_us - state->started_us > FRICTION_READY_US) {
                 friction_identification_cancel(state);
                 state->error = CAL_REASON_FRICTION_PRECONDITION;
@@ -100,19 +100,19 @@ void friction_calibration_step(DriveState *drive, uint32_t elapsed_us) {
             friction->sigma0_a_rad = state->result.sigma0_a_rad;
             friction->sigma1_a_s_rad = state->result.sigma1_a_s_rad;
             drive->torque.friction = (FrictionState){0};
-            friction->transition_rad_s = fminf(.05f, config->speed_rad_s / 10);
+            friction->transition_rad_s = fminf(.05f, config->velocity_rad_s / 10);
             friction->limit_a = fmaxf(
                 .001f,
                 fminf(limit_a,
                       1.25f * fmaxf(fmaxf(friction->static_positive_a, friction->static_negative_a),
                                     friction->coulomb_a +
-                                        friction->viscous_a_s * config->speed_rad_s)));
+                                        friction->viscous_a_s * config->velocity_rad_s)));
             for (unsigned i = 0; i < FT_POINTS; ++i) {
                 if (!(drive->friction_table.mask & (1u << i)))
                     continue;
                 const float *p = drive->friction_table.point[i];
                 const float peak = fmaxf(fmaxf(p[FT_POSITIVE], p[FT_NEGATIVE]),
-                                         p[FT_COULOMB] + p[FT_VISCOUS] * config->speed_rad_s);
+                                         p[FT_COULOMB] + p[FT_VISCOUS] * config->velocity_rad_s);
                 friction->limit_a = fmaxf(friction->limit_a, fminf(limit_a, 1.25f * peak));
             }
             friction->slew_a_s = fmaxf(.01f, 10 * friction->limit_a);

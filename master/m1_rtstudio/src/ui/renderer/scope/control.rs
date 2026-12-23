@@ -242,13 +242,13 @@ impl ScopeToolbar {
 
 #[test]
 fn dropping_a_channel_is_idempotent_and_unhides_an_existing_trace() {
-    let mut channels = vec!["speed".into()];
-    let mut hidden = std::collections::BTreeSet::from(["speed".into()]);
-    for name in ["speed", "speed", "torque", "torque"] {
+    let mut channels = vec!["velocity".into()];
+    let mut hidden = std::collections::BTreeSet::from(["velocity".into()]);
+    for name in ["velocity", "velocity", "torque", "torque"] {
         apply_channel(&mut channels, &mut hidden, name.to_owned(), true);
     }
-    assert_eq!(channels, ["speed", "torque"]);
+    assert_eq!(channels, ["velocity", "torque"]);
     assert!(hidden.is_empty());
-    apply_channel(&mut channels, &mut hidden, "speed".into(), false);
+    apply_channel(&mut channels, &mut hidden, "velocity".into(), false);
     assert_eq!(channels, ["torque"]);
 }

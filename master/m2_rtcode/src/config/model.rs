@@ -138,7 +138,7 @@ pub struct Motor {
     pub lq_mh: f64,
     pub rated_current_a: f64,
     pub peak_current_a: f64,
-    pub max_speed_rpm: f64,
+    pub max_velocity_rpm: f64,
     pub gear_ratio: f64,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -183,12 +183,12 @@ pub struct Feedback {
 pub struct Control {
     pub mode: ControlMode,
     pub current_divider: u32,
-    pub speed_divider: u32,
+    pub velocity_divider: u32,
     pub pll_hz: f64,
     pub current_kp: f64,
     pub current_ki: f64,
-    pub speed_kp: f64,
-    pub speed_ki: f64,
+    pub velocity_kp: f64,
+    pub velocity_ki: f64,
     pub iq_limit_a: f64,
     pub modulation: Modulation,
     pub duty_min: f64,
@@ -198,7 +198,7 @@ pub struct Control {
 #[serde(rename_all = "camelCase")]
 pub struct ProtectionSettings {
     pub overcurrent_a: f64,
-    pub overspeed_rpm: f64,
+    pub overvelocity_rpm: f64,
     pub command_timeout_ms: u32,
     pub watchdog_ms: u32,
     pub calibration_current_a: f64,
@@ -261,7 +261,7 @@ impl Project {
                 lq_mh: 0.2,
                 rated_current_a: 3.0,
                 peak_current_a: 6.0,
-                max_speed_rpm: 10000.0,
+                max_velocity_rpm: 10000.0,
                 gear_ratio: 9.0,
             },
             power: Power {
@@ -299,14 +299,14 @@ impl Project {
                 frame_bytes: 9,
             },
             control: Control {
-                mode: ControlMode::Speed,
+                mode: ControlMode::Velocity,
                 current_divider: 1,
-                speed_divider: 20,
+                velocity_divider: 20,
                 pll_hz: 50.0,
                 current_kp: 0.7,
                 current_ki: 1400.0,
-                speed_kp: 0.003,
-                speed_ki: 0.02,
+                velocity_kp: 0.003,
+                velocity_ki: 0.02,
                 iq_limit_a: 3.0,
                 modulation: Modulation::Svpwm,
                 duty_min: 0.02,
@@ -314,7 +314,7 @@ impl Project {
             },
             protection: ProtectionSettings {
                 overcurrent_a: 6.0,
-                overspeed_rpm: 10000.0,
+                overvelocity_rpm: 10000.0,
                 command_timeout_ms: 100,
                 watchdog_ms: 200,
                 calibration_current_a: 1.0,
@@ -363,11 +363,11 @@ impl Project {
         }
         self.power.pwm_hz as f64 / self.control.current_divider.max(1) as f64
     }
-    pub fn speed_hz(&self) -> f64 {
+    pub fn velocity_hz(&self) -> f64 {
         if let Some(config) = &self.configuration {
             return crate::schedule::background_frequency_hz(&config.0, "control").unwrap_or(0.0);
         }
-        self.current_hz() / self.control.speed_divider.max(1) as f64
+        self.current_hz() / self.control.velocity_divider.max(1) as f64
     }
     pub fn digest(&self) -> String {
         format!(

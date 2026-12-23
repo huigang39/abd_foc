@@ -55,17 +55,17 @@ typedef struct {
     TorqueResidualState residual;
     float harmonic_nm, uncompensated_nm;
     VibrationDampingState vibration_damping;
-    float previous_motor, previous_output, motor_speed, output_speed;
-    float pll_speed_rad_s;
+    float previous_motor, previous_output, motor_velocity, output_velocity;
+    float pll_velocity_rad_s;
     float corrected_nm, filtered_nm, reported_nm, compensation_nm, damping_nm, sample_dt;
     ReportHarmonics report_harmonics;
     float zero_current_a;
-    float reference_speed_rad_s;
+    float reference_velocity_rad_s;
     bool motion_reference_valid;
     float last_effort_nm, last_requested_nm, transition_offset_nm, transition_remaining_s;
     uint32_t sample_us, sequence, zero_prepare_us, zero_invalid_flags, zero_encoder_faults,
         feedback_error, fault_reason;
-    bool angles_ready, output_ready, sample_ready, valid, zero_requested, pll_speed_ready;
+    bool angles_ready, output_ready, sample_ready, valid, zero_requested, pll_velocity_ready;
     bool last_effort_valid, transition_pending;
 } TorqueControlState;
 struct DriveState;

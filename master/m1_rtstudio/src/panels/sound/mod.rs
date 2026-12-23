@@ -9,14 +9,14 @@ use crate::ui::{
     state::live_parameter,
     theme::{dark, icon_svg, pal},
     widgets::{
-        BtnTone, action_btn, action_btn_flex, choice_bar_reactive, compact_btn,
-        compact_btn_with_icon, dropdown_select, instrument_panel, make_synced_slider, section_card,
-        status_badge,
+        BtnTone, action_btn, action_btn_flex, choice_bar_reactive, compact_btn, dropdown_select,
+        instrument_panel, make_synced_slider, section_card, status_badge,
     },
 };
 use canvas::{
-    MIDI_PIANO_KEY_W, paint_audio_overview_bar, paint_audio_spectrum_canvas,
+    MIDI_PIANO_KEY_W, MIDI_RULER_H, paint_audio_overview_bar, paint_audio_spectrum_canvas,
     paint_audio_waveform_canvas, paint_midi_overview_bar, paint_midi_piano_roll_canvas,
+    piano_roll_pitch_bounds,
 };
 use local::LocalMidi;
 use nsh_core::element::{ClaimRequest, ResponderEvent, TouchClaim, canvas};
@@ -76,11 +76,11 @@ pub(super) fn playback_snapshot(midi: &Value) -> Value {
         "drumMode": midi["drumMode"],
         "drumVolumePct": midi["drumVolumePct"],
         "transpose": midi["transpose"],
-        "speedLink": midi["speedLink"],
-        "speedLinkMaxRadS": midi["speedLinkMaxRadS"],
-        "speedLinkRefRadS": midi["speedLinkRefRadS"],
-        "speedLinkDirection": midi["speedLinkDirection"],
-        "linkedSpeedRadS": midi["linkedSpeedRadS"],
+        "velocityLink": midi["velocityLink"],
+        "velocityLinkMaxRadS": midi["velocityLinkMaxRadS"],
+        "velocityLinkRefRadS": midi["velocityLinkRefRadS"],
+        "velocityLinkDirection": midi["velocityLinkDirection"],
+        "linkedVelocityRadS": midi["linkedVelocityRadS"],
         "audio": fast_audio
     })
 }
@@ -92,9 +92,15 @@ pub(super) fn bind(ctx: &StudioCtx) {
 pub(super) fn toggle(ctx: &StudioCtx) {
     let state = ctx.link_fast.get_untracked();
     if state["connected"] == true {
-        if state["sound"]["audio"]["loaded"] == true {
+        let audio = &state["sound"]["audio"];
+        if audio["micActive"] == true || audio["recording"] == true {
+            return;
+        }
+        if audio["loaded"] == true {
             ctx.call_rtlink("audio.toggle_play", json!({}), None);
-        } else if state["sound"]["playing"] == true {
+        } else if state["sound"]["playing"] == true
+            || state["sound"]["durationS"].as_f64().unwrap_or(0.0) > 0.05
+        {
             ctx.call_rtlink("sound.toggle_play", json!({}), None);
         }
     } else {
@@ -149,6 +155,266 @@ enum ClipDrag {
     },
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum NoteDrag {
+    Move {
+        idx: usize,
+        start_view: f64,
+        span: f64,
+        grab_dt: f64,
+        last_pitch: u8,
+    },
+    ResizeEnd {
+        idx: usize,
+        start_view: f64,
+        span: f64,
+        fixed_start: f64,
+    },
+}
+
+#[derive(Clone)]
+struct MidiRecState {
+    alive: Rc<std::cell::Cell<bool>>,
+    session: Rc<std::cell::Cell<u64>>,
+    active: Signal<bool>,
+    started_at: Rc<std::cell::Cell<Option<std::time::Instant>>>,
+    held: Signal<Vec<(u8, f64, u8)>>,
+    recorded: Signal<Vec<(u8, f64, f64, u8)>>,
+    tick: Signal<u64>,
+}
+
+impl MidiRecState {
+    fn new() -> Self {
+        Self {
+            alive: Rc::new(std::cell::Cell::new(true)),
+            session: Rc::new(std::cell::Cell::new(0)),
+            active: signal(false),
+            started_at: Rc::new(std::cell::Cell::new(None)),
+            held: signal(Vec::new()),
+            recorded: signal(Vec::new()),
+            tick: signal(0_u64),
+        }
+    }
+
+    fn is_active(&self) -> bool {
+        self.alive.get() && nsh_core::element::untracked(|| self.active.try_get()) == Some(true)
+    }
+
+    fn dispose(&self) {
+        self.alive.set(false);
+        self.session.set(self.session.get().wrapping_add(1));
+        self.started_at.set(None);
+    }
+
+    fn elapsed_s(&self) -> f64 {
+        self.started_at
+            .get()
+            .map_or(0.0, |t| t.elapsed().as_secs_f64())
+    }
+
+    fn start(&self, ctx: &StudioCtx, local: &LocalMidi, is_conn: bool, audio_loaded: bool) {
+        if !self.alive.get() {
+            return;
+        }
+        local.stop();
+        if is_conn {
+            ctx.call_rtlink("sound.stop", json!({}), None);
+        }
+        if audio_loaded {
+            ctx.call_rtlink("audio.unload", json!({}), None);
+        }
+        let sid = self.session.get().wrapping_add(1);
+        self.session.set(sid);
+        self.held.set(Vec::new());
+        self.recorded.set(Vec::new());
+        self.started_at.set(Some(std::time::Instant::now()));
+        self.active.set(true);
+        let rec = self.clone();
+        ctx.spawn_task(async move {
+            while rec.alive.get() && rec.session.get() == sid && rec.is_active() {
+                nsh_core::element::timer(std::time::Duration::from_millis(33)).await;
+                if !rec.alive.get() || rec.session.get() != sid || !rec.is_active() {
+                    break;
+                }
+                let Some(next) =
+                    nsh_core::element::untracked(|| rec.tick.try_get()).map(|t| t.wrapping_add(1))
+                else {
+                    break;
+                };
+                if !rec.tick.try_set(next) {
+                    break;
+                }
+            }
+        });
+    }
+
+    fn record_note_on(&self, pitch: u8, velocity: u8) {
+        if !self.is_active() {
+            return;
+        }
+        let now_s = self.elapsed_s();
+        let mut h = self.held.get_untracked();
+        if let Some(pos) = h.iter().position(|&(p, _, _)| p == pitch) {
+            let (p, s, v) = h.remove(pos);
+            let mut r = self.recorded.get_untracked();
+            r.push((p, s, (now_s - s).max(0.05), v));
+            self.recorded.set(r);
+        }
+        h.push((pitch, now_s, velocity));
+        self.held.set(h);
+    }
+
+    fn record_note_off(&self, pitch: u8) {
+        if !self.is_active() {
+            return;
+        }
+        let now_s = self.elapsed_s();
+        let mut h = self.held.get_untracked();
+        if let Some(pos) = h.iter().position(|&(p, _, _)| p == pitch) {
+            let (p, s, v) = h.remove(pos);
+            self.held.set(h);
+            let mut r = self.recorded.get_untracked();
+            r.push((p, s, (now_s - s).max(0.06), v));
+            self.recorded.set(r);
+        }
+    }
+
+    fn finish(&self, ctx: &StudioCtx) {
+        if !self.is_active() {
+            return;
+        }
+        let now_s = self.elapsed_s();
+        self.session.set(self.session.get().wrapping_add(1));
+        self.active.set(false);
+        self.started_at.set(None);
+        let mut notes = self.recorded.get_untracked();
+        for (p, s, v) in self.held.get_untracked() {
+            notes.push((p, s, (now_s - s).max(0.06), v));
+        }
+        self.held.set(Vec::new());
+        self.recorded.set(Vec::new());
+        if notes.is_empty() {
+            ctx.push_toast("info", "录谱已结束", "未录制到音符");
+            return;
+        }
+        let first_s = notes.iter().map(|n| n.1).fold(f64::MAX, f64::min);
+        let shift = if first_s.is_finite() && first_s > 0.25 {
+            first_s - 0.15
+        } else {
+            0.0
+        };
+        for n in &mut notes {
+            n.1 = (n.1 - shift).max(0.0);
+        }
+        let msg = format!("已录制 {} 个音符, 可拖动编辑或直接播放", notes.len());
+        commit_midi_notes(ctx, Some("键盘录谱"), &notes, Some(&msg));
+    }
+}
+
+fn commit_midi_notes(
+    ctx: &StudioCtx,
+    name: Option<&str>,
+    notes: &[(u8, f64, f64, u8)],
+    toast: Option<&str>,
+) {
+    let arr: Vec<Value> = notes
+        .iter()
+        .map(|&(p, s, d, v)| {
+            json!([
+                p,
+                (s * 1000.0).round() / 1000.0,
+                (d * 1000.0).round() / 1000.0,
+                v
+            ])
+        })
+        .collect();
+    let mut params = json!({"notes": arr, "unloadAudio": true});
+    if let Some(n) = name {
+        params["name"] = json!(n);
+    }
+    ctx.call_rtlink("sound.set_notes", params, toast);
+}
+
+fn audition_pitch(ctx: &StudioCtx, local: &LocalMidi, is_conn: bool, pitch: u8) {
+    if is_conn {
+        let orch = ctx.orch.clone();
+        ctx.spawn_task(async move {
+            let o1 = orch.clone();
+            let _ = nsh_core::element::blocking(move || {
+                o1.call(
+                    "rtlink",
+                    "sound.live_note",
+                    json!({"pitch": pitch, "on": true, "velocity": 102, "sustain": false}),
+                )
+            })
+            .await;
+            nsh_core::element::timer(std::time::Duration::from_millis(130)).await;
+            let _ = nsh_core::element::blocking(move || {
+                orch.call(
+                    "rtlink",
+                    "sound.live_note",
+                    json!({"pitch": pitch, "on": false, "velocity": 102, "sustain": false}),
+                )
+            })
+            .await;
+        });
+    } else {
+        local.live_note(ctx, pitch, true, 102, false);
+        let l = local.clone();
+        let c = ctx.clone();
+        ctx.spawn_task(async move {
+            nsh_core::element::timer(std::time::Duration::from_millis(130)).await;
+            l.live_note(&c, pitch, false, 102, false);
+        });
+    }
+}
+
+fn pitch_at_roll_y(y: f32, height: f32, lo_p: u8, hi_p: u8) -> u8 {
+    let grid_h = (height - MIDI_RULER_H).max(40.0);
+    let pitch_count = usize::from(hi_p.saturating_sub(lo_p) + 1);
+    let row_h = (grid_h / pitch_count as f32).max(2.0);
+    let row = ((y - MIDI_RULER_H) / row_h).floor() as isize;
+    let clamped = row.clamp(0, (pitch_count.saturating_sub(1)) as isize) as u8;
+    hi_p.saturating_sub(clamped)
+}
+
+fn hit_test_piano_roll_note(
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    notes: &[(u8, f64, f64, u8)],
+    lo_p: u8,
+    hi_p: u8,
+    view_start: f64,
+    view_span: f64,
+) -> Option<(usize, bool)> {
+    if x < MIDI_PIANO_KEY_W || y < MIDI_RULER_H {
+        return None;
+    }
+    let grid_w = (width - MIDI_PIANO_KEY_W).max(40.0);
+    let grid_h = (height - MIDI_RULER_H).max(40.0);
+    let pitch_count = usize::from(hi_p.saturating_sub(lo_p) + 1);
+    let row_h = (grid_h / pitch_count as f32).max(2.0);
+    let span = view_span.max(0.5);
+    for (idx, &(pitch, ns, nd, _)) in notes.iter().enumerate().rev() {
+        if pitch < lo_p || pitch > hi_p || ns + nd < view_start || ns > view_start + span {
+            continue;
+        }
+        let x0 =
+            (MIDI_PIANO_KEY_W + (((ns - view_start) / span) as f32) * grid_w).max(MIDI_PIANO_KEY_W);
+        let x1 = (MIDI_PIANO_KEY_W + (((ns + nd - view_start) / span) as f32) * grid_w).min(width);
+        let nw = (x1 - x0).max(6.0);
+        let row = usize::from(hi_p - pitch);
+        let ny = MIDI_RULER_H + (row as f32) * row_h;
+        if x >= x0 - 2.0 && x <= x0 + nw + 3.0 && y >= ny - 2.0 && y <= ny + row_h + 2.0 {
+            let resize_edge = x >= x0 + nw - 9.0 && x >= x0 + nw * 0.55;
+            return Some((idx, resize_edge));
+        }
+    }
+    None
+}
+
 const AUDIO_SPLIT_HANDLE_PX: f32 = 5.0;
 const AUDIO_SPECTRUM_DEFAULT_H: f32 = 112.0;
 const AUDIO_SPECTRUM_MIN_H: f32 = 72.0;
@@ -197,10 +463,31 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
     let clip_range = signal(None::<(f64, f64)>);
     let select_mode = signal(false);
     let keyboard_open = signal(false);
+    let kb_octave = signal(4i32);
+    let kb_sustain = signal(false);
+    let midi_rec = MidiRecState::new();
+    let edit_notes = signal(None::<Vec<(u8, f64, f64, u8)>>);
+    let selected_note = signal(None::<usize>);
+    let note_drag = signal(None::<NoteDrag>);
+    let last_empty_click = Rc::new(std::cell::Cell::new(None::<(std::time::Instant, f32, f32)>));
     let live_pitches = signal(std::collections::BTreeSet::<u8>::new());
     let kb_spec_tick = signal(0_u64);
+    let c_unmount = ctx.clone();
+    let rec_unmount = midi_rec.clone();
+    cleanup(move || {
+        rec_unmount.dispose();
+        c_unmount.piano_keys.trigger_release_all();
+        c_unmount.piano_keys.clear();
+    });
+    let c_kb_clean = ctx.clone();
+    let rec_kb_clean = midi_rec.clone();
     effect(move || {
         if !keyboard_open.get() {
+            if rec_kb_clean.is_active() {
+                rec_kb_clean.finish(&c_kb_clean);
+            }
+            c_kb_clean.piano_keys.trigger_release_all();
+            c_kb_clean.piano_keys.clear();
             live_pitches.set(std::collections::BTreeSet::new());
             return;
         }
@@ -304,21 +591,23 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
         }
     });
     {
-        let last_song = Rc::new(std::cell::RefCell::new(None::<(String, u64, u64)>));
+        let last_song = Rc::new(std::cell::RefCell::new(None::<(String, u64)>));
         let last_audio = Rc::new(std::cell::RefCell::new(None::<(String, u64)>));
         effect(move || {
             let meta = midi_full_memo.get();
-            let key = (
-                meta.song_name,
-                meta.track_idx,
-                (meta.dur_s * 1000.0).round() as u64,
-            );
+            if note_drag.get_untracked().is_none() && edit_notes.get_untracked().is_some() {
+                edit_notes.set(None);
+            }
+            let key = (meta.song_name, meta.track_idx);
             let mut prev = last_song.borrow_mut();
             if prev.as_ref() != Some(&key) {
                 if prev.is_some() {
                     view_window.set((0.0, 12.0));
                     clip_range.set(None);
                     clip_drag.set(None);
+                    selected_note.set(None);
+                    edit_notes.set(None);
+                    note_drag.set(None);
                 }
                 *prev = Some(key);
             }
@@ -372,6 +661,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
         let local_demo = local.clone();
         let local_bar = local.clone();
         let local_btn = local.clone();
+        let local_stop = local.clone();
         let local_grant = local.clone();
         let local_drag = local.clone();
         let local_seek = local.clone();
@@ -467,29 +757,35 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             })
             .into_element();
         let kb_open = keyboard_open.get();
-        let live_mode = mic_active || recording || kb_open;
+        let live_mode = mic_active || recording;
         let (title_icon, display_title) = if recording {
             ("mic", "语音录音".to_owned())
         } else if mic_active && kb_open {
             ("speaker", "实时扬声器 · 键盘".to_owned())
         } else if mic_active {
             ("speaker", "实时扬声器".to_owned())
-        } else if kb_open {
-            ("keyboard", "实时键盘".to_owned())
         } else if audio_loaded && !audio_name.is_empty() {
             ("music", audio_name.clone())
         } else {
             ("music", song_name.clone())
         };
+        let fixed_slot = |width: f32, child: AnyElement| {
+            view()
+                .flex()
+                .flex_row()
+                .flex_shrink_0()
+                .w(px(width))
+                .child(child)
+        };
         let top_bar = view()
             .flex()
             .flex_row()
-            .flex_wrap()
+            .flex_shrink_0()
             .items_center()
             .justify_between()
             .w_full()
+            .h(px(44.0))
             .px_3()
-            .py_2()
             .gap_2()
             .bg(pal::card_subtle())
             .border_b_1()
@@ -498,38 +794,69 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 view()
                     .flex()
                     .flex_row()
-                    .items_center()
-                    .gap_1p5()
-                    .child(icon_svg(title_icon, 14.0).text_color(pal::ACCENT_BLUE))
-                    .child(
-                        text(display_title)
-                            .max_w(px(200.))
-                            .truncate()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(pal::TEXT_PRIMARY),
-                    )
-                    .when(!live_mode && audio_loaded, |row| {
-                        let (label, tone) = if is_conn && !audio_transport_supported {
-                            ("需 J-Link".to_owned(), "warning")
-                        } else if is_conn && !audio_supported {
-                            ("需更新固件".to_owned(), "warning")
-                        } else {
-                            (format!("{} kHz", audio_sr_hz / 1000), "success")
-                        };
-                        row.child(status_badge(&label, tone))
-                    }),
-            )
-            .child(
-                view()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
+                    .flex_1()
                     .min_w(px(0.))
                     .items_center()
+                    .justify_between()
                     .gap_2()
+                    .overflow_hidden()
+                    .child(
+                        view()
+                            .flex()
+                            .flex_row()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .items_center()
+                            .gap_1p5()
+                            .overflow_hidden()
+                            .child(
+                                icon_svg(title_icon, 14.0)
+                                    .flex_shrink_0()
+                                    .text_color(pal::ACCENT_BLUE),
+                            )
+                            .child(
+                                text(display_title)
+                                    .min_w(px(0.))
+                                    .truncate()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(pal::TEXT_PRIMARY),
+                            )
+                            .when(!live_mode && audio_loaded, |row| {
+                                let (label, tone) = if is_conn && !audio_transport_supported {
+                                    ("需 J-Link".to_owned(), "warning")
+                                } else if is_conn && !audio_supported {
+                                    ("需更新固件".to_owned(), "warning")
+                                } else {
+                                    (format!("{} kHz", audio_sr_hz / 1000), "success")
+                                };
+                                row.child(status_badge(&label, tone))
+                            })
+                            .when(!live_mode && !audio_loaded, |row| {
+                                let c_del = c.clone();
+                                let notes_del = Rc::clone(&notes_rc);
+                                row.child(dynamic(move || {
+                                    let Some(idx) = selected_note.get() else {
+                                        return view().into_element();
+                                    };
+                                    let cd = c_del.clone();
+                                    let nd = Rc::clone(&notes_del);
+                                    compact_btn("删音符", false, move || {
+                                        let mut cur = edit_notes
+                                            .get_untracked()
+                                            .unwrap_or_else(|| (*nd).clone());
+                                        if idx < cur.len() {
+                                            cur.remove(idx);
+                                            selected_note.set(None);
+                                            edit_notes.set(None);
+                                            commit_midi_notes(&cd, None, &cur, None);
+                                        }
+                                    })
+                                }))
+                            }),
+                    )
                     .when(!live_mode, |row| {
-                        row.child(dynamic(move || {
+                        row.child(view().flex_shrink_0().child(dynamic(move || {
                             if audio_loaded {
                                 let (pos_raw, dur, buf_pct, streaming) = if is_conn {
                                     let af = &fast_tbar.get()["sound"]["audio"];
@@ -555,6 +882,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                 };
                                 return text(txt)
                                     .app_class("tabular-nums")
+                                    .whitespace_nowrap()
                                     .text_xs()
                                     .font_family(pal::FONT_MONO)
                                     .text_color(pal::TEXT_MUTED)
@@ -564,12 +892,13 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                 let mf = &fast_tbar.get()["sound"];
                                 let playing = mf["playing"] == true && mf["paused"] != true;
                                 let badge = if playing {
-                                    match mf["speedLink"].as_str().unwrap_or("off") {
-                                        "music_to_speed" => {
-                                            let spd = mf["linkedSpeedRadS"].as_f64().unwrap_or(0.0);
-                                            format!(" · {spd:+.2} rad/s")
+                                    match mf["velocityLink"].as_str().unwrap_or("off") {
+                                        "music_to_velocity" => {
+                                            let vel =
+                                                mf["linkedVelocityRadS"].as_f64().unwrap_or(0.0);
+                                            format!(" · {vel:+.2} rad/s")
                                         }
-                                        "speed_to_music" => {
+                                        "velocity_to_music" => {
                                             let r = mf["effectiveRate"].as_f64().unwrap_or(0.0);
                                             if r > 0.01 {
                                                 format!(" · {r:.2}x")
@@ -600,208 +929,341 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                             };
                             text(txt)
                                 .app_class("tabular-nums")
+                                .whitespace_nowrap()
                                 .text_xs()
                                 .font_family(pal::FONT_MONO)
                                 .text_color(pal::TEXT_MUTED)
                                 .into_element()
-                        }))
-                    })
+                        })))
+                    }),
+            )
+            .child(
+                view()
+                    .flex()
+                    .flex_row()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap_1p5()
                     .child({
                         let c_rec_btn = c.clone();
                         let l_rec_btn = local.clone();
                         let rec_active_memo =
                             computed(move || full_sig.get()["sound"]["audio"]["recording"] == true);
-                        dynamic(move || {
-                            let active = rec_active_memo.get();
-                            let cr = c_rec_btn.clone();
-                            let lr = l_rec_btn.clone();
-                            compact_btn_with_icon(
-                                if active { "录音中" } else { "录音" },
-                                Some("mic"),
-                                active,
-                                move || {
-                                    lr.stop();
+                        fixed_slot(
+                            64.0,
+                            dynamic(move || {
+                                let active = rec_active_memo.get();
+                                let cr = c_rec_btn.clone();
+                                let lr = l_rec_btn.clone();
+                                action_btn_flex(
+                                    "录音",
+                                    Some("mic"),
                                     if active {
-                                        cr.call_rtlink(
-                                            "audio.record_stop",
-                                            json!({"save": true}),
-                                            Some("录音已保存, 点击播放即可发声"),
-                                        );
+                                        BtnTone::Danger
                                     } else {
-                                        keyboard_open.set(false);
-                                        cr.call_rtlink("audio.record_start", json!({}), None);
-                                    }
-                                },
-                            )
-                        })
+                                        BtnTone::Outline
+                                    },
+                                    false,
+                                    true,
+                                    true,
+                                    move || {
+                                        lr.stop();
+                                        if active {
+                                            cr.call_rtlink(
+                                                "audio.record_stop",
+                                                json!({"save": true}),
+                                                Some("录音已保存, 点击播放即可发声"),
+                                            );
+                                        } else {
+                                            keyboard_open.set(false);
+                                            cr.call_rtlink("audio.record_start", json!({}), None);
+                                        }
+                                    },
+                                )
+                            })
+                            .into_element(),
+                        )
                     })
                     .child({
                         let c_spk_btn = c.clone();
                         let spk_active_memo =
                             computed(move || full_sig.get()["sound"]["audio"]["micActive"] == true);
-                        dynamic(move || {
-                            let active = spk_active_memo.get();
-                            let cs = c_spk_btn.clone();
-                            let default_src = if cfg!(target_os = "linux") {
-                                "virtual_speaker"
-                            } else {
-                                "loopback"
-                            };
-                            compact_btn_with_icon("扬声器", Some("speaker"), active, move || {
-                                if !is_conn {
-                                    cs.push_toast(
-                                        "warning",
-                                        "未连接设备",
-                                        "请先通过 J-Link 连接关节后再开启电机扬声器模式",
-                                    );
-                                    return;
-                                }
-                                let params = if active {
-                                    json!({})
+                        fixed_slot(
+                            76.0,
+                            dynamic(move || {
+                                let active = spk_active_memo.get();
+                                let cs = c_spk_btn.clone();
+                                let default_src = if cfg!(target_os = "linux") {
+                                    "virtual_speaker"
                                 } else {
-                                    json!({"source": default_src})
+                                    "loopback"
                                 };
-                                cs.call_rtlink("audio.mic_toggle", params, None);
+                                action_btn_flex(
+                                    "扬声器",
+                                    Some("speaker"),
+                                    if active {
+                                        BtnTone::Primary
+                                    } else {
+                                        BtnTone::Outline
+                                    },
+                                    false,
+                                    true,
+                                    true,
+                                    move || {
+                                        if !is_conn {
+                                            cs.push_toast(
+                                                "warning",
+                                                "未连接设备",
+                                                "请先通过 J-Link 连接关节后再开启电机扬声器模式",
+                                            );
+                                            return;
+                                        }
+                                        let params = if active {
+                                            json!({})
+                                        } else {
+                                            json!({"source": default_src})
+                                        };
+                                        cs.call_rtlink("audio.mic_toggle", params, None);
+                                    },
+                                )
                             })
-                        })
+                            .into_element(),
+                        )
                     })
                     .child({
                         let c_kb_btn = c.clone();
                         let l_kb_btn = local.clone();
-                        dynamic(move || {
-                            let open = keyboard_open.get();
-                            let ck = c_kb_btn.clone();
-                            let lk = l_kb_btn.clone();
-                            compact_btn_with_icon("键盘", Some("keyboard"), open, move || {
-                                let next = !keyboard_open.get_untracked();
-                                keyboard_open.set(next);
-                                if !next {
-                                    if is_conn {
-                                        let orch = ck.orch.clone();
-                                        ck.spawn_task(async move {
-                                            let _ = nsh_core::element::blocking(move || {
-                                                orch.call("rtlink", "sound.live_all_off", json!({}))
-                                            })
-                                            .await;
-                                        });
+                        fixed_slot(
+                            64.0,
+                            dynamic(move || {
+                                let open = keyboard_open.get();
+                                let ck = c_kb_btn.clone();
+                                let lk = l_kb_btn.clone();
+                                action_btn_flex(
+                                    "键盘",
+                                    Some("keyboard"),
+                                    if open {
+                                        BtnTone::Primary
                                     } else {
-                                        lk.live_all_off();
-                                    }
-                                }
+                                        BtnTone::Outline
+                                    },
+                                    false,
+                                    true,
+                                    true,
+                                    move || {
+                                        let next = !keyboard_open.get_untracked();
+                                        keyboard_open.set(next);
+                                        if !next {
+                                            if is_conn {
+                                                let orch = ck.orch.clone();
+                                                ck.spawn_task(async move {
+                                                    let _ =
+                                                        nsh_core::element::blocking(move || {
+                                                            orch.call(
+                                                                "rtlink",
+                                                                "sound.live_all_off",
+                                                                json!({}),
+                                                            )
+                                                        })
+                                                        .await;
+                                                });
+                                            } else {
+                                                lk.live_all_off();
+                                            }
+                                        }
+                                    },
+                                )
                             })
-                        })
+                            .into_element(),
+                        )
                     })
-                    .when(!live_mode, |row| {
-                        row.child({
-                            let loop_memo = computed(move || {
-                                full_sig.get()["sound"]["loop"].as_bool().unwrap_or(false)
-                            });
+                    .child(
+                        view()
+                            .flex_shrink_0()
+                            .w(px(1.0))
+                            .h(px(16.0))
+                            .mx_0p5()
+                            .bg(pal::BORDER),
+                    )
+                    .child({
+                        let loop_memo = computed(move || {
+                            full_sig.get()["sound"]["loop"].as_bool().unwrap_or(false)
+                        });
+                        fixed_slot(
+                            64.0,
                             dynamic(move || {
                                 let active = loop_memo.get();
                                 let cl = c_loop.clone();
-                                compact_btn_with_icon("循环", Some("repeat"), active, move || {
-                                    cl.call_rtlink("sound.set", json!({"loop": !active}), None);
-                                })
-                            })
-                        })
-                        .child({
-                            let fast_btn = fast_sig;
-                            let local_state_btn = local_btn.state;
-                            let play_state_memo = computed(move || {
-                                if is_conn {
-                                    if audio_loaded {
-                                        let af = &fast_btn.get()["sound"]["audio"];
-                                        let pl = af["playing"].as_bool() == Some(true);
-                                        let pa = af["paused"].as_bool() == Some(true);
-                                        (pl, pa)
+                                action_btn_flex(
+                                    "循环",
+                                    Some("repeat"),
+                                    if active && !live_mode {
+                                        BtnTone::Primary
                                     } else {
-                                        let mf = &fast_btn.get()["sound"];
-                                        let pl = mf["playing"].as_bool() == Some(true);
-                                        let pa = mf["paused"].as_bool() == Some(true);
-                                        (pl, pa)
-                                    }
+                                        BtnTone::Outline
+                                    },
+                                    live_mode,
+                                    true,
+                                    true,
+                                    move || {
+                                        cl.call_rtlink("sound.set", json!({"loop": !active}), None);
+                                    },
+                                )
+                            })
+                            .into_element(),
+                        )
+                    })
+                    .child({
+                        let fast_btn = fast_sig;
+                        let local_state_btn = local_btn.state;
+                        let play_state_memo = computed(move || {
+                            if is_conn {
+                                if audio_loaded {
+                                    let af = &fast_btn.get()["sound"]["audio"];
+                                    let pl = af["playing"].as_bool() == Some(true);
+                                    let pa = af["paused"].as_bool() == Some(true);
+                                    (pl, pa)
                                 } else {
-                                    let st = local_state_btn.get();
-                                    (st.playing, st.paused)
+                                    let mf = &fast_btn.get()["sound"];
+                                    let pl = mf["playing"].as_bool() == Some(true);
+                                    let pa = mf["paused"].as_bool() == Some(true);
+                                    (pl, pa)
                                 }
-                            });
+                            } else {
+                                let st = local_state_btn.get();
+                                (st.playing, st.paused)
+                            }
+                        });
+                        let play_slot = fixed_slot(
+                            68.0,
                             dynamic(move || {
                                 let (playing, paused) = play_state_memo.get();
                                 let active_play = playing && !paused;
                                 let cp = c_play.clone();
-                                let cs = c_stop.clone();
                                 let lp = local_btn.clone();
-                                let ls = local_btn.clone();
-                                let disabled = if audio_loaded && is_conn {
-                                    !audio_supported || !audio_transport_supported
-                                } else {
-                                    !has_notes
-                                };
-                                view()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .child(action_btn(
-                                        if active_play {
-                                            "暂停"
-                                        } else if playing {
-                                            "继续"
-                                        } else if is_conn {
-                                            "播放"
-                                        } else {
-                                            "试听"
-                                        },
-                                        Some(if active_play { "pause" } else { "play" }),
-                                        BtnTone::Primary,
-                                        disabled,
-                                        move || {
-                                            if is_conn {
-                                                let m = if audio_loaded {
-                                                    "audio.toggle_play"
-                                                } else {
-                                                    "sound.toggle_play"
-                                                };
-                                                cp.call_rtlink(m, json!({}), None);
+                                let disabled = live_mode
+                                    || if audio_loaded && is_conn {
+                                        !audio_supported || !audio_transport_supported
+                                    } else {
+                                        !has_notes
+                                    };
+                                action_btn_flex(
+                                    if active_play {
+                                        "暂停"
+                                    } else if playing {
+                                        "继续"
+                                    } else if is_conn {
+                                        "播放"
+                                    } else {
+                                        "试听"
+                                    },
+                                    Some(if active_play { "pause" } else { "play" }),
+                                    BtnTone::Primary,
+                                    disabled,
+                                    true,
+                                    true,
+                                    move || {
+                                        if is_conn {
+                                            let m = if audio_loaded {
+                                                "audio.toggle_play"
                                             } else {
-                                                lp.toggle_play(&cp);
-                                            }
-                                        },
-                                    ))
-                                    .when(playing, |row| {
-                                        row.child(action_btn(
-                                            "停止",
-                                            Some("stop"),
-                                            BtnTone::Danger,
-                                            false,
-                                            move || {
-                                                if is_conn {
-                                                    let m = if audio_loaded {
-                                                        "audio.stop"
-                                                    } else {
-                                                        "sound.stop"
-                                                    };
-                                                    cs.call_rtlink(m, json!({}), None);
-                                                } else {
-                                                    ls.stop();
-                                                }
-                                            },
-                                        ))
-                                    })
-                                    .into_element()
+                                                "sound.toggle_play"
+                                            };
+                                            cp.call_rtlink(m, json!({}), None);
+                                        } else {
+                                            lp.toggle_play(&cp);
+                                        }
+                                    },
+                                )
                             })
-                        })
+                            .into_element(),
+                        );
+                        let stop_slot = fixed_slot(
+                            64.0,
+                            dynamic(move || {
+                                let (playing, _) = play_state_memo.get();
+                                let cs = c_stop.clone();
+                                let ls = local_stop.clone();
+                                let active_stop = playing && !live_mode;
+                                action_btn_flex(
+                                    "停止",
+                                    Some("stop"),
+                                    if active_stop {
+                                        BtnTone::Danger
+                                    } else {
+                                        BtnTone::Outline
+                                    },
+                                    !active_stop,
+                                    true,
+                                    true,
+                                    move || {
+                                        if is_conn {
+                                            let m = if audio_loaded {
+                                                "audio.stop"
+                                            } else {
+                                                "sound.stop"
+                                            };
+                                            cs.call_rtlink(m, json!({}), None);
+                                        } else {
+                                            ls.stop();
+                                        }
+                                    },
+                                )
+                            })
+                            .into_element(),
+                        );
+                        view()
+                            .flex()
+                            .flex_row()
+                            .flex_shrink_0()
+                            .items_center()
+                            .gap_1p5()
+                            .child(play_slot)
+                            .child(stop_slot)
                     }),
             );
 
         let notes_paint = Rc::clone(&notes_rc);
         let notes_overview = Rc::clone(&notes_rc);
+        let notes_grant = Rc::clone(&notes_rc);
+        let rec_disp = midi_rec.clone();
+        let rec_grant = midi_rec.clone();
+        let rec_paint = midi_rec.clone();
+        let rec_over = midi_rec.clone();
+        let c_roll = c.clone();
+        let l_roll = local.clone();
+        let c_move = c.clone();
+        let l_move = local.clone();
+        let c_rel = c.clone();
+        let last_click = last_empty_click.clone();
         let follow_state = Rc::new(std::cell::Cell::new((false, 0.0_f64, 0.0_f64, 12.0_f64)));
         let follow_sync = follow_state.clone();
         let displayed = computed(move || {
+            if rec_disp.active.get() {
+                let _ = rec_disp.tick.get();
+                let t = rec_disp.elapsed_s();
+                let span = 10.0_f64;
+                let start = if t > span * 0.85 {
+                    t - span * 0.85
+                } else {
+                    0.0
+                };
+                return (start, span, t, false);
+            }
             let (pos, playing) = playback.get();
             if let Some((start, span, preview)) = scrubbing.get() {
                 return (start, span, preview, playing);
+            }
+            if let Some(drag) = note_drag.get() {
+                let (start, span) = match drag {
+                    NoteDrag::Move {
+                        start_view, span, ..
+                    }
+                    | NoteDrag::ResizeEnd {
+                        start_view, span, ..
+                    } => (start_view, span),
+                };
+                return (start, span, pos, playing);
             }
             if let Some(drag) = clip_drag.get() {
                 let (start, span) = match drag {
@@ -889,11 +1351,19 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             }))
             .keep_touches(true)
             .on_responder_grant(move |e: &ResponderEvent| {
+                if rec_grant.active.get_untracked() {
+                    return;
+                }
+                let (w, h) = roll_size.get_untracked();
+                let (lo_p, hi_p) = piano_roll_pitch_bounds(min_p, max_p);
                 if e.location.x.0 < MIDI_PIANO_KEY_W {
+                    if e.location.y.0 >= MIDI_RULER_H {
+                        let p = pitch_at_roll_y(e.location.y.0, h, lo_p, hi_p);
+                        audition_pitch(&c_roll, &l_roll, is_conn, p);
+                    }
                     return;
                 }
                 let (start, span, _, _) = displayed.get_untracked();
-                let w = roll_size.get_untracked().0;
                 let pos = position_at(e.location.x.0, w, start, span, dur_s);
                 let grid_w = (w - MIDI_PIANO_KEY_W).max(1.0);
                 let x_of =
@@ -938,6 +1408,69 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     }));
                     return;
                 }
+                if e.location.y.0 >= MIDI_RULER_H {
+                    let cur_notes = edit_notes
+                        .get_untracked()
+                        .unwrap_or_else(|| (*notes_grant).clone());
+                    if let Some((idx, is_resize)) = hit_test_piano_roll_note(
+                        e.location.x.0,
+                        e.location.y.0,
+                        w,
+                        h,
+                        &cur_notes,
+                        lo_p,
+                        hi_p,
+                        start,
+                        span,
+                    ) {
+                        last_click.set(None);
+                        selected_note.set(Some(idx));
+                        let (np, ns, _, _) = cur_notes[idx];
+                        edit_notes.set(Some(cur_notes));
+                        if is_resize {
+                            note_drag.set(Some(NoteDrag::ResizeEnd {
+                                idx,
+                                start_view: start,
+                                span,
+                                fixed_start: ns,
+                            }));
+                        } else {
+                            note_drag.set(Some(NoteDrag::Move {
+                                idx,
+                                start_view: start,
+                                span,
+                                grab_dt: (pos - ns).max(0.0),
+                                last_pitch: np,
+                            }));
+                            audition_pitch(&c_roll, &l_roll, is_conn, np);
+                        }
+                        return;
+                    }
+                    let now = std::time::Instant::now();
+                    let is_dbl = last_click.get().is_some_and(|(t0, lx, ly)| {
+                        now.duration_since(t0) <= std::time::Duration::from_millis(340)
+                            && (e.location.x.0 - lx).abs() <= 8.0
+                            && (e.location.y.0 - ly).abs() <= 8.0
+                    });
+                    if is_dbl {
+                        last_click.set(None);
+                        let new_pitch = pitch_at_roll_y(e.location.y.0, h, lo_p, hi_p);
+                        let snapped_t = (pos * 20.0).round() / 20.0;
+                        let mut next_notes = cur_notes;
+                        next_notes.push((new_pitch, snapped_t.max(0.0), 0.35, 108));
+                        next_notes.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+                        let new_idx = next_notes.iter().position(|&(p, s, _, _)| {
+                            p == new_pitch && (s - snapped_t.max(0.0)).abs() < 1e-4
+                        });
+                        selected_note.set(new_idx);
+                        edit_notes.set(None);
+                        audition_pitch(&c_roll, &l_roll, is_conn, new_pitch);
+                        commit_midi_notes(&c_roll, None, &next_notes, None);
+                        return;
+                    }
+                    last_click.set(Some((now, e.location.x.0, e.location.y.0)));
+                    selected_note.set(None);
+                }
                 scrubbing.set(Some((start, span, pos)));
                 if is_conn {
                     scrub_grant(pos, true);
@@ -947,7 +1480,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 }
             })
             .on_responder_move(move |e: &ResponderEvent| {
-                let w = roll_size.get_untracked().0;
+                let (w, h) = roll_size.get_untracked();
                 let pan_at_edge = |x: f32, start: f64, span: f64| -> f64 {
                     let edge = 38.0_f32;
                     let left_lim = MIDI_PIANO_KEY_W + edge;
@@ -963,6 +1496,64 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                         start
                     }
                 };
+                if let Some(drag) = note_drag.get_untracked() {
+                    let (lo_p, hi_p) = piano_roll_pitch_bounds(min_p, max_p);
+                    match drag {
+                        NoteDrag::Move {
+                            idx,
+                            start_view,
+                            span,
+                            grab_dt,
+                            last_pitch,
+                        } => {
+                            let grid_w = (w - MIDI_PIANO_KEY_W).max(1.0);
+                            let frac = f64::from(
+                                ((e.location.x.0 - MIDI_PIANO_KEY_W) / grid_w).clamp(0.0, 1.0),
+                            );
+                            let pos = (start_view + span * frac).max(0.0);
+                            let next_t = (((pos - grab_dt).max(0.0)) * 50.0).round() / 50.0;
+                            let next_p = pitch_at_roll_y(e.location.y.0, h, lo_p, hi_p);
+                            if let Some(mut list) = edit_notes.get_untracked()
+                                && idx < list.len()
+                            {
+                                list[idx].0 = next_p;
+                                list[idx].1 = next_t;
+                                edit_notes.set(Some(list));
+                            }
+                            if next_p != last_pitch {
+                                note_drag.set(Some(NoteDrag::Move {
+                                    idx,
+                                    start_view,
+                                    span,
+                                    grab_dt,
+                                    last_pitch: next_p,
+                                }));
+                                audition_pitch(&c_move, &l_move, is_conn, next_p);
+                            }
+                        }
+                        NoteDrag::ResizeEnd {
+                            idx,
+                            start_view,
+                            span,
+                            fixed_start,
+                        } => {
+                            let grid_w = (w - MIDI_PIANO_KEY_W).max(1.0);
+                            let frac = f64::from(
+                                ((e.location.x.0 - MIDI_PIANO_KEY_W) / grid_w).clamp(0.0, 1.0),
+                            );
+                            let pos = (start_view + span * frac).max(0.0);
+                            let next_d =
+                                (((pos - fixed_start).clamp(0.06, 16.0)) * 50.0).round() / 50.0;
+                            if let Some(mut list) = edit_notes.get_untracked()
+                                && idx < list.len()
+                            {
+                                list[idx].2 = next_d;
+                                edit_notes.set(Some(list));
+                            }
+                        }
+                    }
+                    return;
+                }
                 if let Some(drag) = clip_drag.get_untracked() {
                     match drag {
                         ClipDrag::New {
@@ -1065,6 +1656,25 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 }
             })
             .on_responder_release(move |e: &ResponderEvent| {
+                if let Some(drag) = note_drag.get_untracked() {
+                    let dragged_idx = match drag {
+                        NoteDrag::Move { idx, .. } | NoteDrag::ResizeEnd { idx, .. } => idx,
+                    };
+                    note_drag.set(None);
+                    if let Some(mut list) = edit_notes.get_untracked() {
+                        let target = list.get(dragged_idx).copied();
+                        list.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+                        if let Some((tp, ts, td, tv)) = target {
+                            let new_idx = list.iter().position(|&(p, s, d, v)| {
+                                p == tp && v == tv && (s - ts).abs() < 1e-6 && (d - td).abs() < 1e-6
+                            });
+                            selected_note.set(new_idx);
+                        }
+                        edit_notes.set(Some(list.clone()));
+                        commit_midi_notes(&c_rel, None, &list, None);
+                    }
+                    return;
+                }
                 if let Some(drag) = clip_drag.get_untracked() {
                     let (start, span) = match drag {
                         ClipDrag::New { start, span, .. }
@@ -1103,6 +1713,11 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 }
             })
             .on_responder_terminate(move |_: &ResponderEvent| {
+                if note_drag.get_untracked().is_some() {
+                    note_drag.set(None);
+                    edit_notes.set(None);
+                    return;
+                }
                 if let Some(drag) = clip_drag.get_untracked() {
                     let (start, span) = match drag {
                         ClipDrag::New { start, span, .. }
@@ -1129,10 +1744,44 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 canvas(move || {
                     let (w, h) = roll_size.get();
                     let (vs, eff_sp, cur_s, playing) = displayed.get();
+                    let rec_on = rec_paint.active.get();
+                    if rec_on {
+                        let _ = rec_paint.tick.get();
+                        let now_s = rec_paint.elapsed_s();
+                        let rec_done = rec_paint.recorded.get();
+                        let live_held: Vec<(u8, f64, f64)> = rec_paint
+                            .held
+                            .get()
+                            .into_iter()
+                            .map(|(p, s, _)| (p, s, (now_s - s).max(0.04)))
+                            .collect();
+                        let eff_dur = now_s.max(10.0);
+                        return paint_midi_piano_roll_canvas(
+                            w,
+                            h,
+                            &rec_done,
+                            &live_held,
+                            48,
+                            84,
+                            eff_dur,
+                            now_s,
+                            vs,
+                            eff_sp,
+                            false,
+                            true,
+                            None,
+                            None,
+                            dark(),
+                        );
+                    }
+                    let editing = edit_notes.get();
+                    let active_notes: &[(u8, f64, f64, u8)] =
+                        editing.as_deref().unwrap_or(&notes_paint);
                     paint_midi_piano_roll_canvas(
                         w,
                         h,
-                        &notes_paint,
+                        active_notes,
+                        &[],
                         min_p,
                         max_p,
                         dur_s,
@@ -1140,6 +1789,8 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                         vs,
                         eff_sp,
                         playing,
+                        false,
+                        selected_note.get(),
                         clip_range.get(),
                         dark(),
                     )
@@ -1189,10 +1840,21 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 canvas(move || {
                     let (w, _) = roll_size.get();
                     let (vs, eff_sp, cur_s, _) = displayed.get();
+                    let rec_on = rec_over.active.get();
+                    let rec_done = if rec_on {
+                        Some(rec_over.recorded.get())
+                    } else {
+                        None
+                    };
+                    let editing = edit_notes.get();
+                    let src: &[(u8, f64, f64, u8)] = rec_done
+                        .as_deref()
+                        .or(editing.as_deref())
+                        .unwrap_or(&notes_overview);
                     paint_midi_overview_bar(
                         w,
                         20.0,
-                        &notes_overview,
+                        src,
                         min_p,
                         max_p,
                         dur_s,
@@ -1217,20 +1879,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             }
             let cm_src = c_mic_bar.clone();
             let cm_dev = c_mic_bar.clone();
-            let cm_gate = c_mic_bar.clone();
-            let cm_gain = c_mic_bar.clone();
             let cm_stop = c_mic_bar.clone();
-            let gate_memo = computed(move || {
-                full_mic.get()["sound"]["audio"]["micNoiseGate"]
-                    .as_bool()
-                    .unwrap_or(false)
-            });
-            let gain_memo = computed(move || {
-                fast_mic.get()["sound"]["audio"]["micGain"]
-                    .as_f64()
-                    .or_else(|| full_mic.get()["sound"]["audio"]["micGain"].as_f64())
-                    .unwrap_or(1.0)
-            });
             let src_memo = computed(move || {
                 let a = &full_mic.get()["sound"]["audio"];
                 (
@@ -1363,41 +2012,6 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                     },
                                 ))
                                 .into_element()
-                        }))
-                        .child({
-                            let sp_m = computed(|| 5.0_f64);
-                            let u_m = computed(|| "×".to_owned());
-                            let (_, gain_slider) = make_synced_slider(
-                                gain_memo.get_untracked(),
-                                gain_memo,
-                                sp_m,
-                                Some(0.25),
-                                Some(8.0),
-                                Some(5.0),
-                                24.0,
-                                false,
-                                u_m,
-                                live_parameter(cm_gain, "audio.mic_set", "gain"),
-                            );
-                            view()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap_1p5()
-                                .child(
-                                    text("增益")
-                                        .text_size(px(11.0))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(pal::TEXT_SECONDARY),
-                                )
-                                .child(view().w(px(120.0)).child(gain_slider))
-                        })
-                        .child(dynamic(move || {
-                            let ng = gate_memo.get();
-                            let cg = cm_gate.clone();
-                            compact_btn("降噪门限", ng, move || {
-                                cg.call_rtlink("audio.mic_set", json!({"noiseGate": !ng}), None);
-                            })
                         }))
                         .child(action_btn(
                             "停止",
@@ -1555,8 +2169,46 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
 
         let c_kb = c.clone();
         let l_kb = local.clone();
+        let c_del_key = c.clone();
+        let notes_del_key = Rc::clone(&notes_rc);
+        let rec_del_guard = midi_rec.clone();
+        let on_delete_selected: Rc<dyn Fn()> = Rc::new(move || {
+            if audio_loaded || live_mode || rec_del_guard.is_active() {
+                return;
+            }
+            let Some(idx) = selected_note.get_untracked() else {
+                return;
+            };
+            let mut cur = edit_notes
+                .get_untracked()
+                .unwrap_or_else(|| (*notes_del_key).clone());
+            if idx < cur.len() {
+                cur.remove(idx);
+                selected_note.set(None);
+                edit_notes.set(Some(cur.clone()));
+                commit_midi_notes(&c_del_key, None, &cur, None);
+            }
+        });
+        let c_clr_key = c.clone();
+        let on_clear_notes: Rc<dyn Fn()> = Rc::new(move || {
+            selected_note.set(None);
+            edit_notes.set(None);
+            view_window.set((0.0, 12.0));
+            commit_midi_notes(&c_clr_key, Some("空白乐谱"), &[], Some("已清空乐谱"));
+        });
         let keyboard_dock = if kb_open {
-            keyboard::render(&c_kb, is_conn, l_kb, live_pitches)
+            keyboard::render(
+                &c_kb,
+                is_conn,
+                audio_loaded,
+                l_kb,
+                live_pitches,
+                kb_octave,
+                kb_sustain,
+                midi_rec.clone(),
+                on_delete_selected,
+                on_clear_notes,
+            )
         } else {
             view().into_element()
         };
@@ -1567,7 +2219,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             clip_range,
             select_mode,
             audio_loaded,
-            mic_active || recording || kb_open,
+            mic_active || recording,
         );
 
         let build_spectrum_canvas = |fill_height: bool| {
@@ -1639,7 +2291,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 .into_element()
         };
 
-        if mic_active || recording || kb_open {
+        if mic_active || recording {
             let body = if kb_open {
                 keyboard_split_pane(
                     build_spectrum_canvas(false),
@@ -1663,7 +2315,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             return (live_view, controls);
         }
 
-        if audio_loaded {
+        if audio_loaded && !midi_rec.active.get() {
             let peaks_paint = Rc::clone(&audio_peaks);
             let rms_paint = Rc::clone(&audio_rms);
             let overview_src = if !audio_rms.is_empty() {
@@ -1921,13 +2573,11 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     .size_full(),
                 );
 
-            let audio_view = view()
+            let audio_core = view()
                 .flex()
                 .flex_col()
                 .size_full()
                 .min_h(px(0.))
-                .child(top_bar)
-                .child(mic_strip)
                 .child(audio_split_pane(
                     wave_canvas.into_element(),
                     build_spectrum_canvas(false),
@@ -1935,11 +2585,37 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     audio_spectrum_h,
                 ))
                 .child(audio_overview_bar)
-                .child(keyboard_dock)
+                .into_element();
+            let audio_body = if kb_open {
+                keyboard_split_pane(audio_core, keyboard_dock, keyboard_split_h, keyboard_h)
+            } else {
+                audio_core
+            };
+            let audio_view = view()
+                .flex()
+                .flex_col()
+                .size_full()
+                .min_h(px(0.))
+                .child(top_bar)
+                .child(mic_strip)
+                .child(audio_body)
                 .into_element();
             return (audio_view, controls);
         }
 
+        let roll_core = view()
+            .flex()
+            .flex_col()
+            .size_full()
+            .min_h(px(0.))
+            .child(roll_canvas)
+            .child(overview_bar)
+            .into_element();
+        let piano_body = if kb_open {
+            keyboard_split_pane(roll_core, keyboard_dock, keyboard_split_h, keyboard_h)
+        } else {
+            roll_core
+        };
         let piano = view()
             .flex()
             .flex_col()
@@ -1947,9 +2623,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             .min_h(px(0.))
             .child(top_bar)
             .child(mic_strip)
-            .child(roll_canvas)
-            .child(overview_bar)
-            .child(keyboard_dock)
+            .child(piano_body)
             .into_element();
         (piano, controls)
     })
@@ -2716,5 +3390,373 @@ mod tests {
         flush(&mut core);
         assert_eq!(heights(&core), (474.0, 5.0, 126.0));
         assert_eq!(KB_CANVAS_HEIGHTS.with(|c| c.get()), (474.0, 93.0));
+    }
+
+    #[test]
+    fn unmounting_sound_panel_and_toggling_keyboard_does_not_panic_on_disposed_signals() {
+        use nsh_core::{
+            ApproxTextEngine, Core, EventKind, EventPayload, KeyEvent, MountItem, NodeId,
+            PressEvent, element::Root,
+        };
+
+        type StepFn = Box<dyn FnOnce(&StudioCtx, Signal<bool>)>;
+        thread_local! {
+            static NEXT_STEP: std::cell::RefCell<Option<StepFn>> = const { std::cell::RefCell::new(None) };
+            static ERRORS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+        }
+        ERRORS.with(|e| e.borrow_mut().clear());
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+        struct SoundLifecycleProps {}
+
+        #[component]
+        fn SoundLifecycleDemo(
+            _props: SoundLifecycleProps,
+            _cx: Scope<NoEvent>,
+        ) -> impl IntoElement {
+            nsh_core::element::catch_error(
+                move || {
+                    let ctx = StudioCtx::new_headless(json!({}), true);
+                    bind(&ctx);
+                    let mounted = signal(true);
+                    let c_step = ctx.clone();
+                    let c_panel = ctx.clone();
+                    view()
+                        .size_full()
+                        .child(view().test_id("sound-lifecycle-driver").on_press(move || {
+                            if let Some(step) = NEXT_STEP.with(|s| s.borrow_mut().take()) {
+                                step(&c_step, mounted);
+                            }
+                        }))
+                        .child(dynamic(move || {
+                            if mounted.get() {
+                                render(&c_panel)
+                            } else {
+                                view().into_element()
+                            }
+                        }))
+                },
+                |err, _| {
+                    ERRORS.with(|e| e.borrow_mut().push(err.message));
+                    view().into_element()
+                },
+            )
+        }
+
+        let pressable_for_text = |core: &Core<ApproxTextEngine>,
+                                  items: &[MountItem],
+                                  needle: &str|
+         -> NodeId {
+            let text_id = items
+                .iter()
+                .rev()
+                .find_map(|item| match item {
+                    MountItem::Text { id, text, .. } if text.text.as_str() == needle => Some(*id),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("missing text node {needle:?}"));
+            let mut cur = text_id;
+            loop {
+                if core.listens(cur, EventKind::Press) {
+                    return cur;
+                }
+                cur = items
+                    .iter()
+                    .rev()
+                    .find_map(|item| match item {
+                        MountItem::Insert {
+                            parent: p, child, ..
+                        } if *child == cur => Some(*p),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("missing pressable ancestor for {needle:?}"));
+            }
+        };
+
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(1100.0), px(720.0)));
+        core.mount_root(&Root::new::<SoundLifecycleDemo>(
+            SoundLifecycleProps::default,
+        ));
+        let mut all_items = core.commit().expect("initial sound mount").items;
+        let driver_id = all_items
+            .iter()
+            .find_map(|item| match item {
+                MountItem::ViewProps { id, props }
+                    if props.test_id.as_deref() == Some("sound-lifecycle-driver") =>
+                {
+                    Some(*id)
+                }
+                _ => None,
+            })
+            .expect("driver node");
+
+        fn run_step(
+            core: &mut Core<ApproxTextEngine>,
+            driver_id: NodeId,
+            items: &mut Vec<MountItem>,
+            f: impl FnOnce(&StudioCtx, Signal<bool>) + 'static,
+        ) {
+            NEXT_STEP.with(|slot| *slot.borrow_mut() = Some(Box::new(f)));
+            assert!(core.component_event(
+                driver_id,
+                EventKind::Press,
+                &EventPayload::Press(PressEvent::default()),
+            ));
+            if let Some(batch) = core.commit() {
+                items.extend(batch.items);
+            }
+        }
+
+        let make_key_z = || {
+            let mut key_ev = KeyEvent::default();
+            key_ev.key = "z".into();
+            key_ev.code = "KeyZ".into();
+            key_ev
+        };
+
+        let press = |core: &mut Core<ApproxTextEngine>, items: &mut Vec<MountItem>, id: NodeId| {
+            assert!(core.component_event(
+                id,
+                EventKind::Press,
+                &EventPayload::Press(PressEvent::default()),
+            ));
+            if let Some(batch) = core.commit() {
+                items.extend(batch.items);
+            }
+        };
+
+        run_step(&mut core, driver_id, &mut all_items, |_, mounted| {
+            mounted.set(false)
+        });
+
+        run_step(&mut core, driver_id, &mut all_items, |_, mounted| {
+            mounted.set(true)
+        });
+        let kb_btn = pressable_for_text(&core, &all_items, "键盘");
+        press(&mut core, &mut all_items, kb_btn);
+        let sustain_btn = pressable_for_text(&core, &all_items, "延音");
+        press(&mut core, &mut all_items, sustain_btn);
+        let key_ev = make_key_z();
+        run_step(&mut core, driver_id, &mut all_items, move |ctx, _| {
+            assert!(ctx.piano_keys.active.get_untracked());
+            ctx.piano_keys.handle_down(&key_ev);
+            ctx.piano_keys.handle_up(&key_ev);
+        });
+        let rec_btn = pressable_for_text(&core, &all_items, "录谱");
+        press(&mut core, &mut all_items, rec_btn);
+        let kb_btn = pressable_for_text(&core, &all_items, "键盘");
+        press(&mut core, &mut all_items, kb_btn);
+        run_step(&mut core, driver_id, &mut all_items, |ctx, _| {
+            assert!(!ctx.piano_keys.active.get_untracked());
+        });
+
+        let kb_btn = pressable_for_text(&core, &all_items, "键盘");
+        press(&mut core, &mut all_items, kb_btn);
+        let rec_btn = pressable_for_text(&core, &all_items, "录谱");
+        press(&mut core, &mut all_items, rec_btn);
+        let key_ev = make_key_z();
+        run_step(&mut core, driver_id, &mut all_items, move |ctx, _| {
+            ctx.piano_keys.handle_down(&key_ev);
+            ctx.piano_keys.handle_up(&key_ev);
+        });
+        run_step(&mut core, driver_id, &mut all_items, |_, mounted| {
+            mounted.set(false)
+        });
+
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        core.run_component_tasks();
+        let _ = core.commit();
+        run_step(&mut core, driver_id, &mut all_items, |ctx, _| {
+            assert!(!ctx.piano_keys.active.get_untracked());
+        });
+        ERRORS.with(|e| {
+            let errs = e.borrow();
+            assert!(errs.is_empty(), "unexpected component errors: {errs:?}");
+        });
+    }
+
+    #[test]
+    fn top_bar_buttons_stay_pinned_across_mode_and_playback_changes() {
+        use nsh_core::{
+            ApproxTextEngine, Core, EventKind, EventPayload, MountItem, NodeId, PressEvent,
+            element::Root,
+        };
+
+        type ModeStepFn = Box<dyn FnOnce(&StudioCtx)>;
+        thread_local! {
+            static MODE_STEP: std::cell::RefCell<Option<ModeStepFn>> =
+                const { std::cell::RefCell::new(None) };
+        }
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+        struct ToolbarStabilityProps {}
+
+        #[component]
+        fn ToolbarStabilityDemo(
+            _props: ToolbarStabilityProps,
+            _cx: Scope<NoEvent>,
+        ) -> impl IntoElement {
+            let ctx = StudioCtx::new_headless(json!({}), true);
+            bind(&ctx);
+            let c_btn = ctx.clone();
+            view()
+                .flex()
+                .flex_col()
+                .size_full()
+                .child(view().test_id("sound-toolbar-driver").on_press(move || {
+                    if let Some(f) = MODE_STEP.with(|slot| slot.borrow_mut().take()) {
+                        f(&c_btn);
+                    }
+                }))
+                .child(render(&ctx))
+        }
+
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(1100.0), px(720.0)));
+        core.mount_root(&Root::new::<ToolbarStabilityDemo>(
+            ToolbarStabilityProps::default,
+        ));
+        let mut items = core.commit().expect("initial sound mount").items;
+        let driver = items
+            .iter()
+            .find_map(|item| match item {
+                MountItem::ViewProps { id, props }
+                    if props.test_id.as_deref() == Some("sound-toolbar-driver") =>
+                {
+                    Some(*id)
+                }
+                _ => None,
+            })
+            .expect("driver node");
+
+        let find_button_bounds = |core: &Core<ApproxTextEngine>,
+                                  items: &[MountItem],
+                                  needle: &str|
+         -> (f32, f32, f32, f32) {
+            let text_id = items
+                .iter()
+                .rev()
+                .find_map(|item| match item {
+                    MountItem::Text { id, text, .. }
+                        if text.text.as_str() == needle
+                            && core.measure(*id).is_some_and(|b| b.page.y.0 < 50.0) =>
+                    {
+                        Some(*id)
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("missing live top_bar text node {needle:?}"));
+            let mut cur = text_id;
+            for _ in 0..2 {
+                cur = items
+                    .iter()
+                    .rev()
+                    .find_map(|item| match item {
+                        MountItem::Insert {
+                            parent: p, child, ..
+                        } if *child == cur => Some(*p),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("missing button container for {needle:?}"));
+            }
+            let b = core.measure(cur).expect("button bounds");
+            (
+                b.page.x.0,
+                b.page.y.0,
+                b.frame.size.width.0,
+                b.frame.size.height.0,
+            )
+        };
+
+        fn run_step(
+            core: &mut Core<ApproxTextEngine>,
+            driver: NodeId,
+            items: &mut Vec<MountItem>,
+            f: impl FnOnce(&StudioCtx) + 'static,
+        ) {
+            MODE_STEP.with(|slot| *slot.borrow_mut() = Some(Box::new(f)));
+            assert!(core.component_event(
+                driver,
+                EventKind::Press,
+                &EventPayload::Press(PressEvent::default()),
+            ));
+            if let Some(batch) = core.commit() {
+                items.extend(batch.items);
+            }
+        }
+
+        let snapshot = |core: &Core<ApproxTextEngine>, items: &[MountItem], play_label: &str| {
+            [
+                find_button_bounds(core, items, "录音"),
+                find_button_bounds(core, items, "扬声器"),
+                find_button_bounds(core, items, "键盘"),
+                find_button_bounds(core, items, "循环"),
+                find_button_bounds(core, items, play_label),
+                find_button_bounds(core, items, "停止"),
+            ]
+        };
+
+        let assert_same =
+            |label: &str, a: [(f32, f32, f32, f32); 6], b: [(f32, f32, f32, f32); 6]| {
+                for (idx, (lhs, rhs)) in a.iter().zip(b.iter()).enumerate() {
+                    assert!(
+                        (lhs.0 - rhs.0).abs() < 0.5
+                            && (lhs.1 - rhs.1).abs() < 0.5
+                            && (lhs.2 - rhs.2).abs() < 0.5
+                            && (lhs.3 - rhs.3).abs() < 0.5,
+                        "{label}: slot {idx} moved from {lhs:?} to {rhs:?}"
+                    );
+                }
+            };
+
+        run_step(&mut core, driver, &mut items, |ctx| {
+            ctx.link_full.set(Rc::new(json!({
+                "connected": true,
+                "sound": {
+                    "songName": "Nokia Tune (示例)",
+                    "durationS": 5.08,
+                    "notes": [[69, 0.0, 0.2, 100]],
+                    "audio": {"loaded": false, "recording": false, "micActive": false}
+                }
+            })));
+            ctx.link_fast.set(Rc::new(json!({
+                "connected": true,
+                "sound": {"playing": false, "paused": false, "positionS": 0.0, "durationS": 5.08, "activeHz": 0.0}
+            })));
+        });
+        let baseline = snapshot(&core, &items, "播放");
+
+        run_step(&mut core, driver, &mut items, |ctx| {
+            ctx.link_fast.set(Rc::new(json!({
+                "connected": true,
+                "sound": {"playing": true, "paused": false, "positionS": 1.25, "durationS": 5.08, "activeHz": 1319.0}
+            })));
+        });
+        assert_same("playing", baseline, snapshot(&core, &items, "暂停"));
+
+        run_step(&mut core, driver, &mut items, |ctx| {
+            ctx.link_full.set(Rc::new(json!({
+                "connected": true,
+                "sound": {
+                    "songName": "Nokia Tune (示例)",
+                    "durationS": 5.08,
+                    "notes": [[69, 0.0, 0.2, 100]],
+                    "audio": {"loaded": false, "recording": true, "micActive": false}
+                }
+            })));
+        });
+        assert_same("recording", baseline, snapshot(&core, &items, "暂停"));
+
+        run_step(&mut core, driver, &mut items, |ctx| {
+            ctx.link_full.set(Rc::new(json!({
+                "connected": true,
+                "sound": {
+                    "songName": "Nokia Tune (示例)",
+                    "durationS": 5.08,
+                    "notes": [[69, 0.0, 0.2, 100]],
+                    "audio": {"loaded": false, "recording": false, "micActive": true}
+                }
+            })));
+        });
+        assert_same("speaker", baseline, snapshot(&core, &items, "暂停"));
     }
 }

@@ -14,7 +14,7 @@
     "mcu": "STM32H745",
     "power": {
       "busVoltageV": 48.0,
-      "busVoltageMinV": 18.0,
+      "busVoltageMinV": 24.0,
       "busVoltageMaxV": 60.0,
       "ratedCurrentA": 30.264,
       "maxCurrentA": 90.227,
@@ -195,7 +195,7 @@
           "sampleCycles": 32.5,
           "trigger": "",
           "currentGain": null,
-          "dividerOhm": 10000,
+          "dividerOhm": 30000,
           "ntcModel": "PT5_25E2"
         },
         "preset": "temperature"
@@ -252,8 +252,8 @@
       "fluxWb": 0.00414,
       "ratedCurrentA": 30.264,
       "maxCurrentA": 90.227,
-      "ratedSpeedRpm": 2500.0,
-      "maxSpeedRpm": 6000.0,
+      "ratedVelocityRpm": 2500.0,
+      "maxVelocityRpm": 6000.0,
       "ntcModel": "PT5_25E2",
       "inertiaKgM2": 6.4e-05,
       "ratedTorqueNm": 3.0,
@@ -393,20 +393,20 @@
         "enabled": true,
         "parameters": {
           "controlLoops": [
-            "speed",
+            "velocity",
             "position",
             "pd"
           ],
-          "speedKp": 5,
-          "speedKi": 10,
+          "velocityKp": 5,
+          "velocityKi": 10,
           "positionKp": 5,
           "pdKp": 2,
           "pdKd": 0.2,
           "positionFeedback": "motor_reduction",
-          "activeMode": "speed",
+          "activeMode": "velocity",
           "commandSource": "local",
           "controlLoopSchemaVersion": 2,
-          "speedFeedback": {
+          "velocityFeedback": {
             "motor_reduction": {
               "method": "pll",
               "bandwidthHz": 50,
@@ -421,7 +421,7 @@
           "torqueMeasurementCutoffHz": 200,
           "torqueRateCutoffHz": 100,
           "torqueDivider": 1,
-          "speedDivider": 1,
+          "velocityDivider": 1,
           "positionDivider": 1,
           "pdDivider": 1
         }
@@ -458,11 +458,11 @@
           "electricalZeroCurrentA": 1,
           "nonlinearSource": "observer:flux:flux.angle",
           "nonlinearCurrentA": 1.2,
-          "nonlinearSpeedRadS": 0.3,
+          "nonlinearVelocityRadS": 0.3,
           "frictionCurrentA": 2.0,
-          "frictionSpeedRadS": 0.5,
+          "frictionVelocityRadS": 5.0,
           "rippleCurrentA": 2.0,
-          "rippleSpeedRadS": 0.08726646259971647
+          "rippleVelocityRadS": 0.08726646259971647
         }
       },
       "app-sdo": {
@@ -572,7 +572,7 @@
               "compiled": true,
               "enabled": true,
               "routing": {
-                "source": "feedback.speed"
+                "source": "feedback.velocity"
               },
               "parameters": {
                 "gain": 0.85,
@@ -634,7 +634,7 @@
       "tasks": [
         {
           "id": "current",
-          "name": "$i18n:reference.example.design.schedule.tasks.0.name",
+          "name": "电流环",
           "trigger": "current",
           "frequencyHz": null,
           "priority": 0,
@@ -653,7 +653,7 @@
         },
         {
           "id": "diagnostics",
-          "name": "$i18n:reference.example.design.schedule.tasks.4.name",
+          "name": "故障",
           "trigger": "diagnostics",
           "frequencyHz": 1000,
           "priority": 1,
@@ -663,11 +663,22 @@
           ]
         },
         {
-          "id": "control",
-          "name": "$i18n:reference.example.design.schedule.tasks.1.name",
-          "trigger": "control",
+          "id": "communication",
+          "name": "通信",
+          "trigger": "periodic",
           "frequencyHz": 1000,
           "priority": 2,
+          "budgetUs": null,
+          "entries": [
+            "commands.step"
+          ]
+        },
+        {
+          "id": "control",
+          "name": "控制环",
+          "trigger": "control",
+          "frequencyHz": 1000,
+          "priority": 3,
           "budgetUs": null,
           "entries": [
             "state_machine.step",
@@ -675,19 +686,8 @@
           ]
         },
         {
-          "id": "communication",
-          "name": "$i18n:reference.example.design.schedule.tasks.2.name",
-          "trigger": "periodic",
-          "frequencyHz": 1000,
-          "priority": 3,
-          "budgetUs": null,
-          "entries": [
-            "commands.step"
-          ]
-        },
-        {
           "id": "calibration",
-          "name": "$i18n:reference.example.design.schedule.tasks.3.name",
+          "name": "校准",
           "trigger": "periodic",
           "frequencyHz": 1000,
           "priority": 4,
@@ -832,7 +832,7 @@
         }
       },
       {
-        "id": "fault-overspeed",
+        "id": "fault-overvelocity",
         "name": "超速",
         "source": "app-fault",
         "action": "brake",
@@ -840,8 +840,8 @@
         "recovery": "command",
         "description": "输出轴或电机换算转速持续超过配置的超速阈值达到触发时间, 立即执行配置的保护动作(默认 ASC 主动短路制动), 检查控制极性, 反馈或指令后手动复位",
         "detection": {
-          "kind": "overspeed",
-          "maxSpeedRadS": 55.5,
+          "kind": "overvelocity",
+          "maxVelocityRadS": 55.5,
           "durationMs": 15.0
         }
       },

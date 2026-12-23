@@ -51,7 +51,7 @@ fn popover_shell(header: AnyElement, body: AnyElement) -> AnyElement {
         .app_class(crate::ui::widgets::SEARCH_POPUP_CLASS)
         .flex()
         .flex_col()
-        .w(px(468.0))
+        .w(px(508.0))
         .rounded(px(10.0))
         .overflow_hidden()
         .bg(pal::POPOVER_BG)
@@ -62,8 +62,54 @@ fn popover_shell(header: AnyElement, body: AnyElement) -> AnyElement {
         .into_element()
 }
 
+fn render_realtime_mode_toggle(ctx: &StudioCtx) -> AnyElement {
+    let c_cur = ctx.clone();
+    let mode_memo = computed(move || {
+        let lf = c_cur.link_full.get();
+        lf["connection"]["realtimeMode"]
+            .as_str()
+            .unwrap_or("normal")
+            .to_owned()
+    });
+    let c_set = ctx.clone();
+    choice_bar_reactive(
+        move || mode_memo.get(),
+        &[("normal", "普通"), ("high_performance", "高性能")],
+        true,
+        false,
+        move |next| {
+            let mut updated = (*c_set.link_full.get_untracked()).clone();
+            if let Some(conn) = updated.get_mut("connection").and_then(Value::as_object_mut) {
+                conn.insert("realtimeMode".into(), json!(next));
+                c_set.link_full.set(Rc::new(updated));
+            }
+            c_set.execute_action(
+                &json!({
+                    "action": "rpc",
+                    "service": "rtlink",
+                    "method": "device.configure",
+                    "params": { "realtimeMode": "$value" }
+                }),
+                json!(next),
+                None,
+            );
+        },
+    )
+}
+
 fn popover_header(ctx: &StudioCtx, icon: &str, title: &str, actions: &[Value]) -> AnyElement {
-    let mut header = view()
+    let mut right = view()
+        .flex()
+        .flex_row()
+        .items_center()
+        .flex_shrink_0()
+        .gap_1p5()
+        .child(render_realtime_mode_toggle(ctx));
+    for action in actions {
+        right = right.child(render_popover_header_action(ctx, action));
+    }
+
+    view()
         .flex()
         .flex_row()
         .items_center()
@@ -93,22 +139,9 @@ fn popover_header(ctx: &StudioCtx, icon: &str, title: &str, actions: &[Value]) -
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(pal::TEXT_PRIMARY),
                 ),
-        );
-
-    if !actions.is_empty() {
-        let mut row = view()
-            .flex()
-            .flex_row()
-            .items_center()
-            .flex_shrink_0()
-            .gap_1p5();
-        for action in actions {
-            row = row.child(render_popover_header_action(ctx, action));
-        }
-        header = header.child(row);
-    }
-
-    header.into_element()
+        )
+        .child(right)
+        .into_element()
 }
 
 fn render_popover_header_action(ctx: &StudioCtx, spec: &Value) -> AnyElement {
@@ -388,6 +421,8 @@ mod tests {
         ));
         let opened = core.commit().expect("popover mounted");
         assert!(has_text(&opened.items, "J-Link 连接设置"));
+        assert!(has_text(&opened.items, "普通"));
+        assert!(has_text(&opened.items, "高性能"));
         assert!(has_text(&opened.items, "调试器"));
         assert!(has_text(&opened.items, "采样模式"));
         assert!(has_text(&opened.items, "符号文件"));
@@ -463,6 +498,8 @@ mod tests {
         );
         let serial_batch = core.commit().expect("serial transport switched");
         assert!(has_text(&serial_batch.items, "Serial 连接设置"));
+        assert!(has_text(&serial_batch.items, "普通"));
+        assert!(has_text(&serial_batch.items, "高性能"));
         assert!(has_text(&serial_batch.items, "波特率"));
         assert!(has_text(&serial_batch.items, "设备地址"));
 

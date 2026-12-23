@@ -14,11 +14,11 @@
     "mcu": "HPM5E3Y",
     "power": {
       "busVoltageV": 48.0,
-      "busVoltageMinV": 0.0,
+      "busVoltageMinV": 24.0,
       "busVoltageMaxV": 60.0,
-      "ratedCurrentA": 8,
-      "maxCurrentA": 10,
-      "pwmHz": 20000,
+      "ratedCurrentA": 30,
+      "maxCurrentA": 80,
+      "pwmHz": 15625,
       "deadtimeNs": 500,
       "adcBits": 16,
       "adcClockHz": 50000000,
@@ -192,12 +192,14 @@
       "currentTopology": "three_shunt",
       "busVoltageV": 48.0,
       "currentGain": 10,
+      "adcOffsetDurationMs": 50,
       "adcReferenceV": 3.3,
-      "pwmHz": 20000,
+      "pwmHz": 15625,
       "currentLoopDivider": 1,
       "adcBits": 16,
       "adcClockHz": 50000000,
-      "deadtimeNs": 500
+      "deadtimeNs": 500,
+      "hardwareTripCapability": "absent"
     },
     "driverChips": {
       "gateDriverCapability": "present",
@@ -219,15 +221,15 @@
     "motor": {
       "polePairs": 14,
       "resistanceOhm": 0.095833333,
-      "inductanceDH": 8.9633333333e-05,
-      "inductanceQH": 9.32e-05,
+      "inductanceDH": 0.000089633333333,
+      "inductanceQH": 0.0000932,
       "fluxWb": 0.006063,
-      "ratedCurrentA": 6,
-      "maxCurrentA": 8,
-      "ratedSpeedRpm": 1000.0,
-      "maxSpeedRpm": 3000.0,
+      "ratedCurrentA": 18,
+      "maxCurrentA": 80,
+      "ratedVelocityRpm": 1000.0,
+      "maxVelocityRpm": 3000.0,
       "ntcModel": "B3900_100K",
-      "inertiaKgM2": 1e-05,
+      "inertiaKgM2": 0.00001,
       "ratedTorqueNm": 45.0,
       "maxTorqueNm": 90.0,
       "warningTemperatureC": 85.0,
@@ -262,7 +264,7 @@
             "dataType": "unsigned",
             "dataBits": 24,
             "byteOrder": "little",
-            "valueScale": 4.7936899621426287e-05,
+            "valueScale": 0.000047936899621426287,
             "valueOffset": 0.0,
             "checksum": "xor8",
             "checksumStart": 0,
@@ -301,7 +303,7 @@
             "dataType": "unsigned",
             "dataBits": 24,
             "byteOrder": "little",
-            "valueScale": 1.1984224905356572e-05,
+            "valueScale": 0.000011984224905356572,
             "valueOffset": 0.0,
             "checksum": "xor8",
             "checksumStart": 0,
@@ -342,7 +344,8 @@
             "csv",
             "cst",
             "pd",
-            "asc"
+            "asc",
+            "hm"
           ],
           "profileAccelerationRadS2": 0.5,
           "profileDecelerationRadS2": 1.0,
@@ -351,6 +354,8 @@
           "profileVelocityWindowRadS": 0.03,
           "profileTorqueWindowNm": 0.03,
           "profileTargetTimeMs": 100,
+          "homingMethod": "37",
+          "homeOffsetRad": 0,
           "profileVelocityRadS": 0.3
         }
       },
@@ -358,18 +363,19 @@
         "enabled": true,
         "parameters": {
           "controlLoops": [
-            "speed",
+            "velocity",
             "position",
             "pd"
           ],
-          "speedKp": 7.0,
-          "speedKi": 10.0,
-          "positionKp": 15.0,
+          "velocityKp": 4.0,
+          "velocityKi": 10.0,
+          "positionKp": 5.0,
           "pdKp": 0.5,
           "pdKd": 0.05,
           "positionFeedback": "motor_reduction",
-          "controlLoopSchemaVersion": 2,
-          "speedFeedback": {
+          "activeMode": "velocity",
+          "commandSource": "local",
+          "velocityFeedback": {
             "motor_reduction": {
               "method": "pll",
               "bandwidthHz": 159.0,
@@ -384,9 +390,10 @@
           "torqueMeasurementCutoffHz": 200,
           "torqueRateCutoffHz": 100,
           "torqueDivider": 1,
-          "speedDivider": 1,
+          "velocityDivider": 1,
           "positionDivider": 1,
-          "pdDivider": 1
+          "pdDivider": 1,
+          "controlLoopSchemaVersion": 2
         }
       },
       "app-communication": {
@@ -409,23 +416,38 @@
         "parameters": {
           "procedures": [
             "motor_encoder_nonlinear",
-            "electrical_zero"
+            "electrical_zero",
+            "friction"
           ],
           "enabledProcedures": [
             "motor_encoder_nonlinear",
-            "electrical_zero"
+            "electrical_zero",
+            "friction"
           ],
           "electricalZeroCurrentA": 4,
-          "nonlinearCurrentA": 4
+          "nonlinearCurrentA": 4,
+          "nonlinearVelocityRadS": 0.3,
+          "frictionCurrentA": 2.0,
+          "frictionVelocityRadS": 5.0
         }
       },
       "app-sdo": {
-        "enabled": true
+        "enabled": true,
+        "parameters": {
+          "zeroing": [
+            "output_zero"
+          ],
+          "zeroSamples": 1000
+        }
       },
       "app-fault": {
         "enabled": true,
         "parameters": {
-          "faultAction": "disable"
+          "busVoltageProtectionEnabled": true,
+          "phaseCurrentProtectionEnabled": true,
+          "faultAction": "disable",
+          "controlIrqBudgetPercent": 80.0,
+          "controlIrqIntervalLimitPercent": 150.0
         }
       },
       "algo-current": {
@@ -439,7 +461,7 @@
         "enabled": true,
         "parameters": {
           "method": "svpwm",
-          "dutyMin": 0.05,
+          "dutyMin": 0.04,
           "dutyMax": 0.99
         }
       },
@@ -450,71 +472,87 @@
         }
       },
       "algo-filter": {
+        "enabled": true
+      },
+      "algo-compensator": {
         "enabled": true,
         "parameters": {
           "children": [
             {
-              "id": "temperature_low_pass",
-              "type": "temperature_low_pass",
-              "name": "温度低通",
+              "id": "angle-delay",
+              "name": "电角度延迟补偿",
+              "type": "angle_delay",
               "compiled": true,
               "enabled": true,
-              "routing": {},
+              "routing": {
+                "source": "feedback.angle"
+              },
               "parameters": {
-                "motorCutoffHz": 0.8,
-                "boardCutoffHz": 0.8
+                "delayCycles": 1.5,
+                "delayUs": null
+              }
+            },
+            {
+              "id": "friction",
+              "type": "friction",
+              "name": "摩擦补偿",
+              "compiled": true,
+              "enabled": true,
+              "routing": {
+                "source": "feedback.velocity"
+              },
+              "parameters": {
+                "gain": 0.85,
+                "limitA": 5.0
               }
             }
           ]
         }
-      },
-      "algo-compensator": {
-        "enabled": true
       }
     },
     "memory": {
-      "placementMode": "layers",
+      "placementMode": "firmware",
       "placements": {
         "hw": {
-          "bankId": "xpi0",
-          "sectorRange": [
-            "s8",
-            "s112"
-          ]
+          "bankId": "",
+          "sectorIds": []
         },
         "algo": {
-          "bankId": "xpi0",
-          "sectorRange": [
-            "s113",
-            "s182"
-          ]
+          "bankId": "",
+          "sectorIds": []
         },
         "app": {
-          "bankId": "xpi0",
-          "sectorRange": [
-            "s183",
-            "s252"
-          ]
+          "bankId": "",
+          "sectorIds": []
         },
         "parameters": {
           "bankId": "xpi0",
           "sectorRange": [
-            "s253",
-            "s253"
+            "s10",
+            "s10"
           ]
         },
         "motion-calibration": {
           "bankId": "xpi0",
           "sectorRange": [
-            "s254",
-            "s254"
+            "s11",
+            "s11"
           ]
         },
         "fault-records": {
           "bankId": "xpi0",
           "sectorRange": [
-            "s255",
-            "s255"
+            "s12",
+            "s12"
+          ]
+        }
+      },
+      "coreImages": {
+        "rv32": {
+          "bankId": "xpi0",
+          "sectorRange": [
+            "s13",
+            "s93"
           ]
         }
       }
@@ -522,22 +560,11 @@
     "schedule": {
       "tasks": [
         {
-          "id": "diagnostics",
-          "name": "故障检测",
-          "trigger": "diagnostics",
-          "frequencyHz": 1000,
-          "priority": 1,
-          "budgetUs": null,
-          "entries": [
-            "diagnostics.step"
-          ]
-        },
-        {
           "id": "control",
           "name": "控制环",
           "trigger": "control",
-          "frequencyHz": 4000,
-          "priority": 2,
+          "frequencyHz": 1000,
+          "priority": 3,
           "budgetUs": null,
           "entries": [
             "state_machine.step",
@@ -547,80 +574,6 @@
       ]
     },
     "faultRules": [
-      {
-        "id": "fault-phase-current",
-        "name": "相电流过流",
-        "source": "hw-drivers",
-        "action": "stop",
-        "latched": true,
-        "recovery": "command",
-        "description": "任一相采样电流的绝对值超过有效电流上限. 上限取电机, 驱动器和电流采样可测范围中的最小值",
-        "detection": {
-          "kind": "phase_current"
-        }
-      },
-      {
-        "id": "fault-bus-undervoltage",
-        "name": "母线欠压",
-        "source": "hw-drivers",
-        "action": "stop",
-        "latched": true,
-        "recovery": "command",
-        "description": "母线电压低于欠压阈值",
-        "detection": {
-          "kind": "bus_undervoltage",
-          "thresholdV": 18.0
-        }
-      },
-      {
-        "id": "fault-bus-overvoltage",
-        "name": "母线过压",
-        "source": "hw-drivers",
-        "action": "stop",
-        "latched": true,
-        "recovery": "command",
-        "description": "母线电压高于过压阈值",
-        "detection": {
-          "kind": "bus_overvoltage",
-          "thresholdV": 60.0
-        }
-      },
-      {
-        "id": "fault-encoder-electrical-offset",
-        "name": "电角度零位未校准",
-        "source": "app-fault",
-        "action": "stop",
-        "latched": true,
-        "recovery": "command",
-        "description": "使用编码器电角度反馈时, 尚未完成有效的电角度零位校准, 或校准偏置, 方向数据无效. 完成校准或恢复同设备的有效校准备份",
-        "detection": {
-          "kind": "encoder_electrical_offset"
-        }
-      },
-      {
-        "id": "fault-phase-current-offset",
-        "name": "电流采样零偏超限",
-        "source": "hw-drivers",
-        "action": "stop",
-        "latched": true,
-        "recovery": "command",
-        "description": "上电自动测量电流零点时, 任一相 ADC 平均值偏离半量程的幅度超过零偏容差. 检查零电流状态, 传感器偏置和采样电路",
-        "detection": {
-          "kind": "phase_current_offset"
-        }
-      },
-      {
-        "id": "fault-adc",
-        "name": "电流采样异常",
-        "source": "hw-peripherals",
-        "action": "stop",
-        "latched": true,
-        "recovery": "command",
-        "description": "电流 ADC 转换未完成, 发生溢出, 或采样值无效, 达到配置的量程边界. 检查采样通道, 采样时序和电流检测电路",
-        "detection": {
-          "kind": "adc"
-        }
-      },
       {
         "id": "fault-motor_overtemperature",
         "name": "电机过温",
@@ -634,6 +587,71 @@
           "warningC": 85.0,
           "tripC": 105.0,
           "recoveryC": 75.0
+        }
+      },
+      {
+        "id": "fault-encoder_timeout",
+        "name": "编码器通信超时",
+        "source": "hw-drivers",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "控制或校准所需的编码器未在规定时间内返回有效反馈, 或反馈数据超过有效期. 检查编码器供电, 接线及通信",
+        "detection": {
+          "kind": "encoder_timeout",
+          "motorTimeoutMs": 2,
+          "outputTimeoutMs": 2
+        }
+      },
+      {
+        "id": "fault-encoder_checksum",
+        "name": "编码器数据校验失败",
+        "source": "hw-drivers",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "控制或校准所需的编码器数据帧校验失败, 状态字段不符或角度数值无效. 检查通信干扰, 帧格式与编码器状态",
+        "detection": {
+          "kind": "encoder_checksum",
+          "failureDurationMs": 0
+        }
+      },
+      {
+        "id": "fault-phase-current-offset",
+        "name": "电流采样零偏超限",
+        "source": "hw-drivers",
+        "action": "stop",
+        "latched": false,
+        "recovery": "automatic",
+        "description": "上电自动测量电流零点时, 任一相 ADC 平均值偏离半量程的幅度超过零偏容差. 检查零电流状态, 传感器偏置和采样电路",
+        "detection": {
+          "kind": "phase_current_offset"
+        }
+      },
+      {
+        "id": "fault-overvoltage-bus_overvoltage",
+        "name": "母线过压",
+        "source": "app-fault",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "母线电压高于过压阈值",
+        "detection": {
+          "kind": "bus_overvoltage",
+          "thresholdV": 60.0
+        }
+      },
+      {
+        "id": "fault-overvoltage-bus_undervoltage",
+        "name": "母线欠压",
+        "source": "app-fault",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "母线电压低于欠压阈值",
+        "detection": {
+          "kind": "bus_undervoltage",
+          "thresholdV": 24.0
         }
       },
       {
@@ -652,6 +670,18 @@
         }
       },
       {
+        "id": "fault-adc",
+        "name": "电流采样异常",
+        "source": "hw-peripherals",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "电流 ADC 转换未完成, 发生溢出, 或采样值无效, 达到配置的量程边界. 检查采样通道, 采样时序和电流检测电路",
+        "detection": {
+          "kind": "adc"
+        }
+      },
+      {
         "id": "fault-timing",
         "name": "FOC 中断超时",
         "source": "app-scheduler",
@@ -665,34 +695,19 @@
         }
       },
       {
-        "id": "fault-encoder_timeout",
-        "name": "编码器通信超时",
-        "source": "hw-drivers",
+        "id": "fault-encoder-electrical-offset",
+        "name": "电角度零位未校准",
+        "source": "app-fault",
         "action": "stop",
         "latched": true,
         "recovery": "command",
-        "description": "控制或校准所需的编码器未在规定时间内返回有效反馈, 或反馈数据超过有效期. 检查编码器供电, 接线及通信",
+        "description": "使用编码器电角度反馈时, 尚未完成有效的电角度零位校准, 或校准偏置, 方向数据无效. 完成校准或恢复同设备的有效校准备份",
         "detection": {
-          "kind": "encoder_timeout",
-          "motorTimeoutMs": 1,
-          "outputTimeoutMs": 1
+          "kind": "encoder_electrical_offset"
         }
       },
       {
-        "id": "fault-encoder_checksum",
-        "name": "编码器数据校验失败",
-        "source": "hw-drivers",
-        "action": "stop",
-        "latched": true,
-        "recovery": "command",
-        "description": "控制或校准所需的编码器数据帧校验失败, 状态字段不符或角度数值无效. 检查通信干扰, 帧格式与编码器状态",
-        "detection": {
-          "kind": "encoder_checksum",
-          "failureDurationMs": 0
-        }
-      },
-      {
-        "id": "fault-overspeed",
+        "id": "fault-overvelocity",
         "name": "超速",
         "source": "app-fault",
         "action": "brake",
@@ -700,8 +715,8 @@
         "recovery": "command",
         "description": "输出轴或电机换算转速持续超过配置的超速阈值达到触发时间, 立即执行配置的保护动作(默认 ASC 主动短路制动), 检查控制极性, 反馈或指令后手动复位",
         "detection": {
-          "kind": "overspeed",
-          "maxSpeedRadS": 16.5,
+          "kind": "overvelocity",
+          "maxVelocityRadS": 16.5,
           "durationMs": 15.0
         }
       },
@@ -719,18 +734,6 @@
           "minCycles": 4,
           "windowMs": 250.0
         }
-      },
-      {
-        "id": "fault-stall",
-        "name": "堵转",
-        "source": "app-fault",
-        "action": "none",
-        "latched": true,
-        "recovery": "command",
-        "description": "使能运行期间, 电机低速堵转且相电流持续超出执行器堵转数据允许时长, 立即执行配置的保护动作, 请排查负载卡滞后手动复位",
-        "detection": {
-          "kind": "stall"
-        }
       }
     ],
     "execution": {
@@ -738,14 +741,217 @@
     },
     "build": {
       "compiler": "gcc",
-      "optimization": "O3",
+      "optimization": "O2",
       "lto": true,
       "firmwareTarget": "foc-v1",
       "deployment": {
-        "boot": "external",
+        "boot": "managed",
         "cores": {
           "rv32": {
             "ownership": "managed"
+          }
+        }
+      },
+      "bootloader": {
+        "enabled": true,
+        "core": "rv32",
+        "regions": {
+          "loader": {
+            "bankId": "xpi0",
+            "sectorIds": [
+              "s0",
+              "s1",
+              "s2",
+              "s3",
+              "s4",
+              "s5",
+              "s6",
+              "s7"
+            ]
+          },
+          "journal-a": {
+            "bankId": "xpi0",
+            "sectorIds": [
+              "s8"
+            ]
+          },
+          "journal-b": {
+            "bankId": "xpi0",
+            "sectorIds": [
+              "s9"
+            ]
+          },
+          "package-a": {
+            "bankId": "xpi0",
+            "sectorIds": [
+              "s94",
+              "s95",
+              "s96",
+              "s97",
+              "s98",
+              "s99",
+              "s100",
+              "s101",
+              "s102",
+              "s103",
+              "s104",
+              "s105",
+              "s106",
+              "s107",
+              "s108",
+              "s109",
+              "s110",
+              "s111",
+              "s112",
+              "s113",
+              "s114",
+              "s115",
+              "s116",
+              "s117",
+              "s118",
+              "s119",
+              "s120",
+              "s121",
+              "s122",
+              "s123",
+              "s124",
+              "s125",
+              "s126",
+              "s127",
+              "s128",
+              "s129",
+              "s130",
+              "s131",
+              "s132",
+              "s133",
+              "s134",
+              "s135",
+              "s136",
+              "s137",
+              "s138",
+              "s139",
+              "s140",
+              "s141",
+              "s142",
+              "s143",
+              "s144",
+              "s145",
+              "s146",
+              "s147",
+              "s148",
+              "s149",
+              "s150",
+              "s151",
+              "s152",
+              "s153",
+              "s154",
+              "s155",
+              "s156",
+              "s157",
+              "s158",
+              "s159",
+              "s160",
+              "s161",
+              "s162",
+              "s163",
+              "s164",
+              "s165",
+              "s166",
+              "s167",
+              "s168",
+              "s169",
+              "s170",
+              "s171",
+              "s172",
+              "s173",
+              "s174"
+            ]
+          },
+          "package-b": {
+            "bankId": "xpi0",
+            "sectorIds": [
+              "s175",
+              "s176",
+              "s177",
+              "s178",
+              "s179",
+              "s180",
+              "s181",
+              "s182",
+              "s183",
+              "s184",
+              "s185",
+              "s186",
+              "s187",
+              "s188",
+              "s189",
+              "s190",
+              "s191",
+              "s192",
+              "s193",
+              "s194",
+              "s195",
+              "s196",
+              "s197",
+              "s198",
+              "s199",
+              "s200",
+              "s201",
+              "s202",
+              "s203",
+              "s204",
+              "s205",
+              "s206",
+              "s207",
+              "s208",
+              "s209",
+              "s210",
+              "s211",
+              "s212",
+              "s213",
+              "s214",
+              "s215",
+              "s216",
+              "s217",
+              "s218",
+              "s219",
+              "s220",
+              "s221",
+              "s222",
+              "s223",
+              "s224",
+              "s225",
+              "s226",
+              "s227",
+              "s228",
+              "s229",
+              "s230",
+              "s231",
+              "s232",
+              "s233",
+              "s234",
+              "s235",
+              "s236",
+              "s237",
+              "s238",
+              "s239",
+              "s240",
+              "s241",
+              "s242",
+              "s243",
+              "s244",
+              "s245",
+              "s246",
+              "s247",
+              "s248",
+              "s249",
+              "s250",
+              "s251",
+              "s252",
+              "s253",
+              "s254",
+              "s255"
+            ]
           }
         }
       }

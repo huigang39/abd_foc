@@ -134,12 +134,12 @@ void host_feedback(HostState *host_state,
     feedback.sample_us = sample_frame->now_us;
     feedback.motor_position = finite_or_zero(out->motor_position_rad);
     feedback.motor_velocity =
-        finite_or_zero(actuator_motor_from_output(out->speed_rad_s, drive_config->ratio));
+        finite_or_zero(actuator_motor_from_output(out->velocity_rad_s, drive_config->ratio));
     feedback.position =
         out->position_valid ? finite_or_zero(out->position_rad)
         : output_valid      ? finite_or_zero(out->output_position_rad)
                        : actuator_output_from_motor(feedback.motor_position, drive_config->ratio);
-    feedback.velocity = finite_or_zero(out->speed_rad_s);
+    feedback.velocity = finite_or_zero(out->velocity_rad_s);
     feedback.iq = finite_or_zero(out->iq_a);
     feedback.load_torque =
         sample_frame->load_torque_valid ? finite_or_zero(sample_frame->load_torque_nm) : 0.0f;
@@ -184,7 +184,7 @@ void host_feedback(HostState *host_state,
         .flags =
             (host_state->command_commit ? 1u : 0u) |
             (host_state->owner && !host_state->timed_out && !host_state->command_bad ? 2u : 0u),
-        .speed_rad_s = host_state->speed_rad_s,
+        .velocity_rad_s = host_state->velocity_rad_s,
         .iq_a = host_state->iq_a,
         .controlword = host_state->command_controlword,
         .mode = host_state->mode,

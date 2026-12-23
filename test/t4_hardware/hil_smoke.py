@@ -35,9 +35,9 @@ class BoardProfile:
     max_bus_v: float = 62.0
     min_temp_c: float = 5.0
     max_temp_c: float = 75.0
-    max_zero_speed_rms: float = 0.08
+    max_zero_velocity_rms: float = 0.08
     max_zero_current_rms: float = 1.5
-    max_low_speed_current_a: float = 5.0
+    max_low_velocity_current_a: float = 5.0
     max_encoder_jitter_rad: float = 0.02
     min_sample_hz: float = 20.0
     sdo_test_key: str = "sdo.3102"
@@ -195,7 +195,7 @@ class Bench:
                 raise RuntimeError(f"未收到稳定遥测, 采样率 {rate:.1f} Hz")
             time.sleep(0.04)
         tx = check_feedback(state, self.board, self.session, enabled=False)
-        for name in ("motor_position_rad", "output_position_rad", "output_speed_rad_s"):
+        for name in ("motor_position_rad", "output_position_rad", "output_velocity_rad_s"):
             finite(tx.get(name), name)
         bus, status = tx["bus_voltage_v"], int(tx["statusword"])
         return (
@@ -256,28 +256,28 @@ class Bench:
                 raise RuntimeError("未按时使能并回显 CSV 模式")
             time.sleep(0.02)
 
-    def measure_speed(self, command):
+    def measure_velocity(self, command):
         duration_ms = round(self.args.motion_s * 1000)
         end = time.monotonic() + duration_ms / 1000
-        self.scoped("pdo.jog", expectedMode=9, speed=command, durationMs=duration_ms)
+        self.scoped("pdo.jog", expectedMode=9, velocity=command, durationMs=duration_ms)
         samples = sample_telemetry(
-            lambda: self.read(True), self.args.motion_s, ("output_speed_rad_s", "iq_a"),
+            lambda: self.read(True), self.args.motion_s, ("output_velocity_rad_s", "iq_a"),
             deadline=end - 0.01,
         )
         self.disable()
         tail = samples[len(samples) // 2:]
-        speed = statistics.fmean(sample["output_speed_rad_s"] for sample in tail)
-        if speed / command < 0.45:
-            raise RuntimeError(f"低速跟踪不足: 实际 {speed:.3f} rad/s, 指令 {command:.3f} rad/s")
-        return speed, max(abs(sample["iq_a"]) for sample in samples)
+        velocity = statistics.fmean(sample["output_velocity_rad_s"] for sample in tail)
+        if velocity / command < 0.45:
+            raise RuntimeError(f"低速跟踪不足: 实际 {velocity:.3f} rad/s, 指令 {command:.3f} rad/s")
+        return velocity, max(abs(sample["iq_a"]) for sample in samples)
 
     def wait_settled(self, timeout: float = 1.5):
-        threshold = max(0.15, abs(self.args.low_speed_rad_s) * 0.25)
+        threshold = max(0.15, abs(self.args.low_velocity_rad_s) * 0.25)
         deadline = time.monotonic() + timeout
         while True:
             _, tx = self.read(False)
-            speed = abs(finite(tx.get("output_speed_rad_s"), "output_speed_rad_s"))
-            if speed <= threshold or time.monotonic() >= deadline:
+            velocity = abs(finite(tx.get("output_velocity_rad_s"), "output_velocity_rad_s"))
+            if velocity <= threshold or time.monotonic() >= deadline:
                 return
             time.sleep(0.03)
 
@@ -285,23 +285,23 @@ class Bench:
         try:
             self.enable()
             zero = sample_telemetry(
-                lambda: self.read(True), self.args.zero_hold_s, ("output_speed_rad_s", "iq_a"),
+                lambda: self.read(True), self.args.zero_hold_s, ("output_velocity_rad_s", "iq_a"),
                 grace_s=self.stationary_grace_s,
             )
-            speed_rms = rms([sample["output_speed_rad_s"] for sample in zero])
+            velocity_rms = rms([sample["output_velocity_rad_s"] for sample in zero])
             current_rms = rms([sample["iq_a"] for sample in zero])
-            if speed_rms > self.board.max_zero_speed_rms or current_rms > self.board.max_zero_current_rms:
-                raise RuntimeError(f"零速有效值超限: 速度 {speed_rms:.4f} rad/s, q 轴电流 {current_rms:.3f} A")
-            forward, first_peak = self.measure_speed(self.args.low_speed_rad_s)
+            if velocity_rms > self.board.max_zero_velocity_rms or current_rms > self.board.max_zero_current_rms:
+                raise RuntimeError(f"零速有效值超限: 速度 {velocity_rms:.4f} rad/s, q 轴电流 {current_rms:.3f} A")
+            forward, first_peak = self.measure_velocity(self.args.low_velocity_rad_s)
             self.wait_settled()
             self.enable()
-            reverse, second_peak = self.measure_speed(-self.args.low_speed_rad_s)
+            reverse, second_peak = self.measure_velocity(-self.args.low_velocity_rad_s)
             peak = max(first_peak, second_peak)
             self.read(False)
             return (
-                f"零速速度有效值 {speed_rms:.4f} rad/s, 正转 {forward:.3f} rad/s, "
+                f"零速速度有效值 {velocity_rms:.4f} rad/s, 正转 {forward:.3f} rad/s, "
                 f"反转 {reverse:.3f} rad/s, q 轴峰值电流 {peak:.2f} A",
-                {"zeroSpeedRms": round(speed_rms, 5), "zeroCurrentRms": round(current_rms, 4),
+                {"zeroVelocityRms": round(velocity_rms, 5), "zeroCurrentRms": round(current_rms, 4),
                  "forwardMeanRadS": round(forward, 4), "reverseMeanRadS": round(reverse, 4),
                  "peakCurrentA": round(peak, 4)},
             )
@@ -535,7 +535,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--manual-power-cycle", action="store_true", help="SDO 持久化验证采用人工断电重启替代软件复位")
     parser.add_argument("--sdo-key", help="SDO 持久化测试参数键 (默认 sdo.3102)")
     parser.add_argument("--sample-hz", type=float, default=200.0)
-    parser.add_argument("--low-speed-rad-s", type=float, default=0.5, help="低速闭环指令速度 (rad/s, 默认 0.5)")
+    parser.add_argument("--low-velocity-rad-s", type=float, default=0.5, help="低速闭环指令速度 (rad/s, 默认 0.5)")
     parser.add_argument("--zero-hold-s", type=float, default=0.6, help="零速稳态观测时长 (秒)")
     parser.add_argument("--motion-s", type=float, default=0.6, help="低速单向运行观测时长 (秒)")
     parser.add_argument("--stability-s", type=float, default=0.6, help="温度与编码器静止稳定度采样时长 (秒)")

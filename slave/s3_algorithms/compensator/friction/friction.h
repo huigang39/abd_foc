@@ -16,7 +16,7 @@ typedef struct {
 bool friction_validate(const FrictionConfig *config);
 bool friction_step(const FrictionConfig *config,
                    FrictionState *state,
-                   float output_speed_rad_s,
+                   float output_velocity_rad_s,
                    float reference_rad_s,
                    bool reference_valid,
                    float dt,

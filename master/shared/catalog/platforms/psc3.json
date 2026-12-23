@@ -33,6 +33,8 @@
     "interface": "swd",
     "mailbox": 872478720,
     "sdoMailbox": 872479232,
+    "uidAddress": 591399936,
+    "uidBytes": 11,
     "identityAddress": 872480640,
     "imageAddress": 838860800,
     "codeAddress": 301989888

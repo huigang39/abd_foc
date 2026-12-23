@@ -40,7 +40,8 @@ test_voltage(CurrentLoopState loop, DriveFrame frame, DriveSetpoint ref, uint32_
     for (unsigned i = 0; i <= 8; ++i) {
         frame.now_us += loop.config.sample_period_us;
         frame.motor_sample_us = frame.now_us - (i ? 0 : jitter_us);
-        frame.motor_angle_rad = ref.electrical_speed_rad_s / ref.pole_pairs * frame.now_us * 1e-6f;
+        frame.motor_angle_rad =
+            ref.electrical_velocity_rad_s / ref.pole_pairs * frame.now_us * 1e-6f;
         current_loop_step(&loop, &frame, &ref);
         assert(loop.sample.output.gate_enabled);
     }
@@ -61,7 +62,7 @@ static void replay_encoder_jitter(CurrentLoopState loop, DriveFrame frame, Drive
     loop.config.sample_period_us = 50;
     ref.encoder_direction = -1;
     ref.pole_pairs = 10;
-    ref.electrical_speed_rad_s = 2313;
+    ref.electrical_velocity_rad_s = 2313;
     ref.electrical_offset_rad = -1.63167f;
     float previous = 0, peak = 0;
     for (unsigned j = 0; j < sizeof(age) / sizeof(age[0]); ++j) {
@@ -91,11 +92,11 @@ static void check_friction_trip(void) {
     motor.config.current.current_limit_a = 3;
     motor.friction_identification.active = true;
     motor.sample.output.offset_ready = true;
-    motor.torque.motor_speed = -1000.f / motor.config.pole_pairs;
+    motor.torque.motor_velocity = -1000.f / motor.config.pole_pairs;
     DriveSetpoint ref;
     drive_state_setpoint(&motor, &ref);
     assert(ref.enabled && ref.friction_calibration && ref.current.current_limit_a == 2);
-    assert(fabsf(ref.electrical_speed_rad_s + 1000) < .001f);
+    assert(fabsf(ref.electrical_velocity_rad_s + 1000) < .001f);
     CurrentLoopState loop;
     assert(current_loop_init(&loop, &project_current_config));
     loop.config.current_divider = 2;
@@ -116,14 +117,14 @@ static void check_friction_trip(void) {
         DriveSetpoint normal = ref;
         normal.friction_calibration = false;
         const float raw = test_voltage(loop, frame, normal, jitter);
-        printf("FF speed jitter test (V) nominal %.5f raw %.5f filtered %.5f\n",
+        printf("FF velocity jitter test (V) nominal %.5f raw %.5f filtered %.5f\n",
                nominal,
                raw,
                filtered);
         assert(nominal > 0 && fabsf(filtered - nominal) < nominal * .001f);
         assert(fabsf(raw - nominal) > nominal * .02f);
     }
-    ref.electrical_speed_rad_s = 0;
+    ref.electrical_velocity_rad_s = 0;
     for (int sample = 0; sample < 6; ++sample) {
         frame.now_us += loop.config.sample_period_us;
         frame.motor_sample_us = frame.now_us;
@@ -240,7 +241,7 @@ static void check_thermal_calibration(void) {
     for (unsigned i = 0; i < 4; ++i) {
         drive.friction_table.point[i][FT_MEAN_C] = friction_target(i);
         drive.thermal.reports[i].fit.sigma0_a_rad = 300 + i;
-        drive.thermal.reports[i].speed[24] = i + .5f;
+        drive.thermal.reports[i].velocity[24] = i + .5f;
     }
     drive.thermal.candidate = drive.friction_table;
     assert(request(SDO_OP_INFO, 0, 0, true) == SDO_OK);
@@ -259,7 +260,7 @@ static void check_reverted_edits(void) {
     const float poles = read_sdo(0x1107);
     const float ratio = read_sdo(0x1301);
     const float inertia = read_sdo(0x1105);
-    const float speed = read_sdo(0x9202);
+    const float velocity = read_sdo(0x9202);
     assert(!(box.response[6] & 4u));
     assert(request(SDO_OP_WRITE, 0x1107, poles + 1, true) == SDO_OK);
     assert(box.response[6] & 4u);
@@ -268,7 +269,7 @@ static void check_reverted_edits(void) {
     assert(box.response[6] & 4u);
     assert(request(SDO_OP_WRITE, 0x1301, ratio, true) == SDO_OK);
     assert(!(box.response[6] & 4u));
-    assert(read_sdo(0x1105) == inertia && read_sdo(0x9202) == speed);
+    assert(read_sdo(0x1105) == inertia && read_sdo(0x9202) == velocity);
     const float adjacent = nextafterf(inertia, INFINITY);
     assert(request(SDO_OP_WRITE, 0x1105, adjacent, true) == SDO_OK);
     assert((box.response[6] & 4u) && read_sdo(0x1105) == adjacent);
@@ -297,8 +298,8 @@ int main(void) {
     const uint16_t indices[] = {0x1107, 0x1108, 0x1109, 0x110A, 0x1301, 0x1302, 0x1303};
     const float values[] = {project_config.pole_pairs + 1,
                             project_config.actuator_rated_current_a * .9f,
-                            project_config.motor_rated_speed_rpm * .95f,
-                            project_config.motor_max_speed_rpm * 1.02f,
+                            project_config.motor_rated_velocity_rpm * .95f,
+                            project_config.motor_max_velocity_rpm * 1.02f,
                             project_config.ratio * .98f,
                             project_config.rated_output_torque_nm * .9f,
                             project_config.max_output_torque_nm * 1.1f};
@@ -384,7 +385,7 @@ int main(void) {
     assert(request(SDO_OP_WRITE, 0x1301, 0, true) == SDO_INVALID);
     assert(request(SDO_OP_WRITE, 0x1108, project_config.actuator_peak_current_a + 1, true) ==
            SDO_INVALID);
-    assert(request(SDO_OP_WRITE, 0x1109, project_config.motor_max_speed_rpm + 1, true) ==
+    assert(request(SDO_OP_WRITE, 0x1109, project_config.motor_max_velocity_rpm + 1, true) ==
            SDO_INVALID);
     assert(request(SDO_OP_WRITE, 0x1302, project_config.max_output_torque_nm + 1, true) ==
            SDO_INVALID);
@@ -527,8 +528,8 @@ int main(void) {
            fabsf(drive.config.adc_current_scale_a[0] - 3.3f * scale) < .001f);
     assert(fabsf(sdo_config_value(&drive.config, 0x1105) - inertia) < 1e-9f);
     assert(fabsf(sdo_config_value(&drive.config, 0x9202) - sweep) < 1e-5f);
-    assert(fabsf(drive.config.speed.speed_limit_rad_s - values[3] / values[4] * .10471975512f) <
-           1e-4f);
+    assert(fabsf(drive.config.velocity.velocity_limit_rad_s -
+                 values[3] / values[4] * .10471975512f) < 1e-4f);
     for (unsigned i = 0; i < 7; ++i)
         assert(read_sdo(indices[i]) == values[i]);
     if (project_config.sensorless.source && project_config.flux_observer_enabled &&

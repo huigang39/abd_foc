@@ -9,17 +9,18 @@ static const double tau = 6.28318530717958647692;
 
 static bool valid(const TorqueRippleIdentificationInput *input) {
     return input && input->valid && isfinite(input->position_rad) && isfinite(input->phase_rad) &&
-           isfinite(input->raw_nm) && isfinite(input->speed_rad_s) && isfinite(input->minimum_nm) &&
-           isfinite(input->maximum_nm) && input->minimum_nm < 0 && input->maximum_nm > 0;
+           isfinite(input->raw_nm) && isfinite(input->velocity_rad_s) &&
+           isfinite(input->minimum_nm) && isfinite(input->maximum_nm) && input->minimum_nm < 0 &&
+           input->maximum_nm > 0;
 }
 
 bool torque_ripple_identification_validate(const TorqueRippleIdentificationConfig *config) {
     return config && isfinite(config->current_a) && config->current_a > 0 &&
-           isfinite(config->speed_rad_s) && config->speed_rad_s >= 0.01f &&
+           isfinite(config->velocity_rad_s) && config->velocity_rad_s >= 0.01f &&
            isfinite(config->acceleration_rad_s2) && config->acceleration_rad_s2 > 0 &&
-           isfinite(config->speed_kp) && config->speed_kp > 0 && isfinite(config->speed_ki) &&
-           config->speed_ki > 0 && isfinite(config->ratio) && config->ratio >= 1 &&
-           isfinite(config->residual_nm) && config->residual_nm > 0 &&
+           isfinite(config->velocity_kp) && config->velocity_kp > 0 &&
+           isfinite(config->velocity_ki) && config->velocity_ki > 0 && isfinite(config->ratio) &&
+           config->ratio >= 1 && isfinite(config->residual_nm) && config->residual_nm > 0 &&
            config->settle_us >= 100000u && config->timeout_us >= 1000000u &&
            config->timeout_us < 2000000000u;
 }
@@ -41,7 +42,7 @@ bool torque_ripple_identification_begin(const TorqueRippleIdentificationConfig *
         return fail(state, CAL_REASON_RIPPLE_INVALID);
     state->started_us = state->previous_us = state->mean_started_us = input->now_us;
     state->previous_position_rad = state->mean_position_rad = input->position_rad;
-    state->mean_speed_rad_s = input->speed_rad_s;
+    state->mean_velocity_rad_s = input->velocity_rad_s;
     state->sequence = input->sequence;
     state->use_output = input->output_valid && isfinite(input->output_phase_rad) &&
                         fabsf(config->ratio - 1) > .001f && fabsf(config->ratio - 2) > .001f;
@@ -96,20 +97,20 @@ bool torque_ripple_identification_step(const TorqueRippleIdentificationConfig *c
     state->previous_us = input->now_us;
     const uint32_t mean_elapsed = input->now_us - state->mean_started_us;
     if (mean_elapsed >= 1000000u) {
-        state->mean_speed_rad_s =
+        state->mean_velocity_rad_s =
             (float)((input->position_rad - state->mean_position_rad) / (mean_elapsed * 1e-6));
         state->mean_position_rad = input->position_rad;
         state->mean_started_us = input->now_us;
     }
     if (input->now_us - state->started_us > config->timeout_us)
         return fail(state, CAL_REASON_RIPPLE_TIMEOUT);
-    if (fabsf(input->speed_rad_s) >
-        fmaxf(RIPPLE_MIN_LIMIT, config->speed_rad_s * RIPPLE_MAX_FACTOR))
-        return fail(state, CAL_REASON_RIPPLE_SPEED);
+    if (fabsf(input->velocity_rad_s) >
+        fmaxf(RIPPLE_MIN_LIMIT, config->velocity_rad_s * RIPPLE_MAX_FACTOR))
+        return fail(state, CAL_REASON_RIPPLE_VELOCITY);
     if (state->stage < 4u) {
         const float dt = elapsed * 1e-6f;
-        const float target = state->stage == 0u   ? config->speed_rad_s
-                             : state->stage == 2u ? -config->speed_rad_s
+        const float target = state->stage == 0u   ? config->velocity_rad_s
+                             : state->stage == 2u ? -config->velocity_rad_s
                                                   : 0;
         state->reference_rad_s = s_curve_ramp(&state->trajectory,
                                               state->reference_rad_s,
@@ -118,10 +119,11 @@ bool torque_ripple_identification_step(const TorqueRippleIdentificationConfig *c
                                               config->acceleration_rad_s2,
                                               .25,
                                               dt);
-        const float proportional = config->speed_kp * (state->reference_rad_s - input->speed_rad_s);
+        const float proportional =
+            config->velocity_kp * (state->reference_rad_s - input->velocity_rad_s);
         const double displacement = input->position_rad - state->previous_position_rad;
         const double increment =
-            config->speed_ki * (state->reference_rad_s * (double)dt - displacement);
+            config->velocity_ki * (state->reference_rad_s * (double)dt - displacement);
         state->previous_position_rad = input->position_rad;
         const double proposed = state->integral + increment;
         const double total = proportional + proposed;
@@ -130,11 +132,11 @@ bool torque_ripple_identification_step(const TorqueRippleIdentificationConfig *c
             state->integral = fmax(input->minimum_nm, fmin(input->maximum_nm, proposed));
         state->effort_nm = fmaxf(input->minimum_nm,
                                  fminf(input->maximum_nm, proportional + (float)state->integral));
-        const bool settled =
-            fabsf(state->mean_speed_rad_s - target) <= config->speed_rad_s * RIPPLE_MEAN_RATIO &&
-            !state->trajectory.count && state->reference_rad_s == target;
-        const bool sample_speed_valid =
-            fabsf(input->speed_rad_s - target) <= config->speed_rad_s * RIPPLE_SPEED_RATIO;
+        const bool settled = fabsf(state->mean_velocity_rad_s - target) <=
+                                 config->velocity_rad_s * RIPPLE_MEAN_RATIO &&
+                             !state->trajectory.count && state->reference_rad_s == target;
+        const bool sample_velocity_valid =
+            fabsf(input->velocity_rad_s - target) <= config->velocity_rad_s * RIPPLE_VELOCITY_RATIO;
         state->stable_us = settled ? state->stable_us + elapsed : 0;
         if (state->stage & 1u) {
             if (state->stable_us <= config->settle_us)
@@ -142,7 +144,7 @@ bool torque_ripple_identification_step(const TorqueRippleIdentificationConfig *c
             if (state->stable_us > config->settle_us) {
                 const float u = (state->stable_us - config->settle_us) / 150000.f;
                 state->effort_nm = state->release_nm * (1 - calibration_blend(u));
-                if (u < 1 || !sample_speed_valid)
+                if (u < 1 || !sample_velocity_valid)
                     return false;
                 state->integral = 0;
                 ++state->stage;
@@ -151,13 +153,13 @@ bool torque_ripple_identification_step(const TorqueRippleIdentificationConfig *c
                 if (state->stage == 4u)
                     state->effort_nm = 0;
             }
-        } else if (settled && sample_speed_valid && state->stable_us >= config->settle_us) {
+        } else if (settled && sample_velocity_valid && state->stable_us >= config->settle_us) {
             if (!state->sampling) {
                 state->sampled_travel_rad = 0;
                 state->sampling = true;
             }
             if (state->sequence != input->sequence) {
-                if (config->speed_rad_s * config->ratio * 20 * elapsed * 1e-6 >=
+                if (config->velocity_rad_s * config->ratio * 20 * elapsed * 1e-6 >=
                     RIPPLE_STEP_TURNS * tau)
                     return fail(state, CAL_REASON_RIPPLE_COVERAGE);
                 if (state->use_output &&

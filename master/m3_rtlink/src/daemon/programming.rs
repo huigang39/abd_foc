@@ -14,6 +14,7 @@ struct Firmware {
     address: u32,
     boot_vector: Option<u32>,
     protected: Vec<Range<u32>>,
+    journals: Vec<Range<u32>>,
     calibration: Range<u32>,
     logs: Range<u32>,
 }
@@ -78,6 +79,9 @@ impl Firmware {
                         .is_some_and(|p| Path::new(p).file_name() == file.file_name())
             })
             .ok_or("所选固件不在当前工程的构建清单中")?;
+        if artifact["format"] == "ota-package" {
+            return Err("当前文件是 OTA 升级包, J-Link 烧录请选择合并固件 foc.hex".into());
+        }
         let digest = artifact["sha256"]
             .as_str()
             .filter(|s| s.len() == 64)
@@ -140,6 +144,14 @@ impl Firmware {
         for part in layout["preserved"].as_array().into_iter().flatten() {
             protected.push(region(part)?);
         }
+        let mut journals = Vec::new();
+        if let Some(boot) = layout.get("bootloader").and_then(Value::as_object) {
+            for key in ["journalA", "journalB"] {
+                if let Some(entry) = boot.get(key) {
+                    journals.push(region(entry)?);
+                }
+            }
+        }
         protected.sort_by_key(|r| (r.start, r.end));
         protected.dedup();
         Ok(Self {
@@ -150,13 +162,14 @@ impl Firmware {
             address,
             boot_vector,
             protected,
+            journals,
             calibration,
             logs,
         })
     }
 
     fn erase_regions(&self, clear_calibration: bool, clear_logs: bool) -> Vec<Range<u32>> {
-        let mut ranges = Vec::new();
+        let mut ranges = self.journals.clone();
         if clear_calibration {
             ranges.push(self.calibration.clone());
         }

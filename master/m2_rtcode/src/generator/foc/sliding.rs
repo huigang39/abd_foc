@@ -25,7 +25,7 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<bool, String> {
         "inductance_q_h":config["current"]["inductance_q_h"],
         "gain_v":gain, "boundary_a":0.05,
         "emf_filter_hz":500.0f64.min(0.5 / (std::f64::consts::TAU * dt)),
-        "pll_bandwidth_hz":pll, "speed_filter_hz":0.0, "signal_floor_v":0.1f64.min(gain * 0.1),
+        "pll_bandwidth_hz":pll, "velocity_filter_hz":0.0, "signal_floor_v":0.1f64.min(gain * 0.1),
         "valid_time_us":100000, "extraction":0
     });
     config["sliding_mode_observer_enabled"] = json!(

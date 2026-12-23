@@ -1,5 +1,6 @@
 #include "canfd_port.h"
 #include "board_peripherals.h"
+#include "platform.h"
 #include "hpm_clock_drv.h"
 #include "hpm_iomux.h"
 #include "hpm_mcan_drv.h"
@@ -203,4 +204,8 @@ void canfd_port_software_reboot(void) {
     ppor_sw_reset(HPM_PPOR, 24u);
     for (;;) {
     }
+}
+
+uint32_t canfd_port_uid(uint8_t output[16]) {
+    return platform_uid(output);
 }

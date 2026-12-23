@@ -58,7 +58,7 @@ fn schema() -> Value {
             {"flag":"--no-color","description":"不使用颜色"},
             {"flag":"--output-file <path>","description":"将结果保存为 UTF-8 文本或 JSON 文件"}
         ],
-        "examples":["rtstudio open <project>","rtstudio page build","rtstudio panel scope","rtstudio scope labels off","rtstudio project build --wait","rtstudio inspect --compact","rtstudio list channels","rtstudio scope window 0.5","rtstudio scope channels output_position_rad output_speed_rad_s","rtstudio get /name","rtstudio navigate --workspace operate --panel op::sdo","rtstudio action --file actions.json","rtstudio gui --mode operate"]
+        "examples":["rtstudio open <project>","rtstudio page build","rtstudio panel scope","rtstudio scope labels off","rtstudio project build --wait","rtstudio inspect --compact","rtstudio list channels","rtstudio scope window 0.5","rtstudio scope channels output_position_rad output_velocity_rad_s","rtstudio get /name","rtstudio navigate --workspace operate --panel op::sdo","rtstudio action --file actions.json","rtstudio gui --mode operate"]
     }))
 }
 

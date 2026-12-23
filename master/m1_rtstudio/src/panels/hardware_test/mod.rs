@@ -27,9 +27,9 @@ use std::{
 pub(super) const TEST_WORKSPACE_ID: &str = "test";
 pub(super) const TEST_DETAIL_PANEL: &str = "test::detail";
 pub(super) const ENCODER_VARIANTS: &[(&str, &str)] = &[
-    ("all", "全部标定"),
-    ("motor", "电机轴标定"),
-    ("output", "输出轴标定"),
+    ("all", "全部校准"),
+    ("motor", "电机轴校准"),
+    ("output", "输出轴校准"),
 ];
 pub(super) const FRICTION_VARIANTS: &[(&str, &str)] = &[
     ("all", "全部辨识"),
@@ -1436,19 +1436,19 @@ impl HardwareTestState {
             let project = code["projectName"].as_str().unwrap_or("New FOC").to_owned();
             (PathBuf::from(device_root).join(&sn), project)
         } else {
-            ctx.push_toast("warning", "当前工程尚未保存, 无法归档到货架", "");
+            ctx.push_toast("warning", "当前工程尚未保存, 无法归档到数据库", "");
             return;
         };
         match save_current_report_to_dir(ctx, &unit_dir, &sn) {
             Ok((json_p, _)) => {
                 ctx.push_toast(
                     "success",
-                    format!("测试报告已存入货架 ({label} / {sn})"),
+                    format!("测试报告已存入数据库 ({label} / {sn})"),
                     json_p.file_name().and_then(|n| n.to_str()).unwrap_or(""),
                 );
                 super::shelf::ShelfState::get(ctx).refresh(ctx);
             }
-            Err(err) => ctx.push_toast("danger", "存入货架失败", err),
+            Err(err) => ctx.push_toast("danger", "存入数据库失败", err),
         }
     }
 }
@@ -1880,9 +1880,9 @@ pub(crate) fn handle_action(ctx: &StudioCtx, spec: &Value) -> Result<Value, Stri
                         d.max_temp_c = v;
                     }
                 }
-                "maxZeroSpeedRms" => {
+                "maxZeroVelocityRms" => {
                     if let Some(v) = val.as_f64() {
-                        d.max_zero_speed_rms = v;
+                        d.max_zero_velocity_rms = v;
                     }
                 }
                 "maxZeroCurrentRms" => {
@@ -1890,14 +1890,14 @@ pub(crate) fn handle_action(ctx: &StudioCtx, spec: &Value) -> Result<Value, Stri
                         d.max_zero_current_rms = v;
                     }
                 }
-                "lowSpeedRadS" => {
+                "lowVelocityRadS" => {
                     if let Some(v) = val.as_f64() {
-                        d.low_speed_rad_s = v;
+                        d.low_velocity_rad_s = v;
                     }
                 }
-                "maxLowSpeedCurrentA" => {
+                "maxLowVelocityCurrentA" => {
                     if let Some(v) = val.as_f64() {
-                        d.max_low_speed_current_a = v;
+                        d.max_low_velocity_current_a = v;
                     }
                 }
                 "maxEncoderJitterRad" => {

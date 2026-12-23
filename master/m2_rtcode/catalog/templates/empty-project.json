@@ -47,15 +47,15 @@
         "torqueKp": null,
         "torqueKi": null,
         "torqueKd": null,
-        "speedKp": null,
-        "speedKi": null,
+        "velocityKp": null,
+        "velocityKi": null,
         "positionKp": null,
         "positionFullClosedLoop": false,
         "pdKp": null,
         "pdKd": null,
         "positionFeedback": "unselected",
         "positionFeedbackSignal": "default",
-        "speedFeedbackSignal": "default",
+        "velocityFeedbackSignal": "default",
         "torqueFeedbackSignal": "default",
         "activeMode": "unselected",
         "commandSource": "unselected"
@@ -139,10 +139,10 @@
       "parameters": {
         "children": [],
         "angleOutput": "none",
-        "speedOutput": "none",
+        "velocityOutput": "none",
         "motorAngleOutput": "none",
         "outputAngleOutput": "none",
-        "outputSpeedOutput": "none",
+        "outputVelocityOutput": "none",
         "torqueOutput": "none",
         "startupStrategy": "unselected"
       }
@@ -644,8 +644,8 @@
             "meaning": "估算电角度, 定义旋转正方向"
           },
           {
-            "id": "observer-state-electrical_speed",
-            "name": "electrical_speed",
+            "id": "observer-state-electrical_velocity",
+            "name": "electrical_velocity",
             "type": "f32",
             "count": 1,
             "unit": "rad/s",
@@ -775,8 +775,8 @@
             "meaning": "q 轴反馈"
           },
           {
-            "id": "control-status-motor_speed",
-            "name": "motor_speed",
+            "id": "control-status-motor_velocity",
+            "name": "motor_velocity",
             "type": "f32",
             "count": 1,
             "unit": "rad/s",
@@ -1258,8 +1258,8 @@
             "meaning": "外环周期"
           },
           {
-            "id": "app-control-input-speed_mode",
-            "name": "speed_mode",
+            "id": "app-control-input-velocity_mode",
+            "name": "velocity_mode",
             "type": "bool",
             "count": 1,
             "unit": "",
@@ -1422,8 +1422,8 @@
             "meaning": "速度积分电流"
           },
           {
-            "id": "app-control-state-speed_active",
-            "name": "speed_active",
+            "id": "app-control-state-velocity_active",
+            "name": "velocity_active",
             "type": "bool",
             "count": 1,
             "unit": "",
@@ -2421,7 +2421,7 @@
       },
       {
         "id": "algo-observer-input",
-        "name": "SpeedObserverInput",
+        "name": "VelocityObserverInput",
         "owner": "algo-observer",
         "consumers": [],
         "description": "观测器的输入结构",
@@ -2575,7 +2575,7 @@
       },
       {
         "id": "algo-observer-output",
-        "name": "SpeedObserverOutput",
+        "name": "VelocityObserverOutput",
         "owner": "algo-observer",
         "consumers": [],
         "description": "观测器的输出结构",
@@ -2638,8 +2638,8 @@
             "count": 1
           },
           {
-            "id": "algo-observer-output-output_speed_valid",
-            "name": "output_speed_valid",
+            "id": "algo-observer-output-output_velocity_valid",
+            "name": "output_velocity_valid",
             "type": "bool",
             "unit": "",
             "meaning": "输出轴侧机械速度结果有效",
@@ -2662,8 +2662,8 @@
             "count": 1
           },
           {
-            "id": "algo-observer-output-speed_valid",
-            "name": "speed_valid",
+            "id": "algo-observer-output-velocity_valid",
+            "name": "velocity_valid",
             "type": "bool",
             "unit": "",
             "meaning": "机械速度结果有效",
@@ -2702,24 +2702,24 @@
             "count": 1
           },
           {
-            "id": "algo-observer-output-electrical_speed_valid",
-            "name": "electrical_speed_valid",
+            "id": "algo-observer-output-electrical_velocity_valid",
+            "name": "electrical_velocity_valid",
             "type": "bool",
             "unit": "",
             "meaning": "电角速度结果有效",
             "count": 1
           },
           {
-            "id": "algo-observer-output-electrical_speed_time_us",
-            "name": "electrical_speed_time_us",
+            "id": "algo-observer-output-electrical_velocity_time_us",
+            "name": "electrical_velocity_time_us",
             "type": "u32",
             "unit": "μs",
             "meaning": "电角速度结果的独立采样时间戳, 不占用六类既有结果的时间戳槽",
             "count": 1
           },
           {
-            "id": "algo-observer-output-electrical_speed_source_id",
-            "name": "electrical_speed_source_id",
+            "id": "algo-observer-output-electrical_velocity_source_id",
+            "name": "electrical_velocity_source_id",
             "type": "u8",
             "unit": "",
             "meaning": "电角速度结果的独立来源, 不占用六类既有结果的来源槽",
@@ -2729,7 +2729,7 @@
       },
       {
         "id": "algo-observer-state",
-        "name": "SpeedObserverState",
+        "name": "VelocityObserverState",
         "owner": "algo-observer",
         "consumers": [],
         "description": "观测器的状态结构, 仅供本模块内部使用",
@@ -4143,15 +4143,14 @@
           ]
         },
         {
-          "id": "control",
-          "name": "控制环",
-          "trigger": "control",
-          "frequencyHz": null,
-          "priority": 2,
+          "id": "diagnostics",
+          "name": "故障",
+          "trigger": "diagnostics",
+          "frequencyHz": 1000,
+          "priority": 1,
           "budgetUs": null,
           "entries": [
-            "state_machine.step",
-            "motion.step"
+            "diagnostics.step"
           ]
         },
         {
@@ -4159,10 +4158,22 @@
           "name": "通信",
           "trigger": "periodic",
           "frequencyHz": 1000,
-          "priority": 3,
+          "priority": 2,
           "budgetUs": null,
           "entries": [
             "commands.step"
+          ]
+        },
+        {
+          "id": "control",
+          "name": "控制环",
+          "trigger": "control",
+          "frequencyHz": null,
+          "priority": 3,
+          "budgetUs": null,
+          "entries": [
+            "state_machine.step",
+            "motion.step"
           ]
         },
         {
@@ -4174,17 +4185,6 @@
           "budgetUs": null,
           "entries": [
             "zeroing.step"
-          ]
-        },
-        {
-          "id": "diagnostics",
-          "name": "故障",
-          "trigger": "diagnostics",
-          "frequencyHz": 1000,
-          "priority": 1,
-          "budgetUs": null,
-          "entries": [
-            "diagnostics.step"
           ]
         },
         {
@@ -4241,7 +4241,7 @@
     "speedKHz": 4000,
     "mode": "csv",
     "positionRad": null,
-    "speedRadS": null,
+    "velocityRadS": null,
     "currentA": null,
     "torqueNm": null,
     "kp": null,
@@ -4261,7 +4261,7 @@
         "stopBits": 1,
         "timeoutMs": 200,
         "torqueDecimals": 1,
-        "speedDecimals": 0
+        "velocityDecimals": 0
       }
     },
     "scopes": [],

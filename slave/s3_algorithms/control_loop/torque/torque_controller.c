@@ -51,14 +51,14 @@ bool torque_controller_feedback(const TorqueControllerConfig *config,
 bool torque_controller_step(const TorqueControllerConfig *config,
                             TorqueControllerState *state,
                             float requested_nm,
-                            float relative_speed_rad_s,
+                            float relative_velocity_rad_s,
                             float compensation_nm,
                             float minimum_nm,
                             float maximum_nm,
                             float dt,
                             float *command_nm) {
     if (!config || !state || !command_nm || !state->ready || !isfinite(requested_nm) ||
-        !isfinite(relative_speed_rad_s) || !isfinite(config->limit_nm) || config->limit_nm < 0 ||
+        !isfinite(relative_velocity_rad_s) || !isfinite(config->limit_nm) || config->limit_nm < 0 ||
         !isfinite(config->slew_nm_s) || config->slew_nm_s < 0 ||
         !isfinite(config->reference_cutoff_hz) || config->reference_cutoff_hz < 0 ||
         !isfinite(compensation_nm) || !isfinite(minimum_nm) || !isfinite(maximum_nm) ||
@@ -86,8 +86,8 @@ bool torque_controller_step(const TorqueControllerConfig *config,
         reference = previous + fmaxf(-step, fminf(step, filtered - previous));
     }
     const float raw = reference + config->kt * (reference - state->measured_nm) -
-                      config->ks * state->measured_rate_nm_s - config->kv * relative_speed_rad_s +
-                      compensation_nm;
+                      config->ks * state->measured_rate_nm_s -
+                      config->kv * relative_velocity_rad_s + compensation_nm;
     if (!isfinite(raw))
         return false;
     state->filtered_reference_nm = filtered;

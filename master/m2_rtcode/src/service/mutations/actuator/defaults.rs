@@ -1,11 +1,16 @@
 use serde_json::{Value, json};
 
-pub(super) fn apply(config: &mut Value, has_tq: bool, act_rated_i: Option<f64>) {
+pub(super) fn apply(
+    config: &mut Value,
+    has_tq: bool,
+    act_rated_i: Option<f64>,
+    max_output_velocity: Option<f64>,
+) {
     control(config, has_tq);
     observers(config, has_tq);
     compensation(config, has_tq, act_rated_i);
     filters(config, has_tq);
-    calibration(config, has_tq, act_rated_i);
+    calibration(config, has_tq, act_rated_i, max_output_velocity);
 }
 
 fn control(config: &mut Value, has_tq: bool) {
@@ -82,11 +87,11 @@ fn control(config: &mut Value, has_tq: bool) {
         obj.remove("torqueClosedLoop");
         obj.remove("torqueLimitNm");
     }
-    if ctrl["speedKp"].is_null() {
-        ctrl["speedKp"] = json!(5.0);
+    if ctrl["velocityKp"].is_null() {
+        ctrl["velocityKp"] = json!(5.0);
     }
-    if ctrl["speedKi"].is_null() {
-        ctrl["speedKi"] = json!(10.0);
+    if ctrl["velocityKi"].is_null() {
+        ctrl["velocityKi"] = json!(10.0);
     }
     if ctrl["positionKp"].is_null() {
         ctrl["positionKp"] = json!(5.0);
@@ -98,21 +103,21 @@ fn control(config: &mut Value, has_tq: bool) {
         ctrl["pdKd"] = json!(0.2);
     }
     if matches!(
-        ctrl["speedFeedback"]["motor_reduction"]["method"].as_str(),
+        ctrl["velocityFeedback"]["motor_reduction"]["method"].as_str(),
         None | Some("" | "unselected")
-    ) || ctrl["speedFeedback"]["motor_reduction"]["bandwidthHz"]
+    ) || ctrl["velocityFeedback"]["motor_reduction"]["bandwidthHz"]
         .as_f64()
         .filter(|v| *v > 0.0)
         .is_none()
     {
-        ctrl["speedFeedback"]["motor_reduction"] = json!({
+        ctrl["velocityFeedback"]["motor_reduction"] = json!({
             "method": "pll",
             "bandwidthHz": 50,
             "filterHz": Value::Null
         });
     }
     if has_tq {
-        ctrl["controlLoops"] = json!(["torque", "speed", "position", "pd"]);
+        ctrl["controlLoops"] = json!(["torque", "velocity", "position", "pd"]);
         if ctrl["torqueClosedLoop"].is_null() {
             ctrl["torqueClosedLoop"] = json!(false);
         }
@@ -126,7 +131,7 @@ fn control(config: &mut Value, has_tq: bool) {
             ctrl["torqueKv"] = json!(30.0);
         }
     } else {
-        ctrl["controlLoops"] = json!(["speed", "position", "pd"]);
+        ctrl["controlLoops"] = json!(["velocity", "position", "pd"]);
     }
     if ctrl["positionFeedback"].as_str().unwrap_or("").is_empty()
         || ctrl["positionFeedback"].as_str() == Some("unselected")
@@ -234,7 +239,7 @@ fn compensation(config: &mut Value, has_tq: bool, act_rated_i: Option<f64>) {
             "name": "摩擦补偿",
             "compiled": true,
             "enabled": true,
-            "routing": { "source": "feedback.speed" },
+            "routing": { "source": "feedback.velocity" },
             "parameters": {
                 "gain": 0.85,
                 "limitA": safe_lim_a
@@ -285,7 +290,12 @@ fn filters(config: &mut Value, has_tq: bool) {
     config["instances"]["algo-filter"]["runtimeEnabled"] = json!(has_filt);
 }
 
-fn calibration(config: &mut Value, has_tq: bool, act_rated_i: Option<f64>) {
+fn calibration(
+    config: &mut Value,
+    has_tq: bool,
+    act_rated_i: Option<f64>,
+    max_output_velocity: Option<f64>,
+) {
     let mut procs = vec![
         json!("motor_encoder_nonlinear"),
         json!("electrical_zero"),
@@ -318,12 +328,12 @@ fn calibration(config: &mut Value, has_tq: bool, act_rated_i: Option<f64>) {
     {
         cal_p["nonlinearCurrentA"] = json!(cal_i);
     }
-    if cal_p["nonlinearSpeedRadS"]
+    if cal_p["nonlinearVelocityRadS"]
         .as_f64()
         .filter(|v| *v > 0.0)
         .is_none()
     {
-        cal_p["nonlinearSpeedRadS"] = json!(0.3);
+        cal_p["nonlinearVelocityRadS"] = json!(0.3);
     }
     if cal_p["frictionCurrentA"]
         .as_f64()
@@ -332,12 +342,16 @@ fn calibration(config: &mut Value, has_tq: bool, act_rated_i: Option<f64>) {
     {
         cal_p["frictionCurrentA"] = json!(fric_i);
     }
-    if cal_p["frictionSpeedRadS"]
+    let fric_v = max_output_velocity
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .map_or(5.0, |v| (v.min(5.0) * 100.0).floor() / 100.0)
+        .max(0.02);
+    if cal_p["frictionVelocityRadS"]
         .as_f64()
-        .filter(|v| *v > 0.0)
+        .filter(|v| *v > 0.0 && max_output_velocity.is_none_or(|m| *v <= m))
         .is_none()
     {
-        cal_p["frictionSpeedRadS"] = json!(0.5);
+        cal_p["frictionVelocityRadS"] = json!(fric_v);
     }
     if !matches!(
         cal_p["frictionModel"].as_str(),
@@ -353,12 +367,12 @@ fn calibration(config: &mut Value, has_tq: bool, act_rated_i: Option<f64>) {
         {
             cal_p["rippleCurrentA"] = json!(fric_i);
         }
-        if cal_p["rippleSpeedRadS"]
+        if cal_p["rippleVelocityRadS"]
             .as_f64()
             .filter(|v| *v > 0.0)
             .is_none()
         {
-            cal_p["rippleSpeedRadS"] = json!(0.08726646259971647);
+            cal_p["rippleVelocityRadS"] = json!(0.08726646259971647);
         }
     }
 }

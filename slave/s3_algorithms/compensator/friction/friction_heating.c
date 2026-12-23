@@ -16,7 +16,7 @@ void friction_heat_start(FrictionThermal *t, const FrictionHeatInput *h, bool to
     const float gap = target - h->motor_c;
     t->heater = (FrictionHeater){.topup = topup,
                                  .final = !t->index || topup || gap <= 1,
-                                 .cruise = fminf(topup ? .35f : 1, .5f * h->speed_limit),
+                                 .cruise = fminf(topup ? .35f : 1, .5f * h->velocity_limit),
                                  .direction = topup && (t->reheats & 1u) ? -1 : 1,
                                  .vector_limit = fminf(h->imax, h->rated),
                                  .filtered = h->motor_c,
@@ -145,13 +145,13 @@ uint8_t friction_heat_run(FrictionThermal *t,
                           uint32_t us) {
     FrictionHeater *s = &t->heater;
     const float dt = clamp(us * 1e-6f, .0002f, .010f);
-    const float speed = in->speed_rad_s, target = friction_target(t->index);
+    const float velocity = in->velocity_rad_s, target = friction_target(t->index);
     const bool stop = t->phase == FT_STOP || t->phase == FT_INTERRUPT;
     s->stage_us += us;
     const float accel = stop && t->phase == FT_INTERRUPT ? .5f : 1;
     s->reference = s_curve_ramp(
         &s->trajectory, s->reference, stop ? 0 : s->direction * s->cruise, accel, accel, .25, dt);
-    if (stop && s->reference == 0 && !s->trajectory.count && fabsf(speed) < .04f)
+    if (stop && s->reference == 0 && !s->trajectory.count && fabsf(velocity) < .04f)
         s->ramp_down = true;
     if (s->ramp_down) {
         s->iq = slew(s->iq, 0, 2.5f * dt);
@@ -160,7 +160,7 @@ uint8_t friction_heat_run(FrictionThermal *t,
         const float iq_max = low ? in->limit_a : fminf(fmaxf(5, 2.5f * in->limit_a), .4f * h->imax);
         const float cap = .95f * s->vector_limit;
         const float limit = fminf(iq_max, sqrtf(fmaxf(0, cap * cap - s->id * s->id)));
-        const float error = s->reference - speed;
+        const float error = s->reference - velocity;
         const float prop = (low ? 1.4f : .6f) * error;
         const float next = s->velocity_integral + (low ? 4 : 2) * error * dt;
         if (!(fabsf(next + prop) > limit && (next + prop) * error > 0))
@@ -172,12 +172,13 @@ uint8_t friction_heat_run(FrictionThermal *t,
         s->power_w = 0;
         return s->stage_us > FRICTION_IDLE_US ? CAL_REASON_FRICTION_TIMEOUT : 0;
     }
-    const float aligned = s->direction * speed;
-    if (fabsf(speed) >
-        (s->topup ? FRICTION_TOPUP_MAX : FRICTION_SPEED_FACTOR * s->cruise + FRICTION_SPEED_MARGIN))
+    const float aligned = s->direction * velocity;
+    if (fabsf(velocity) > (s->topup
+                               ? FRICTION_TOPUP_MAX
+                               : FRICTION_VELOCITY_FACTOR * s->cruise + FRICTION_VELOCITY_MARGIN))
         return CAL_REASON_FRICTION_LIMIT;
     s->stalled_us =
-        fabsf(s->reference) >= fminf(1, .8f * s->cruise) && aligned < FRICTION_STALL_SPEED
+        fabsf(s->reference) >= fminf(1, .8f * s->cruise) && aligned < FRICTION_STALL_VELOCITY
             ? s->stalled_us + us
             : 0;
     if (s->stalled_us > FRICTION_STALL_US)

@@ -392,12 +392,12 @@ mod tests {
         }
         state["rxpdoValues"] = json!({"velocity_kp": 8.5, "torque_kt": 2.25});
 
-        let speed = gains(&state, &groups[1]);
-        assert_eq!(speed.len(), 2);
-        assert_eq!(speed[0].pdo, Some("velocity_kp"));
-        assert_eq!(speed[0].value, 8.5);
-        assert!(!speed[0].preview);
-        assert_eq!(speed[1].value, 10.0);
+        let velocity = gains(&state, &groups[1]);
+        assert_eq!(velocity.len(), 2);
+        assert_eq!(velocity[0].pdo, Some("velocity_kp"));
+        assert_eq!(velocity[0].value, 8.5);
+        assert!(!velocity[0].preview);
+        assert_eq!(velocity[1].value, 10.0);
 
         let torque = gains(&state, &groups[3]);
         assert_eq!(torque.len(), 3);
@@ -422,21 +422,21 @@ mod tests {
         assert_eq!(source, Source::Project(9));
         for kp in [7.25, 3.5] {
             let params = &mut raw["firmware"]["modules"]["app-control"]["parameters"];
-            params["speedKp"] = json!(kp);
-            params["speedKi"] = json!(10.);
+            params["velocityKp"] = json!(kp);
+            params["velocityKi"] = json!(10.);
             project.configuration = rtcode::project_schema::expand_project(&raw);
             let code = project.build_project_state();
             assert_eq!(available_groups(&code, &groups, source), [1]);
             assert_eq!(available_groups(&code, &groups, Source::Project(8)), [0, 1]);
-            let speed = source.gains(&code, &groups[1]);
+            let velocity = source.gains(&code, &groups[1]);
             assert_eq!(
-                speed
+                velocity
                     .iter()
                     .map(|g| (g.label.as_str(), g.value))
                     .collect::<Vec<_>>(),
                 [("Kp", kp as f32), ("Ki", 10.)]
             );
-            assert!(speed.iter().all(|g| g.preview && g.change(4.).is_none()));
+            assert!(velocity.iter().all(|g| g.preview && g.change(4.).is_none()));
         }
     }
 
@@ -509,7 +509,7 @@ mod tests {
     }
 
     #[test]
-    fn tabs_follow_live_banks_and_speed_only_exposes_kp_and_ki() {
+    fn tabs_follow_live_banks_and_velocity_only_exposes_kp_and_ki() {
         let groups = groups();
         let mut s = sample();
         let visible = |s: &mut Value, mode: i64| {

@@ -60,14 +60,6 @@
         {
           "kind": "status_banner",
           "textPath": "$code/buildEnv/environmentError"
-        },
-        {
-          "kind": "status_banner",
-          "when": {
-            "path": "$code/lastBuildStatus",
-            "notEmpty": true
-          },
-          "textPath": "$code/lastBuildStatus"
         }
       ]
     },
@@ -152,10 +144,10 @@
             {
               "kind": "field",
               "control": "dropdown",
-              "label": "编译器工具链",
+              "label": "编译器",
               "valuePath": "$code/effectiveToolchainId",
               "optionsPath": "$code/buildEnv/toolchainOptions",
-              "placeholder": "请选择编译器工具链",
+              "placeholder": "请选择编译器",
               "emptyPlaceholder": "未检测到匹配工具链",
               "maxWidth": 280,
               "trailingAction": {

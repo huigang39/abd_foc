@@ -7,9 +7,39 @@ pub(super) fn handle(
 ) -> Result<Value, String> {
     match method {
         "sound.demo" => {
+            state.audio.midi_reset();
             state.audio.unload();
             state.midi.load_demo();
             state.push_log("info", "sound", "已加载内置示例曲目: Nokia Tune");
+            state.record_sound_prefs(None, Some(("demo", None)), false);
+            state.revision += 1;
+            Ok(state.build_full_state())
+        }
+        "sound.set_notes" => {
+            if params.get("unloadAudio").and_then(Value::as_bool) != Some(false) {
+                state.audio.unload();
+            }
+            let name = params
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let mut parsed = Vec::new();
+            if let Some(arr) = params.get("notes").and_then(Value::as_array) {
+                for item in arr {
+                    if let Some(a) = item.as_array()
+                        && let (Some(p), Some(s), Some(d)) = (
+                            a.first().and_then(Value::as_u64),
+                            a.get(1).and_then(as_f64),
+                            a.get(2).and_then(as_f64),
+                        )
+                    {
+                        let v = a.get(3).and_then(Value::as_u64).unwrap_or(108) as u8;
+                        parsed.push((p as u8, s, d, v));
+                    }
+                }
+            }
+            state.audio.midi_reset();
+            state.midi.load_notes(name, parsed);
             state.revision += 1;
             Ok(state.build_full_state())
         }
@@ -18,6 +48,7 @@ pub(super) fn handle(
                 .as_str()
                 .filter(|s| !s.trim().is_empty())
                 .ok_or_else(|| "缺少 MIDI 文件路径".to_owned())?;
+            state.audio.midi_reset();
             state.audio.unload();
             state.midi.load_path(Path::new(p))?;
             state.push_log(
@@ -29,18 +60,19 @@ pub(super) fn handle(
                     state.midi.song.tracks.len()
                 ),
             );
+            state.record_sound_prefs(None, Some(("midi", Some(p))), false);
             state.revision += 1;
             Ok(state.build_full_state())
         }
         "sound.set" => {
-            let prev_link = state.midi.speed_link;
+            let prev_link = state.midi.velocity_link;
             let prev_tone = state.midi.tone;
             state.midi.set_params(params);
             if state.midi.tone != prev_tone {
                 state.audio.set_tone(state.midi.tone);
             }
-            if state.midi.speed_link != prev_link
-                && state.midi.speed_link == rt_shared::sound::SpeedLinkMode::MusicToSpeed
+            if state.midi.velocity_link != prev_link
+                && state.midi.velocity_link == rt_shared::sound::VelocityLinkMode::MusicToVelocity
                 && state.connected
                 && !matches!(state.motion_mode(), 3 | 9)
             {
@@ -50,6 +82,7 @@ pub(super) fn handle(
                     "已选择\"乐动转速\"模式, 请切换至速度模式 (CSV / PV) 以输出联动转速",
                 );
             }
+            state.record_sound_prefs(Some(params), None, params["fast"] == true);
             state.revision += 1;
             if params["fast"] == true {
                 Ok(state.build_fast_state())
@@ -84,6 +117,7 @@ pub(super) fn handle(
             state.audio.pause();
             if state.midi.playing && !state.midi.paused {
                 state.midi.pause();
+                state.audio.midi_reset();
                 state.push_log("info", "sound", "已暂停电机发声");
             } else {
                 if state.midi.position_s >= state.midi.duration_s() - 0.02 {
@@ -143,6 +177,7 @@ pub(super) fn handle(
                 .clamp((start_s + 0.05).min(dur), dur);
             let was_disabled = !state.is_drive_enabled();
             state.midi.stop();
+            state.audio.midi_reset();
             state.midi.stop_pulse_pending = false;
             state.midi.seek(start_s);
             state.midi.clip_end_s = Some(end_s);
@@ -171,6 +206,7 @@ pub(super) fn handle(
         "sound.stop" => {
             state.midi.stop();
             state.audio.kb_reset();
+            state.audio.midi_reset();
             if state.midi_preview_auto_disable {
                 state.midi_preview_auto_disable = false;
                 if state.is_drive_enabled() {
@@ -232,6 +268,7 @@ pub(super) fn handle(
             if on {
                 if state.midi.playing && !state.midi.paused {
                     state.midi.pause();
+                    state.audio.midi_reset();
                 }
                 if use_pcm_kb {
                     state.midi.live_all_off();
@@ -277,11 +314,13 @@ pub(super) fn handle(
             state.midi.stop();
             state.audio.load_track(track);
             state.push_log("info", "audio", summary);
+            state.record_sound_prefs(None, Some(("audio", Some(p))), false);
             state.revision += 1;
             Ok(state.build_full_state())
         }
         "audio.unload" => {
             state.audio.unload();
+            state.record_sound_prefs(None, Some(("demo", None)), false);
             state.revision += 1;
             Ok(state.build_full_state())
         }
@@ -362,6 +401,7 @@ pub(super) fn handle(
             }
             state.midi.stop();
             let label = state.audio.start_mic(requested_source, requested_device)?;
+            state.record_audio_mic_prefs(false);
             if !state.is_drive_enabled() {
                 let mut writes = serde_json::Map::new();
                 writes.insert("rxpdo.controlword".into(), json!(15));
@@ -390,6 +430,7 @@ pub(super) fn handle(
             state
                 .audio
                 .set_mic_params(gain, noise_gate, source, device_id)?;
+            state.record_audio_mic_prefs(params["fast"] == true);
             state.revision += 1;
             if params["fast"] == true {
                 Ok(state.build_fast_state())
@@ -413,6 +454,7 @@ pub(super) fn handle(
             }
             let cap = crate::daemon::mic_capture::MicCapture::start_recording(&dev_id)?;
             let label = state.audio.attach_recorder(cap);
+            state.record_audio_mic_prefs(false);
             state.push_log("info", "audio", format!("开始录音 ({label})"));
             state.revision += 1;
             Ok(state.build_full_state())

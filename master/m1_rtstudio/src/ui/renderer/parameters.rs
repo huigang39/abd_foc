@@ -760,7 +760,7 @@ mod tests {
                 .flat_map(|b| b["children"].as_array().into_iter().flatten())
                 .find(|f| f["optionsPath"] == "$code/buildEnv/toolchainOptions")
                 .unwrap();
-            let row = template_parameter_row(&ctx, field, "编译器工具链".into(), None, false);
+            let row = template_parameter_row(&ctx, field, "编译器".into(), None, false);
             assert!(!row.span_range);
             row.field
         }

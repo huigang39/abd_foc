@@ -27,14 +27,14 @@ void torque_ripple_calibration_step(DriveState *drive, uint32_t elapsed_us) {
         .sequence = frame->load_torque_sequence,
         .position_rad = drive->sample.motor_position_rad / drive->config.ratio,
         .phase_rad = frame->motor_angle_rad * drive->encoder_direction +
-                     drive->torque.motor_speed * skew_us * 1e-6f,
+                     drive->torque.motor_velocity * skew_us * 1e-6f,
         .output_phase_rad = frame->output_angle_rad * drive->output_encoder_direction +
-                            drive->torque.output_speed * skew_us * 1e-6f,
+                            drive->torque.output_velocity * skew_us * 1e-6f,
         .output_valid =
             drive->output_direction_ready && !fault_encoder_flags(frame->output_valid,
                                                                   frame->output_angle_rad,
                                                                   frame->output_encoder_faults),
-        .speed_rad_s = drive->torque.motor_speed / drive->config.ratio,
+        .velocity_rad_s = drive->torque.motor_velocity / drive->config.ratio,
         .raw_nm = frame->raw_load_torque_nm * drive->config.torque.sensor_gain,
         .valid =
             drive->config.torque_ripple_identification_enabled && drive->aligned &&

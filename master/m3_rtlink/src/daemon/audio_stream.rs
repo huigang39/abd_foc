@@ -1,10 +1,10 @@
 use super::mic_capture::{AudioInputDevice, AudioSourceKind, MicCapture, list_input_devices};
 use rt_shared::sound::{
-    AudioTrack, LiveKeyboardPcmSynth, SOUND_PCM_FLAG_ACTIVE, SOUND_PCM_HEADER_BYTES,
-    SOUND_PCM_MAGIC, SOUND_PCM_RING_MASK, SOUND_PCM_RING_SIZE, SOUND_PCM_SAMPLE_RATE_HZ,
-    SOUND_PCM_VERSION, SPECTRUM_BANDS, SPECTRUM_FFT_SIZE, SoundAxisMode, ToneProcessor,
-    ToneSettings, build_audio_track_from_mono, compute_pcm_spectrum, compute_ulaw_spectrum,
-    ulaw_decode, ulaw_encode, write_pcm16_mono_wav,
+    AudioTrack, LiveKeyboardPcmSynth, MidiPcmFrame, MidiPcmSynth, SOUND_PCM_FLAG_ACTIVE,
+    SOUND_PCM_HEADER_BYTES, SOUND_PCM_MAGIC, SOUND_PCM_RING_MASK, SOUND_PCM_RING_SIZE,
+    SOUND_PCM_SAMPLE_RATE_HZ, SOUND_PCM_VERSION, SPECTRUM_BANDS, SPECTRUM_FFT_SIZE, SoundAxisMode,
+    ToneProcessor, ToneSettings, build_voice_track_from_mono, compute_pcm_spectrum,
+    compute_ulaw_spectrum, ulaw_decode, ulaw_encode, write_pcm16_mono_wav,
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -58,6 +58,7 @@ pub struct AudioStreamHost {
     tone: ToneSettings,
     tone_proc: ToneProcessor,
     kb_synth: LiveKeyboardPcmSynth,
+    midi_synth: MidiPcmSynth,
 }
 
 impl Default for AudioStreamHost {
@@ -99,6 +100,7 @@ impl Default for AudioStreamHost {
             tone: ToneSettings::default(),
             tone_proc: ToneProcessor::new(SOUND_PCM_SAMPLE_RATE_HZ),
             kb_synth: LiveKeyboardPcmSynth::new(SOUND_PCM_SAMPLE_RATE_HZ),
+            midi_synth: MidiPcmSynth::new(SOUND_PCM_SAMPLE_RATE_HZ),
         }
     }
 }
@@ -117,12 +119,58 @@ impl AudioStreamHost {
         self.tone = clamped;
         self.tone_proc.update(clamped);
         self.kb_synth.set_tone(clamped);
+        self.midi_synth.set_tone(clamped);
         if let Some(mic) = &self.mic {
             mic.shared.set_tone(clamped);
         }
     }
 
+    pub fn midi_sync_frame(&mut self, frame: &MidiPcmFrame) {
+        let was_active = self.midi_synth.is_active();
+        if self.playing {
+            self.playing = false;
+            self.paused = false;
+            self.needs_reseek = true;
+            self.stream_active_on_hw = false;
+        }
+        if !was_active {
+            self.needs_stop_flush = false;
+            self.needs_reseek = true;
+            self.stream_active_on_hw = false;
+            self.last_push_at = None;
+        }
+        self.midi_synth.set_tone(self.tone);
+        self.midi_synth.sync_song_state(
+            &frame.active_notes,
+            &frame.drum_hits,
+            frame.drum_volume,
+            frame.adsr,
+        );
+    }
+
+    pub fn midi_release(&mut self) {
+        self.midi_synth.release_song();
+    }
+
+    pub fn midi_reset(&mut self) {
+        if self.midi_synth.is_active() {
+            self.midi_synth.reset();
+            self.stop_and_clear_hw();
+        } else {
+            self.midi_synth.reset();
+        }
+    }
+
+    pub fn is_midi_pcm_active(&self) -> bool {
+        self.midi_synth.is_active()
+    }
+
     pub fn kb_note_on(&mut self, pitch: u8, velocity: u8) {
+        if self.midi_synth.is_active() {
+            self.midi_synth.reset();
+            self.needs_reseek = true;
+            self.stream_active_on_hw = false;
+        }
         if self.playing {
             self.playing = false;
             self.paused = false;
@@ -156,6 +204,7 @@ impl AudioStreamHost {
     pub fn load_track(&mut self, track: AudioTrack) {
         self.stop_mic();
         self.kb_synth.reset();
+        self.midi_synth.reset();
         self.stop_and_clear_hw();
         self.tone_proc = ToneProcessor::new(track.sample_rate_hz.max(8000));
         self.tone_proc.update(self.tone);
@@ -186,6 +235,7 @@ impl AudioStreamHost {
     pub fn on_disconnect(&mut self) {
         drop_mic_async(self.mic.take());
         self.kb_synth.reset();
+        self.midi_synth.reset();
         self.mic_active = false;
         self.playing = false;
         self.paused = false;
@@ -200,6 +250,7 @@ impl AudioStreamHost {
     pub fn stop(&mut self) {
         self.stop_mic();
         self.kb_synth.reset();
+        self.midi_synth.reset();
         self.playing = false;
         self.paused = false;
         self.position_s = 0.0;
@@ -254,18 +305,9 @@ impl AudioStreamHost {
             && src != self.live_source
         {
             self.live_source = src;
-            if src.is_music_mode() {
-                self.mic_noise_gate = false;
-                if (self.mic_gain - 2.0).abs() < 0.05 {
-                    self.mic_gain = 1.0;
-                }
-            } else {
-                self.mic_noise_gate = true;
-                if (self.mic_gain - 1.0).abs() < 0.05 {
-                    self.mic_gain = 2.0;
-                }
-            }
         }
+        self.mic_noise_gate = !self.live_source.is_music_mode();
+        self.mic_gain = 1.0;
         if let Some(dev) = device_id {
             self.live_device_id = dev;
         }
@@ -273,6 +315,7 @@ impl AudioStreamHost {
             self.live_source == AudioSourceKind::VirtualSpeaker && self.live_devices.is_empty();
         self.cancel_recording();
         self.kb_synth.reset();
+        self.midi_synth.reset();
         self.playing = false;
         self.paused = false;
         self.stop_and_clear_hw();
@@ -326,6 +369,7 @@ impl AudioStreamHost {
     pub fn prepare_record_start(&mut self, device_id: Option<String>) -> (String, bool) {
         self.stop_mic();
         self.kb_synth.reset();
+        self.midi_synth.reset();
         self.playing = false;
         self.paused = false;
         self.stop_and_clear_hw();
@@ -374,14 +418,16 @@ impl AudioStreamHost {
             .map_or(0, |d| d.as_millis());
         let dir = std::env::temp_dir().join("rtlink_recordings");
         let wav_path = dir.join(format!("rec_{seq}_{ts}.wav"));
-        write_pcm16_mono_wav(&wav_path, &pcm, SOUND_PCM_SAMPLE_RATE_HZ)?;
         let name = format!("录音 #{seq}");
-        build_audio_track_from_mono(
+        let track = build_voice_track_from_mono(
             name,
             Some(wav_path.to_string_lossy().into_owned()),
             &pcm,
             SOUND_PCM_SAMPLE_RATE_HZ,
-        )
+        )?;
+        let wav_pcm: Vec<f32> = track.ulaw_samples.iter().map(|&u| ulaw_decode(u)).collect();
+        write_pcm16_mono_wav(&wav_path, &wav_pcm, SOUND_PCM_SAMPLE_RATE_HZ)?;
+        Ok(track)
     }
 
     pub fn record_duration_s(&self) -> f64 {
@@ -413,7 +459,7 @@ impl AudioStreamHost {
                 self.mic_noise_gate = !src.is_music_mode();
             }
             if gain.is_none() {
-                self.mic_gain = if src.is_music_mode() { 1.0 } else { 2.0 };
+                self.mic_gain = 1.0;
             }
             restart_needed = true;
         }
@@ -471,6 +517,9 @@ impl AudioStreamHost {
         if self.kb_synth.is_active() {
             return self.kb_synth.spectrum_bands();
         }
+        if self.midi_synth.is_active() {
+            return self.midi_synth.spectrum_bands();
+        }
         if self.playing
             && !self.paused
             && let Some(track) = &self.track
@@ -499,6 +548,7 @@ impl AudioStreamHost {
         self.stop_mic();
         self.cancel_recording();
         self.kb_synth.reset();
+        self.midi_synth.reset();
         let Some(track) = &self.track else {
             return Err("尚未加载音频文件".into());
         };
@@ -531,7 +581,9 @@ impl AudioStreamHost {
     }
 
     pub fn is_active(&self) -> bool {
-        (self.playing && !self.paused && self.track.is_some()) || self.kb_synth.is_active()
+        (self.playing && !self.paused && self.track.is_some())
+            || self.kb_synth.is_active()
+            || self.midi_synth.is_active()
     }
 
     pub fn to_fast_json(&self) -> Value {
@@ -695,6 +747,19 @@ impl AudioStreamHost {
 
         if self.kb_synth.is_active() {
             return self.tick_kb_jlink(
+                pcm_addr,
+                drive_enabled,
+                amplitude_a,
+                axis_mode,
+                current_limit_a,
+                read,
+                write,
+                keepalive,
+            );
+        }
+
+        if self.midi_synth.is_active() {
+            return self.tick_midi_pcm_jlink(
                 pcm_addr,
                 drive_enabled,
                 amplitude_a,
@@ -987,6 +1052,136 @@ impl AudioStreamHost {
             if want > 0 {
                 let mut chunk = Vec::with_capacity(want);
                 self.kb_synth.render_ulaw(want, &mut chunk);
+                if !chunk.is_empty() {
+                    write_ring_bytes(addr, self.write_pos, &chunk, &write, keepalive)?;
+                    self.write_pos = self.write_pos.wrapping_add(chunk.len() as u32);
+                    write(addr + 24, &self.write_pos.to_le_bytes())?;
+                    keepalive()?;
+                    let new_buf = (buffered + chunk.len()).min(SOUND_PCM_RING_SIZE);
+                    self.buffer_pct = (new_buf as f64 / SOUND_PCM_RING_SIZE as f64) * 100.0;
+                }
+            }
+        }
+
+        Ok(false)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn tick_midi_pcm_jlink(
+        &mut self,
+        pcm_addr: Option<u32>,
+        drive_enabled: bool,
+        amplitude_a: f64,
+        axis_mode: SoundAxisMode,
+        current_limit_a: f64,
+        read: impl Fn(u32, &mut [u8]) -> Result<(), String>,
+        write: impl Fn(u32, &[u8]) -> Result<(), String>,
+        keepalive: &mut impl FnMut() -> Result<(), String>,
+    ) -> Result<bool, String> {
+        if !drive_enabled {
+            if self.stream_active_on_hw {
+                if let Some(addr) = pcm_addr
+                    && self.verified_addr == Some(addr)
+                {
+                    let _ = write(addr + 16, &0u32.to_le_bytes());
+                }
+                self.stream_active_on_hw = false;
+                self.buffer_pct = 0.0;
+            }
+            return Ok(false);
+        }
+        let Some(addr) = pcm_addr else {
+            self.midi_synth.reset();
+            return Ok(false);
+        };
+        if self.verified_addr != Some(addr) {
+            let mut hdr = [0u8; 12];
+            read(addr, &mut hdr)?;
+            let magic = u32::from_le_bytes(hdr[0..4].try_into().unwrap());
+            let version = u32::from_le_bytes(hdr[4..8].try_into().unwrap());
+            let capacity = u32::from_le_bytes(hdr[8..12].try_into().unwrap());
+            if magic != SOUND_PCM_MAGIC
+                || version != SOUND_PCM_VERSION
+                || capacity as usize != SOUND_PCM_RING_SIZE
+            {
+                self.midi_synth.reset();
+                return Ok(false);
+            }
+            self.verified_addr = Some(addr);
+        }
+
+        let amp_a = amplitude_a.clamp(0.0, current_limit_a.max(0.05)) as f32;
+        let flags = SOUND_PCM_FLAG_ACTIVE | axis_mode.pcm_flags();
+
+        if !self.stream_active_on_hw || self.needs_reseek {
+            self.needs_reseek = false;
+            self.generation = self.generation.wrapping_add(1).max(1);
+            self.write_pos = 0;
+            self.underruns = 0;
+            let mut chunk = Vec::with_capacity(KB_PREFILL_BYTES);
+            self.midi_synth.render_ulaw(KB_PREFILL_BYTES, &mut chunk);
+            if chunk.is_empty() {
+                return Ok(false);
+            }
+            write(addr + 16, &0u32.to_le_bytes())?;
+            write_ring_bytes(addr, 0, &chunk, &write, keepalive)?;
+            keepalive()?;
+            self.write_pos = chunk.len() as u32;
+
+            let mut hdr = [0u8; 32];
+            hdr[0..4].copy_from_slice(&SOUND_PCM_SAMPLE_RATE_HZ.to_le_bytes());
+            hdr[4..8].copy_from_slice(&0u32.to_le_bytes());
+            hdr[8..12].copy_from_slice(&self.generation.to_le_bytes());
+            hdr[12..16].copy_from_slice(&self.write_pos.to_le_bytes());
+            hdr[16..20].copy_from_slice(&0u32.to_le_bytes());
+            hdr[20..24].copy_from_slice(&amp_a.to_le_bytes());
+            hdr[24..28].copy_from_slice(&0u32.to_le_bytes());
+            hdr[28..32].copy_from_slice(&0u32.to_le_bytes());
+            write(addr + 12, &hdr)?;
+            write(addr + 16, &flags.to_le_bytes())?;
+            self.last_amp_sent = amp_a;
+            self.last_flags_sent = flags;
+            self.stream_active_on_hw = true;
+            self.buffer_pct = (self.write_pos as f64 / SOUND_PCM_RING_SIZE as f64) * 100.0;
+            self.last_push_at = Some(Instant::now());
+            return Ok(false);
+        }
+
+        if (amp_a - self.last_amp_sent).abs() > 1e-4 {
+            write(addr + 32, &amp_a.to_le_bytes())?;
+            self.last_amp_sent = amp_a;
+        }
+        if flags != self.last_flags_sent {
+            write(addr + 16, &flags.to_le_bytes())?;
+            self.last_flags_sent = flags;
+        }
+
+        if self
+            .last_push_at
+            .is_some_and(|t| t.elapsed() < KB_PUSH_INTERVAL)
+        {
+            return Ok(false);
+        }
+        self.last_push_at = Some(Instant::now());
+
+        let mut status = [0u8; 12];
+        read(addr + 28, &mut status)?;
+        let read_pos = u32::from_le_bytes(status[0..4].try_into().unwrap());
+        self.underruns = u32::from_le_bytes(status[8..12].try_into().unwrap());
+
+        let buffered = (self.write_pos.wrapping_sub(read_pos) as usize).min(SOUND_PCM_RING_SIZE);
+        self.buffer_pct = (buffered as f64 / SOUND_PCM_RING_SIZE as f64) * 100.0;
+
+        if buffered < KB_TARGET_BUFFERED {
+            let free = SOUND_PCM_RING_SIZE
+                .saturating_sub(buffered)
+                .saturating_sub(RING_GUARD_BYTES);
+            let want = free
+                .min(KB_TARGET_BUFFERED.saturating_sub(buffered) + 160)
+                .min(MAX_CHUNK_PER_TICK);
+            if want > 0 {
+                let mut chunk = Vec::with_capacity(want);
+                self.midi_synth.render_ulaw(want, &mut chunk);
                 if !chunk.is_empty() {
                     write_ring_bytes(addr, self.write_pos, &chunk, &write, keepalive)?;
                     self.write_pos = self.write_pos.wrapping_add(chunk.len() as u32);

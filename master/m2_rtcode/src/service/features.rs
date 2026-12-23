@@ -66,9 +66,9 @@ pub(super) fn build_available_feature_options(config: &Value) -> Value {
                 && c["enabled"].as_bool() != Some(false)
         });
 
-    let has_speed_loop = config["instances"]["app-control"]["parameters"]["controlLoops"]
+    let has_velocity_loop = config["instances"]["app-control"]["parameters"]["controlLoops"]
         .as_array()
-        .is_some_and(|arr| arr.iter().any(|v| v.as_str() == Some("speed")));
+        .is_some_and(|arr| arr.iter().any(|v| v.as_str() == Some("velocity")));
 
     let need_tq = (!has_torque).then_some("需先在\"执行器\"中添加力矩传感器");
     let need_enc = (!has_encoder).then_some("需先在\"执行器\"中添加编码器");
@@ -94,11 +94,11 @@ pub(super) fn build_available_feature_options(config: &Value) -> Value {
             "encoder_checksum" => 1,
             "torque_timeout" => 2,
             "torque_checksum" => 3,
-            "gw_overspeed" => 0,
+            "gw_overvelocity" => 0,
             "gw_airgap" => 1,
             "gw_overtemperature" => 2,
             "command" => 0,
-            "overspeed" => 1,
+            "overvelocity" => 1,
             "control_oscillation" => 2,
             "stall" => 3,
             _ => default_code,
@@ -173,7 +173,7 @@ pub(super) fn build_available_feature_options(config: &Value) -> Value {
             make_prereq_opt("temperature_low_pass", "温度低通滤波器", None),
             make_prereq_opt("load_torque_low_pass", "负载力矩低通滤波器", need_tq),
             make_prereq_opt(
-                "load_torque_motor_speed_notch",
+                "load_torque_motor_velocity_notch",
                 "负载力矩动态陷波器",
                 need_tq.or(need_enc)
             )
@@ -186,11 +186,11 @@ pub(super) fn build_available_feature_options(config: &Value) -> Value {
         "controlLoops": [
             make_prereq_opt("torque", "力矩环", need_tq),
             make_prereq_opt("pd", "PD 环", None),
-            make_prereq_opt("speed", "速度环", None),
+            make_prereq_opt("velocity", "速度环", None),
             make_prereq_opt(
                 "position",
                 "位置环",
-                (!has_speed_loop).then_some("需先启用\"速度环\"")
+                (!has_velocity_loop).then_some("需先启用\"速度环\"")
             )
         ],
         "calibration": [

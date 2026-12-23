@@ -3,10 +3,10 @@ use std::cell::RefCell;
 
 #[test]
 fn write_log_names_parameters_units_and_switch_states() {
-    let speed = json!({"group":"摩擦辨识","label":"最高速度","unit":"rad/s"});
+    let velocity = json!({"group":"摩擦辨识","label":"最高速度","unit":"rad/s"});
     let tuning = json!({"key":"sdo.9303","temporary":true,"value":5.0});
     assert_eq!(
-        parameter_log(&speed, &tuning),
+        parameter_log(&velocity, &tuning),
         "临时调节 摩擦辨识最高速度 = 5 rad/s"
     );
     let flag = json!({"group":"电流环","name":"电压前馈","options":{"0":"关闭","1":"开启"}});

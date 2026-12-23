@@ -217,7 +217,7 @@ impl StudioCtx {
     pub(crate) fn bind_playback_key(&self) {
         let ctx = self.clone();
         effect(move || {
-            if modal_blocking(&ctx) {
+            if modal_blocking(&ctx) || ctx.piano_keys.active.get() {
                 return;
             }
             let docks = ctx.dock_layouts.get();
@@ -266,7 +266,7 @@ impl StudioCtx {
     pub(crate) fn bind_scope_clear_key(&self) {
         let ctx = self.clone();
         effect(move || {
-            if modal_blocking(&ctx) {
+            if modal_blocking(&ctx) || ctx.piano_keys.active.get() {
                 return;
             }
             let Some(panel) = ctx.clearable_scope() else {
@@ -286,7 +286,7 @@ impl StudioCtx {
         let workspace = workspace.to_owned();
         let panel_id = panel_id.to_owned();
         effect(move || {
-            if modal_blocking(&ctx) {
+            if modal_blocking(&ctx) || ctx.piano_keys.active.get() {
                 return;
             }
             if !is_scope_panel(&ctx.workbench.get(), &workspace, &panel_id) {

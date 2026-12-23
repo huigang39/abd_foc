@@ -6,7 +6,7 @@ pub(super) mod sensorless;
 pub(super) mod tuning;
 pub(super) mod waveform;
 use super::*;
-pub(super) use reset::PositionEdge;
+pub(super) use reset::{PpPhase, PpSetpoint};
 pub(super) use sensorless::step_cia402_enable;
 
 #[derive(Default)]
@@ -106,12 +106,12 @@ impl RtlinkDaemonState {
             }
             if self.midi.playing
                 && !self.midi.paused
-                && self.midi.speed_link == rt_shared::sound::SpeedLinkMode::MusicToSpeed
+                && self.midi.velocity_link == rt_shared::sound::VelocityLinkMode::MusicToVelocity
                 && matches!(self.motion_mode(), 3 | 9)
             {
                 let span = self.active_motion_catalog().velocity_span.max(0.1);
-                let speed = self.midi.linked_speed_rad_s.clamp(-span, span);
-                return (speed, 0.0, 0.0);
+                let velocity = self.midi.linked_velocity_rad_s.clamp(-span, span);
+                return (velocity, 0.0, 0.0);
             }
         }
         (base_target, eff_v_base, eff_q_base)
@@ -142,14 +142,14 @@ impl RtlinkDaemonState {
         peak.unwrap_or(fallback).clamp(0.05, 50.0)
     }
 
-    fn actual_shaft_speed_rad_s(&self) -> Option<f64> {
+    fn actual_shaft_velocity_rad_s(&self) -> Option<f64> {
         self.txpdo_values
-            .get("output_speed_rad_s")
+            .get("output_velocity_rad_s")
             .copied()
             .filter(|v| v.is_finite())
             .or_else(|| {
                 self.txpdo_values
-                    .get("motor_speed_rpm")
+                    .get("motor_velocity_rpm")
                     .copied()
                     .filter(|v| v.is_finite())
                     .map(|rpm| rpm * (std::f64::consts::TAU / 60.0))
@@ -157,12 +157,13 @@ impl RtlinkDaemonState {
     }
 
     pub(super) fn step_midi(&mut self) {
+        self.midi.set_output_scale(self.system_volume.gain());
         if self.midi.stop_pulse_pending {
             self.last_sound_step_at = Instant::now();
             let curr_lim = self.midi_current_limit_a();
             if let Some(frame) = self
                 .midi
-                .step_mailbox_sound_with_speed(0.004, curr_lim, None)
+                .step_mailbox_sound_with_velocity(0.004, curr_lim, None)
             {
                 self.pending_sound_frame = Some(frame);
                 self.sound_frame_dirty = true;
@@ -176,19 +177,46 @@ impl RtlinkDaemonState {
                 return;
             }
             let was_playing = self.midi.playing;
+            let use_pcm_fx = self.has_seqlock_mailbox()
+                && self.pcm_stream_addr().is_some()
+                && self.midi.needs_pcm_fx();
             let elapsed_midi = self.last_sound_step_at.elapsed().as_secs_f64();
-            let urgent_flush = !self.sound_frame_dirty && self.midi.has_urgent_frame();
-            if elapsed_midi >= 0.004 || urgent_flush {
-                self.last_sound_step_at = Instant::now();
-                let curr_lim = self.midi_current_limit_a();
-                let actual_speed = self.actual_shaft_speed_rad_s();
-                if let Some(frame) = self.midi.step_mailbox_sound_with_speed(
-                    elapsed_midi.clamp(0.001, 0.05),
-                    curr_lim,
-                    actual_speed,
-                ) {
-                    self.pending_sound_frame = Some(frame);
+            if use_pcm_fx {
+                if !self.audio.is_midi_pcm_active() {
+                    self.pending_sound_frame = Some(self.midi.silence_mailbox_frame());
                     self.sound_frame_dirty = true;
+                    self.audio.set_tone(self.midi.tone);
+                }
+                if elapsed_midi >= 0.004 || !self.audio.is_midi_pcm_active() {
+                    self.last_sound_step_at = Instant::now();
+                    let actual_velocity = self.actual_shaft_velocity_rad_s();
+                    if let Some(frame) = self
+                        .midi
+                        .step_pcm_fx_frame(elapsed_midi.clamp(0.001, 0.05), actual_velocity)
+                    {
+                        self.audio.midi_sync_frame(&frame);
+                    } else {
+                        self.audio.midi_release();
+                    }
+                }
+            } else {
+                if self.audio.is_midi_pcm_active() {
+                    self.audio.midi_reset();
+                    self.midi.mark_tone_dirty();
+                }
+                let urgent_flush = !self.sound_frame_dirty && self.midi.has_urgent_frame();
+                if elapsed_midi >= 0.004 || urgent_flush {
+                    self.last_sound_step_at = Instant::now();
+                    let curr_lim = self.midi_current_limit_a();
+                    let actual_velocity = self.actual_shaft_velocity_rad_s();
+                    if let Some(frame) = self.midi.step_mailbox_sound_with_velocity(
+                        elapsed_midi.clamp(0.001, 0.05),
+                        curr_lim,
+                        actual_velocity,
+                    ) {
+                        self.pending_sound_frame = Some(frame);
+                        self.sound_frame_dirty = true;
+                    }
                 }
             }
             if was_playing && !self.midi.playing && self.midi_preview_auto_disable {
@@ -222,7 +250,7 @@ impl RtlinkDaemonState {
             if !self.midi.playing {
                 self.midi_preview_auto_disable = false;
             }
-            self.midi.linked_speed_rad_s = 0.0;
+            self.midi.linked_velocity_rad_s = 0.0;
             self.last_sound_step_at = Instant::now();
         }
     }

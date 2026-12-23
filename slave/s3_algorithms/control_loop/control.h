@@ -5,7 +5,7 @@
 #include <stdbool.h>
 
 typedef struct {
-    uint32_t torque, speed, position, pd;
+    uint32_t torque, velocity, position, pd;
 } ControlDividers;
 
 typedef struct {
@@ -14,8 +14,8 @@ typedef struct {
 } ControlClock;
 
 typedef struct {
-    ControlClock torque, speed, position, pd;
-    float effort, velocity;
+    ControlClock torque, velocity, position, pd;
+    float effort, velocity_rad_s;
     uint16_t mode_status;
 } ControlTiming;
 

@@ -125,42 +125,68 @@ fn open(ctx: &StudioCtx, id: &str, at: Option<Point<Points>>) -> Result<Value, S
             if let Some(ws_id) = workspace.as_str() {
                 view_ctx.bind_floating_scope_clear_key(ws_id, &id);
             }
-            dynamic(move || {
-                let doc = view_ctx.workbench.get();
-                let style = view_ctx
-                    .preview_design
-                    .get()
-                    .unwrap_or_else(|| view_ctx.design.get());
-                crate::ui::theme::live::install(style);
-                let specs = doc["workspaces"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .find(|w| w["id"] == workspace)
-                    .map(|w| crate::ui::workbench::panels::dock_panels(&doc, w))
-                    .unwrap_or_else(|| {
-                        crate::ui::workbench::panels::shared_dock_panels(&doc).to_vec()
+            let c_cap = view_ctx.clone();
+            let c_kdown = view_ctx.clone();
+            let c_kup = view_ctx.clone();
+            view()
+                .size_full()
+                .capture_keys(move || {
+                    if c_cap.piano_keys.active.get() && !c_cap.has_blocking_modal() {
+                        nsh_core::KeyCapture::All
+                    } else {
+                        nsh_core::KeyCapture::None
+                    }
+                })
+                .on_key_down(move |e: &nsh_core::KeyEvent| {
+                    if c_kdown.piano_keys.active.get_untracked()
+                        && !c_kdown.has_blocking_modal()
+                        && e.default_prevented
+                    {
+                        c_kdown.piano_keys.handle_down(e);
+                    }
+                })
+                .on_key_up(move |e: &nsh_core::KeyEvent| {
+                    if c_kup.piano_keys.active.get_untracked() {
+                        c_kup.piano_keys.handle_up(e);
+                    }
+                })
+                .child(dynamic(move || {
+                    let doc = view_ctx.workbench.get();
+                    let style = view_ctx
+                        .preview_design
+                        .get()
+                        .unwrap_or_else(|| view_ctx.design.get());
+                    crate::ui::theme::live::install(style);
+                    let specs = doc["workspaces"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .find(|w| w["id"] == workspace)
+                        .map(|w| crate::ui::workbench::panels::dock_panels(&doc, w))
+                        .unwrap_or_else(|| {
+                            crate::ui::workbench::panels::shared_dock_panels(&doc).to_vec()
+                        });
+                    let Some(spec) =
+                        crate::ui::workbench::panels::resolve(&specs, &id).map(|s| s.into_owned())
+                    else {
+                        return text("当前工作台没有此面板").into_element();
+                    };
+                    let body = nsh_core::element::untracked(|| {
+                        crate::ui::renderer::render_dock_panel_body(&view_ctx, &spec)
                     });
-                let Some(spec) =
-                    crate::ui::workbench::panels::resolve(&specs, &id).map(|s| s.into_owned())
-                else {
-                    return text("当前工作台没有此面板").into_element();
-                };
-                let body = nsh_core::element::untracked(|| {
-                    crate::ui::renderer::render_dock_panel_body(&view_ctx, &spec)
-                });
-                view()
-                    .flex()
-                    .flex_col()
-                    .size_full()
-                    .font_family(pal::FONT_UI)
-                    .text_color(pal::TEXT_PRIMARY)
-                    .overflow_hidden()
-                    .bg(pal::card_bg())
-                    .child(body)
-                    .child(view_ctx.pdo_drag.indicator())
-                    .into_element()
-            })
+                    view()
+                        .flex()
+                        .flex_col()
+                        .size_full()
+                        .font_family(pal::FONT_UI)
+                        .text_color(pal::TEXT_PRIMARY)
+                        .overflow_hidden()
+                        .bg(pal::card_bg())
+                        .child(body)
+                        .child(view_ctx.pdo_drag.indicator())
+                        .into_element()
+                }))
+                .into_element()
         });
     if let Some(display) = display_id {
         child = child.display(display);

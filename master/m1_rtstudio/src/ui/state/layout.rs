@@ -179,6 +179,35 @@ pub(crate) fn initial_workspace_states_with_persistence(
     BTreeMap<String, String>,
     BTreeMap<String, DockAreaLayout>,
 ) {
+    let persisted_view = if use_persisted {
+        Some(WorkspaceViewState::load())
+    } else {
+        None
+    };
+    initial_workspace_states_with_view(
+        wb_doc,
+        requested_mode,
+        requested_preset,
+        requested_panel,
+        developer_mode,
+        use_persisted,
+        persisted_view.as_ref(),
+    )
+}
+
+pub(crate) fn initial_workspace_states_with_view(
+    wb_doc: &Value,
+    requested_mode: Option<&str>,
+    requested_preset: Option<&str>,
+    requested_panel: Option<&str>,
+    developer_mode: bool,
+    use_persisted: bool,
+    persisted_view: Option<&WorkspaceViewState>,
+) -> (
+    String,
+    BTreeMap<String, String>,
+    BTreeMap<String, DockAreaLayout>,
+) {
     let workspaces = wb_doc["workspaces"].as_array().cloned().unwrap_or_default();
     let allowed = |w: &Value| developer_mode || w["developerOnly"] != true;
     let mut active_ws = workspaces
@@ -209,6 +238,14 @@ pub(crate) fn initial_workspace_states_with_persistence(
     } else {
         json!({})
     };
+    if requested_mode.is_none()
+        && let Some(saved_ws) = persisted_view.and_then(|v| v.active_workspace.as_deref())
+        && workspaces
+            .iter()
+            .any(|w| w["id"].as_str() == Some(saved_ws) && allowed(w))
+    {
+        active_ws = saved_ws.to_owned();
+    }
     let mut active_pages = BTreeMap::new();
     let mut dock_layouts = BTreeMap::new();
 
@@ -235,6 +272,15 @@ pub(crate) fn initial_workspace_states_with_persistence(
                         .is_some_and(|arr| arr.iter().any(|p| p["id"].as_str() == Some(req_p)))
                 {
                     def_page = req_p.to_owned();
+                } else if requested_panel.is_none()
+                    && let Some(saved_p) = persisted_view
+                        .and_then(|v| v.active_pages.get(&ws_id))
+                        .map(String::as_str)
+                    && ws["pages"]
+                        .as_array()
+                        .is_some_and(|arr| arr.iter().any(|p| p["id"].as_str() == Some(saved_p)))
+                {
+                    def_page = saved_p.to_owned();
                 }
                 active_pages.insert(ws_id.clone(), def_page);
                 if let Some(preset_id) = ws["defaultPreset"].as_str()
@@ -625,5 +671,49 @@ mod tests {
         assert!(layout_has_panel(&cleaned, "op::scope"));
         assert!(layout_has_panel(&cleaned, "op::sdo"));
         assert!(!layout_contains_panel(&cleaned, "op::connection"));
+    }
+
+    #[test]
+    fn persisted_view_state_restores_workspace_and_pages_respecting_developer_mode() {
+        let wb = json!({
+            "workspaces": [
+                {
+                    "id": "operate",
+                    "kind": "dock_area",
+                    "defaultPreset": "standard",
+                    "presets": [{"id": "standard", "layout": {"center": {"kind": "tabs", "panels": ["op::scope"]}}}]
+                },
+                {
+                    "id": "configure",
+                    "kind": "sidebar_pages",
+                    "developerOnly": true,
+                    "defaultPage": "overview",
+                    "pages": [{"id": "overview"}, {"id": "delivery"}]
+                }
+            ]
+        });
+        let mut pages = BTreeMap::new();
+        pages.insert("configure".into(), "delivery".into());
+        let saved = WorkspaceViewState {
+            active_workspace: Some("configure".into()),
+            active_pages: pages,
+            ..WorkspaceViewState::default()
+        };
+
+        let (ws_user, pages_user, _) =
+            initial_workspace_states_with_view(&wb, None, None, None, false, false, Some(&saved));
+        assert_eq!(ws_user, "operate");
+        assert_eq!(
+            pages_user.get("configure").map(String::as_str),
+            Some("delivery")
+        );
+
+        let (ws_dev, pages_dev, _) =
+            initial_workspace_states_with_view(&wb, None, None, None, true, false, Some(&saved));
+        assert_eq!(ws_dev, "configure");
+        assert_eq!(
+            pages_dev.get("configure").map(String::as_str),
+            Some("delivery")
+        );
     }
 }

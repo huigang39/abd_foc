@@ -1,3 +1,4 @@
+use super::drums::DrumKind;
 use super::tone::{SoundEffect, ToneProcessor, ToneSettings};
 use std::collections::VecDeque;
 use std::fs::File;
@@ -190,15 +191,15 @@ pub fn condition_for_motor(mono: &[f32], src_rate_hz: u32, dst_rate_hz: u32) -> 
         0.0
     };
     let pre_gain = if rms > 1e-4 {
-        (0.28 / rms).clamp(0.4, 8.0) as f32
+        (0.40 / rms).clamp(0.4, 20.0) as f32
     } else {
         1.0
     };
 
     let attack = (-1.0 / (0.006 * dst_rate_hz as f32)).exp();
     let release = (-1.0 / (0.090 * dst_rate_hz as f32)).exp();
-    let threshold = 0.30f32;
-    let inv_ratio = 1.0f32 / 3.5f32;
+    let threshold = 0.26f32;
+    let inv_ratio = 1.0f32 / 4.0f32;
     let mut env = 0.0f32;
 
     for s in &mut resampled {
@@ -212,11 +213,157 @@ pub fn condition_for_motor(mono: &[f32], src_rate_hz: u32, dst_rate_hz: u32) -> 
         } else {
             1.0
         };
-        let boosted = x * comp_gain * 1.45;
-        *s = (boosted * 1.15).tanh() * 0.96;
+        let boosted = x * comp_gain * 1.85;
+        *s = (boosted * 1.35).tanh() * 0.96;
     }
 
     resampled
+}
+
+pub fn condition_voice_for_motor(mono: &[f32], src_rate_hz: u32, dst_rate_hz: u32) -> Vec<f32> {
+    if mono.is_empty() || src_rate_hz == 0 || dst_rate_hz == 0 {
+        return Vec::new();
+    }
+    let fs = src_rate_hz as f64;
+    let mut hpf = Biquad::highpass(fs, 180.0, std::f64::consts::FRAC_1_SQRT_2);
+    let mut presence = Biquad::peaking(fs, 2100.0, 0.85, 5.0);
+    let aa_fc = (dst_rate_hz as f64 * 0.42).min(6800.0);
+    let use_lpf = fs > aa_fc * 2.15;
+    let mut lpf = Biquad::lowpass(fs, aa_fc, std::f64::consts::FRAC_1_SQRT_2);
+
+    let mut filtered = Vec::with_capacity(mono.len());
+    for &s in mono {
+        let clamped = if s.is_finite() {
+            s.clamp(-2.0, 2.0)
+        } else {
+            0.0
+        };
+        let mut y = hpf.process(f64::from(clamped));
+        y = presence.process(y);
+        if use_lpf {
+            y = lpf.process(y);
+        }
+        filtered.push(y as f32);
+    }
+
+    let mut resampled = if src_rate_hz == dst_rate_hz {
+        filtered
+    } else {
+        let dst_len =
+            ((filtered.len() as u64) * (dst_rate_hz as u64) / (src_rate_hz as u64)).max(1) as usize;
+        let ratio = filtered.len() as f64 / dst_len as f64;
+        let mut out = Vec::with_capacity(dst_len);
+        let n = filtered.len();
+        let sample_at = |idx: isize| -> f32 {
+            let clamped = idx.clamp(0, (n - 1) as isize) as usize;
+            filtered[clamped]
+        };
+        for i in 0..dst_len {
+            let pos = i as f64 * ratio;
+            let idx = pos.floor() as isize;
+            let t = (pos - idx as f64) as f32;
+            let y0 = sample_at(idx - 1);
+            let y1 = sample_at(idx);
+            let y2 = sample_at(idx + 1);
+            let y3 = sample_at(idx + 2);
+            let a0 = -0.5 * y0 + 1.5 * y1 - 1.5 * y2 + 0.5 * y3;
+            let a1 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3;
+            let a2 = -0.5 * y0 + 0.5 * y2;
+            let a3 = y1;
+            out.push(((a0 * t + a1) * t + a2) * t + a3);
+        }
+        out
+    };
+
+    let frame_len = ((dst_rate_hz as usize) / 50).max(64);
+    let mut frame_rms = Vec::new();
+    for chunk in resampled.chunks(frame_len) {
+        let sum_sq: f64 = chunk.iter().map(|&x| f64::from(x) * f64::from(x)).sum();
+        frame_rms.push((sum_sq / chunk.len().max(1) as f64).sqrt() as f32);
+    }
+    frame_rms.sort_by(f32::total_cmp);
+    let noise_floor = frame_rms
+        .get(frame_rms.len() * 20 / 100)
+        .copied()
+        .unwrap_or(0.0);
+    let speech_ref = frame_rms
+        .get(frame_rms.len() * 88 / 100)
+        .copied()
+        .unwrap_or(0.0);
+    let pre_gain = if speech_ref > 1e-4 {
+        (0.38 / speech_ref).clamp(0.5, 32.0)
+    } else {
+        1.0
+    };
+    let gate_thresh = (noise_floor * pre_gain * 2.2).clamp(0.012, 0.085);
+
+    let sr = dst_rate_hz as f32;
+    let env_atk = (-1.0 / (0.005 * sr)).exp();
+    let env_rel = (-1.0 / (0.090 * sr)).exp();
+    let gate_open = (-1.0 / (0.004 * sr)).exp();
+    let gate_close = (-1.0 / (0.140 * sr)).exp();
+    let agc_atk = (-1.0 / (0.015 * sr)).exp();
+    let agc_rel = (-1.0 / (0.220 * sr)).exp();
+    let mut env = 0.0_f32;
+    let mut gate = 0.0_f32;
+    let mut agc_gain = 1.6_f32;
+
+    for s in &mut resampled {
+        let y = *s * pre_gain;
+        let ay = y.abs();
+        let ec = if ay > env { env_atk } else { env_rel };
+        env = ec * env + (1.0 - ec) * ay;
+
+        let gate_target = if env >= gate_thresh { 1.0 } else { 0.0 };
+        let gc = if gate_target > gate {
+            gate_open
+        } else {
+            gate_close
+        };
+        gate = gc * gate + (1.0 - gc) * gate_target;
+
+        if gate < 0.002 {
+            *s = 0.0;
+        } else {
+            if env > gate_thresh {
+                let desired = (0.68 / env.max(0.035)).clamp(0.75, 4.5);
+                let ac = if desired < agc_gain { agc_atk } else { agc_rel };
+                agc_gain = ac * agc_gain + (1.0 - ac) * desired;
+            }
+            *s = ((y * agc_gain * gate) * 1.85).tanh() * 0.96;
+        }
+    }
+
+    resampled
+}
+
+pub fn build_voice_track_from_mono(
+    name: String,
+    path: Option<String>,
+    mono: &[f32],
+    source_sample_rate_hz: u32,
+) -> Result<AudioTrack, String> {
+    if mono.is_empty() || source_sample_rate_hz == 0 {
+        return Err("录音中没有有效的采样数据".into());
+    }
+    let conditioned =
+        condition_voice_for_motor(mono, source_sample_rate_hz, SOUND_PCM_SAMPLE_RATE_HZ);
+    if conditioned.is_empty() {
+        return Err("录音处理失败".into());
+    }
+    let (waveform_peaks, waveform_rms) = build_waveform_envelope(&conditioned, WAVEFORM_BUCKETS);
+    let duration_s = conditioned.len() as f64 / SOUND_PCM_SAMPLE_RATE_HZ as f64;
+    let ulaw_samples: Vec<u8> = conditioned.iter().map(|&s| ulaw_encode(s)).collect();
+    Ok(AudioTrack {
+        name,
+        path,
+        source_sample_rate_hz,
+        sample_rate_hz: SOUND_PCM_SAMPLE_RATE_HZ,
+        duration_s,
+        ulaw_samples,
+        waveform_peaks,
+        waveform_rms,
+    })
 }
 
 fn build_waveform_envelope(raw_mono: &[f32], buckets: usize) -> (Vec<u8>, Vec<u8>) {
@@ -465,6 +612,7 @@ pub struct LiveVoiceProcessor {
     resample_prev: f32,
     resample_has_prev: bool,
     env: f32,
+    noise_floor: f32,
     gate: f32,
     agc_gain: f32,
     sample_rate_hz: f32,
@@ -486,6 +634,7 @@ impl LiveVoiceProcessor {
             resample_prev: 0.0,
             resample_has_prev: false,
             env: 0.0,
+            noise_floor: 0.006,
             gate: 0.0,
             agc_gain: 2.0,
             sample_rate_hz: fs as f32,
@@ -603,11 +752,12 @@ impl LiveVoiceProcessor {
         let gain = user_gain.clamp(0.25, 8.0);
         let env_atk = (-1.0 / (0.005 * self.sample_rate_hz)).exp();
         let env_rel = (-1.0 / (0.080 * self.sample_rate_hz)).exp();
+        let floor_down = (-1.0 / (0.080 * self.sample_rate_hz)).exp();
+        let floor_up = (-1.0 / (2.500 * self.sample_rate_hz)).exp();
         let gate_open = (-1.0 / (0.004 * self.sample_rate_hz)).exp();
         let gate_close = (-1.0 / (0.140 * self.sample_rate_hz)).exp();
         let agc_atk = (-1.0 / (0.015 * self.sample_rate_hz)).exp();
-        let agc_rel = (-1.0 / (0.280 * self.sample_rate_hz)).exp();
-        let gate_thresh = if music_mode { 0.004_f32 } else { 0.014_f32 };
+        let agc_rel = (-1.0 / (0.260 * self.sample_rate_hz)).exp();
 
         out_ulaw.reserve(mono.len());
         let mut sum_sq = 0.0_f64;
@@ -625,6 +775,19 @@ impl LiveVoiceProcessor {
             let ec = if ay > self.env { env_atk } else { env_rel };
             self.env = ec * self.env + (1.0 - ec) * ay;
 
+            let gate_thresh = if music_mode {
+                0.002_f32
+            } else {
+                let fc = if self.env < self.noise_floor {
+                    floor_down
+                } else {
+                    floor_up
+                };
+                self.noise_floor =
+                    (fc * self.noise_floor + (1.0 - fc) * self.env).clamp(0.002, 0.025);
+                (self.noise_floor * 2.4).clamp(0.010, 0.045)
+            };
+
             let gate_target = if !noise_gate || self.env >= gate_thresh {
                 1.0
             } else {
@@ -640,17 +803,10 @@ impl LiveVoiceProcessor {
             let out = if self.gate < 0.002 {
                 0.0
             } else if music_mode {
-                let desired = (0.55 / self.env.max(0.10)).clamp(0.75, 2.2);
-                let ac = if desired < self.agc_gain {
-                    agc_atk
-                } else {
-                    agc_rel
-                };
-                self.agc_gain = ac * self.agc_gain + (1.0 - ac) * desired;
-                ((y * self.agc_gain * gain * self.gate) * 1.10).tanh() * 0.96
+                ((y * gain * self.gate) * 1.45).tanh() * 0.96
             } else {
                 if self.env > gate_thresh {
-                    let desired = (0.42 / self.env.max(0.02)).clamp(0.5, 6.0);
+                    let desired = (0.62 / self.env.max(0.025)).clamp(0.6, 12.0);
                     let ac = if desired < self.agc_gain {
                         agc_atk
                     } else {
@@ -658,15 +814,18 @@ impl LiveVoiceProcessor {
                     };
                     self.agc_gain = ac * self.agc_gain + (1.0 - ac) * desired;
                 }
-                ((y * self.agc_gain * gain * self.gate) * 1.15).tanh() * 0.95
+                ((y * self.agc_gain * gain * self.gate) * 1.65).tanh() * 0.96
             };
             let shaped = self.tone.process_sample(out);
             out_ulaw.push(ulaw_encode(shaped));
         }
 
         let rms = (sum_sq / mono.len() as f64).sqrt() as f32;
-        let meter_scale = if music_mode { 2.4 } else { 3.8 };
-        (rms * gain * meter_scale).sqrt().clamp(0.0, 1.0) * 100.0
+        if music_mode {
+            (rms * gain * 2.4).sqrt().clamp(0.0, 1.0) * 100.0
+        } else {
+            (rms * self.agc_gain * gain * 2.2).sqrt().clamp(0.0, 1.0) * 100.0
+        }
     }
 }
 
@@ -840,9 +999,9 @@ impl LiveKeyboardPcmSynth {
             return;
         }
         let dt = 1.0 / self.sample_rate_hz;
-        let attack_s = 0.008;
-        let decay_s = 0.055;
-        let sustain = 0.78_f32;
+        let attack_s = 0.006;
+        let decay_s = 0.050;
+        let sustain = 0.88_f32;
         let release_s = 0.055;
         out_ulaw.reserve(count);
 
@@ -899,11 +1058,11 @@ impl LiveKeyboardPcmSynth {
                     continue;
                 }
                 let p = v.phase;
-                let bright = (-v.age_s * 3.2).exp() as f32;
+                let bright = (-v.age_s * 2.8).exp() as f32;
                 let wave = (p.sin() as f32)
-                    + 0.30 * bright * ((2.0 * p).sin() as f32)
-                    + 0.14 * bright * bright * ((3.0 * p).sin() as f32)
-                    + 0.05 * bright * ((4.0 * p).sin() as f32);
+                    + (0.18 + 0.24 * bright) * ((2.0 * p).sin() as f32)
+                    + (0.10 + 0.14 * bright) * ((3.0 * p).sin() as f32)
+                    + 0.07 * bright * ((4.0 * p).sin() as f32);
                 sum += wave * v.env * v.velocity;
             }
 
@@ -916,10 +1075,526 @@ impl LiveKeyboardPcmSynth {
                 self.tail_samples -= 1;
             }
 
-            let norm = 0.56 / active_n.sqrt();
-            let raw = (sum * norm).clamp(-1.0, 1.0);
+            let norm = 1.45 / active_n.sqrt();
+            let raw = (sum * norm * 1.12).tanh();
             let shaped = self.tone.process_sample(raw);
-            let out = (shaped * 1.12).tanh() * 0.96;
+            let out = (shaped * 1.55).tanh() * 0.96;
+            out_ulaw.push(ulaw_encode(out));
+
+            if self.recent_pcm.len() >= SPECTRUM_FFT_SIZE {
+                self.recent_pcm.pop_front();
+            }
+            self.recent_pcm.push_back(out);
+        }
+
+        if !self.is_active() {
+            self.spectrum = [0u8; SPECTRUM_BANDS];
+            self.recent_pcm.clear();
+            return;
+        }
+        let mut window = [0.0_f32; SPECTRUM_FFT_SIZE];
+        let n = self.recent_pcm.len().min(SPECTRUM_FFT_SIZE);
+        let dst_off = SPECTRUM_FFT_SIZE - n;
+        for (i, &s) in self
+            .recent_pcm
+            .iter()
+            .skip(self.recent_pcm.len().saturating_sub(n))
+            .enumerate()
+        {
+            window[dst_off + i] = s;
+        }
+        self.spectrum = compute_pcm_spectrum(&window, self.sample_rate_hz.round() as u32);
+    }
+}
+
+const MIDI_PCM_MAX_VOICES: usize = 10;
+
+#[derive(Clone, Copy)]
+struct MidiPcmVoice {
+    note_id: usize,
+    pitch: u8,
+    velocity: f32,
+    phase: f64,
+    age_s: f64,
+    stage: KbEnvStage,
+    env: f32,
+    release_start_env: f32,
+    release_s: f64,
+}
+
+#[derive(Clone, Copy)]
+struct PcmDrumSynth {
+    prng: u32,
+    hp_prev: f32,
+    duck_gain: f32,
+    kick_phase: f64,
+    kick_hz: f64,
+    kick_env: f32,
+    kick_amp: f32,
+    kick_click: f32,
+    snare_phase: f64,
+    snare_hz: f64,
+    snare_env: f32,
+    snare_noise_env: f32,
+    snare_amp: f32,
+    snare_is_clap: bool,
+    clap_age_s: f64,
+    hat_env: f32,
+    hat_amp: f32,
+    hat_decay: f32,
+    hat_phase1: f64,
+    hat_phase2: f64,
+    tom_phase: f64,
+    tom_hz: f64,
+    tom_end_hz: f64,
+    tom_env: f32,
+    tom_amp: f32,
+    tom_decay: f32,
+    tom_noise: f32,
+}
+
+impl Default for PcmDrumSynth {
+    fn default() -> Self {
+        Self {
+            prng: 0x2468_ace1,
+            hp_prev: 0.0,
+            duck_gain: 1.0,
+            kick_phase: 0.0,
+            kick_hz: 160.0,
+            kick_env: 0.0,
+            kick_amp: 0.0,
+            kick_click: 0.0,
+            snare_phase: 0.0,
+            snare_hz: 210.0,
+            snare_env: 0.0,
+            snare_noise_env: 0.0,
+            snare_amp: 0.0,
+            snare_is_clap: false,
+            clap_age_s: 0.0,
+            hat_env: 0.0,
+            hat_amp: 0.0,
+            hat_decay: 48.0,
+            hat_phase1: 0.0,
+            hat_phase2: 0.0,
+            tom_phase: 0.0,
+            tom_hz: 180.0,
+            tom_end_hz: 80.0,
+            tom_env: 0.0,
+            tom_amp: 0.0,
+            tom_decay: 20.0,
+            tom_noise: 0.0,
+        }
+    }
+}
+
+impl PcmDrumSynth {
+    fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    fn is_active(&self) -> bool {
+        self.kick_env > 1e-4
+            || self.snare_env > 1e-4
+            || self.snare_noise_env > 1e-4
+            || self.hat_env > 1e-4
+            || self.tom_env > 1e-4
+    }
+
+    fn noise(&mut self) -> f32 {
+        let mut x = if self.prng == 0 {
+            0x2468_ace1
+        } else {
+            self.prng
+        };
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.prng = x;
+        let white = (x as i32) as f32 / 2_147_483_648.0;
+        let hp = white - self.hp_prev;
+        self.hp_prev = self.hp_prev * 0.72 + white * 0.28;
+        (hp * 0.75).clamp(-1.0, 1.0)
+    }
+
+    fn trigger(&mut self, kind: DrumKind, velocity: u8, drum_volume: f32) {
+        let amp = (f32::from(velocity.max(16)) / 127.0).sqrt() * drum_volume.clamp(0.0, 1.5);
+        if amp <= 1e-4 {
+            return;
+        }
+        match kind {
+            DrumKind::Kick => {
+                self.kick_amp = amp * 1.05;
+                self.kick_hz = 165.0;
+                self.kick_env = 1.0;
+                self.kick_click = 1.0;
+                self.kick_phase = 0.0;
+                self.duck_gain = self.duck_gain.min(1.0 - 0.24 * amp.min(1.0));
+            }
+            DrumKind::Snare => {
+                self.snare_amp = amp * 0.86;
+                self.snare_is_clap = false;
+                self.snare_hz = 215.0;
+                self.snare_env = 1.0;
+                self.snare_noise_env = 1.0;
+                self.snare_phase = 0.0;
+            }
+            DrumKind::Clap => {
+                self.snare_amp = amp * 0.80;
+                self.snare_is_clap = true;
+                self.snare_env = 0.0;
+                self.snare_noise_env = 1.0;
+                self.clap_age_s = 0.0;
+            }
+            DrumKind::ClosedHat => {
+                self.hat_amp = amp * 0.48;
+                self.hat_env = 1.0;
+                self.hat_decay = 48.0;
+            }
+            DrumKind::OpenHat => {
+                self.hat_amp = amp * 0.52;
+                self.hat_env = 1.0;
+                self.hat_decay = 9.5;
+            }
+            DrumKind::LowTom => {
+                self.tom_amp = amp * 0.85;
+                self.tom_hz = 155.0;
+                self.tom_end_hz = 72.0;
+                self.tom_env = 1.0;
+                self.tom_decay = 18.0;
+                self.tom_noise = 0.0;
+                self.tom_phase = 0.0;
+            }
+            DrumKind::HighTom => {
+                self.tom_amp = amp * 0.80;
+                self.tom_hz = 250.0;
+                self.tom_end_hz = 115.0;
+                self.tom_env = 1.0;
+                self.tom_decay = 22.0;
+                self.tom_noise = 0.0;
+                self.tom_phase = 0.0;
+            }
+            DrumKind::Rimshot => {
+                self.tom_amp = amp * 0.68;
+                self.tom_hz = 960.0;
+                self.tom_end_hz = 680.0;
+                self.tom_env = 1.0;
+                self.tom_decay = 65.0;
+                self.tom_noise = 0.28;
+                self.tom_phase = 0.0;
+            }
+        }
+    }
+
+    fn step(&mut self, dt: f64) -> (f32, f32) {
+        let dt_f = dt as f32;
+        if self.duck_gain < 1.0 {
+            self.duck_gain = (self.duck_gain + dt_f * 16.0).min(1.0);
+        }
+        if !self.is_active() {
+            return (0.0, self.duck_gain);
+        }
+        let n = self.noise();
+        let mut out = 0.0_f32;
+        if self.kick_env > 1e-4 {
+            self.kick_hz = 50.0 + (self.kick_hz - 50.0) * (1.0 - dt * 52.0).max(0.0);
+            self.kick_phase = (self.kick_phase + std::f64::consts::TAU * self.kick_hz * dt)
+                % std::f64::consts::TAU;
+            let s = self.kick_phase.sin() as f32;
+            let s2 = (2.0 * self.kick_phase).sin() as f32;
+            out += self.kick_amp * self.kick_env * (0.78 * s + 0.22 * s2)
+                + self.kick_amp * 0.22 * self.kick_click * n;
+            self.kick_env *= (1.0 - dt_f * 19.0).max(0.0);
+            self.kick_click *= (1.0 - dt_f * 380.0).max(0.0);
+            if self.kick_env <= 1e-4 {
+                self.kick_env = 0.0;
+            }
+        }
+        if self.snare_env > 1e-4 || self.snare_noise_env > 1e-4 {
+            if self.snare_is_clap {
+                self.clap_age_s += dt;
+                let env = if self.clap_age_s < 0.024 {
+                    let local = (self.clap_age_s % 0.008) as f32;
+                    (1.0 - local * 110.0).max(0.15)
+                } else {
+                    self.snare_noise_env *= (1.0 - dt_f * 15.0).max(0.0);
+                    self.snare_noise_env
+                };
+                out += self.snare_amp * 0.78 * env * n;
+                if self.snare_noise_env <= 1e-4 {
+                    self.snare_noise_env = 0.0;
+                }
+            } else {
+                if self.snare_env > 1e-4 {
+                    self.snare_hz = 135.0 + (self.snare_hz - 135.0) * (1.0 - dt * 38.0).max(0.0);
+                    self.snare_phase = (self.snare_phase
+                        + std::f64::consts::TAU * self.snare_hz * dt)
+                        % std::f64::consts::TAU;
+                    out += self.snare_amp * 0.45 * self.snare_env * (self.snare_phase.sin() as f32);
+                    self.snare_env *= (1.0 - dt_f * 30.0).max(0.0);
+                    if self.snare_env <= 1e-4 {
+                        self.snare_env = 0.0;
+                    }
+                }
+                out += self.snare_amp * 0.68 * self.snare_noise_env * n;
+                self.snare_noise_env *= (1.0 - dt_f * 16.0).max(0.0);
+                if self.snare_noise_env <= 1e-4 {
+                    self.snare_noise_env = 0.0;
+                }
+            }
+        }
+        if self.hat_env > 1e-4 {
+            self.hat_phase1 =
+                (self.hat_phase1 + std::f64::consts::TAU * 3120.0 * dt) % std::f64::consts::TAU;
+            self.hat_phase2 =
+                (self.hat_phase2 + std::f64::consts::TAU * 4670.0 * dt) % std::f64::consts::TAU;
+            let metal = (self.hat_phase1.sin() * self.hat_phase2.sin()) as f32;
+            out += self.hat_amp * 0.65 * self.hat_env * (0.72 * n + 0.28 * metal);
+            self.hat_env *= (1.0 - dt_f * self.hat_decay).max(0.0);
+            if self.hat_env <= 1e-4 {
+                self.hat_env = 0.0;
+            }
+        }
+        if self.tom_env > 1e-4 {
+            self.tom_hz =
+                self.tom_end_hz + (self.tom_hz - self.tom_end_hz) * (1.0 - dt * 35.0).max(0.0);
+            self.tom_phase =
+                (self.tom_phase + std::f64::consts::TAU * self.tom_hz * dt) % std::f64::consts::TAU;
+            let s = self.tom_phase.sin() as f32;
+            let s2 = (2.0 * self.tom_phase).sin() as f32;
+            out += self.tom_amp * self.tom_env * (0.80 * s + 0.20 * s2 + self.tom_noise * n);
+            self.tom_env *= (1.0 - dt_f * self.tom_decay).max(0.0);
+            if self.tom_env <= 1e-4 {
+                self.tom_env = 0.0;
+            }
+        }
+        (out, self.duck_gain)
+    }
+}
+
+pub struct MidiPcmSynth {
+    sample_rate_hz: f64,
+    voices: Vec<MidiPcmVoice>,
+    drums: PcmDrumSynth,
+    tone: ToneProcessor,
+    tail_samples: usize,
+    active_song: bool,
+    adsr: (f64, f64, f32, f64),
+    recent_pcm: VecDeque<f32>,
+    spectrum: [u8; SPECTRUM_BANDS],
+}
+
+impl Default for MidiPcmSynth {
+    fn default() -> Self {
+        Self::new(SOUND_PCM_SAMPLE_RATE_HZ)
+    }
+}
+
+impl MidiPcmSynth {
+    pub fn new(sample_rate_hz: u32) -> Self {
+        let rate = sample_rate_hz.max(8000);
+        Self {
+            sample_rate_hz: f64::from(rate),
+            voices: Vec::with_capacity(MIDI_PCM_MAX_VOICES),
+            drums: PcmDrumSynth::default(),
+            tone: ToneProcessor::new(rate),
+            tail_samples: 0,
+            active_song: false,
+            adsr: (0.008, 0.050, 0.88, 0.060),
+            recent_pcm: VecDeque::with_capacity(SPECTRUM_FFT_SIZE),
+            spectrum: [0u8; SPECTRUM_BANDS],
+        }
+    }
+
+    pub fn set_tone(&mut self, settings: ToneSettings) {
+        self.tone.update(settings);
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.active_song
+            || !self.voices.is_empty()
+            || self.drums.is_active()
+            || self.tail_samples > 0
+    }
+
+    pub fn spectrum_bands(&self) -> [u8; SPECTRUM_BANDS] {
+        self.spectrum
+    }
+
+    fn desired_tail_samples(&self) -> usize {
+        let s = self.tone.settings();
+        if s.has(SoundEffect::Echo) {
+            (self.sample_rate_hz * 1.5) as usize
+        } else if s.has(SoundEffect::Reverb) {
+            (self.sample_rate_hz * 0.7) as usize
+        } else {
+            (self.sample_rate_hz * 0.08) as usize
+        }
+    }
+
+    pub fn sync_song_state(
+        &mut self,
+        active_notes: &[(usize, u8, u8)],
+        drum_hits: &[(DrumKind, u8)],
+        drum_volume: f32,
+        adsr: (f64, f64, f32, f64),
+    ) {
+        self.active_song = true;
+        self.adsr = (
+            adsr.0.clamp(0.003, 0.15),
+            adsr.1.clamp(0.015, 0.30),
+            adsr.2.clamp(0.25, 1.0),
+            adsr.3.clamp(0.020, 0.45),
+        );
+        self.tail_samples = self.desired_tail_samples();
+        for v in &mut self.voices {
+            if v.stage != KbEnvStage::Release
+                && !active_notes.iter().any(|&(nid, _, _)| nid == v.note_id)
+            {
+                v.stage = KbEnvStage::Release;
+                v.release_start_env = v.env;
+                v.release_s = 0.0;
+            }
+        }
+        for &(note_id, pitch, velocity) in active_notes {
+            let p = pitch.clamp(12, 118);
+            let vel = (f32::from(velocity.clamp(1, 127)) / 127.0).clamp(0.2, 1.0);
+            if let Some(existing) = self.voices.iter_mut().find(|v| v.note_id == note_id) {
+                existing.pitch = p;
+                if existing.stage == KbEnvStage::Release {
+                    existing.age_s = 0.0;
+                    existing.stage = KbEnvStage::Attack;
+                    existing.velocity = vel;
+                    existing.release_s = 0.0;
+                }
+                continue;
+            }
+            if self.voices.len() >= MIDI_PCM_MAX_VOICES {
+                if let Some(idx) = self
+                    .voices
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, v)| v.stage == KbEnvStage::Release)
+                    .min_by(|(_, a), (_, b)| a.env.total_cmp(&b.env))
+                    .map(|(i, _)| i)
+                {
+                    self.voices.remove(idx);
+                } else {
+                    self.voices.remove(0);
+                }
+            }
+            self.voices.push(MidiPcmVoice {
+                note_id,
+                pitch: p,
+                velocity: vel,
+                phase: 0.0,
+                age_s: 0.0,
+                stage: KbEnvStage::Attack,
+                env: 0.0,
+                release_start_env: 0.0,
+                release_s: 0.0,
+            });
+        }
+        for &(kind, vel) in drum_hits {
+            self.drums.trigger(kind, vel, drum_volume);
+        }
+    }
+
+    pub fn release_song(&mut self) {
+        self.active_song = false;
+        for v in &mut self.voices {
+            if v.stage != KbEnvStage::Release {
+                v.stage = KbEnvStage::Release;
+                v.release_start_env = v.env;
+                v.release_s = 0.0;
+            }
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.active_song = false;
+        self.voices.clear();
+        self.drums.reset();
+        self.tail_samples = 0;
+        self.tone.reset();
+        self.recent_pcm.clear();
+        self.spectrum = [0u8; SPECTRUM_BANDS];
+    }
+
+    pub fn render_ulaw(&mut self, count: usize, out_ulaw: &mut Vec<u8>) {
+        if count == 0 || !self.is_active() {
+            return;
+        }
+        let dt = 1.0 / self.sample_rate_hz;
+        let (attack_s, decay_s, sustain, release_s) = self.adsr;
+        out_ulaw.reserve(count);
+
+        for _ in 0..count {
+            let mut sum = 0.0_f32;
+            let active_n = self.voices.len().max(1) as f32;
+            for v in &mut self.voices {
+                let hz = (440.0 * 2.0_f64.powf((f64::from(v.pitch) - 69.0) / 12.0))
+                    .clamp(30.0, self.sample_rate_hz * 0.44);
+                v.phase = (v.phase + std::f64::consts::TAU * hz * dt) % std::f64::consts::TAU;
+                v.age_s += dt;
+                match v.stage {
+                    KbEnvStage::Attack => {
+                        let t = (v.age_s / attack_s) as f32;
+                        if t >= 1.0 {
+                            v.env = 1.0;
+                            v.stage = KbEnvStage::Decay;
+                        } else {
+                            v.env = t;
+                        }
+                    }
+                    KbEnvStage::Decay => {
+                        let t = ((v.age_s - attack_s) / decay_s) as f32;
+                        if t >= 1.0 {
+                            v.env = sustain;
+                            v.stage = KbEnvStage::Sustain;
+                        } else {
+                            v.env = 1.0 - (1.0 - sustain) * t;
+                        }
+                    }
+                    KbEnvStage::Sustain => {
+                        v.env = sustain;
+                    }
+                    KbEnvStage::Release => {
+                        v.release_s += dt;
+                        let t = (v.release_s / release_s) as f32;
+                        if t >= 1.0 {
+                            v.env = 0.0;
+                        } else {
+                            v.env = v.release_start_env * (1.0 - t);
+                        }
+                    }
+                }
+                if v.env <= 1e-4 {
+                    continue;
+                }
+                let p = v.phase;
+                let bright = (-v.age_s * 2.8).exp() as f32;
+                let wave = (p.sin() as f32)
+                    + (0.18 + 0.24 * bright) * ((2.0 * p).sin() as f32)
+                    + (0.10 + 0.14 * bright) * ((3.0 * p).sin() as f32)
+                    + 0.07 * bright * ((4.0 * p).sin() as f32);
+                sum += wave * v.env * v.velocity;
+            }
+
+            self.voices
+                .retain(|v| !(v.stage == KbEnvStage::Release && v.env <= 1e-4));
+
+            let (drum_sig, duck) = self.drums.step(dt);
+            if self.active_song || !self.voices.is_empty() || self.drums.is_active() {
+                self.tail_samples = self.desired_tail_samples();
+            } else if self.tail_samples > 0 {
+                self.tail_samples -= 1;
+            }
+
+            let norm = 1.45 / active_n.sqrt();
+            let mixed = sum * norm * duck + drum_sig * 0.72;
+            let raw = (mixed * 1.12).tanh();
+            let shaped = self.tone.process_sample(raw);
+            let out = (shaped * 1.55).tanh() * 0.96;
             out_ulaw.push(ulaw_encode(out));
 
             if self.recent_pcm.len() >= SPECTRUM_FFT_SIZE {
@@ -1195,7 +1870,10 @@ mod tests {
             .iter()
             .map(|&u| ulaw_decode(u).abs())
             .fold(0.0_f32, f32::max);
-        assert!(active_peak > 0.25);
+        assert!(
+            active_peak > 0.70,
+            "keyboard peak should be strong, got {active_peak}"
+        );
 
         kb.note_off(60, true);
         let mut tail_energy = 0.0_f32;
@@ -1206,5 +1884,87 @@ mod tests {
         }
         assert!(tail_energy > 200.0);
         assert!(!kb.is_active());
+    }
+
+    #[test]
+    fn voice_recording_conditioning_lifts_quiet_speech_and_gates_silence() {
+        let sr = SOUND_PCM_SAMPLE_RATE_HZ;
+        let mut raw = vec![0.0_f32; sr as usize * 2];
+        for (i, slot) in raw.iter_mut().enumerate() {
+            let t = i as f32 / sr as f32;
+            let hiss = 0.0004 * ((i as f32 * 1.7).sin());
+            *slot = if (0.5..1.5).contains(&t) {
+                0.02 * (std::f32::consts::TAU * 600.0 * t).sin() + hiss
+            } else {
+                hiss
+            };
+        }
+        let track = build_voice_track_from_mono("rec".into(), None, &raw, sr).unwrap();
+        let quiet_peak = track.ulaw_samples[..sr as usize / 4]
+            .iter()
+            .map(|&u| ulaw_decode(u).abs())
+            .fold(0.0_f32, f32::max);
+        let speech_rms = {
+            let slice = &track.ulaw_samples[(sr as usize * 6 / 10)..(sr as usize * 14 / 10)];
+            let sum_sq: f64 = slice
+                .iter()
+                .map(|&u| {
+                    let s = f64::from(ulaw_decode(u));
+                    s * s
+                })
+                .sum();
+            (sum_sq / slice.len() as f64).sqrt() as f32
+        };
+        assert!(
+            quiet_peak < 0.05,
+            "silence should stay gated, got {quiet_peak}"
+        );
+        assert!(
+            speech_rms > 0.55,
+            "quiet mic speech should be lifted loudly, got {speech_rms}"
+        );
+    }
+
+    #[test]
+    fn midi_pcm_synth_renders_notes_drums_and_fx_tails() {
+        let mut dry = MidiPcmSynth::new(SOUND_PCM_SAMPLE_RATE_HZ);
+        let mut wet = MidiPcmSynth::new(SOUND_PCM_SAMPLE_RATE_HZ);
+        let fx = ToneSettings {
+            effects_mask: SoundEffect::Robot.bit() | SoundEffect::Echo.bit(),
+            voice_pitch_st: 5,
+            ..ToneSettings::default()
+        };
+        wet.set_tone(fx);
+
+        let notes = [(1usize, 60u8, 108u8), (2usize, 64u8, 100u8)];
+        let drums = [(DrumKind::Kick, 110u8)];
+        let adsr = (0.008, 0.050, 0.86, 0.060);
+        dry.sync_song_state(&notes, &drums, 0.8, adsr);
+        wet.sync_song_state(&notes, &drums, 0.8, adsr);
+
+        let mut dry_buf = Vec::new();
+        let mut wet_buf = Vec::new();
+        dry.render_ulaw(2400, &mut dry_buf);
+        wet.render_ulaw(2400, &mut wet_buf);
+        let diff: f32 = dry_buf
+            .iter()
+            .zip(wet_buf.iter())
+            .map(|(&a, &b)| (ulaw_decode(a) - ulaw_decode(b)).abs())
+            .sum::<f32>()
+            / dry_buf.len() as f32;
+        assert!(
+            diff > 0.08,
+            "FX must audibly transform MIDI PCM output, diff={diff}"
+        );
+
+        wet.release_song();
+        let mut tail_energy = 0.0_f32;
+        for _ in 0..80 {
+            wet_buf.clear();
+            wet.render_ulaw(640, &mut wet_buf);
+            tail_energy += wet_buf.iter().map(|&u| ulaw_decode(u).abs()).sum::<f32>();
+        }
+        assert!(tail_energy > 50.0);
+        assert!(!wet.is_active());
     }
 }

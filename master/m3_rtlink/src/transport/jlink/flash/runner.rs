@@ -137,6 +137,9 @@ fn prepare(
             segment.address
         ));
     }
+    if !options.erase_regions.is_empty() {
+        commands.push_str("exec EnableEraseAllFlashBanks\n");
+    }
     for region in &options.erase_regions {
         commands.push_str(&format!(
             "erase 0x{:08X}, 0x{:08X}\n",
@@ -348,7 +351,7 @@ pub fn erase_with_progress(
 
 fn erase_commands(options: &FlashOptions, erase_cmd: &str) -> String {
     format!(
-        "exitonerror 1\nsi {}\n{}speed {}\nconnect\nr\nh\n{erase_cmd}\nr\ng\nqc\n",
+        "exitonerror 1\nsi {}\n{}speed {}\nconnect\nr\nh\nexec EnableEraseAllFlashBanks\n{erase_cmd}\nr\ng\nqc\n",
         options.interface(),
         options.jtag_script_prefix(),
         options.speed_khz
@@ -365,6 +368,7 @@ fn erased(success: bool, text: &str) -> bool {
         && !lower.contains("error:")
         && !lower.contains("*** error")
         && !lower.contains("erasing failed")
+        && !lower.contains("no flash bank within given address range")
         && !erase_out.lines().any(|line| {
             let line = line.trim().to_ascii_lowercase();
             line.contains("failed") || line.contains("cannot") || line.starts_with("error")
@@ -423,7 +427,8 @@ fn verified(
         }
         && !download.lines().any(|line| {
             let line = line.trim().to_ascii_lowercase();
-            line.contains("failed")
+            line.contains("no flash bank within given address range")
+                || line.contains("failed")
                 || line.contains("cannot")
                 || line.starts_with("error")
                 || line.contains("*** error")

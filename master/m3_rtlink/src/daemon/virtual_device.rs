@@ -217,6 +217,8 @@ impl ActiveCalibration {
 struct VirtualActuatorInner {
     mbox_base: u32,
     sdo_base: u32,
+    uid_addr: Option<u32>,
+    uid: Vec<u8>,
     boot: u32,
     revision: u32,
     saved_revision: u32,
@@ -233,6 +235,8 @@ struct VirtualActuatorInner {
     cmd_target_pos: f32,
     cmd_target_vel: f32,
     cmd_target_trq: f32,
+    pp_goal_rad: f64,
+    pp_acknowledged: bool,
     prev_flags: u8,
     prev_reset_bit: bool,
     last_sdo_seq: u32,
@@ -373,6 +377,10 @@ impl VirtualActuatorInner {
         let mut inner = Self {
             mbox_base,
             sdo_base,
+            uid_addr: None,
+            uid: vec![
+                0x56, 0x49, 0x52, 0x54, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+            ],
             boot: 1,
             revision: 1,
             saved_revision: 1,
@@ -388,6 +396,8 @@ impl VirtualActuatorInner {
             cmd_target_pos: 0.0,
             cmd_target_vel: 0.0,
             cmd_target_trq: 0.0,
+            pp_goal_rad: 0.0,
+            pp_acknowledged: false,
             prev_flags: 0,
             prev_reset_bit: false,
             last_sdo_seq: 0,
@@ -538,6 +548,8 @@ impl VirtualActuatorInner {
                 self.owner = 0;
                 self.accepted_commit = req_commit;
                 self.cmd_controlword = 6;
+                self.pp_goal_rad = self.output_pos_rad;
+                self.pp_acknowledged = false;
                 self.statusword = if self.latched_faults != 0 {
                     0x0008
                 } else {
@@ -574,6 +586,8 @@ impl VirtualActuatorInner {
         let cw = raw_cw & !motion::tuning::CONTROLWORD_TUNING_WRITE;
         let mode = self.mbox[34] as i8;
         let flags = self.mbox[35];
+        let prev_cw = self.cmd_controlword;
+        let prev_mode = self.mode;
 
         self.cmd_controlword = cw;
         self.cmd_mode = mode;
@@ -659,6 +673,36 @@ impl VirtualActuatorInner {
             self.handle_cal_flag(flags);
         }
         self.prev_flags = flags;
+
+        if !self.is_enabled() || self.mode != 1 {
+            self.pp_goal_rad = self.output_pos_rad;
+            self.pp_acknowledged = false;
+        } else {
+            if !was_enabled || prev_mode != 1 {
+                self.pp_goal_rad = self.output_pos_rad;
+                self.pp_acknowledged = false;
+            }
+            if (cw & 0x0010) == 0 {
+                self.pp_acknowledged = false;
+            } else if (prev_cw & 0x0010) == 0 || prev_mode != 1 {
+                let immediate = (cw & 0x0020) != 0;
+                let relative = (cw & 0x0040) != 0;
+                let base = if relative {
+                    if immediate {
+                        self.output_pos_rad
+                    } else {
+                        self.pp_goal_rad
+                    }
+                } else {
+                    0.0
+                };
+                let goal = f64::from(self.cmd_target_pos) + base;
+                if goal.is_finite() {
+                    self.pp_goal_rad = goal;
+                    self.pp_acknowledged = true;
+                }
+            }
+        }
 
         self.publish_feedback();
     }
@@ -800,9 +844,22 @@ impl VirtualActuatorInner {
             let desired_vel = match self.mode {
                 9 | 3 => f64::from(self.cmd_target_vel),
 
-                8 | 1 => {
-                    let err = f64::from(self.cmd_target_pos) - self.output_pos_rad;
-                    (err * pos_kp * 0.25 + f64::from(self.cmd_target_vel)).clamp(-10.0, 10.0)
+                8 => {
+                    if (self.cmd_controlword & 0x0100) != 0 {
+                        0.0
+                    } else {
+                        let err = f64::from(self.cmd_target_pos) - self.output_pos_rad;
+                        (err * pos_kp * 0.25 + f64::from(self.cmd_target_vel)).clamp(-10.0, 10.0)
+                    }
+                }
+
+                1 => {
+                    if (self.cmd_controlword & 0x0100) != 0 {
+                        0.0
+                    } else {
+                        let err = self.pp_goal_rad - self.output_pos_rad;
+                        (err * pos_kp * 0.25 + f64::from(self.cmd_target_vel)).clamp(-10.0, 10.0)
+                    }
                 }
 
                 10 | 4 => {
@@ -908,7 +965,22 @@ impl VirtualActuatorInner {
         put_u32(&mut self.mbox, 112, self.accepted_commit);
         put_u32(&mut self.mbox, 116, self.owner);
 
-        self.mbox[124..126].copy_from_slice(&self.statusword.to_le_bytes());
+        let mut wire_statusword = self.statusword;
+        if self.is_enabled() {
+            if self.mode == 1 {
+                if self.pp_acknowledged && (self.cmd_controlword & 0x0010) != 0 {
+                    wire_statusword |= 0x1000;
+                }
+                if (self.pp_goal_rad - self.output_pos_rad).abs() <= 0.01
+                    && self.output_vel_rad_s.abs() <= 0.05
+                {
+                    wire_statusword |= 0x0400;
+                }
+            } else if self.mode == 8 {
+                wire_statusword |= 0x1000;
+            }
+        }
+        self.mbox[124..126].copy_from_slice(&wire_statusword.to_le_bytes());
         self.mbox[126] = self.mode as u8;
         self.mbox[127] = valid_flags;
         put_u32(&mut self.mbox, 128, self.latched_faults);
@@ -1271,6 +1343,8 @@ impl VirtualActuatorInner {
         self.cmd_target_pos = 0.0;
         self.cmd_target_vel = 0.0;
         self.cmd_target_trq = 0.0;
+        self.pp_goal_rad = self.output_pos_rad;
+        self.pp_acknowledged = false;
         self.output_vel_rad_s = 0.0;
         self.motor_vel_rad_s = 0.0;
         self.iq_a = 0.0;
@@ -1319,6 +1393,25 @@ impl VirtualActuator {
         if let Ok(mut g) = self.inner.lock() {
             g.reconfigure_addresses(mbox_base, sdo_base);
         }
+    }
+
+    pub fn set_uid_mapping(&self, uid_addr: Option<u32>, uid_bytes: Option<usize>) {
+        if let Ok(mut g) = self.inner.lock() {
+            g.uid_addr = uid_addr;
+            if let Some(len) = uid_bytes.filter(|n| (1..=32).contains(n))
+                && g.uid.len() != len
+            {
+                let mut resized = Vec::with_capacity(len);
+                for idx in 0..len {
+                    resized.push(*g.uid.get(idx).unwrap_or(&(idx as u8 + 1)));
+                }
+                g.uid = resized;
+            }
+        }
+    }
+
+    pub fn uid_bytes(&self) -> Vec<u8> {
+        self.inner.lock().map(|g| g.uid.clone()).unwrap_or_default()
     }
 
     pub fn step(&self) {
@@ -1399,6 +1492,11 @@ impl VirtualActuator {
             }
             if let Some(v) = params["eventLogEnabled"].as_bool() {
                 g.event_log_enabled = v;
+            }
+            if let Some(raw) = params["mcuUid"].as_str()
+                && let Some(bytes) = super::identify::parse_uid_hex(raw)
+            {
+                g.uid = bytes;
             }
             g.publish_feedback();
         }
@@ -1482,6 +1580,14 @@ impl VirtualActuator {
             out.copy_from_slice(&g.pmbox[off..off + out.len()]);
             return Ok(());
         }
+        if let Some(uid_addr) = g.uid_addr
+            && addr == uid_addr
+            && !g.uid.is_empty()
+            && out.len() <= g.uid.len()
+        {
+            out.copy_from_slice(&g.uid[..out.len()]);
+            return Ok(());
+        }
         Err(format!(
             "虚拟执行器读取地址越界: 0x{addr:08X} ({} bytes)",
             out.len()
@@ -1542,4 +1648,73 @@ fn write_cstr(dst: &mut [u8], text: &str) {
     let bytes = text.as_bytes();
     let n = bytes.len().min(dst.len().saturating_sub(1));
     dst[..n].copy_from_slice(&bytes[..n]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn commit_cmd(dev: &VirtualActuator, commit: u32, cw: u16, mode: i8, pos: f32) {
+        let mut req = [0u8; 100];
+        req[12..16].copy_from_slice(&commit.to_le_bytes());
+        req[16..20].copy_from_slice(&0x5254_4C4Bu32.to_le_bytes());
+        req[20..24].copy_from_slice(&500_000u32.to_le_bytes());
+        req[24..28].copy_from_slice(&1u32.to_le_bytes());
+        req[32..34].copy_from_slice(&cw.to_le_bytes());
+        req[34] = mode as u8;
+        req[40..44].copy_from_slice(&pos.to_le_bytes());
+        let crc = RtlinkDaemonState::seqlock_crc(&[&req[12..28], &req[32..100]]);
+        req[28..32].copy_from_slice(&crc.to_le_bytes());
+        dev.write(16, &req[16..100]).unwrap();
+        dev.write(12, &req[12..16]).unwrap();
+    }
+
+    #[test]
+    fn pp_mode_ignores_position_without_bit4_edge_and_acks_with_bit12() {
+        let dev = VirtualActuator::new(0, 0x1000);
+        commit_cmd(&dev, 2, 0x0000, 1, 0.0);
+        commit_cmd(&dev, 4, 0x0006, 1, 0.0);
+        commit_cmd(&dev, 6, 0x0007, 1, 0.0);
+        commit_cmd(&dev, 8, 0x000f, 1, 0.0);
+
+        commit_cmd(&dev, 10, 0x000f, 1, 1.5);
+        for _ in 0..8 {
+            std::thread::sleep(Duration::from_millis(5));
+            dev.step();
+        }
+        let mut mbox = [0u8; 256];
+        dev.read(0, &mut mbox).unwrap();
+        let sw_no_edge = u16::from_le_bytes([mbox[124], mbox[125]]);
+        let pos_no_edge = get_f32(&mbox, 148);
+        assert_eq!(sw_no_edge & 0x1000, 0);
+        assert!(
+            pos_no_edge.abs() < 1e-3,
+            "moved without bit 4 edge: {pos_no_edge}"
+        );
+
+        commit_cmd(&dev, 12, 0x003f, 1, 1.5);
+        dev.read(0, &mut mbox).unwrap();
+        let sw_acked = u16::from_le_bytes([mbox[124], mbox[125]]);
+        assert_ne!(sw_acked & 0x1000, 0, "missing bit 12 setpoint ack");
+
+        for _ in 0..20 {
+            std::thread::sleep(Duration::from_millis(5));
+            dev.step();
+        }
+        dev.read(0, &mut mbox).unwrap();
+        let pos_after_edge = get_f32(&mbox, 148);
+        assert!(
+            pos_after_edge > 0.3,
+            "failed to move after bit 4 edge: {pos_after_edge}"
+        );
+
+        commit_cmd(&dev, 14, 0x000f, 1, 1.5);
+        dev.read(0, &mut mbox).unwrap();
+        let sw_cleared = u16::from_le_bytes([mbox[124], mbox[125]]);
+        assert_eq!(
+            sw_cleared & 0x1000,
+            0,
+            "bit 12 did not clear after bit 4 lowered"
+        );
+    }
 }

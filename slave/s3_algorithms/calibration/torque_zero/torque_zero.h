@@ -8,9 +8,9 @@
 typedef struct {
     uint32_t samples, timeout_us, settle_us, sample_us;
     uint32_t pairs, warmup_cycles;
-    float max_speed_rad_s, max_std_nm, max_drift_nm;
+    float max_velocity_rad_s, max_std_nm, max_drift_nm;
     float travel_rad, velocity_rad_s, acceleration_rad_s2;
-    float position_tolerance_rad, sample_current_a, speed_kp, speed_ki;
+    float position_tolerance_rad, sample_current_a, velocity_kp, velocity_ki;
     float pair_gap_nm, repeat_nm, direction_repeat_nm;
     float output_step_rad;
 } TorqueZeroConfig;
@@ -60,20 +60,20 @@ typedef struct {
 typedef struct {
     uint32_t now_us, sequence;
     double position_rad;
-    float speed_rad_s, id_a, iq_a, minimum_effort, maximum_effort;
+    float velocity_rad_s, id_a, iq_a, minimum_effort, maximum_effort;
     float measured_nm, sensor_gain;
     bool valid, stationary, pwm_enabled;
 } TorqueZeroInput;
 
 typedef struct {
-    float motor_speed_rad_s, output_speed_rad_s;
+    float motor_velocity_rad_s, output_velocity_rad_s;
 } TorqueZeroMotion;
 
 bool torque_zero_validate(const TorqueZeroConfig *config);
 bool torque_zero_stationary(const TorqueZeroConfig *config,
                             TorqueZeroMotion *state,
-                            float motor_speed_rad_s,
-                            float output_speed_rad_s,
+                            float motor_velocity_rad_s,
+                            float output_velocity_rad_s,
                             bool motor_valid,
                             bool output_valid,
                             float dt_s);

@@ -18,13 +18,16 @@ pub(super) fn friction_report(wf: &Value) -> bool {
 
 impl RtlinkDaemonState {
     pub(super) fn apply_declarative_writes(&mut self, writes_obj: &serde_json::Map<String, Value>) {
-        if writes_obj.keys().any(|key| {
-            matches!(
-                key.strip_prefix("rxpdo.").unwrap_or(key),
-                "target" | "controlword" | "mode"
-            )
-        }) {
-            self.pp_hold = Default::default();
+        let mut wrote_target = false;
+        let mut wrote_controlword = false;
+        let mut wrote_mode = false;
+        for key in writes_obj.keys() {
+            match key.strip_prefix("rxpdo.").unwrap_or(key) {
+                "target" => wrote_target = true,
+                "controlword" => wrote_controlword = true,
+                "mode" => wrote_mode = true,
+                _ => {}
+            }
         }
         let use_seqlock =
             self.has_seqlock_mailbox() || self.has_canfd_pdo() || self.has_ethercat_pdo();
@@ -84,6 +87,17 @@ impl RtlinkDaemonState {
             } else {
                 self.rxpdo_values.insert(bk.clone(), bv.clone());
             }
+        }
+
+        if wrote_controlword && self.desired_controlword() != 15 {
+            self.pp_setpoint.clear_pending();
+        } else if wrote_mode {
+            self.pp_setpoint.clear_pending();
+            if self.motion_mode() == 1 && wrote_target && self.desired_controlword() == 15 {
+                self.pp_setpoint.request_trigger();
+            }
+        } else if wrote_target && self.motion_mode() == 1 && self.desired_controlword() == 15 {
+            self.pp_setpoint.request_trigger();
         }
 
         if use_seqlock && (hold_pulse.is_some() || !cmd_pulses.is_empty()) {

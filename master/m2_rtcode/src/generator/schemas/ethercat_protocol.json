@@ -615,9 +615,9 @@
     ],
     [
       8964,
-      "command_speed",
+      "command_velocity",
       "f32",
-      "command_echo.speed_rad_s"
+      "command_echo.velocity_rad_s"
     ],
     [
       8965,

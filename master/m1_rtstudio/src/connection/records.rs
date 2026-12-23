@@ -21,12 +21,20 @@ pub(crate) async fn pick_export_folder(
 
 pub(crate) fn read(
     bin: &Path,
-    dir: &Path,
+    db_path: &Path,
+    model: Option<&str>,
+    sn: Option<&str>,
     export: Option<(&str, i64)>,
     output_dir: Option<&Path>,
 ) -> Result<Value, String> {
     let mut cmd = std::process::Command::new(bin);
-    cmd.arg("records").arg("--dir").arg(dir).arg("--compact");
+    cmd.arg("records").arg("--db").arg(db_path).arg("--compact");
+    if let Some(m) = model.filter(|s| !s.is_empty()) {
+        cmd.arg("--model").arg(m);
+    }
+    if let Some(s) = sn.filter(|s| !s.is_empty()) {
+        cmd.arg("--sn").arg(s);
+    }
     if let Some((flag, id)) = export {
         cmd.arg(flag).arg(id.to_string());
     }
@@ -47,9 +55,31 @@ pub(crate) fn read(
     Ok(doc)
 }
 
+fn has_sessions(db_path: &Path, model: &str, unit_sn: &str) -> bool {
+    if !db_path.is_file() || model.trim().is_empty() {
+        return false;
+    }
+    let Ok(db) = Connection::open_with_flags(
+        db_path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    ) else {
+        return false;
+    };
+    let _ = db.busy_timeout(Duration::from_millis(600));
+    let _ = db.execute_batch("PRAGMA query_only=ON; PRAGMA trusted_schema=OFF;");
+    db.query_row(
+        "SELECT 1 FROM sessions WHERE model = ?1 AND unit_sn = ?2 LIMIT 1",
+        params![model, unit_sn],
+        |_| Ok(()),
+    )
+    .is_ok()
+}
+
 fn request(
     ctx: &StudioCtx,
-    dir: PathBuf,
+    db_path: PathBuf,
+    model: String,
+    sn: String,
     export: Option<(&'static str, i64)>,
     output_dir: Option<PathBuf>,
 ) {
@@ -64,13 +94,24 @@ fn request(
         return;
     }
     pending["reading"] = json!(true);
-    pending["recordsDir"] = json!(dir);
+    pending["recordsDb"] = json!(db_path);
+    pending["recordsModel"] = json!(model);
+    pending["recordsSn"] = json!(sn);
     ctx.connection_prompt.set(Some(pending.clone()));
     let owner = ctx.clone();
     ctx.spawn_task(async move {
-        let result = blocking(move || read(&bin, &dir, export, output_dir.as_deref()))
-            .await
-            .unwrap_or_else(|_| Err("读取任务未完成".into()));
+        let result = blocking(move || {
+            read(
+                &bin,
+                &db_path,
+                Some(&model),
+                Some(&sn),
+                export,
+                output_dir.as_deref(),
+            )
+        })
+        .await
+        .unwrap_or_else(|_| Err("读取任务未完成".into()));
         let current = owner.connection_prompt.get_untracked().as_ref() == Some(&pending);
         pending["reading"] = json!(false);
         match result {
@@ -90,22 +131,27 @@ fn request(
     });
 }
 
-fn export_with_dialog(ctx: &StudioCtx, dir: PathBuf, flag: &'static str, id: i64, curve: bool) {
+fn export_with_dialog(
+    ctx: &StudioCtx,
+    db_path: PathBuf,
+    model: String,
+    sn: String,
+    flag: &'static str,
+    id: i64,
+    curve: bool,
+) {
     let owner = ctx.clone();
     let title = if curve {
         "选择校准曲线导出文件夹"
     } else {
         "选择 CSV 导出文件夹"
     };
-    let sub = if curve {
-        dir.join("calibration")
-    } else {
-        dir.join(device_sn::SCOPE_DIR)
-    };
-    let default_dir = if sub.is_dir() { sub } else { dir.clone() };
+    let default_dir = db_path.parent().map(Path::to_path_buf);
     ctx.spawn_task(async move {
-        match pick_export_folder(title, Some(&default_dir)).await {
-            Ok(Some(out_dir)) => request(&owner, dir, Some((flag, id)), Some(out_dir)),
+        match pick_export_folder(title, default_dir.as_deref()).await {
+            Ok(Some(out_dir)) => {
+                request(&owner, db_path, model, sn, Some((flag, id)), Some(out_dir))
+            }
             Ok(None) => {}
             Err(err) => owner.push_toast("danger", "无法选择导出文件夹", err),
         }
@@ -114,35 +160,77 @@ fn export_with_dialog(ctx: &StudioCtx, dir: PathBuf, flag: &'static str, id: i64
 
 pub(super) fn button_for(
     ctx: &StudioCtx,
-    root: Option<PathBuf>,
+    db_path: Option<PathBuf>,
+    model: Memo<String>,
     draft: Signal<String>,
+    identify: Signal<IdentifyState>,
+    identified: Signal<Option<Value>>,
 ) -> AnyElement {
     let ctx = ctx.clone();
     dynamic(move || {
         let value = draft.get();
-        let (Some(root), Ok(sn)) = (root.as_ref(), device_sn::normalize(&value)) else {
+        let model = model.get();
+        let id_state = identify.get();
+        let Some(db) = db_path.as_ref() else {
             return view().into_element();
         };
-        let dir = root.join(sn.unwrap_or(device_sn::UNASSIGNED));
-        if !dir.join("logs/logs.sqlite3").is_file() {
+        let (unit_sn, title) = match id_state {
+            IdentifyState::Done(ref info) if info.mcu_uid.is_some() => {
+                let uid = info.mcu_uid.as_deref().unwrap_or_default();
+                let sn = info.effective_unit_sn().unwrap_or(uid).to_owned();
+                let label = device_sn::normalize(&value)
+                    .ok()
+                    .flatten()
+                    .or(info.label.as_deref());
+                let title = device_sn::format_sample_title(&sn, label, Some(uid));
+                (sn, title)
+            }
+            _ => {
+                let Ok(sn) = device_sn::normalize(&value) else {
+                    return view().into_element();
+                };
+                let sn = sn.unwrap_or(device_sn::UNASSIGNED).to_owned();
+                let title = device_sn::format_sample_title(&sn, None, None);
+                (sn, title)
+            }
+        };
+        if !has_sessions(db, &model, &unit_sn) {
             return view().into_element();
         }
         let ctx = ctx.clone();
+        let db = db.clone();
         action_btn("查看记录", None, BtnTone::Ghost, false, move || {
+            let cached = identified.get_untracked();
             ctx.connection_prompt.update(|prompt| {
                 if let Some(p) = prompt {
                     p["draft"] = json!(value);
+                    p["recordsTitle"] = json!(title);
+                    if let Some(id_val) = cached.clone() {
+                        p["identified"] = id_val;
+                    }
                 }
             });
-            request(&ctx, dir.clone(), None, None)
+            request(&ctx, db.clone(), model.clone(), unit_sn.clone(), None, None)
         })
     })
     .into_element()
 }
 
 pub(super) fn render(ctx: &StudioCtx, state: &Value) -> AnyElement {
-    let dir = PathBuf::from(state["recordsDir"].as_str().unwrap_or_default());
-    let sn = dir.file_name().unwrap_or_default().to_string_lossy();
+    let db_path = PathBuf::from(state["recordsDb"].as_str().unwrap_or_default());
+    let model = state["recordsModel"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let sn = state["recordsSn"]
+        .as_str()
+        .unwrap_or(device_sn::UNASSIGNED)
+        .to_owned();
+    let title = state["recordsTitle"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| device_sn::format_sample_title(&sn, None, None));
     let busy = state["reading"] == true;
     let prompt = ctx.connection_prompt;
     let mut list = view().flex().flex_col().gap_2().w_full();
@@ -176,7 +264,9 @@ pub(super) fn render(ctx: &StudioCtx, state: &Value) -> AnyElement {
                 .collect::<String>()
                 .replace('T', " ");
             let ctx = ctx.clone();
-            let dir = dir.clone();
+            let db_path = db_path.clone();
+            let model = model.clone();
+            let sn = sn.clone();
             let note =
                 if item["recordingError"].is_string() || (!curve && item["endedAt"].is_null()) {
                     " · 记录不完整"
@@ -213,7 +303,17 @@ pub(super) fn render(ctx: &StudioCtx, state: &Value) -> AnyElement {
                         None,
                         BtnTone::Outline,
                         busy,
-                        move || export_with_dialog(&ctx, dir.clone(), flag, id, curve),
+                        move || {
+                            export_with_dialog(
+                                &ctx,
+                                db_path.clone(),
+                                model.clone(),
+                                sn.clone(),
+                                flag,
+                                id,
+                                curve,
+                            )
+                        },
                     )),
             );
         }
@@ -229,7 +329,10 @@ pub(super) fn render(ctx: &StudioCtx, state: &Value) -> AnyElement {
         prompt.update(|p| {
             if let Some(p) = p {
                 p["records"] = Value::Null;
-                p["recordsDir"] = Value::Null;
+                p["recordsDb"] = Value::Null;
+                p["recordsModel"] = Value::Null;
+                p["recordsSn"] = Value::Null;
+                p["recordsTitle"] = Value::Null;
                 p["reading"] = Value::Null;
             }
         })
@@ -263,7 +366,7 @@ pub(super) fn render(ctx: &StudioCtx, state: &Value) -> AnyElement {
                 .border_1()
                 .border_color(pal::BORDER_STRONG)
                 .child(
-                    text(format!("设备记录 · {sn}"))
+                    text(format!("设备记录 · {title}"))
                         .text_sm()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(pal::TEXT_PRIMARY),

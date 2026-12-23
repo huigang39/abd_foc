@@ -107,12 +107,12 @@ impl HssPlan {
     fn default_channel_priority(key: &str) -> usize {
         match key {
             "iq_a" => 0,
-            "output_speed_rad_s" | "output_velocity_rad_s" => 1,
+            "output_velocity_rad_s" => 1,
             "load_torque_nm" => 2,
             "em_torque_nm" => 3,
             "output_position_rad" => 4,
             "motor_position_rad" => 5,
-            "motor_speed_rpm" | "motor_velocity_rpm" => 6,
+            "motor_velocity_rpm" => 6,
             "bus_voltage_v" => 7,
             "electrical_angle_rad" => 8,
             "id_a" => 9,
@@ -525,7 +525,10 @@ fn verify_swd_speed_with(
                 return true;
             }
         } else {
-            thread::sleep(Duration::from_micros(60));
+            let wait_until = Instant::now() + Duration::from_micros(60);
+            while Instant::now() < wait_until {
+                std::hint::spin_loop();
+            }
         }
     }
     false
@@ -779,7 +782,11 @@ impl RtlinkDaemonState {
     }
 
     fn fast_ctrl_interval(&self, target_hz: u32) -> Duration {
-        if self.sdo.running() || self.sdo.has_pending_probe() || self.fault_reset.is_some() {
+        if self.sdo.running()
+            || self.sdo.has_pending_probe()
+            || self.fault_reset.is_some()
+            || self.pp_setpoint.handshake_active()
+        {
             return HSS_CTRL_PARAM_INTERVAL;
         }
         let base = if target_hz >= 20_000 {
@@ -1037,6 +1044,51 @@ impl RtlinkDaemonState {
         link: &mut Jlink,
         now_s: f64,
     ) -> Result<(), String> {
+        if self.mbox_reclaim_needed {
+            self.stop_hss_session(Some(link));
+            link.recover_transfer();
+            if let (Some(mbox_base), Some(spec)) = (
+                self.profile.mailbox_base_address(),
+                self.profile
+                    .connection
+                    .mailbox
+                    .clone()
+                    .filter(|m| m.protocol == "seqlock-v1"),
+            ) {
+                if !verify_swd_speed(link, mbox_base, &spec)
+                    && let Some(safe) =
+                        fallback_verified_swd_speed(link, mbox_base, &spec, self.jlink_speed_khz)
+                    && safe != self.jlink_speed_khz
+                {
+                    self.jlink_speed_khz = safe;
+                    self.push_log(
+                        "warn",
+                        "jlink",
+                        format!("SWD 通信自动降速至 {safe} kHz 以恢复稳定连接"),
+                    );
+                }
+                let direct = mailbox::Link::Direct(link);
+                if self
+                    .claim_mailbox(
+                        |addr, out| direct.read(addr, out),
+                        |addr, data| direct.write(addr, data),
+                    )
+                    .is_ok()
+                {
+                    self.comm_reclaim_count = self.comm_reclaim_count.saturating_add(1);
+                    self.mbox_reclaim_needed = false;
+                    self.mbox_recovery_since = None;
+                    self.last_cmd_write_at = Some(Instant::now());
+                    self.revision += 1;
+                    return self.tick_seqlock_mailbox(&direct, now_s);
+                }
+            }
+            let started = *self.mbox_recovery_since.get_or_insert_with(Instant::now);
+            if started.elapsed() >= Duration::from_secs(8) {
+                return Err("连续 8 秒未能恢复 J-Link 通信, 请检查调试器接线或供电".into());
+            }
+            return Ok(());
+        }
         if !self.wants_hss() {
             if self.wants_dmr_fast() {
                 return self.tick_jlink_dmr_fast(link, now_s);
@@ -1333,7 +1385,7 @@ mod tests {
         assert_eq!(plan_30k.blocks.len(), 1);
         assert!(plan_30k.payload_size <= 16);
         assert!(plan_30k.has_slot("iq_a"));
-        assert!(plan_30k.has_slot("output_speed_rad_s"));
+        assert!(plan_30k.has_slot("output_velocity_rad_s"));
 
         let plan_20k = HssPlan::build(&profile, 20_000, 40_000, 1, &[]).unwrap();
         assert_eq!(plan_20k.blocks.len(), 1);

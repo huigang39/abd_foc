@@ -1,6 +1,6 @@
 use super::{
-    DrumMode, EQ_MAX_DB, EQ_MIN_DB, MidiRuntime, SoundAxisMode, SoundEffect, SpeedLinkMode,
-    ToneSettings, VOICE_PITCH_MAX_ST, VOICE_PITCH_MIN_ST,
+    DrumMode, EQ_MAX_DB, EQ_MIN_DB, MidiRuntime, SoundAxisMode, SoundEffect, ToneSettings,
+    VOICE_PITCH_MAX_ST, VOICE_PITCH_MIN_ST, VelocityLinkMode,
 };
 use serde_json::Value;
 
@@ -39,7 +39,7 @@ impl MidiRuntime {
             let next = v.clamp(0.25, 4.0);
             if (next - self.rate).abs() > 1e-6 {
                 self.rate = next;
-                if self.speed_link != SpeedLinkMode::SpeedToMusic {
+                if self.velocity_link != VelocityLinkMode::VelocityToMusic {
                     self.effective_rate = next;
                 }
                 retune = true;
@@ -147,29 +147,35 @@ impl MidiRuntime {
             }
         }
         if let Some(mode) = params
-            .get("speedLink")
+            .get("velocityLink")
             .and_then(Value::as_str)
-            .and_then(SpeedLinkMode::parse)
+            .and_then(VelocityLinkMode::parse)
         {
-            self.set_speed_link(mode);
+            self.set_velocity_link(mode);
         }
-        if let Some(v) = params.get("speedLinkMaxRadS").and_then(crate::json_number) {
-            self.speed_link_max_rad_s = v.clamp(0.1, 20.0);
+        if let Some(v) = params
+            .get("velocityLinkMaxRadS")
+            .and_then(crate::json_number)
+        {
+            self.velocity_link_max_rad_s = v.clamp(0.1, 20.0);
         }
-        if let Some(v) = params.get("speedLinkRefRadS").and_then(crate::json_number) {
-            self.speed_link_ref_rad_s = v.clamp(0.1, 20.0);
+        if let Some(v) = params
+            .get("velocityLinkRefRadS")
+            .and_then(crate::json_number)
+        {
+            self.velocity_link_ref_rad_s = v.clamp(0.1, 20.0);
         }
-        if let Some(dir) = params.get("speedLinkDirection").and_then(Value::as_str) {
+        if let Some(dir) = params.get("velocityLinkDirection").and_then(Value::as_str) {
             if dir.eq_ignore_ascii_case("bidirectional") {
-                self.speed_link_bidirectional = true;
+                self.velocity_link_bidirectional = true;
             } else if dir.eq_ignore_ascii_case("unidirectional") {
-                self.speed_link_bidirectional = false;
+                self.velocity_link_bidirectional = false;
             }
         } else if let Some(bi) = params
-            .get("speedLinkBidirectional")
+            .get("velocityLinkBidirectional")
             .and_then(Value::as_bool)
         {
-            self.speed_link_bidirectional = bi;
+            self.velocity_link_bidirectional = bi;
         }
         if tone_changed {
             self.mark_tone_dirty();

@@ -34,8 +34,8 @@ void encoder_nonlinearity_step(DriveState *state, uint32_t elapsed_us) {
         if (!isfinite(config->encoder_calibration_current_a) ||
             config->encoder_calibration_current_a <= 0 ||
             config->encoder_calibration_current_a > config->current.current_limit_a ||
-            !isfinite(config->encoder_calibration_speed_rad_s) ||
-            config->encoder_calibration_speed_rad_s <= 0) {
+            !isfinite(config->encoder_calibration_velocity_rad_s) ||
+            config->encoder_calibration_velocity_rad_s <= 0) {
             state->calibration_error = CAL_REASON_ENCODER_UNAVAILABLE;
             fault_trip(state, FAULT_CALIBRATION, out);
             return;
@@ -61,11 +61,11 @@ void encoder_nonlinearity_step(DriveState *state, uint32_t elapsed_us) {
                                    (state->calibration_time_s + config->calibration.start_s) /
                                        config->calibration.ramp_s));
     state->calibration_id_a = config->encoder_calibration_current_a * calibration_blend(ramp);
-    const float speed_ramp =
+    const float velocity_ramp =
         fminf(1.0f, fmaxf(0.0f, state->calibration_time_s / config->calibration.ramp_s));
-    state->forced_speed_rad_s = config->encoder_calibration_speed_rad_s * config->ratio *
-                                config->pole_pairs * calibration_blend(speed_ramp);
-    state->encoder_calibration_ready = !config->encoder_calibration_observer && speed_ramp >= 1;
+    state->forced_velocity_rad_s = config->encoder_calibration_velocity_rad_s * config->ratio *
+                                   config->pole_pairs * calibration_blend(velocity_ramp);
+    state->encoder_calibration_ready = !config->encoder_calibration_observer && velocity_ramp >= 1;
     if (state->encoder_calibration_requested) {
         state->encoder_calibration_progress = frame->encoder_calibration_progress;
         const float timeout_s =
@@ -90,7 +90,7 @@ void encoder_nonlinearity_step(DriveState *state, uint32_t elapsed_us) {
             const float span =
                 observer ? fminf(.15f, config->calibration.ramp_s) : config->calibration.ramp_s;
             const float u = state->encoder_release_us * 1e-6f / span;
-            state->forced_speed_rad_s *= 1 - calibration_blend(u);
+            state->forced_velocity_rad_s *= 1 - calibration_blend(u);
             state->calibration_id_a *= 1 - calibration_blend(u - 1);
             state->calibration_iq_a = state->encoder_release_iq_a * (1 - calibration_blend(u));
             const bool observer_valid =

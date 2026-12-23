@@ -90,7 +90,7 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<bool, String> {
         "inductance_d_h":config["current"]["inductance_d_h"],
         "inductance_q_h":config["current"]["inductance_q_h"],
         "magnet_flux_wb":flux, "drift_cutoff_hz":1.0,
-        "pll_bandwidth_hz":pll, "speed_filter_hz":0.0,
+        "pll_bandwidth_hz":pll, "velocity_filter_hz":0.0,
         "signal_floor_wb":0.001f64.min(flux * 0.25), "valid_time_us":100000,
         "extraction":0
     });

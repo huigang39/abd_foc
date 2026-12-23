@@ -7,8 +7,8 @@ use super::*;
 use crate::ui::{extension::CaptureTarget, shell::capture};
 use nsh_core::{
     access::file_url_path,
-    element::{FileDropEvent, blocking, pick_paths, set_clipboard_image},
-    file_dialog::{FileFilter, OpenDialog},
+    element::{FileDropEvent, blocking, pick_paths, pick_save_path, set_clipboard_image},
+    file_dialog::{FileFilter, OpenDialog, SaveDialog},
     platform::clipboard::image_mime,
 };
 use std::{
@@ -46,6 +46,17 @@ pub(crate) struct ShelfState {
     detail_req_seq: Signal<u64>,
     scan_req_seq: Signal<u64>,
     last_fingerprint: Signal<u64>,
+    sync_status: Signal<Rc<rt_shared::cloud_sync::SyncStatus>>,
+    sync_busy: Signal<bool>,
+    cloud_modal_open: Signal<bool>,
+    cloud_auth_mode: Signal<String>,
+    cloud_url_draft: Signal<String>,
+    cloud_user_draft: Signal<String>,
+    cloud_pass_draft: Signal<String>,
+    cloud_display_draft: Signal<String>,
+    cloud_invite_draft: Signal<String>,
+    cloud_error: Signal<String>,
+    cloud_users: Signal<Rc<Vec<rt_shared::cloud_sync::UserSummary>>>,
 }
 
 impl ShelfState {
@@ -123,7 +134,12 @@ impl ShelfState {
                 let sn = open_sn.as_ref()?;
                 let model = scanned.iter().find(|m| &m.name == m_name)?;
                 let unit = model.units.iter().find(|u| &u.sn == sn)?;
-                Some((m_name.clone(), unit.dir.clone(), unit.sn.clone()))
+                Some((
+                    model.records_db_path.clone(),
+                    m_name.clone(),
+                    unit.dir.clone(),
+                    unit.sn.clone(),
+                ))
             });
 
             if *state.models.get_untracked() != scanned {
@@ -133,9 +149,10 @@ impl ShelfState {
                 state.selected_model.set(next_model);
             }
             state.loading.set(false);
+            state.refresh_sync_status(&owner);
 
-            if let Some((m_name, dir, sn)) = detail_target {
-                state.load_detail(&owner, m_name, dir, sn, silent);
+            if let Some((db_path, m_name, dir, sn)) = detail_target {
+                state.load_detail(&owner, db_path, m_name, dir, sn, silent);
             } else if open_sn.is_some() {
                 state.selected_sn.set(None);
                 state.detail.set(None);
@@ -158,17 +175,19 @@ impl ShelfState {
     }
 
     pub fn open_unit(&self, ctx: &StudioCtx, model_name: String, sn: String) {
-        let dir = {
+        let target = {
             let models = self.models.get_untracked();
-            models.iter().find(|m| m.name == model_name).and_then(|m| {
-                m.units
+            models.iter().find(|m| m.name == model_name).map(|m| {
+                let dir = m
+                    .units
                     .iter()
                     .find(|u| u.sn == sn)
                     .map(|u| u.dir.clone())
-                    .or_else(|| Some(m.units_root.join(&sn)))
+                    .unwrap_or_else(|| m.units_root.join(&sn));
+                (m.records_db_path.clone(), dir)
             })
         };
-        let Some(dir) = dir else {
+        let Some((db_path, dir)) = target else {
             return;
         };
         self.selected_model.set(Some(model_name.clone()));
@@ -181,12 +200,13 @@ impl ShelfState {
         self.event_search.set(String::new());
         self.param_group.set("全部".into());
         self.param_search.set(String::new());
-        self.load_detail(ctx, model_name, dir, sn, false);
+        self.load_detail(ctx, db_path, model_name, dir, sn, false);
     }
 
     fn load_detail(
         &self,
         ctx: &StudioCtx,
+        db_path: PathBuf,
         model_name: String,
         dir: PathBuf,
         sn: String,
@@ -199,9 +219,10 @@ impl ShelfState {
         }
         let state = *self;
         ctx.spawn_task(async move {
-            let loaded = blocking(move || store::load_unit_detail(&model_name, &dir, &sn))
-                .await
-                .ok();
+            let loaded =
+                blocking(move || store::load_unit_detail(&db_path, &model_name, &dir, &sn))
+                    .await
+                    .ok();
             if state.detail_req_seq.get_untracked() != seq {
                 return;
             }
@@ -228,19 +249,19 @@ impl ShelfState {
             self.refresh(ctx);
             return;
         };
-        let dir = self
+        let target = self
             .detail
             .get_untracked()
-            .map(|d| d.dir.clone())
+            .map(|d| (d.records_db_path.clone(), d.dir.clone()))
             .or_else(|| {
                 self.models
                     .get_untracked()
                     .iter()
                     .find(|m| m.name == model_name)
-                    .map(|m| m.units_root.join(&sn))
+                    .map(|m| (m.records_db_path.clone(), m.units_root.join(&sn)))
             });
-        if let Some(dir) = dir {
-            self.load_detail(ctx, model_name, dir, sn, false);
+        if let Some((db_path, dir)) = target {
+            self.load_detail(ctx, db_path, model_name, dir, sn, false);
         }
         self.refresh(ctx);
     }
@@ -250,21 +271,21 @@ impl ShelfState {
         let Some(model_name) = self.selected_model.get_untracked() else {
             return;
         };
-        let Some((units_root, is_external)) = self
+        let Some(records_db_path) = self
             .models
             .get_untracked()
             .iter()
             .find(|m| m.name == model_name)
-            .map(|m| (m.units_root.clone(), m.is_external))
+            .map(|m| m.records_db_path.clone())
         else {
             return;
         };
-        match store::create_unit_dir(&units_root, is_external, &raw) {
+        match store::register_unit(&records_db_path, &model_name, &raw) {
             Ok(sn) => {
                 self.new_sn_draft.set(String::new());
                 ctx.push_toast(
                     "success",
-                    format!("已加入货架编号 {sn}"),
+                    format!("已加入数据库编号 {sn}"),
                     format!("型号 {model_name}"),
                 );
                 self.refresh(ctx);
@@ -284,9 +305,9 @@ impl ShelfState {
     pub fn import_report_dialog(
         &self,
         ctx: &StudioCtx,
-        model_name: String,
+        _model_name: String,
         unit_dir: PathBuf,
-        sn: String,
+        _sn: String,
     ) {
         let state = *self;
         let owner = ctx.clone();
@@ -307,11 +328,10 @@ impl ShelfState {
                         Ok(saved) => {
                             owner.push_toast(
                                 "success",
-                                "测试报告已导入货架",
+                                "测试报告已导入数据库",
                                 saved.file_name().and_then(|n| n.to_str()).unwrap_or(""),
                             );
-                            state.load_detail(&owner, model_name, unit_dir, sn, false);
-                            state.refresh(&owner);
+                            state.reload_current_unit(&owner);
                         }
                         Err(err) => owner.push_toast("danger", "导入测试报告失败", err),
                     }
@@ -337,8 +357,7 @@ impl ShelfState {
                     format!("已将当前测试数据保存到 {model_name} / {sn}"),
                     json_p.file_name().and_then(|n| n.to_str()).unwrap_or(""),
                 );
-                self.load_detail(ctx, model_name, unit_dir, sn, false);
-                self.refresh(ctx);
+                self.reload_current_unit(ctx);
             }
             Err(err) => ctx.push_toast("danger", "保存测试数据失败", err),
         }
@@ -347,7 +366,7 @@ impl ShelfState {
     pub fn plot_session_waveform(
         &self,
         ctx: &StudioCtx,
-        unit_dir: PathBuf,
+        records_db: PathBuf,
         sn: String,
         session_id: i64,
     ) {
@@ -356,14 +375,17 @@ impl ShelfState {
             return;
         }
         self.open_history_scope_task(ctx, key, move || {
-            crate::ui::state::load_session_history_scope(&unit_dir, &sn, session_id)
+            let downloaded = store::ensure_session_blocks_cached(&records_db, session_id)?;
+            let decoded =
+                crate::ui::state::load_session_history_scope(&records_db, &sn, session_id)?;
+            Ok((decoded, downloaded))
         });
     }
 
     pub fn plot_calibration_waveform(
         &self,
         ctx: &StudioCtx,
-        unit_dir: PathBuf,
+        records_db: PathBuf,
         sn: String,
         calibration_id: i64,
     ) {
@@ -375,7 +397,10 @@ impl ShelfState {
             return;
         }
         self.open_history_scope_task(ctx, key, move || {
-            crate::ui::state::load_calibration_history_scope(&unit_dir, &sn, calibration_id)
+            let downloaded = store::ensure_calibration_blocks_cached(&records_db, calibration_id)?;
+            let decoded =
+                crate::ui::state::load_calibration_history_scope(&records_db, &sn, calibration_id)?;
+            Ok((decoded, downloaded))
         });
     }
 
@@ -396,7 +421,9 @@ impl ShelfState {
         &self,
         ctx: &StudioCtx,
         key: String,
-        load: impl FnOnce() -> Result<crate::ui::state::DecodedHistoryScope, String> + Send + 'static,
+        load: impl FnOnce() -> Result<(crate::ui::state::DecodedHistoryScope, bool), String>
+        + Send
+        + 'static,
     ) {
         if self.busy_action.get_untracked() {
             return;
@@ -410,7 +437,11 @@ impl ShelfState {
                 .unwrap_or_else(|_| Err("读取波形任务中断".into()));
             state.busy_action.set(false);
             match result {
-                Ok(decoded) => {
+                Ok((decoded, downloaded)) => {
+                    if downloaded {
+                        owner.push_toast("info", "已从云端拉取并缓存历史波形", "");
+                        state.reload_current_unit(&owner);
+                    }
                     if let Err(err) =
                         owner.open_decoded_history_scope(&key, decoded, Some(SHELF_WORKSPACE_ID))
                     {
@@ -422,7 +453,14 @@ impl ShelfState {
         });
     }
 
-    pub fn export_record(&self, ctx: &StudioCtx, unit_dir: PathBuf, flag: &'static str, id: i64) {
+    pub fn export_record(
+        &self,
+        ctx: &StudioCtx,
+        records_db: PathBuf,
+        unit_dir: PathBuf,
+        flag: &'static str,
+        id: i64,
+    ) {
         if self.busy_action.get_untracked() {
             return;
         }
@@ -438,12 +476,14 @@ impl ShelfState {
         } else {
             "选择 CSV 导出文件夹"
         };
-        let sub = if is_curve {
-            unit_dir.join("calibration")
+        let default_dir = if unit_dir.is_dir() {
+            unit_dir
         } else {
-            unit_dir.join(rt_shared::device_sn::SCOPE_DIR)
+            records_db
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or(unit_dir)
         };
-        let default_dir = if sub.is_dir() { sub } else { unit_dir.clone() };
         ctx.spawn_task(async move {
             let out_dir =
                 match crate::connection::records::pick_export_folder(title, Some(&default_dir))
@@ -461,7 +501,19 @@ impl ShelfState {
             }
             state.busy_action.set(true);
             let result = blocking(move || {
-                crate::connection::records::read(&bin, &unit_dir, Some((flag, id)), Some(&out_dir))
+                if flag == "--calibration" {
+                    let _ = store::ensure_calibration_blocks_cached(&records_db, id)?;
+                } else {
+                    let _ = store::ensure_session_blocks_cached(&records_db, id)?;
+                }
+                crate::connection::records::read(
+                    &bin,
+                    &records_db,
+                    None,
+                    None,
+                    Some((flag, id)),
+                    Some(&out_dir),
+                )
             })
             .await
             .unwrap_or_else(|_| Err("导出任务未完成".into()));
@@ -480,9 +532,9 @@ impl ShelfState {
     pub fn import_capture_dialog(
         &self,
         ctx: &StudioCtx,
-        model_name: String,
+        _model_name: String,
         unit_dir: PathBuf,
-        sn: String,
+        _sn: String,
     ) {
         let state = *self;
         let owner = ctx.clone();
@@ -506,11 +558,10 @@ impl ShelfState {
                         Ok(saved) => {
                             owner.push_toast(
                                 "success",
-                                "媒体文件已存入货架样品",
+                                "媒体文件已存入数据库样品",
                                 saved.to_string_lossy().into_owned(),
                             );
-                            state.load_detail(&owner, model_name, unit_dir, sn, false);
-                            state.refresh(&owner);
+                            state.reload_current_unit(&owner);
                         }
                         Err(err) => owner.push_toast("danger", "导入媒体失败", err),
                     }
@@ -524,9 +575,9 @@ impl ShelfState {
     pub fn delete_capture_file(
         &self,
         ctx: &StudioCtx,
-        model_name: String,
+        _model_name: String,
         unit_dir: PathBuf,
-        sn: String,
+        _sn: String,
         path: PathBuf,
     ) {
         match store::delete_capture(&unit_dir, &path) {
@@ -536,8 +587,7 @@ impl ShelfState {
                     "已删除样品媒体文件",
                     path.file_name().and_then(|n| n.to_str()).unwrap_or(""),
                 );
-                self.load_detail(ctx, model_name, unit_dir, sn, false);
-                self.refresh(ctx);
+                self.reload_current_unit(ctx);
             }
             Err(err) => ctx.push_toast("danger", "删除媒体文件失败", err),
         }
@@ -573,19 +623,268 @@ impl ShelfState {
         image_viewer::open_image_preview_window(path, title);
     }
 
-    fn open_model_doc(&self, doc: &ModelDocRecord) {
-        if doc.is_previewable_image() {
-            image_viewer::open_image_preview_window(doc.path.clone(), doc.file_name.clone());
-        } else {
-            capture::open_file(&doc.path);
+    fn open_model_doc(&self, ctx: &StudioCtx, db_path: PathBuf, doc: ModelDocRecord) {
+        let state = *self;
+        let owner = ctx.clone();
+        let is_image = doc.is_previewable_image();
+        let was_cached = doc.blob_cached;
+        let title = doc.file_name.clone();
+        let sha256 = doc.sha256.clone();
+        let file_name = doc.file_name;
+        ctx.spawn_task(async move {
+            let res = blocking(move || store::materialize_model_doc(&db_path, &sha256, &file_name))
+                .await
+                .unwrap_or_else(|_| Err("读取资料任务未完成".into()));
+            match res {
+                Ok(path) => {
+                    if !was_cached {
+                        state.refresh(&owner);
+                    }
+                    if is_image {
+                        image_viewer::open_image_preview_window(path, title);
+                    } else {
+                        capture::open_file(&path);
+                    }
+                }
+                Err(err) => owner.push_toast("danger", "打开资料失败", err),
+            }
+        });
+    }
+
+    fn export_model_doc_dialog(&self, ctx: &StudioCtx, db_path: PathBuf, doc: ModelDocRecord) {
+        let state = *self;
+        let owner = ctx.clone();
+        let was_cached = doc.blob_cached;
+        let file_name = doc.file_name;
+        let sha256 = doc.sha256;
+        ctx.spawn_task(async move {
+            let dialog = SaveDialog::new()
+                .title("导出型号资料")
+                .file_name(file_name.clone());
+            match pick_save_path(dialog).await {
+                Ok(Some(dest)) => {
+                    let target = dest.clone();
+                    let res = blocking(move || store::export_model_doc(&db_path, &sha256, &target))
+                        .await
+                        .unwrap_or_else(|_| Err("导出资料任务未完成".into()));
+                    match res {
+                        Ok(()) => {
+                            if !was_cached {
+                                state.refresh(&owner);
+                            }
+                            owner.push_toast("success", "资料已导出", dest.display().to_string());
+                        }
+                        Err(err) => owner.push_toast("danger", "导出资料失败", err),
+                    }
+                }
+                Ok(None) => {}
+                Err(err) => owner.push_toast("danger", "无法选择保存路径", err.to_string()),
+            }
+        });
+    }
+
+    pub fn current_db_path(&self, ctx: &StudioCtx) -> Option<PathBuf> {
+        if let Some(m) = self.models.get_untracked().first() {
+            return Some(m.records_db_path.clone());
         }
+        let code = ctx.code_state.get_untracked();
+        store::resolve_records_db_from_code_state(&code)
+    }
+
+    pub fn refresh_sync_status(&self, ctx: &StudioCtx) {
+        let Some(db_path) = self.current_db_path(ctx) else {
+            return;
+        };
+        let state = *self;
+        ctx.spawn_task(async move {
+            if let Ok(Ok(st)) = blocking(move || rt_shared::cloud_sync::sync_status(&db_path)).await
+            {
+                state.sync_status.set(Rc::new(st));
+            }
+        });
+    }
+
+    pub fn open_cloud_modal(&self, ctx: &StudioCtx) {
+        self.cloud_error.set(String::new());
+        let st = self.sync_status.get_untracked();
+        if self.cloud_url_draft.get_untracked().trim().is_empty() {
+            if !st.server_url.is_empty() {
+                self.cloud_url_draft.set(st.server_url.clone());
+            } else {
+                self.cloud_url_draft.set("http://127.0.0.1:8787".into());
+            }
+        }
+        self.cloud_modal_open.set(true);
+        self.refresh_sync_status(ctx);
+        if st.logged_in
+            && let Some(db_path) = self.current_db_path(ctx)
+        {
+            let state = *self;
+            ctx.spawn_task(async move {
+                let res = blocking(move || {
+                    let cfg = rt_shared::cloud_sync::load_config(&db_path)?;
+                    rt_shared::cloud_sync::fetch_users(&cfg)
+                })
+                .await;
+                if let Ok(Ok(list)) = res {
+                    state.cloud_users.set(Rc::new(list.users));
+                }
+            });
+        }
+    }
+
+    pub fn close_cloud_modal(&self) {
+        self.cloud_modal_open.set(false);
+        self.cloud_pass_draft.set(String::new());
+        self.cloud_error.set(String::new());
+    }
+
+    pub fn cloud_submit_auth(&self, ctx: &StudioCtx) {
+        if self.sync_busy.get_untracked() {
+            return;
+        }
+        let Some(db_path) = self.current_db_path(ctx) else {
+            self.cloud_error.set("未定位到本地数据库路径".into());
+            return;
+        };
+        let mode = self.cloud_auth_mode.get_untracked();
+        let url = self.cloud_url_draft.get_untracked().trim().to_owned();
+        let username = self.cloud_user_draft.get_untracked().trim().to_owned();
+        let password = self.cloud_pass_draft.get_untracked();
+        let display_name = self.cloud_display_draft.get_untracked().trim().to_owned();
+        let invite_code = self.cloud_invite_draft.get_untracked().trim().to_owned();
+        if url.is_empty() || username.is_empty() || password.is_empty() {
+            self.cloud_error
+                .set("请填写服务器地址, 用户名与密码".into());
+            return;
+        }
+        self.sync_busy.set(true);
+        self.cloud_error.set(String::new());
+        let state = *self;
+        let owner = ctx.clone();
+        ctx.spawn_task(async move {
+            let res = blocking(move || {
+                if mode == "register" {
+                    rt_shared::cloud_sync::register_account(
+                        &db_path,
+                        &url,
+                        &username,
+                        &password,
+                        (!display_name.is_empty()).then_some(display_name.as_str()),
+                        (!invite_code.is_empty()).then_some(invite_code.as_str()),
+                        true,
+                    )
+                } else {
+                    rt_shared::cloud_sync::login_account(&db_path, &url, &username, &password, true)
+                }
+            })
+            .await
+            .unwrap_or_else(|_| Err("账户请求中断".into()));
+            state.sync_busy.set(false);
+            match res {
+                Ok(cfg) => {
+                    state.cloud_pass_draft.set(String::new());
+                    state.cloud_error.set(String::new());
+                    owner.push_toast(
+                        "success",
+                        format!("已登录云端账户 @{}", cfg.username),
+                        cfg.server_url,
+                    );
+                    state.refresh_sync_status(&owner);
+                    state.cloud_sync_now(&owner);
+                }
+                Err(err) => {
+                    state.cloud_error.set(err);
+                }
+            }
+        });
+    }
+
+    pub fn cloud_logout(&self, ctx: &StudioCtx) {
+        if self.sync_busy.get_untracked() {
+            return;
+        }
+        let Some(db_path) = self.current_db_path(ctx) else {
+            return;
+        };
+        self.sync_busy.set(true);
+        let state = *self;
+        let owner = ctx.clone();
+        ctx.spawn_task(async move {
+            let res = blocking(move || rt_shared::cloud_sync::logout_account(&db_path))
+                .await
+                .unwrap_or_else(|_| Err("退出登录失败".into()));
+            state.sync_busy.set(false);
+            match res {
+                Ok(_) => {
+                    state.cloud_users.set(Rc::new(Vec::new()));
+                    owner.push_toast("info", "已退出云端账户", "");
+                    state.refresh_sync_status(&owner);
+                }
+                Err(err) => state.cloud_error.set(err),
+            }
+        });
+    }
+
+    pub fn cloud_sync_now(&self, ctx: &StudioCtx) {
+        if self.sync_busy.get_untracked() {
+            return;
+        }
+        let Some(db_path) = self.current_db_path(ctx) else {
+            ctx.push_toast("warning", "未找到本地数据库路径", "");
+            return;
+        };
+        self.sync_busy.set(true);
+        let state = *self;
+        let owner = ctx.clone();
+        ctx.spawn_task(async move {
+            let res = blocking(move || {
+                let cfg = rt_shared::cloud_sync::load_config(&db_path)?;
+                let report = rt_shared::cloud_sync::sync_now(&db_path, &cfg)?;
+                let status = rt_shared::cloud_sync::sync_status(&db_path)?;
+                let users = rt_shared::cloud_sync::fetch_users(&cfg)
+                    .map(|r| r.users)
+                    .unwrap_or_default();
+                Ok::<_, String>((report, status, users))
+            })
+            .await
+            .unwrap_or_else(|_| Err("云端同步任务中断".into()));
+            state.sync_busy.set(false);
+            match res {
+                Ok((rep, st, users)) => {
+                    state.sync_status.set(Rc::new(st));
+                    if !users.is_empty() {
+                        state.cloud_users.set(Rc::new(users));
+                    }
+                    let pushed = rep.pushed_units
+                        + rep.pushed_docs
+                        + rep.pushed_sessions
+                        + rep.uploaded_blobs
+                        + rep.uploaded_block_bundles;
+                    let pulled = rep.pulled_units + rep.pulled_docs + rep.pulled_sessions;
+                    owner.push_toast(
+                        "success",
+                        "云端同步完成",
+                        format!(
+                            "上传 {pushed} 项 · 拉取 {pulled} 项 · {} ms",
+                            rep.elapsed_ms
+                        ),
+                    );
+                    state.refresh(&owner);
+                }
+                Err(err) => {
+                    state.cloud_error.set(err.clone());
+                    owner.push_toast("danger", "云端同步失败", err);
+                }
+            }
+        });
     }
 
     pub fn upload_model_docs_dialog(
         &self,
         ctx: &StudioCtx,
         model_name: String,
-        project_dir: PathBuf,
+        docs_db_path: PathBuf,
     ) {
         let state = *self;
         let owner = ctx.clone();
@@ -595,7 +894,7 @@ impl ShelfState {
                 .title(format!("上传资料到 {model_name}"));
             match pick_paths(dialog).await {
                 Ok(Some(files)) if !files.is_empty() => {
-                    state.import_model_doc_paths(&owner, model_name, project_dir, files);
+                    state.import_model_doc_paths(&owner, model_name, docs_db_path, files);
                 }
                 Ok(_) => {}
                 Err(err) => owner.push_toast("danger", "无法选择资料文件", err.to_string()),
@@ -607,7 +906,7 @@ impl ShelfState {
         &self,
         ctx: &StudioCtx,
         model_name: String,
-        project_dir: PathBuf,
+        docs_db_path: PathBuf,
         event: &FileDropEvent,
     ) {
         if !event.uris.is_empty() {
@@ -620,7 +919,7 @@ impl ShelfState {
                 ctx.push_toast("warning", "未能上传资料", "请拖入本机文件");
                 return;
             }
-            self.import_model_doc_paths(ctx, model_name, project_dir, paths);
+            self.import_model_doc_paths(ctx, model_name, docs_db_path, paths);
             return;
         }
         if !event.files.is_empty() {
@@ -629,7 +928,7 @@ impl ShelfState {
                 .iter()
                 .map(|f| (f.name.clone(), f.data.bytes().to_vec()))
                 .collect();
-            self.import_model_doc_blobs(ctx, model_name, project_dir, incoming);
+            self.import_model_doc_blobs(ctx, model_name, docs_db_path, incoming);
             return;
         }
         ctx.push_toast("warning", "未能上传资料", "请拖入本机文件");
@@ -639,17 +938,18 @@ impl ShelfState {
         &self,
         ctx: &StudioCtx,
         model_name: String,
-        project_dir: PathBuf,
+        docs_db_path: PathBuf,
         paths: Vec<PathBuf>,
     ) {
         let state = *self;
         let owner = ctx.clone();
+        let target_model = model_name.clone();
         ctx.spawn_task(async move {
             let result = blocking(move || {
                 let mut saved = Vec::new();
                 let mut errors = Vec::new();
                 for src in paths {
-                    match store::import_model_doc(&project_dir, &src) {
+                    match store::import_model_doc(&docs_db_path, &target_model, &src) {
                         Ok(item) => saved.push(item),
                         Err(err) => errors.push(err),
                     }
@@ -666,17 +966,19 @@ impl ShelfState {
         &self,
         ctx: &StudioCtx,
         model_name: String,
-        project_dir: PathBuf,
+        docs_db_path: PathBuf,
         blobs: Vec<(String, Vec<u8>)>,
     ) {
         let state = *self;
         let owner = ctx.clone();
+        let target_model = model_name.clone();
         ctx.spawn_task(async move {
             let result = blocking(move || {
                 let mut saved = Vec::new();
                 let mut errors = Vec::new();
                 for (name, bytes) in blobs {
-                    match store::import_model_doc_bytes(&project_dir, &name, &bytes) {
+                    match store::import_model_doc_bytes(&docs_db_path, &target_model, &name, &bytes)
+                    {
                         Ok(item) => saved.push(item),
                         Err(err) => errors.push(err),
                     }
@@ -752,9 +1054,14 @@ impl ShelfState {
         }
     }
 
-    pub fn delete_model_doc_file(&self, ctx: &StudioCtx, project_dir: PathBuf, file_name: String) {
-        let target = project_dir.join(store::DOCS_DIR).join(&file_name);
-        match store::delete_model_doc(&project_dir, &target) {
+    pub fn delete_model_doc_file(
+        &self,
+        ctx: &StudioCtx,
+        docs_db_path: PathBuf,
+        model_name: String,
+        file_name: String,
+    ) {
+        match store::delete_model_doc(&docs_db_path, &model_name, &file_name) {
             Ok(DeleteDocOutcome::DeletedFile) => {
                 ctx.push_toast("info", "已删除资料文件", file_name);
                 self.refresh(ctx);
@@ -788,25 +1095,33 @@ pub(super) fn capture_target(ctx: &StudioCtx) -> Option<CaptureTarget> {
             state.selected_model.get_untracked(),
             state.selected_sn.get_untracked(),
         ) {
-            let unit_dir = state
+            let unit_meta = state
                 .detail
                 .get_untracked()
                 .filter(|d| d.model_name == model && d.sn == sn)
-                .map(|d| d.dir.clone())
+                .map(|d| (d.dir.clone(), d.label.clone(), d.mcu_uid.clone()))
                 .or_else(|| {
                     state
                         .models
                         .get_untracked()
                         .iter()
                         .find(|m| m.name == model)
-                        .map(|m| m.units_root.join(&sn))
+                        .map(|m| {
+                            let unit = m.units.iter().find(|u| u.sn == sn);
+                            (
+                                unit.map(|u| u.dir.clone())
+                                    .unwrap_or_else(|| m.units_root.join(&sn)),
+                                unit.and_then(|u| u.label.clone()),
+                                unit.and_then(|u| u.mcu_uid.clone()),
+                            )
+                        })
                 });
-            if let Some(dir) = unit_dir {
-                let sn_label = if sn == rt_shared::device_sn::UNASSIGNED {
-                    "未知 SN".to_owned()
-                } else {
-                    format!("编号 {sn}")
-                };
+            if let Some((dir, label, mcu_uid)) = unit_meta {
+                let sn_label = rt_shared::device_sn::format_sample_title(
+                    &sn,
+                    label.as_deref(),
+                    mcu_uid.as_deref(),
+                );
                 return Some(CaptureTarget {
                     dir: dir.join(store::CAPTURES_DIR),
                     prefix: format!("{model}_{sn}"),
@@ -825,11 +1140,11 @@ pub(super) fn capture_target(ctx: &StudioCtx) -> Option<CaptureTarget> {
         .flatten()
         .unwrap_or(rt_shared::device_sn::UNASSIGNED)
         .to_owned();
-    let sn_label = if sn == rt_shared::device_sn::UNASSIGNED {
-        "未知 SN".to_owned()
-    } else {
-        format!("编号 {sn}")
-    };
+    let sn_label = rt_shared::device_sn::format_sample_title(
+        &sn,
+        fast["deviceLabel"].as_str(),
+        fast["mcuUid"].as_str(),
+    );
     let connected = fast["connected"] == true;
     let project_bound = full["deviceProjectBound"] != false;
     if connected && let Some(session_dir) = fast["sessionDir"].as_str().filter(|s| !s.is_empty()) {
@@ -935,6 +1250,17 @@ pub(crate) fn bind(ctx: &StudioCtx) {
             detail_req_seq: signal(0),
             scan_req_seq: signal(0),
             last_fingerprint: signal(0),
+            sync_status: signal(Rc::new(rt_shared::cloud_sync::SyncStatus::default())),
+            sync_busy: signal(false),
+            cloud_modal_open: signal(false),
+            cloud_auth_mode: signal("login".into()),
+            cloud_url_draft: signal(String::new()),
+            cloud_user_draft: signal(String::new()),
+            cloud_pass_draft: signal(String::new()),
+            cloud_display_draft: signal(String::new()),
+            cloud_invite_draft: signal(String::new()),
+            cloud_error: signal(String::new()),
+            cloud_users: signal(Rc::new(Vec::new())),
         };
         provide_context(state);
         state
@@ -1126,14 +1452,14 @@ pub(crate) fn handle_action(ctx: &StudioCtx, spec: &Value) -> Result<Value, Stri
                 .ok_or("shelf import_doc 缺少 model")?
                 .to_owned();
             let path = spec["path"].as_str().ok_or("shelf import_doc 缺少 path")?;
-            let project_dir = state
+            let records_db_path = state
                 .models
                 .get_untracked()
                 .iter()
                 .find(|m| m.name == model)
-                .map(|m| m.project_dir.clone())
+                .map(|m| m.records_db_path.clone())
                 .ok_or("未找到指定型号")?;
-            store::import_model_doc(&project_dir, Path::new(path))?;
+            store::import_model_doc(&records_db_path, &model, Path::new(path))?;
             state.refresh(ctx);
         }
         "delete_doc" => {
@@ -1144,16 +1470,38 @@ pub(crate) fn handle_action(ctx: &StudioCtx, spec: &Value) -> Result<Value, Stri
             let file_name = spec["fileName"]
                 .as_str()
                 .ok_or("shelf delete_doc 缺少 fileName")?;
-            let project_dir = state
+            let records_db_path = state
                 .models
                 .get_untracked()
                 .iter()
                 .find(|m| m.name == model)
-                .map(|m| m.project_dir.clone())
+                .map(|m| m.records_db_path.clone())
                 .ok_or("未找到指定型号")?;
-            let target = project_dir.join(store::DOCS_DIR).join(file_name);
-            store::delete_model_doc(&project_dir, &target)?;
+            store::delete_model_doc(&records_db_path, &model, file_name)?;
             state.refresh(ctx);
+        }
+        "export_doc" => {
+            let model = spec["model"]
+                .as_str()
+                .ok_or("shelf export_doc 缺少 model")?
+                .to_owned();
+            let file_name = spec["fileName"]
+                .as_str()
+                .ok_or("shelf export_doc 缺少 fileName")?;
+            let dest = spec["path"].as_str().ok_or("shelf export_doc 缺少 path")?;
+            let (records_db_path, sha256) = state
+                .models
+                .get_untracked()
+                .iter()
+                .find(|m| m.name == model)
+                .and_then(|m| {
+                    m.docs
+                        .iter()
+                        .find(|d| d.file_name == file_name)
+                        .map(|d| (m.records_db_path.clone(), d.sha256.clone()))
+                })
+                .ok_or("未找到指定资料")?;
+            store::export_model_doc(&records_db_path, &sha256, Path::new(dest))?;
         }
         other => return Err(format!("未知 shelf 操作: {other}")),
     }

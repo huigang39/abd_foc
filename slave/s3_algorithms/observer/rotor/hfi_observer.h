@@ -32,7 +32,7 @@ typedef struct {
 } HfiInjectionRecord;
 
 typedef struct {
-    float angle_rad, speed_rad_s, speed_filtered_rad_s, error_filtered, phase_error_power;
+    float angle_rad, velocity_rad_s, velocity_filtered_rad_s, error_filtered, phase_error_power;
     float y_sigma, y_delta, y_d_track, demod_yq;
     float sum_yd_num, sum_yq_num, sum_v2_den;
     float noise_var, amp_gain;
@@ -56,7 +56,7 @@ typedef struct {
 } HfiObserverState;
 
 typedef struct {
-    float angle_rad, speed_rad_s, alpha_v, beta_v, bias_a, signal_a;
+    float angle_rad, velocity_rad_s, alpha_v, beta_v, bias_a, signal_a;
     float fundamental_alpha_a, fundamental_beta_a;
     bool valid;
     uint8_t stage, error;
@@ -72,7 +72,7 @@ bool hfi_observer_step(const HfiObserverConfig *config,
 void hfi_observer_fadeout(const HfiObserverConfig *config,
                           HfiObserverState *state,
                           float angle_rad,
-                          float speed_rad_s,
+                          float velocity_rad_s,
                           float alpha_a,
                           float beta_a,
                           float injection_gain,

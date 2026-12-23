@@ -18,8 +18,8 @@ fn host_accepts_session_ingest_and_roundtrips_writes() {
         "/session/open",
         &json!({
             "source": "rtlink:test",
-            "channels": [{"name": "iq", "unit": "A"}, {"name": "speed", "unit": "rpm"}],
-            "panels": [["iq"], ["speed"]],
+            "channels": [{"name": "iq", "unit": "A"}, {"name": "velocity", "unit": "rpm"}],
+            "panels": [["iq"], ["velocity"]],
             "controls": [
                 "g_enable:switch:0,1:使能",
                 "g_kp:slider:0:10:0.1:比例增益"
@@ -39,7 +39,7 @@ fn host_accepts_session_ingest_and_roundtrips_writes() {
         port,
         "/ingest",
         &json!({
-            "columns": ["iq", "speed"],
+            "columns": ["iq", "velocity"],
             "rows": [
                 [0.01, 1.25, 300.0],
                 [0.02, 1.30, 310.0]
