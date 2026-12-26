@@ -27,12 +27,50 @@ fn cached_hann_window(size: usize) -> Option<&'static CachedHann> {
     Some(&table[idx])
 }
 
+fn estimate_sample_rate_hz(
+    samples: &Range<usize>,
+    timestamp: &impl Fn(usize) -> f64,
+) -> Option<f64> {
+    let n = samples.len();
+    if n < 2 {
+        return None;
+    }
+    let total_dur = timestamp(samples.end - 1) - timestamp(samples.start);
+    if !total_dur.is_finite() || total_dur <= 0.0 {
+        return None;
+    }
+    let avg_dt = total_dur / (n - 1) as f64;
+    let probes = (n - 1).min(64);
+    let step = ((n - 1) / probes).max(1);
+    let mut dts = [0.0f64; 64];
+    let mut count = 0usize;
+    let mut idx = samples.start;
+    while idx + 1 < samples.end && count < 64 {
+        let dt = timestamp(idx + 1) - timestamp(idx);
+        if dt.is_finite() && dt > 0.0 {
+            dts[count] = dt;
+            count += 1;
+        }
+        idx += step;
+    }
+    if count >= 8 {
+        dts[..count].sort_by(f64::total_cmp);
+        let median_dt = dts[count / 2];
+        if median_dt > 0.0 && avg_dt > median_dt * 2.5 {
+            return Some(1.0 / median_dt);
+        }
+    }
+    Some(1.0 / avg_dt)
+}
+
 pub struct WindowFft {
     samples: Range<usize>,
+    size: usize,
     bin_hz: f64,
     static_window: Option<&'static [f64]>,
     custom_window: Vec<f64>,
     gain: f64,
+    real_buf: Vec<f64>,
     re: Vec<f64>,
     im: Vec<f64>,
 }
@@ -46,11 +84,10 @@ impl WindowFft {
         if samples.len() < 16 || !FFT_SIZES.contains(&size) {
             return None;
         }
-        let duration = timestamp(samples.end - 1) - timestamp(samples.start);
-        if !duration.is_finite() || duration <= 0. {
+        let fs = estimate_sample_rate_hz(&samples, &timestamp)?;
+        if !fs.is_finite() || fs <= 0.0 {
             return None;
         }
-        let fs = (samples.len() - 1) as f64 / duration;
         let count = samples.len().min(size);
         let (static_window, custom_window, gain) = if count == size
             && let Some(cached) = cached_hann_window(size)
@@ -63,65 +100,68 @@ impl WindowFft {
             let gain = 1. / window.iter().sum::<f64>();
             (None, window, gain)
         };
+        let half = size / 2;
         Some(Self {
             samples,
+            size,
             bin_hz: fs / size as f64,
             static_window,
             custom_window,
             gain,
-            re: vec![0.; size],
-            im: vec![0.; size],
+            real_buf: vec![0.; size],
+            re: vec![0.; half],
+            im: vec![0.; half],
         })
     }
 
     pub fn bin_hz(&self) -> f64 {
         self.bin_hz
     }
+
     pub fn nyquist(&self) -> f64 {
-        self.bin_hz * (self.re.len() / 2) as f64
+        self.bin_hz * (self.size / 2) as f64
     }
 
     pub fn spectrum(
         &mut self,
         sample: impl Fn(usize) -> Option<f64>,
     ) -> Option<(f64, Vec<[f64; 2]>)> {
-        let values = |i| sample(i).filter(|v| v.is_finite());
-        let mut mean = 0.;
+        let mut sum = 0.0_f64;
         let mut valid = 0usize;
-        for value in self.samples.clone().filter_map(values) {
-            valid += 1;
-            mean += (value - mean) / valid as f64;
+        for idx in self.samples.clone() {
+            if let Some(v) = sample(idx)
+                && v.is_finite()
+            {
+                sum += v;
+                valid += 1;
+            }
         }
         if valid == 0 {
             return None;
         }
-        let size = self.re.len();
+        let mean = sum / valid as f64;
+        let size = self.size;
         let window = self.static_window.unwrap_or(&self.custom_window);
         let count = window.len();
         let segments = self.samples.len().div_ceil(size).min(MAX_FFT_SEGMENTS);
         let mut points = vec![[0., 0.]; size / 2 + 1];
         points[0][1] = mean.abs();
+        self.real_buf[count..].fill(0.0);
         for part in 0..segments {
             let offset =
                 self.samples.start + part * (self.samples.len() - count) / (segments - 1).max(1);
-            self.re[count..].fill(0.);
-            self.im.fill(0.);
-            for (i, weight) in window.iter().enumerate() {
-                self.re[i] = (values(offset + i).unwrap_or(mean) - mean) * weight;
+            for (i, &weight) in window.iter().enumerate() {
+                let raw = sample(offset + i).filter(|v| v.is_finite()).unwrap_or(mean);
+                self.real_buf[i] = (raw - mean) * weight;
             }
-            transform(&mut self.re, &mut self.im);
-            for (k, point) in points.iter_mut().enumerate().skip(1) {
-                point[1] += self.re[k] * self.re[k] + self.im[k] * self.im[k];
-            }
+            fft::accumulate_real_power(&self.real_buf, &mut self.re, &mut self.im, &mut points);
         }
+        let inv_seg = 1.0 / segments as f64;
+        let half = size / 2;
         for (k, point) in points.iter_mut().enumerate().skip(1) {
-            let scale = if k == size / 2 {
-                self.gain
-            } else {
-                2. * self.gain
-            };
+            let scale = if k == half { self.gain } else { 2. * self.gain };
             point[0] = k as f64 * self.bin_hz;
-            point[1] = (point[1] / segments as f64).sqrt() * scale;
+            point[1] = (point[1] * inv_seg).sqrt() * scale;
         }
         Some((mean, points))
     }

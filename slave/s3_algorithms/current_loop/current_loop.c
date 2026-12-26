@@ -7,25 +7,39 @@
 #include <math.h>
 #include <string.h>
 
-FAST_FUNC static void off(CurrentLoopState *realtime) {
+FAST_FUNC NOINLINE static void off(CurrentLoopState *realtime) {
+    if (realtime->idle_clean && !realtime->sample.output.gate_enabled &&
+        !realtime->sample.output.short_circuit && !realtime->sensorless.elapsed_us &&
+        !realtime->sensorless.output.error && !realtime->sensorless.position_ready) {
+        realtime->sample.output.duty[0] = realtime->sample.output.duty[1] =
+            realtime->sample.output.duty[2] = 0.5f;
+        return;
+    }
     realtime->sample.output.gate_enabled = false;
     realtime->sample.output.short_circuit = false;
     realtime->sample.output.duty[0] = realtime->sample.output.duty[1] =
         realtime->sample.output.duty[2] = 0.5f;
-    current_controller_reset(&realtime->current);
+    current_controller_clear_state(&realtime->current);
     realtime->sample.flux_observer = (FluxObserverOutput){0};
     realtime->sample.sliding_mode_observer = (SlidingModeObserverOutput){0};
     realtime->observer_voltage_ready = false;
     realtime->observer_cmd_lpf_valid = false;
-    realtime->observer_cmd_lpf_alpha_v = 0;
-    realtime->observer_cmd_lpf_beta_v = 0;
-    realtime->observer_v_dc_alpha_v = 0;
-    realtime->observer_v_dc_beta_v = 0;
-    realtime->observer_dt_comp_alpha_v = 0;
-    realtime->observer_dt_comp_beta_v = 0;
-    realtime->observer_v_err_alpha_v = 0;
-    realtime->observer_v_err_beta_v = 0;
+    realtime->observer_cmd_lpf_alpha_v = 0.0f;
+    realtime->observer_cmd_lpf_beta_v = 0.0f;
+    realtime->observer_v_dc_alpha_v = 0.0f;
+    realtime->observer_v_dc_beta_v = 0.0f;
+    realtime->observer_dt_comp_alpha_v = 0.0f;
+    realtime->observer_dt_comp_beta_v = 0.0f;
+    realtime->dt_current_alpha_a = 0.0f;
+    realtime->dt_current_beta_a = 0.0f;
+    realtime->dt_current_ready = false;
+    realtime->observer_v_err_alpha_v = 0.0f;
+    realtime->observer_v_err_beta_v = 0.0f;
     realtime->observer_blending = false;
+    realtime->observer_decim = 0;
+    realtime->observer_acc_us = 0;
+    realtime->observer_acc_v_alpha = 0.0f;
+    realtime->observer_acc_v_beta = 0.0f;
     if (realtime->sensorless.elapsed_us || realtime->sensorless.output.error ||
         realtime->sensorless.position_ready)
         sensorless_drive_reset(&realtime->sensorless);
@@ -34,18 +48,29 @@ FAST_FUNC static void off(CurrentLoopState *realtime) {
         realtime->sample.output.sensorless_stage = 0;
     }
     realtime->sample.output.sensorless_error = realtime->sample.sensorless.error;
-    realtime->voltage_amplitude_v = 0;
-    realtime->voltage_current_limit_v = 0;
-    realtime->sound = (HighFrequencyInjection){0};
-    realtime->sample.sound_amplitude_a = 0;
-    realtime->sample.sound_available_a = 0;
-    realtime->encoder_feedback = (CurrentAngleFeedback){0};
+    realtime->voltage_amplitude_v = 0.0f;
+    realtime->voltage_current_limit_v = 0.0f;
+    if (realtime->sound.sequence || realtime->sound.output_amplitude_a != 0.0f ||
+        realtime->sound.remaining_samples || realtime->sound.gain != 0.0f ||
+        realtime->sound.pcm.fade_gain != 0.0f)
+        realtime->sound = (HighFrequencyInjection){0};
+    realtime->sample.sound_amplitude_a = 0.0f;
+    realtime->sample.sound_available_a = 0.0f;
+    realtime->sample.id_filtered_a = 0.0f;
+    realtime->sample.iq_filtered_a = 0.0f;
+    realtime->sample.filtered_current_valid = false;
+    realtime->prev_id_a = 0.0f;
+    realtime->prev_iq_a = 0.0f;
+    realtime->prev_dq_ready = false;
+    if (realtime->encoder_feedback.ready || realtime->encoder_feedback.history_count)
+        realtime->encoder_feedback = (CurrentAngleFeedback){0};
     realtime->friction.angle_ready = false;
 #include "composition/current_observer_reset.inc"
 #include "composition/current_sliding_observer_reset.inc"
+    realtime->idle_clean = true;
 }
 
-bool current_loop_init(CurrentLoopState *state, const CurrentLoopConfig *config) {
+COLD_FUNC bool current_loop_init(CurrentLoopState *state, const CurrentLoopConfig *config) {
     if (!state)
         return false;
     memset(state, 0, sizeof(*state));
@@ -64,6 +89,8 @@ bool current_loop_init(CurrentLoopState *state, const CurrentLoopConfig *config)
         if (!isfinite(config->adc_current_scale_a[i]) || config->adc_current_scale_a[i] <= 0)
             return false;
     state->config = *config;
+    state->cached_phase_trip_limit_a = current_phase_protection_limit_a(
+        config->current.current_limit_a, config->adc_current_scale_a, config->adc_rail);
 #include "composition/current_observer_validate.inc"
 #include "composition/current_sliding_observer_validate.inc"
     if (config->encoder_calibration_observer > ROTOR_OBSERVER_SLIDING_MODE ||
@@ -75,7 +102,7 @@ bool current_loop_init(CurrentLoopState *state, const CurrentLoopConfig *config)
     return true;
 }
 
-static void invalid(CurrentLoopState *realtime, uint32_t event) {
+COLD_FUNC static void invalid(CurrentLoopState *realtime, uint32_t event) {
     const uint32_t newly_added = event & ~realtime->monitor.events;
     if (newly_added)
         event_log_record_isr((uint8_t)EVENT_KIND_ISR_FAULT,
@@ -116,11 +143,12 @@ static void invalid(CurrentLoopState *realtime, uint32_t event) {
         isfinite(realtime->sample.frame.bus_v) && realtime->sample.frame.bus_v > 0) {
         realtime->sample.output.gate_enabled = realtime->sample.output.short_circuit = true;
         realtime->sample.output.duty[0] = realtime->sample.output.duty[1] =
-            realtime->sample.output.duty[2] = 0;
+            realtime->sample.output.duty[2] = 0.0f;
+        realtime->idle_clean = false;
     }
 }
 
-void current_loop_timing_fault(CurrentLoopState *realtime) {
+COLD_FUNC void current_loop_timing_fault(CurrentLoopState *realtime) {
     if (realtime->config.fault_enabled_mask & FAULT_TIMING)
         invalid(realtime, FAULT_TIMING);
 }
@@ -131,17 +159,30 @@ measure_current(CurrentLoopState *realtime, CurrentVector phase, float sine, flo
     realtime->sample.output.iq_a = -sine * phase.alpha_a + cosine * phase.beta_a;
 }
 
+FAST_FUNC static void deadtime_voltage_phase_edges(const float rise_a[3],
+                                                   const float fall_a[3],
+                                                   float voltage,
+                                                   float inverse_band,
+                                                   float *alpha_v,
+                                                   float *beta_v) {
+    const float half_v = 0.5f * voltage;
+    const float c0 = half_v * (fmaxf(-1.0f, fminf(1.0f, rise_a[0] * inverse_band)) +
+                               fmaxf(-1.0f, fminf(1.0f, fall_a[0] * inverse_band)));
+    const float c1 = half_v * (fmaxf(-1.0f, fminf(1.0f, rise_a[1] * inverse_band)) +
+                               fmaxf(-1.0f, fminf(1.0f, fall_a[1] * inverse_band)));
+    const float c2 = half_v * (fmaxf(-1.0f, fminf(1.0f, rise_a[2] * inverse_band)) +
+                               fmaxf(-1.0f, fminf(1.0f, fall_a[2] * inverse_band)));
+    *alpha_v = (2.0f * c0 - c1 - c2) * 0.3333333432674408f;
+    *beta_v = (c1 - c2) * 0.5773502691896258f;
+}
+
 FAST_FUNC static void
 deadtime_voltage(CurrentVector current, float voltage, float *alpha_v, float *beta_v) {
-    static const float inverse_band = 1.0f / 0.45f;
     const float a = current.alpha_a;
     const float half_a = -0.5f * a;
     const float b_term = 0.8660254037844386f * current.beta_a;
-    const float c0 = voltage * fmaxf(-1.0f, fminf(1.0f, a * inverse_band));
-    const float c1 = voltage * fmaxf(-1.0f, fminf(1.0f, (half_a + b_term) * inverse_band));
-    const float c2 = voltage * fmaxf(-1.0f, fminf(1.0f, (half_a - b_term) * inverse_band));
-    *alpha_v = (2.0f * c0 - c1 - c2) * 0.3333333432674408f;
-    *beta_v = (c1 - c2) * 0.5773502691896258f;
+    const float ph[3] = {a, half_a + b_term, half_a - b_term};
+    deadtime_voltage_phase_edges(ph, ph, voltage, 1.0f / 0.45f, alpha_v, beta_v);
 }
 
 FAST_FUNC static RotorObserverSource active_rotor_observer(const CurrentLoopConfig *config,
@@ -159,7 +200,10 @@ FAST_FUNC static RotorObserverSource active_rotor_observer(const CurrentLoopConf
 
 FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
                                              const DriveFrame *sample_frame,
-                                             const DriveSetpoint *ref) {
+                                             const DriveSetpoint *ref,
+                                             bool allow_enable,
+                                             bool ref_updated) {
+    const bool enabled = allow_enable && ref->enabled;
     const CurrentLoopConfig *drive_config = &realtime->config;
     const uint32_t action_mask =
         drive_config->fault_enabled_mask & ~drive_config->fault_warning_mask;
@@ -179,8 +223,11 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
             ref->pole_pairs == floorf(ref->pole_pairs))
             runtime->pole_pairs = ref->pole_pairs;
         if (!ref->friction_calibration && isfinite(ref->current.current_limit_a) &&
-            ref->current.current_limit_a > 0.0f)
+            ref->current.current_limit_a > 0.0f) {
             runtime->current.current_limit_a = ref->current.current_limit_a;
+            realtime->cached_phase_trip_limit_a = current_phase_protection_limit_a(
+                runtime->current.current_limit_a, runtime->adc_current_scale_a, runtime->adc_rail);
+        }
         if (runtime->flux_observer_enabled)
             runtime->flux_observer.pll_bandwidth_hz = ref->flux_pll_hz;
         if (runtime->sliding_mode_observer_enabled) {
@@ -201,20 +248,37 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
             runtime->sliding_mode_observer_enabled ? &runtime->sliding_mode_observer : 0);
         realtime->sample.sdo_revision = ref->sdo_revision;
     }
-    realtime->sample.output = ref->status;
-    position_tracker_update(
-        &realtime->motor_position, sample_frame->motor_angle_rad, sample_frame->motor_valid);
-    position_tracker_update(
-        &realtime->output_position, sample_frame->output_angle_rad, sample_frame->output_valid);
-    realtime->sample.motor_position_rad =
-        position_tracker_radians(&realtime->motor_position, ref->encoder_direction);
-    realtime->sample.output_position_rad =
-        position_tracker_radians(&realtime->output_position, ref->status.output_direction);
-    realtime->sample.output.motor_position_rad = (float)realtime->sample.motor_position_rad;
-    realtime->sample.output.output_position_rad = (float)realtime->sample.output_position_rad;
-    realtime->sample.output.motor_position_valid = realtime->motor_position.valid;
-    realtime->sample.output.output_position_valid =
-        realtime->output_position.valid && ref->status.output_direction_ready;
+    if (ref_updated || !realtime->status_copied) {
+        realtime->sample.output = ref->status;
+        realtime->status_copied = true;
+    }
+    if (sample_frame->motor_valid || realtime->motor_position.initialized ||
+        realtime->motor_position.valid) {
+        position_tracker_update(
+            &realtime->motor_position, sample_frame->motor_angle_rad, sample_frame->motor_valid);
+        realtime->sample.motor_position_rad =
+            position_tracker_radians(&realtime->motor_position, ref->encoder_direction);
+        realtime->sample.output.motor_position_rad = (float)realtime->sample.motor_position_rad;
+        realtime->sample.output.motor_position_valid = realtime->motor_position.valid;
+    } else {
+        realtime->sample.motor_position_rad = 0.0;
+        realtime->sample.output.motor_position_rad = 0.0f;
+        realtime->sample.output.motor_position_valid = false;
+    }
+    if (sample_frame->output_valid || realtime->output_position.initialized ||
+        realtime->output_position.valid) {
+        position_tracker_update(
+            &realtime->output_position, sample_frame->output_angle_rad, sample_frame->output_valid);
+        realtime->sample.output_position_rad =
+            position_tracker_radians(&realtime->output_position, ref->status.output_direction);
+        realtime->sample.output.output_position_rad = (float)realtime->sample.output_position_rad;
+        realtime->sample.output.output_position_valid =
+            realtime->output_position.valid && ref->status.output_direction_ready;
+    } else {
+        realtime->sample.output_position_rad = 0.0;
+        realtime->sample.output.output_position_rad = 0.0f;
+        realtime->sample.output.output_position_valid = false;
+    }
     memcpy(realtime->sample.output.duty, previous.duty, sizeof(previous.duty));
     realtime->sample.output.gate_enabled = previous.gate_enabled;
     realtime->sample.output.id_a = previous.id_a;
@@ -224,6 +288,7 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
         realtime->monitor = (DriveMonitor){0};
         realtime->have_time = false;
         realtime->pending_faults = 0;
+        realtime->interval_overrun_streak = 0;
         realtime->pending_sensorless_reason = 0;
         realtime->divider_count = 0;
         realtime->current_dt_s = 0;
@@ -249,7 +314,7 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
     realtime->previous_us = sample_frame->now_us;
     realtime->have_time = true;
     realtime->sample.elapsed_us = elapsed;
-    const uint32_t control_elapsed =
+    uint32_t control_elapsed =
         elapsed >= drive_config->sample_period_us / 2 &&
                 elapsed <= drive_config->sample_period_us + drive_config->sample_period_us / 2
             ? drive_config->sample_period_us
@@ -270,18 +335,18 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
     }
     diagnostic_monitor->bus_min_v = fminf(diagnostic_monitor->bus_min_v, sample_frame->bus_v);
     diagnostic_monitor->bus_max_v = fmaxf(diagnostic_monitor->bus_max_v, sample_frame->bus_v);
-    const bool output_active = ref->enabled || previous.gate_enabled || ref->status.calibrating;
+    const bool output_active = enabled || previous.gate_enabled || ref->status.calibrating;
     const uint32_t frame_source_faults =
         output_active ? sample_frame->source_faults
                       : (sample_frame->source_faults & ~(uint32_t)FAULT_TIMING);
     diagnostic_monitor->events |= frame_source_faults;
     uint32_t encoder_faults = 0;
-    if (ref->enabled && !ref->sensorless &&
+    if (enabled && !ref->sensorless &&
         (!ref->forced || (ref->status.calibrating && !ref->encoder_calibration)))
         encoder_faults |= fault_encoder_flags(sample_frame->motor_valid,
                                               sample_frame->motor_angle_rad,
                                               sample_frame->motor_encoder_faults);
-    if (ref->enabled && !ref->sensorless && ref->output_feedback_required)
+    if (enabled && !ref->sensorless && ref->output_feedback_required)
         encoder_faults |= fault_encoder_flags(sample_frame->output_valid,
                                               sample_frame->output_angle_rad,
                                               sample_frame->output_encoder_faults);
@@ -309,15 +374,34 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
         profiler_isr_end(PROFILER_ISR_FEEDBACK, feedback_started);
         return;
     }
-    if (!elapsed || elapsed >= 0x80000000u ||
-        ((drive_config->fault_enabled_mask & FAULT_TIMING) &&
-         elapsed > drive_config->control_interval_limit_us)) {
+    if (!elapsed || elapsed >= 0x80000000u) {
+        realtime->interval_overrun_streak = 0u;
         if (output_active)
             invalid(realtime, FAULT_TIMING);
         else
             off(realtime);
         profiler_isr_end(PROFILER_ISR_FEEDBACK, feedback_started);
         return;
+    }
+    if ((drive_config->fault_enabled_mask & FAULT_TIMING) &&
+        elapsed > drive_config->control_interval_limit_us) {
+        const uint32_t max_overruns =
+            drive_config->foc_max_overruns ? drive_config->foc_max_overruns : 1u;
+        if (realtime->interval_overrun_streak < UINT32_MAX)
+            ++realtime->interval_overrun_streak;
+        if (realtime->interval_overrun_streak >= max_overruns) {
+            if (output_active)
+                invalid(realtime, FAULT_TIMING);
+            else
+                off(realtime);
+            profiler_isr_end(PROFILER_ISR_FEEDBACK, feedback_started);
+            return;
+        }
+        control_elapsed = drive_config->control_interval_limit_us >= drive_config->sample_period_us
+                              ? drive_config->control_interval_limit_us
+                              : drive_config->sample_period_us;
+    } else {
+        realtime->interval_overrun_streak = 0u;
     }
     if (frame_source_faults & action_mask) {
         invalid(realtime, frame_source_faults & action_mask);
@@ -374,16 +458,14 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
             realtime->sample.output.duty[0] = realtime->sample.output.duty[1] =
                 realtime->sample.output.duty[2] = d;
             realtime->sample.output.gate_enabled = true;
+            realtime->idle_clean = false;
         }
         profiler_isr_end(PROFILER_ISR_FEEDBACK, feedback_started);
         return;
     }
-    const float phase_trip_limit_a =
-        ref->phase_overcurrent_limit_a > 0.0f
-            ? ref->phase_overcurrent_limit_a
-            : current_phase_protection_limit_a(drive_config->current.current_limit_a,
-                                               drive_config->adc_current_scale_a,
-                                               drive_config->adc_rail);
+    const float phase_trip_limit_a = ref->phase_overcurrent_limit_a > 0.0f
+                                         ? ref->phase_overcurrent_limit_a
+                                         : realtime->cached_phase_trip_limit_a;
     for (unsigned i = 0; i < 3; ++i) {
         const float phase = (sample_frame->phase_adc[i] - realtime->offset[i]) *
                             drive_config->adc_current_scale_a[i];
@@ -407,19 +489,19 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
     float observer_alpha_a = phase_current.alpha_a;
     float observer_beta_a = phase_current.beta_a;
     float observer_v_alpha_v = 0.0f, observer_v_beta_v = 0.0f;
+    const float seed_threshold = fmaxf(15.0f, ref->sensorless_config.switch_rad_s * 0.18f);
     const bool hfi_low_velocity_seed =
-        ref->sensorless && ref->sensorless_config.startup && realtime->sensorless.hfi_active &&
-        realtime->sensorless.blend <= 0.0f &&
-        (!realtime->sensorless.output.valid ||
-         (fabsf(realtime->sensorless.hfi.velocity_rad_s) <
-              ref->sensorless_config.switch_rad_s * 0.15f &&
-          fabsf(ref->sensorless_velocity_rad_s) < ref->sensorless_config.switch_rad_s * 0.8f));
+        ref->sensorless && realtime->sensorless.blend <= 0.0f &&
+        (ref->sensorless_config.startup
+             ? (!realtime->sensorless.hfi_active || !realtime->sensorless.output.valid ||
+                fabsf(realtime->sensorless.hfi.velocity_rad_s) < seed_threshold)
+             : (fabsf(realtime->sensorless.low_velocity_rad_s) < seed_threshold));
     const RotorObserverSource active_observer = active_rotor_observer(drive_config, ref);
     const bool run_flux =
         drive_config->flux_observer_enabled && active_observer == ROTOR_OBSERVER_FLUX;
     const bool run_sliding = drive_config->sliding_mode_observer_enabled &&
                              active_observer == ROTOR_OBSERVER_SLIDING_MODE;
-    if (ref->enabled && (run_flux || run_sliding)) {
+    if (enabled && (run_flux || run_sliding) && !hfi_low_velocity_seed) {
         float v_alpha_offset = 0.0f, v_beta_offset = 0.0f;
         if (ref->sensorless && ref->sensorless_config.startup && realtime->sensorless.hfi_active) {
             hfi_observer_fundamental(&realtime->sensorless.hfi,
@@ -507,6 +589,10 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
             }
         }
     }
+    bool observer_ran_this_tick = false;
+    const bool decimate_observer = drive_config->sample_period_us < 40u && ref->sensorless &&
+                                   ref->sensorless_config.startup &&
+                                   realtime->sensorless.hfi_active;
     (void)observer_alpha_a;
     (void)observer_beta_a;
     (void)observer_v_alpha_v;
@@ -514,11 +600,18 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
     (void)hfi_low_velocity_seed;
     (void)run_flux;
     (void)run_sliding;
+    (void)decimate_observer;
+    (void)observer_ran_this_tick;
 #include "composition/current_observer_step.inc"
 #include "composition/current_sliding_observer_step.inc"
-    if (ref->enabled && (run_flux || run_sliding)) {
+    if (enabled && (run_flux || run_sliding)) {
         realtime->observer_bus_v = sample_frame->bus_v;
         realtime->observer_voltage_ready = true;
+    } else {
+        realtime->observer_decim = 0;
+        realtime->observer_acc_us = 0;
+        realtime->observer_acc_v_alpha = 0.0f;
+        realtime->observer_acc_v_beta = 0.0f;
     }
     const RotorObserverFeedback observed_feedback = current_loop_observer_feedback(
         &realtime->sample, drive_config->encoder_calibration_observer);
@@ -529,7 +622,7 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
     if (!ref->friction_calibration) {
         realtime->sample.friction_overcurrent = false;
         friction->tracking = false;
-    } else if (ref->enabled && !realtime->sample.friction_overcurrent) {
+    } else if (enabled && !realtime->sample.friction_overcurrent) {
         const float alpha = phase_current.alpha_a;
         const float beta = phase_current.beta_a;
         const float limit = ref->current.current_limit_a;
@@ -556,20 +649,25 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
                                     previous.duty[1],
                                     previous.duty[2],
                                     sample_frame->bus_v};
-        if (!(limit > 0 && squared <= limit * limit))
+        if (!ref->sensorless && !(limit > 0 && squared <= limit * limit))
             realtime->sample.friction_overcurrent = true;
     }
-    if (!ref->enabled || realtime->sample.friction_overcurrent) {
-        const float angle = ref->forced
-                                ? ref->angle_rad + realtime->forced_angle_rad
-                                : current_feedback_electrical_angle(sample_frame->motor_angle_rad,
-                                                                    ref->encoder_direction,
-                                                                    drive_config->pole_pairs,
-                                                                    ref->electrical_offset_rad);
-        if (isfinite(angle)) {
-            float sine, cosine;
-            angle_sincos(angle, &sine, &cosine);
-            measure_current(realtime, phase_current, sine, cosine);
+    if (!enabled || realtime->sample.friction_overcurrent) {
+        if (ref->forced || sample_frame->motor_valid) {
+            const float angle =
+                ref->forced ? ref->angle_rad + realtime->forced_angle_rad
+                            : current_feedback_electrical_angle(sample_frame->motor_angle_rad,
+                                                                ref->encoder_direction,
+                                                                drive_config->pole_pairs,
+                                                                ref->electrical_offset_rad);
+            if (isfinite(angle)) {
+                float sine, cosine;
+                angle_sincos(angle, &sine, &cosine);
+                measure_current(realtime, phase_current, sine, cosine);
+            }
+        } else {
+            realtime->sample.output.id_a = phase_current.alpha_a;
+            realtime->sample.output.iq_a = phase_current.beta_a;
         }
         realtime->divider_count = 0;
         realtime->current_dt_s = 0;
@@ -578,6 +676,7 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
         profiler_isr_end(PROFILER_ISR_FRICTION, friction_started);
         return;
     }
+    realtime->idle_clean = false;
     if (!isfinite(ref->observer_blend) || ref->observer_blend < 0 || ref->observer_blend > 1) {
         invalid(realtime, FAULT_NUMERIC);
         profiler_isr_end(PROFILER_ISR_FRICTION, friction_started);
@@ -631,6 +730,18 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
     float sensorless_alpha_v = 0, sensorless_beta_v = 0;
     CurrentVector controller_phase = phase_current;
 #include "composition/current_sensorless_step.inc"
+    if (ref->friction_calibration && ref->sensorless && !realtime->sample.friction_overcurrent &&
+        realtime->sensorless.output.valid && realtime->sensorless.output.stage >= 2u) {
+        const float limit = ref->current.current_limit_a * 1.15f;
+        const float sq = controller_phase.alpha_a * controller_phase.alpha_a +
+                         controller_phase.beta_a * controller_phase.beta_a;
+        if (!(limit > 0.0f && sq <= limit * limit)) {
+            realtime->sample.friction_overcurrent = true;
+            off(realtime);
+            profiler_isr_end(PROFILER_ISR_FRICTION, friction_started);
+            return;
+        }
+    }
     if (ref->observer_blend > 0) {
         const float observed = observed_feedback.angle_rad;
         const float blend = ref->observer_blend;
@@ -669,7 +780,7 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
         profiler_isr_end(PROFILER_ISR_FRICTION, friction_started);
         return;
     }
-    if (ref->friction_calibration) {
+    if (ref->friction_calibration && !ref->sensorless) {
         const float omega = friction->velocity_rad_s;
         const uint32_t raw_age_us = sample_frame->now_us - sample_frame->motor_sample_us;
         const float age = raw_age_us < 0x80000000u ? (float)raw_age_us * 1e-6f : 0.0f;
@@ -707,8 +818,12 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
         if (ref->short_circuit) {
             profiler_isr_end(PROFILER_ISR_CURRENT, current_started);
             const uint32_t mod_started = profiler_isr_begin();
+            const float low_duty = isfinite(ref->short_circuit_duty)
+                                       ? fmaxf(0.0f, fminf(1.0f, ref->short_circuit_duty))
+                                       : 1.0f;
+            const float duty_value = 1.0f - low_duty;
             realtime->sample.output.duty[0] = realtime->sample.output.duty[1] =
-                realtime->sample.output.duty[2] = 0;
+                realtime->sample.output.duty[2] = duty_value;
             profiler_isr_end(PROFILER_ISR_MODULATION, mod_started);
         } else {
             const float requested_voltage = fminf(
@@ -755,8 +870,9 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
     const float voltage_limit = modulation_voltage_limit(&ref->modulation, sample_frame->bus_v);
     float sound_vd_ff_v = 0.0f, sound_vq_ff_v = 0.0f;
 #include "composition/current_sound_step.inc"
-    const float electrical_velocity = ref->friction_calibration ? friction->velocity_rad_s
-                                      : ref->forced             ? ref->electrical_velocity_rad_s
+    const float electrical_velocity = (ref->friction_calibration && !ref->sensorless)
+                                          ? friction->velocity_rad_s
+                                      : ref->forced     ? ref->electrical_velocity_rad_s
                                       : ref->sensorless ? realtime->sensorless.output.velocity_rad_s
                                                         : realtime->encoder_feedback.velocity_rad_s;
     const bool controlled = current_controller_step_ab(&ref->current,
@@ -773,13 +889,70 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
                                                        &current);
     float dt_comp_alpha_v = 0.0f, dt_comp_beta_v = 0.0f;
     if (controlled && drive_config->deadtime_fraction > 0.0f && !ref->voltage_mode &&
-        !ref->friction_calibration) {
-        const float v_dt = drive_config->deadtime_fraction * sample_frame->bus_v * 0.55f;
-        const CurrentVector reference = {
-            .alpha_a = current.cosine * id_a - current.sine * iq_a,
-            .beta_a = current.sine * id_a + current.cosine * iq_a,
+        (!ref->friction_calibration || ref->sensorless)) {
+        if (!realtime->dt_current_ready) {
+            realtime->dt_current_alpha_a = controller_phase.alpha_a;
+            realtime->dt_current_beta_a = controller_phase.beta_a;
+            realtime->dt_current_ready = true;
+        } else {
+            const float w_dt = dt / (0.00012f + dt);
+            realtime->dt_current_alpha_a +=
+                w_dt * (controller_phase.alpha_a - realtime->dt_current_alpha_a);
+            realtime->dt_current_beta_a +=
+                w_dt * (controller_phase.beta_a - realtime->dt_current_beta_a);
+        }
+        const CurrentVector fund_current = {
+            .alpha_a = realtime->dt_current_alpha_a,
+            .beta_a = realtime->dt_current_beta_a,
         };
-        deadtime_voltage(reference, v_dt, &dt_comp_alpha_v, &dt_comp_beta_v);
+        if (ref->sensorless && ref->sensorless_config.startup && realtime->sensorless.hfi_active &&
+            realtime->sensorless.hfi.probe_done && realtime->sensorless.hfi.inj_count > 0u) {
+            const HfiObserverState *hfi_st = &realtime->sensorless.hfi;
+            const HfiInjectionRecord *emit =
+                &hfi_st
+                     ->inj_hist[(uint16_t)((hfi_st->inj_head - 1u) & (HFI_INJ_HISTORY_SIZE - 1u))];
+            const float yd = emit->axis == 0u ? hfi_st->y_d_track : hfi_st->y_sigma;
+            const float y_sig = hfi_st->y_sigma > 0.0f ? hfi_st->y_sigma : yd;
+            if ((emit->flags & 1u) && yd > 0.0f) {
+                const float end_a = fund_current.alpha_a + yd * emit->psi_d * emit->cos_a;
+                const float end_b = fund_current.beta_a + yd * emit->psi_d * emit->sin_a;
+                const float start_a = end_a - yd * sensorless_alpha_v * dt;
+                const float start_b = end_b - yd * sensorless_beta_v * dt;
+                const float va_tot = current.alpha_v + sensorless_alpha_v;
+                const float vb_tot = current.beta_v + sensorless_beta_v;
+                const float u[3] = {va_tot,
+                                    -0.5f * va_tot + 0.8660254037844386f * vb_tot,
+                                    -0.5f * va_tot - 0.8660254037844386f * vb_tot};
+                float rise_ph[3] = {start_a,
+                                    -0.5f * start_a + 0.8660254037844386f * start_b,
+                                    -0.5f * start_a - 0.8660254037844386f * start_b};
+                float fall_ph[3] = {end_a,
+                                    -0.5f * end_a + 0.8660254037844386f * end_b,
+                                    -0.5f * end_a - 0.8660254037844386f * end_b};
+                const float svpwm_k = (1.0f / 6.0f) * y_sig * dt;
+                for (unsigned ph = 0u; ph < 3u; ++ph) {
+                    const float du = fmaxf(0.0f, u[0] - u[ph]) + fmaxf(0.0f, u[1] - u[ph]) +
+                                     fmaxf(0.0f, u[2] - u[ph]);
+                    const float di_rip = svpwm_k * du;
+                    rise_ph[ph] -= di_rip;
+                    fall_ph[ph] += di_rip;
+                }
+                const float v_dt_hfi =
+                    drive_config->deadtime_fraction * sample_frame->bus_v * 0.85f;
+                deadtime_voltage_phase_edges(
+                    rise_ph, fall_ph, v_dt_hfi, 1.0f / 0.16f, &dt_comp_alpha_v, &dt_comp_beta_v);
+            } else {
+                const float v_dt = drive_config->deadtime_fraction * sample_frame->bus_v * 0.55f;
+                deadtime_voltage(fund_current, v_dt, &dt_comp_alpha_v, &dt_comp_beta_v);
+            }
+        } else {
+            const CurrentVector reference = {
+                .alpha_a = current.cosine * id_a - current.sine * iq_a,
+                .beta_a = current.sine * id_a + current.cosine * iq_a,
+            };
+            const float v_dt = drive_config->deadtime_fraction * sample_frame->bus_v * 0.55f;
+            deadtime_voltage(reference, v_dt, &dt_comp_alpha_v, &dt_comp_beta_v);
+        }
     }
     realtime->observer_dt_comp_alpha_v = dt_comp_alpha_v;
     realtime->observer_dt_comp_beta_v = dt_comp_beta_v;
@@ -796,19 +969,55 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
         invalid(realtime, FAULT_NUMERIC);
         return;
     }
+    if (ref->sensorless && ref->sensorless_config.startup && realtime->sensorless.hfi_active) {
+        const float *duty_out = realtime->sample.output.duty;
+        const float applied_a = sample_frame->bus_v *
+                                (2.0f * duty_out[0] - duty_out[1] - duty_out[2]) *
+                                0.3333333432674408f;
+        const float applied_b =
+            sample_frame->bus_v * (duty_out[1] - duty_out[2]) * 0.5773502691896258f;
+        hfi_observer_record_fundamental_voltage(&realtime->sensorless.hfi,
+                                                applied_a - dt_comp_alpha_v - sensorless_alpha_v,
+                                                applied_b - dt_comp_beta_v - sensorless_beta_v);
+    }
     if (ref->friction_calibration)
         realtime->sample.modulation_fraction =
             voltage_limit > 1 ? angle_vector_norm(current.alpha_v, current.beta_v) / voltage_limit
                               : INFINITY;
     realtime->sample.output.id_a = current.id_a;
     realtime->sample.output.iq_a = current.iq_a;
+    const float pair_id =
+        realtime->prev_dq_ready ? 0.5f * (realtime->prev_id_a + current.id_a) : current.id_a;
+    const float pair_iq =
+        realtime->prev_dq_ready ? 0.5f * (realtime->prev_iq_a + current.iq_a) : current.iq_a;
+    realtime->prev_id_a = current.id_a;
+    realtime->prev_iq_a = current.iq_a;
+    realtime->prev_dq_ready = true;
+    if (!realtime->sample.filtered_current_valid) {
+        realtime->sample.id_filtered_a = pair_id;
+        realtime->sample.iq_filtered_a = pair_iq;
+        realtime->sample.filtered_current_valid = true;
+    } else {
+        const float w_iq = dt / (0.0005f + dt);
+        realtime->sample.id_filtered_a += w_iq * (pair_id - realtime->sample.id_filtered_a);
+        realtime->sample.iq_filtered_a += w_iq * (pair_iq - realtime->sample.iq_filtered_a);
+    }
+    realtime->sample.output.short_circuit = false;
     realtime->sample.output.gate_enabled = true;
+}
+
+FAST_FUNC __attribute__((noinline)) void current_loop_step_ex(CurrentLoopState *realtime,
+                                                              const DriveFrame *sample_frame,
+                                                              const DriveSetpoint *ref,
+                                                              bool allow_enable,
+                                                              bool ref_updated) {
+    const uint32_t total_started = profiler_isr_begin();
+    current_loop_step_body(realtime, sample_frame, ref, allow_enable, ref_updated);
+    profiler_isr_end(PROFILER_ISR_TOTAL, total_started);
 }
 
 FAST_FUNC void current_loop_step(CurrentLoopState *realtime,
                                  const DriveFrame *sample_frame,
                                  const DriveSetpoint *ref) {
-    const uint32_t total_started = profiler_isr_begin();
-    current_loop_step_body(realtime, sample_frame, ref);
-    profiler_isr_end(PROFILER_ISR_TOTAL, total_started);
+    current_loop_step_ex(realtime, sample_frame, ref, true, true);
 }

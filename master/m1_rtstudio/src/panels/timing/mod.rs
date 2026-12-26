@@ -6,7 +6,7 @@ mod waveform;
 use crate::ui::{
     state::with_tracked_data,
     theme::{dark, pal},
-    widgets::{choice_bar_reactive, compact_btn, compact_btn_with_icon},
+    widgets::{choice_bar_reactive, compact_btn, compact_btn_with_icon_fixed},
 };
 use canvas::{PwmTimingViewport, paint_pwm_timing_canvas, pwm_timing_plot_x_bounds};
 use config::TimingPaths;
@@ -144,7 +144,8 @@ pub(super) fn render(ctx: &StudioCtx, block: &Value) -> AnyElement {
                         ))
                         .child(dynamic(move || {
                             let is_play = playing_sig.get();
-                            compact_btn_with_icon(
+                            compact_btn_with_icon_fixed(
+                                60.0,
                                 if is_play { "暂停" } else { "动态" },
                                 Some(if is_play { "pause" } else { "play" }),
                                 is_play,
@@ -162,7 +163,8 @@ pub(super) fn render(ctx: &StudioCtx, block: &Value) -> AnyElement {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .min_w(px(46.0))
+                                .w(px(54.0))
+                                .flex_shrink_0()
                                 .h(px(24.0))
                                 .px_1p5()
                                 .rounded(px(6.0))

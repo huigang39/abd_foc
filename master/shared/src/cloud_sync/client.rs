@@ -216,114 +216,123 @@ fn pack_session_to_tempfile(
     session_id: i64,
     session_uuid: &str,
 ) -> Result<(tempfile::NamedTempFile, usize, i64), String> {
-    let mut layout_map: HashMap<i64, usize> = HashMap::new();
-    let mut layouts: Vec<String> = Vec::new();
-    let mut entries: Vec<BlockBundleEntry> = Vec::new();
-    let mut total_payload_bytes: i64 = 0;
+    conn.execute_batch("SAVEPOINT rt_pack_session;")
+        .map_err(|e| format!("开启波形打包读快照失败: {e}"))?;
+    let result = (|| {
+        let mut layout_map: HashMap<i64, usize> = HashMap::new();
+        let mut layouts: Vec<String> = Vec::new();
+        let mut entries: Vec<BlockBundleEntry> = Vec::new();
+        let mut total_payload_bytes: i64 = 0;
 
-    let mut stmt = conn
-        .prepare(
-            "SELECT b.first_row, b.nrows, b.start_s, b.end_s, b.layout_id, l.channels_json, b.codec, b.payload_bytes
-             FROM blocks b
-             JOIN layouts l ON l.id = b.layout_id
-             WHERE b.session_id = ?1
-             ORDER BY b.first_row ASC",
-        )
-        .map_err(|e| format!("查询波形块元数据失败: {e}"))?;
-    let rows = stmt
-        .query_map([session_id], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, i64>(1)?,
-                r.get::<_, Option<f64>>(2)?,
-                r.get::<_, Option<f64>>(3)?,
-                r.get::<_, i64>(4)?,
-                r.get::<_, String>(5)?,
-                r.get::<_, String>(6)?,
-                r.get::<_, i64>(7)?,
-            ))
-        })
-        .map_err(|e| format!("遍历波形块元数据失败: {e}"))?;
-    for row in rows.flatten() {
-        let (first_row, nrows, start_s, end_s, layout_id, channels_json, codec, payload_bytes) =
-            row;
-        let layout_idx = match layout_map.get(&layout_id).copied() {
-            Some(idx) => idx,
-            None => {
-                let idx = layouts.len();
-                layouts.push(channels_json);
-                layout_map.insert(layout_id, idx);
-                idx
-            }
+        let mut stmt = conn
+            .prepare(
+                "SELECT b.first_row, b.nrows, b.start_s, b.end_s, b.layout_id, l.channels_json, b.codec, b.payload_bytes
+                 FROM blocks b
+                 JOIN layouts l ON l.id = b.layout_id
+                 WHERE b.session_id = ?1
+                 ORDER BY b.first_row ASC",
+            )
+            .map_err(|e| format!("查询波形块元数据失败: {e}"))?;
+        let rows = stmt
+            .query_map([session_id], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, Option<f64>>(2)?,
+                    r.get::<_, Option<f64>>(3)?,
+                    r.get::<_, i64>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, String>(6)?,
+                    r.get::<_, i64>(7)?,
+                ))
+            })
+            .map_err(|e| format!("遍历波形块元数据失败: {e}"))?;
+        for item in rows {
+            let (first_row, nrows, start_s, end_s, layout_id, channels_json, codec, payload_bytes) =
+                item.map_err(|e| format!("读取波形块元数据行失败: {e}"))?;
+            let layout_idx = match layout_map.get(&layout_id).copied() {
+                Some(idx) => idx,
+                None => {
+                    let idx = layouts.len();
+                    layouts.push(channels_json);
+                    layout_map.insert(layout_id, idx);
+                    idx
+                }
+            };
+            let p_len = payload_bytes.max(0) as usize;
+            total_payload_bytes += payload_bytes.max(0);
+            entries.push(BlockBundleEntry {
+                first_row,
+                nrows,
+                start_s,
+                end_s,
+                layout_idx,
+                codec,
+                payload_bytes: p_len,
+            });
+        }
+
+        let header = BlockBundleHeader {
+            session_uuid: session_uuid.to_owned(),
+            layouts,
+            blocks: entries,
         };
-        let p_len = payload_bytes.max(0) as usize;
-        total_payload_bytes += payload_bytes.max(0);
-        entries.push(BlockBundleEntry {
-            first_row,
-            nrows,
-            start_s,
-            end_s,
-            layout_idx,
-            codec,
-            payload_bytes: p_len,
-        });
-    }
+        let header_bytes =
+            serde_json::to_vec(&header).map_err(|e| format!("序列化波形包头失败: {e}"))?;
+        let header_len =
+            u32::try_from(header_bytes.len()).map_err(|_| "波形包头超过最大长度".to_owned())?;
 
-    let header = BlockBundleHeader {
-        session_uuid: session_uuid.to_owned(),
-        layouts,
-        blocks: entries,
-    };
-    let header_bytes =
-        serde_json::to_vec(&header).map_err(|e| format!("序列化波形包头失败: {e}"))?;
-    let header_len =
-        u32::try_from(header_bytes.len()).map_err(|_| "波形包头超过最大长度".to_owned())?;
-
-    let mut tmp =
-        tempfile::NamedTempFile::new().map_err(|e| format!("创建临时波形包文件失败: {e}"))?;
-    {
-        let mut writer = BufWriter::new(tmp.as_file_mut());
-        writer
-            .write_all(MAGIC)
-            .map_err(|e| format!("写入波形包魔数失败: {e}"))?;
-        writer
-            .write_all(&header_len.to_le_bytes())
-            .map_err(|e| format!("写入波形包头长度失败: {e}"))?;
-        writer
-            .write_all(&header_bytes)
-            .map_err(|e| format!("写入波形包头失败: {e}"))?;
-        let mut payload_stmt = conn
-            .prepare("SELECT payload FROM blocks WHERE session_id = ?1 ORDER BY first_row ASC")
-            .map_err(|e| format!("查询波形块内容失败: {e}"))?;
-        let mut payload_rows = payload_stmt
-            .query([session_id])
-            .map_err(|e| format!("读取波形块内容失败: {e}"))?;
-        let mut idx = 0usize;
-        while let Some(row) = payload_rows
-            .next()
-            .map_err(|e| format!("读取下一波形块失败: {e}"))?
+        let mut tmp =
+            tempfile::NamedTempFile::new().map_err(|e| format!("创建临时波形包文件失败: {e}"))?;
         {
-            let blob: Vec<u8> = row.get(0).map_err(|e| format!("解码波形块字节失败: {e}"))?;
-            let expected = header.blocks.get(idx).map(|b| b.payload_bytes).unwrap_or(0);
-            if blob.len() != expected {
-                return Err("波形块实际长度与索引长度不一致".into());
+            let mut writer = BufWriter::new(tmp.as_file_mut());
+            writer
+                .write_all(MAGIC)
+                .map_err(|e| format!("写入波形包魔数失败: {e}"))?;
+            writer
+                .write_all(&header_len.to_le_bytes())
+                .map_err(|e| format!("写入波形包头长度失败: {e}"))?;
+            writer
+                .write_all(&header_bytes)
+                .map_err(|e| format!("写入波形包头失败: {e}"))?;
+            let mut payload_stmt = conn
+                .prepare("SELECT payload FROM blocks WHERE session_id = ?1 ORDER BY first_row ASC")
+                .map_err(|e| format!("查询波形块内容失败: {e}"))?;
+            let mut payload_rows = payload_stmt
+                .query([session_id])
+                .map_err(|e| format!("读取波形块内容失败: {e}"))?;
+            let mut idx = 0usize;
+            while let Some(row) = payload_rows
+                .next()
+                .map_err(|e| format!("读取下一波形块失败: {e}"))?
+            {
+                let blob: Vec<u8> = row.get(0).map_err(|e| format!("解码波形块字节失败: {e}"))?;
+                let expected = header.blocks.get(idx).map(|b| b.payload_bytes).unwrap_or(0);
+                if blob.len() != expected {
+                    return Err("波形块实际长度与索引长度不一致".into());
+                }
+                writer
+                    .write_all(&blob)
+                    .map_err(|e| format!("写入波形块字节失败: {e}"))?;
+                idx += 1;
+            }
+            if idx != header.blocks.len() {
+                return Err("波形块数量在打包期间发生变化".into());
             }
             writer
-                .write_all(&blob)
-                .map_err(|e| format!("写入波形块字节失败: {e}"))?;
-            idx += 1;
+                .flush()
+                .map_err(|e| format!("刷新临时波形包失败: {e}"))?;
         }
-        if idx != header.blocks.len() {
-            return Err("波形块数量在打包期间发生变化".into());
-        }
-        writer
-            .flush()
-            .map_err(|e| format!("刷新临时波形包失败: {e}"))?;
+        tmp.as_file_mut()
+            .seek(SeekFrom::Start(0))
+            .map_err(|e| format!("重置临时波形包游标失败: {e}"))?;
+        Ok((tmp, header.blocks.len(), total_payload_bytes))
+    })();
+    if result.is_err() {
+        let _ = conn.execute_batch("ROLLBACK TO SAVEPOINT rt_pack_session;");
     }
-    tmp.as_file_mut()
-        .seek(SeekFrom::Start(0))
-        .map_err(|e| format!("重置临时波形包游标失败: {e}"))?;
-    Ok((tmp, header.blocks.len(), total_payload_bytes))
+    let _ = conn.execute_batch("RELEASE SAVEPOINT rt_pack_session;");
+    result
 }
 
 fn push_doc_blobs(
@@ -743,13 +752,14 @@ fn push_metadata(
                  SET synced_at = ?1,
                      uploaded_by_user_id = COALESCE(uploaded_by_user_id, ?2),
                      uploaded_by_username = COALESCE(uploaded_by_username, ?3)
-                 WHERE model = ?4 AND unit_sn = ?5",
+                 WHERE model = ?4 AND unit_sn = ?5 AND updated_at = ?6",
                 params![
                     now,
                     &res.uploaded_by_user_id,
                     &res.uploaded_by_username,
                     &u.model,
-                    &u.unit_sn
+                    &u.unit_sn,
+                    u.updated_at
                 ],
             )
             .map_err(|e| format!("标记设备编号已同步失败: {e}"))?;
@@ -760,12 +770,13 @@ fn push_metadata(
                  SET synced_at = ?1,
                      uploaded_by_user_id = COALESCE(uploaded_by_user_id, ?2),
                      uploaded_by_username = COALESCE(uploaded_by_username, ?3)
-                 WHERE doc_uuid = ?4",
+                 WHERE doc_uuid = ?4 AND updated_at = ?5",
                 params![
                     now,
                     &res.uploaded_by_user_id,
                     &res.uploaded_by_username,
-                    &d.doc_uuid
+                    &d.doc_uuid,
+                    d.updated_at
                 ],
             )
             .map_err(|e| format!("标记资料已同步失败: {e}"))?;
@@ -788,8 +799,9 @@ fn push_metadata(
             full.events = events;
             full.snapshots = snapshots;
             full.runs = runs;
+            let pushed_updated_at = full.updated_at;
             batch_sessions.push(full);
-            batch_ids.push(*sid);
+            batch_ids.push((*sid, pushed_updated_at));
         }
         let mut resp = agent
             .post(&format!("{base}/api/v1/sync/push"))
@@ -809,18 +821,19 @@ fn push_metadata(
         let now = now_ms();
         conn.execute_batch("BEGIN IMMEDIATE;")
             .map_err(|e| format!("开启会话同步标记事务失败: {e}"))?;
-        for sid in batch_ids {
+        for (sid, pushed_updated_at) in batch_ids {
             conn.execute(
                 "UPDATE sessions
                  SET synced_at = ?1,
                      uploaded_by_user_id = COALESCE(uploaded_by_user_id, ?2),
                      uploaded_by_username = COALESCE(uploaded_by_username, ?3)
-                 WHERE id = ?4",
+                 WHERE id = ?4 AND updated_at = ?5",
                 params![
                     now,
                     &res.uploaded_by_user_id,
                     &res.uploaded_by_username,
-                    sid
+                    sid,
+                    pushed_updated_at
                 ],
             )
             .map_err(|e| format!("标记会话已同步失败: {e}"))?;
@@ -1514,11 +1527,16 @@ pub fn fetch_doc_blob(db_path: &Path, config: &SyncConfig, sha256: &str) -> Resu
         .header("Authorization", &auth)
         .call()
         .map_err(|e| format_http_error("按需下载云端资料", e))?;
+    const MAX_DOC_BLOB_BYTES: usize = 512 * 1024 * 1024;
     let mut bytes = Vec::new();
-    let mut reader = resp.into_body().into_reader();
+    let reader = resp.into_body().into_reader();
     reader
+        .take(MAX_DOC_BLOB_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| format!("读取下载资料字节失败: {e}"))?;
+    if bytes.len() > MAX_DOC_BLOB_BYTES {
+        return Err("云端资料大小超过安全上限".into());
+    }
     let actual_sha = hex_sha256(&bytes);
     if !actual_sha.eq_ignore_ascii_case(sha256) {
         return Err("云端资料校验和不一致".into());

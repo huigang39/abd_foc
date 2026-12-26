@@ -109,7 +109,7 @@ pub mod assembly_reports {
                 .as_str()
                 .is_some_and(|id| owners.contains(id))
             {
-                return Err("实例报告关联的关节模组型号不存在".into());
+                return Err("实例报告关联的设备型号不存在".into());
             }
             if !matches!(
                 report["result"].as_str(),

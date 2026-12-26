@@ -138,12 +138,15 @@ fn span(
         .program_bytes
         .get(&placement.bank_id)
         .ok_or("平台未提供所选 Flash 的编程粒度")?;
-    let mut ranges = Vec::new();
+    let sector_map: std::collections::HashMap<&str, &Value> = items(&bank["sectors"])
+        .iter()
+        .map(|s| (string(&s["id"]), s))
+        .collect();
+    let mut ranges = Vec::with_capacity(placement.sector_ids.len());
     let mut ids = BTreeSet::new();
     for id in &placement.sector_ids {
-        let sector = items(&bank["sectors"])
-            .iter()
-            .find(|sector| sector["id"] == *id)
+        let sector = *sector_map
+            .get(id.as_str())
             .ok_or_else(|| format!("{label}: 扇区不存在"))?;
         let offset = kib(&sector["offsetKiB"]).ok_or("扇区偏移无效")?;
         let size = kib(&sector["sizeKiB"])

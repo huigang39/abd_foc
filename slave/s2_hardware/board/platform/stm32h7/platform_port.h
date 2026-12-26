@@ -3,7 +3,7 @@
 
 #include "stm32h7xx.h"
 #define PLATFORM_IMAGE_ADDRESS 0x08000000u
-#if __CORTEX_M == 7U
+#if __CORTEX_M == 7U && !defined(COLD_ITCM_UNIT)
 #define PLATFORM_RAMFUNC __attribute__((section(".ramfunc")))
 #else
 #define PLATFORM_RAMFUNC

@@ -89,6 +89,8 @@ pub fn verify_components(bytes: &[u8]) -> Result<Vec<u8>> {
 
 pub(super) fn valid_name(name: &str) -> bool {
     (REQUIRED.contains(&name)
+        || name == "rtcloud.exe"
+        || name == "rtcloud"
         || name == "THIRD-PARTY-NOTICES.md"
         || name.starts_with("licenses/")
         || (name.starts_with("master/m2_rtcode/catalog/")

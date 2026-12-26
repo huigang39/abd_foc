@@ -1,8 +1,8 @@
 use serde_json::{Value, json};
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock};
 
-static METADATA_CACHE: RwLock<Option<&'static Value>> = RwLock::new(None);
-static CATALOG_CACHE: RwLock<Option<&'static Value>> = RwLock::new(None);
+static METADATA_CACHE: RwLock<Option<(&'static str, Arc<Value>)>> = RwLock::new(None);
+static CATALOG_CACHE: RwLock<Option<(&'static str, Arc<Value>)>> = RwLock::new(None);
 
 fn build_metadata() -> Value {
     let mut metadata: Value =
@@ -68,7 +68,7 @@ fn build_metadata() -> Value {
 }
 
 fn build_catalog() -> Value {
-    let mut catalog = crate::configuration::localized(crate::configuration::catalog().clone());
+    let mut catalog = crate::configuration::localized((*crate::configuration::catalog()).clone());
     let contracts: Value =
         serde_json::from_str(include_str!("../generator/schemas/contracts.json"))
             .expect("bundled C contracts");
@@ -89,31 +89,54 @@ fn build_catalog() -> Value {
     catalog
 }
 
-pub(crate) fn metadata() -> &'static Value {
-    if let Some(cached) = *METADATA_CACHE.read().unwrap() {
-        return cached;
+pub(crate) fn metadata() -> Arc<Value> {
+    let locale = crate::i18n::locale();
+    if let Some((cached_locale, cached)) = METADATA_CACHE
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        && *cached_locale == locale
+    {
+        return Arc::clone(cached);
     }
     let _ = catalog();
-    let built = Box::leak(Box::new(build_metadata()));
-    let mut guard = METADATA_CACHE.write().unwrap();
-    guard.get_or_insert(built)
+    let built = Arc::new(build_metadata());
+    let mut guard = METADATA_CACHE.write().unwrap_or_else(|e| e.into_inner());
+    if let Some((cached_locale, cached)) = guard.as_ref()
+        && *cached_locale == locale
+    {
+        return Arc::clone(cached);
+    }
+    *guard = Some((locale, Arc::clone(&built)));
+    built
 }
 
-pub(crate) fn catalog() -> &'static Value {
-    if let Some(cached) = *CATALOG_CACHE.read().unwrap() {
-        return cached;
+pub(crate) fn catalog() -> Arc<Value> {
+    let locale = crate::i18n::locale();
+    if let Some((cached_locale, cached)) = CATALOG_CACHE
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        && *cached_locale == locale
+    {
+        return Arc::clone(cached);
     }
-    let built = Box::leak(Box::new(build_catalog()));
-    let mut guard = CATALOG_CACHE.write().unwrap();
-    guard.get_or_insert(built)
+    let built = Arc::new(build_catalog());
+    let mut guard = CATALOG_CACHE.write().unwrap_or_else(|e| e.into_inner());
+    if let Some((cached_locale, cached)) = guard.as_ref()
+        && *cached_locale == locale
+    {
+        return Arc::clone(cached);
+    }
+    *guard = Some((locale, Arc::clone(&built)));
+    built
 }
 
 pub fn reload_schemas() {
     crate::configuration::reload_workspace_schemas();
-    let next_cat: &'static Value = Box::leak(Box::new(build_catalog()));
-    *CATALOG_CACHE.write().unwrap() = Some(next_cat);
-    let next_meta: &'static Value = Box::leak(Box::new(build_metadata()));
-    *METADATA_CACHE.write().unwrap() = Some(next_meta);
+    crate::generator::foc_library::Library::clear_cache();
+    *CATALOG_CACHE.write().unwrap_or_else(|e| e.into_inner()) = None;
+    *METADATA_CACHE.write().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 pub(crate) fn array(value: &Value) -> &[Value] {
@@ -128,15 +151,18 @@ pub(crate) fn parameters<'a>(project: &'a Value, module: &str) -> &'a Value {
 pub(crate) fn known(value: &Value) -> bool {
     !value.is_null() && !matches!(value.as_str(), Some("" | "unselected" | "unconfirmed"))
 }
-pub(crate) fn mcu(project: &Value) -> Option<&'static Value> {
+pub(crate) fn mcu(project: &Value) -> Option<Value> {
     let model = text(&project["target"]["mcu"]).trim().to_ascii_uppercase();
-    array(&metadata()["mcuFamilies"]).iter().find(|item| {
-        let prefix = text(&item["prefix"]);
-        model == prefix
-            || model.strip_prefix(prefix).is_some_and(|tail| {
-                !tail.is_empty() && tail.bytes().all(|b| b.is_ascii_alphanumeric())
-            })
-    })
+    array(&metadata()["mcuFamilies"])
+        .iter()
+        .find(|item| {
+            let prefix = text(&item["prefix"]);
+            model == prefix
+                || model.strip_prefix(prefix).is_some_and(|tail| {
+                    !tail.is_empty() && tail.bytes().all(|b| b.is_ascii_alphanumeric())
+                })
+        })
+        .cloned()
 }
 pub(crate) fn builtin_interface(prefix: &str, model: &str) -> String {
     if let Some(value) = metadata()["builtinInterfaces"][prefix][model]
@@ -174,7 +200,8 @@ pub(crate) fn sensor_field_visible(field: &Value, params: &Value) -> bool {
     if field["hidden"] == true {
         return false;
     }
-    let Some(role) = array(&catalog()["sensorRoles"])
+    let cat = catalog();
+    let Some(role) = array(&cat["sensorRoles"])
         .iter()
         .find(|r| r["id"] == field["sensorRole"])
     else {
@@ -250,8 +277,9 @@ pub(crate) fn parameter_visible(project: &Value, module: &str, field: &Value) ->
             .any(|mode| array(&parameters(project, "app-state")["cia402Modes"]).contains(mode));
     }
     let key = text(&field["key"]);
-    if module == "app-control"
-        && let Some(item) = array(&catalog()["motionLoops"]).iter().find(|item| {
+    let cat = catalog();
+    if module == "algo-control"
+        && let Some(item) = array(&cat["motionLoops"]).iter().find(|item| {
             array(&item["fields"])
                 .iter()
                 .any(|candidate| candidate["key"] == field["key"])
@@ -281,7 +309,7 @@ pub(crate) fn parameter_visible(project: &Value, module: &str, field: &Value) ->
         }
         "algo-observer" if key == "startupStrategy" => observer_uses_model_angle(project),
         "app-sdo" if key == "zeroSamples" => !array(&params["zeroing"]).is_empty(),
-        "app-calibration" if key == "maxCurrentA" => {
+        "algo-calibration" if key == "maxCurrentA" => {
             array(&params["procedures"]).iter().any(|value| {
                 matches!(
                     value.as_str(),
@@ -301,7 +329,8 @@ fn child_defaults(definition: &Value) -> Value {
 }
 pub(crate) fn fixed_children(project: &Value, module: &str) -> Vec<Value> {
     let instance = &project["instances"][module];
-    let types = array(&metadata()["childTypes"][module]);
+    let meta = metadata();
+    let types = array(&meta["childTypes"][module]);
     if instance.is_null() || types.is_empty() {
         return vec![];
     }
@@ -321,7 +350,7 @@ pub(crate) fn fixed_children(project: &Value, module: &str) -> Vec<Value> {
                 params[key] = value.clone();
             }
         }
-        let mut routing = metadata()["childDesigns"][id]["defaults"].clone();
+        let mut routing = meta["childDesigns"][id]["defaults"].clone();
         if !routing.is_object() {
             routing = json!({});
         }
@@ -342,7 +371,7 @@ pub(crate) fn fixed_children(project: &Value, module: &str) -> Vec<Value> {
             .any(|kind| kind["id"] == child["type"] && kind["repeatable"] == true)
     }) {
         let mut child = old.clone();
-        let mut routing = metadata()["childDesigns"][text(&child["type"])]["defaults"].clone();
+        let mut routing = meta["childDesigns"][text(&child["type"])]["defaults"].clone();
         if !routing.is_object() {
             routing = json!({});
         }
@@ -364,10 +393,11 @@ fn no_custom_outputs(child: &Value) -> bool {
             .iter()
             .all(|key| child["routing"].get(key).is_none() || child["routing"][key] == "none")
 }
-pub(crate) fn fixed_function(child: &Value) -> Option<&'static Value> {
-    let functions = array(&metadata()["fixedFunctions"]);
+pub(crate) fn fixed_function(child: &Value) -> Option<Value> {
+    let meta = metadata();
+    let functions = array(&meta["fixedFunctions"]);
     if let Some(definition) = functions.iter().find(|d| d["id"] == child["type"]) {
-        return Some(definition);
+        return Some(definition.clone());
     }
     if !no_custom_outputs(child) {
         return None;
@@ -389,7 +419,7 @@ pub(crate) fn fixed_function(child: &Value) -> Option<&'static Value> {
         }
         _ => return None,
     };
-    functions.iter().find(|d| d["id"] == id)
+    functions.iter().find(|d| d["id"] == id).cloned()
 }
 pub(crate) fn legacy_child(child: &Value) -> bool {
     if matches!(text(&child["type"]), "smo" | "flux") {
@@ -488,10 +518,11 @@ pub(crate) fn observer_uses_model_angle(project: &Value) -> bool {
         if ["smo.angle", "flux.angle"].contains(&reference) {
             return true;
         }
+        let meta = metadata();
         let id = if let Some(tail) = reference.strip_prefix("instance:") {
             tail.rsplit_once(':').map(|v| v.0).unwrap_or("")
         } else {
-            array(&metadata()["signals"])
+            array(&meta["signals"])
                 .iter()
                 .find(|signal| signal["id"] == reference)
                 .map(|signal| text(&signal["child"]))
@@ -593,7 +624,7 @@ pub fn runtime_configuration(project: &Value) -> Result<Value, String> {
             .filter(|child| child["compiled"] == true)
         {
             let definition = fixed_function(child);
-            if let Some(definition) = definition {
+            if let Some(ref definition) = definition {
                 let mut function = json!({"moduleId":id,"childId":child["id"],"functionId":definition["id"],"source":definition["source"],"outputs":definition["outputs"]});
                 for key in ["inputs", "frequencyTracking", "retired"] {
                     if let Some(value) = definition.get(key) {
@@ -605,20 +636,24 @@ pub fn runtime_configuration(project: &Value) -> Result<Value, String> {
             if legacy_child(child) {
                 legacy.push(json!({"moduleId":id,"childId":child["id"],"type":child["type"],"routing":child["routing"],"outputNames":child.get("outputNames").cloned().unwrap_or(json!({}))}));
             }
-            let base = json!({"moduleId":id,"moduleTitle":module["title"],"childId":child["id"],"childTitle":definition.map(|d|d["title"].clone()).unwrap_or_else(||child["name"].clone()),"apply":"control-boundary"});
+            let base = json!({"moduleId":id,"moduleTitle":module["title"],"childId":child["id"],"childTitle":definition.as_ref().map(|d|d["title"].clone()).unwrap_or_else(||child["name"].clone()),"apply":"control-boundary"});
             let mut switch = base.clone();
             for(key,value)in json!({"id":format!("{id}.children.{}.enabled",text(&child["id"])),"kind":"switch","key":"enabled","label":"启用","type":"boolean","value":child["enabled"],"slot":"parameter"}).as_object().unwrap(){switch[key]=value.clone();}
             entries.push(switch);
             if child["type"] == "friction" {
                 continue;
             }
-            let fields = definition.map(|d| array(&d["fields"])).unwrap_or_else(|| {
-                array(&metadata()["childTypes"][id])
-                    .iter()
-                    .find(|d| d["id"] == child["type"])
-                    .map(|d| array(&d["fields"]))
-                    .unwrap_or(&[])
-            });
+            let meta = metadata();
+            let fields = definition
+                .as_ref()
+                .map(|d| array(&d["fields"]))
+                .unwrap_or_else(|| {
+                    array(&meta["childTypes"][id])
+                        .iter()
+                        .find(|d| d["id"] == child["type"])
+                        .map(|d| array(&d["fields"]))
+                        .unwrap_or(&[])
+                });
             for source_field in fields {
                 let mut field = source_field.clone();
                 if definition.is_some()
@@ -684,17 +719,18 @@ pub fn runtime_configuration(project: &Value) -> Result<Value, String> {
         }
     }
     let mut motion = json!({});
-    if let Some(module) = array(&catalog()["modules"])
+    let cat = catalog();
+    if let Some(module) = array(&cat["modules"])
         .iter()
-        .find(|m| m["id"] == "app-control")
+        .find(|m| m["id"] == "algo-control")
     {
         for field in array(&module["params"]).iter().filter(|field| {
             field["type"] != "signal-reference"
-                && !entries
-                    .iter()
-                    .any(|entry| entry["moduleId"] == "app-control" && entry["key"] == field["key"])
+                && !entries.iter().any(|entry| {
+                    entry["moduleId"] == "algo-control" && entry["key"] == field["key"]
+                })
         }) {
-            if let Some(value) = parameters(project, "app-control").get(text(&field["key"])) {
+            if let Some(value) = parameters(project, "algo-control").get(text(&field["key"])) {
                 motion[text(&field["key"])] = value.clone();
             }
         }
@@ -702,4 +738,21 @@ pub fn runtime_configuration(project: &Value) -> Result<Value, String> {
     Ok(
         json!({"schemaVersion":1,"kind":"runtime-configuration","deviceBinding":"pending","entries":entries,"functions":functions,"legacyConfiguration":{"motion":motion},"legacyBindings":{"consumers":legacy_consumers(project),"observer":legacy_observer(project),"algorithms":legacy}}),
     )
+}
+
+#[cfg(test)]
+mod locale_cache_tests {
+    use super::*;
+
+    #[test]
+    fn runtime_catalog_and_empty_template_caches_stay_coherent_across_reloads() {
+        let cat_a = catalog();
+        let cat_b = catalog();
+        let meta_a = metadata();
+        let meta_b = metadata();
+        assert!(Arc::ptr_eq(&cat_a, &cat_b));
+        assert!(Arc::ptr_eq(&meta_a, &meta_b));
+        let tpl = crate::configuration::load_empty_template();
+        assert_eq!(tpl["compatibility"], Value::Null);
+    }
 }

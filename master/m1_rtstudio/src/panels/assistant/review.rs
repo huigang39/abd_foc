@@ -1,7 +1,7 @@
 use super::*;
 use crate::ui::{
     theme::{icon_svg, pal},
-    widgets::{choice_bar_reactive, compact_btn, dropdown_select},
+    widgets::{choice_bar_reactive, compact_btn, dropdown_select, empty_state},
 };
 use nsh_base::{DiffLayout, DiffView, DiffViewApi, button, diff_view};
 use nsh_core::{element::scroll, prelude::component_ref};
@@ -325,7 +325,7 @@ fn comparison(review: &Review, options: Options) -> AnyElement {
 
 pub(super) fn render(review: Rc<Review>) -> AnyElement {
     if review.diff.is_empty() {
-        return text("暂无变更").text_xs().into_element();
+        return empty_state("file-text", "暂无变更");
     }
     let index = signal(0usize);
     let width = signal(1200f32);

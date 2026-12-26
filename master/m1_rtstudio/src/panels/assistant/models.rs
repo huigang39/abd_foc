@@ -1,6 +1,6 @@
 use super::*;
 use crate::ui::{
-    cli_client::ToolPathsConfig,
+    cli_client::StudioPaths,
     theme::pal,
     widgets::{choice_bar_reactive, dropdown_select},
 };
@@ -219,7 +219,7 @@ impl Choice {
     }
 
     fn path() -> PathBuf {
-        ToolPathsConfig::config_dir().join("assistant.json")
+        StudioPaths::config_dir().join("assistant.json")
     }
     pub fn load() -> Self {
         std::fs::read(Self::path())
@@ -307,7 +307,29 @@ pub(super) fn picker(chat: Chat) -> AnyElement {
             let models = chat.models.get();
             let current = chat.choice.get().resolve(&models);
             let Some(m) = models.iter().find(|m| m.name == current.model) else {
-                return view().into_element();
+                let placeholder = if chat.is_probing() {
+                    "加载模型..."
+                } else {
+                    "暂无模型"
+                };
+                return view()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1p5()
+                    .child(text("模型").text_xs().text_color(pal::TEXT_MUTED))
+                    .child(
+                        view()
+                            .w(px(151.))
+                            .child(crate::ui::widgets::readonly_dropdown(
+                                &Value::Null,
+                                &[],
+                                placeholder,
+                                151.,
+                            )),
+                    )
+                    .into_element();
             };
             let names = models
                 .iter()

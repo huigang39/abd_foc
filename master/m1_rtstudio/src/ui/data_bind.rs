@@ -123,8 +123,19 @@ impl<'a> DataContext<'a> {
                 Some((p, f)) => (p.trim(), Some(f.trim())),
                 None => (token, None),
             };
-            let val = self.resolve_ref(path_part);
-            out.push_str(&format_interpolated_value(val, fmt_opt));
+            let expanded = self.expanded_path(path_part);
+            if fmt_opt.is_none()
+                && self
+                    .aliases
+                    .get(path_part)
+                    .and_then(Value::as_str)
+                    .is_some_and(|v| v.starts_with('/'))
+            {
+                out.push_str(&expanded);
+            } else {
+                let val = self.resolve_raw(&expanded);
+                out.push_str(&format_interpolated_value(val, fmt_opt));
+            }
             rest = &after_open[end + 2..];
         }
         out.push_str(rest);
@@ -132,24 +143,13 @@ impl<'a> DataContext<'a> {
     }
 
     pub fn eval_formula(&self, expr: &str) -> Option<f64> {
-        let mut substituted = String::with_capacity(expr.len() + 16);
-        let mut rest = expr;
-        while let Some(start) = rest.find("{{") {
-            substituted.push_str(&rest[..start]);
-            let after_open = &rest[start + 2..];
-            let end = after_open.find("}}")?;
-            let path_part = after_open[..end].trim();
+        formula::eval_template(expr, |path_part| {
             let val = self.resolve_ref(path_part);
-            let num = val
-                .as_f64()
+            val.as_f64()
                 .or_else(|| val.as_i64().map(|i| i as f64))
                 .or_else(|| val.as_u64().map(|u| u as f64))
-                .unwrap_or(0.0);
-            substituted.push_str(&format!("({num})"));
-            rest = &after_open[end + 2..];
-        }
-        substituted.push_str(rest);
-        formula::evaluate(&substituted)
+                .unwrap_or(0.0)
+        })
     }
 
     pub fn eval_when(&self, cond: &Value) -> bool {
@@ -372,8 +372,8 @@ mod tests {
     #[test]
     fn sdo_readback_requires_connected_firmware_and_a_live_value() {
         let mut link = json!({"connected":true,"sdoSource":"firmware","sdoEntries":[
-            {"id":"sdo.1204","preview":false,"value":-0.13},
-            {"id":"sdo.1205","preview":true,"value":0}
+            {"id":"sdo.E402","preview":false,"value":-0.13},
+            {"id":"sdo.E403","preview":true,"value":0}
         ]});
         let read = |link: &Value, path| {
             let null = Value::Null;
@@ -387,14 +387,14 @@ mod tests {
             }
             .resolve(path)
         };
-        assert_eq!(read(&link, "$sdo/sdo.1204"), -0.13);
-        assert!(read(&link, "$sdo/sdo.1205").is_null());
+        assert_eq!(read(&link, "$sdo/sdo.E402"), -0.13);
+        assert!(read(&link, "$sdo/sdo.E403").is_null());
         assert!(read(&link, "$sdo/sdo.0000").is_null());
         link["sdoSource"] = json!("profile");
-        assert!(read(&link, "$sdo/sdo.1204").is_null());
+        assert!(read(&link, "$sdo/sdo.E402").is_null());
         link["sdoSource"] = json!("firmware");
         link["connected"] = json!(false);
-        assert!(read(&link, "$sdo/sdo.1204").is_null());
+        assert!(read(&link, "$sdo/sdo.E402").is_null());
     }
 
     #[test]
@@ -409,12 +409,13 @@ mod tests {
                     ]
                 },
                 "instances": {
-                    "app-control": { "parameters": { "controlLoops": ["velocity", "pd"] } }
+                    "algo-control": { "parameters": { "controlLoops": ["velocity", "pd"] } }
                 }
             }
         });
         let aliases = json!({
-            "$act": "$code/configuration/catalog/actuators/{$code/activeActuatorIndex}"
+            "$act": "$code/configuration/catalog/actuators/{$code/activeActuatorIndex}",
+            "$actPtr": "/catalog/actuators/{$code/activeActuatorIndex}"
         });
         let null = Value::Null;
         let ui = json!({ "tab": "power" });
@@ -428,6 +429,19 @@ mod tests {
         };
 
         assert_eq!(dc.interpolate("{{$code/projectName}}"), "DEMO");
+        assert_eq!(dc.interpolate("{{$actPtr}}"), "/catalog/actuators/0");
+        assert_eq!(
+            dc.interpolate("{{$actPtr}}/motor/ntcModel"),
+            "/catalog/actuators/0/motor/ntcModel"
+        );
+        assert_eq!(
+            dc.materialize_params(
+                &json!({"op": "set_pointer", "pointer": "{{$actPtr}}/motor/ntcModel", "value": "$value"}),
+                &json!("NCP15XV103J03RC"),
+                None,
+            ),
+            json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/motor/ntcModel", "value": "NCP15XV103J03RC"})
+        );
         let kt = dc
             .eval_formula("1.5 * {{$act/motor/polePairs}} * {{$act/motor/fluxWb}}")
             .unwrap();
@@ -435,11 +449,11 @@ mod tests {
 
         assert!(dc.eval_when(&json!({"path": "$ui/tab", "eq": "power"})));
         assert!(dc.eval_when(&json!({
-            "path": "$code/configuration/instances/app-control/parameters/controlLoops",
+            "path": "$code/configuration/instances/algo-control/parameters/controlLoops",
             "contains": "pd"
         })));
         assert!(!dc.eval_when(&json!({
-            "path": "$code/configuration/instances/app-control/parameters/controlLoops",
+            "path": "$code/configuration/instances/algo-control/parameters/controlLoops",
             "contains": "torque"
         })));
     }

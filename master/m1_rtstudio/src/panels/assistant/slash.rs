@@ -27,7 +27,7 @@ impl Intent {
     }
     fn description(self) -> &'static str {
         match self {
-            Debug => "关节试转, 点动, 波形运动和运行测试",
+            Debug => "设备试转, 点动, 波形运动和运行测试",
             Hardware => "适配 MCU, 驱动板, 执行器和传感器",
             Algorithm => "开发控制环, 观测器, 滤波和补偿算法",
             Application => "开发通信, 调度, 状态机和故障处理功能",
@@ -48,7 +48,7 @@ impl Intent {
     }
     pub fn placeholder(self) -> &'static str {
         match self {
-            Debug => "描述关节要怎样运动, 持续多久, 以及要测试什么",
+            Debug => "描述设备要怎样运动, 持续多久, 以及要测试什么",
             Hardware => "描述要适配的芯片, 板卡或传感器, 可以附上手册",
             Algorithm => "描述要添加或改进的算法, 输入输出和验证目标",
             Application => "描述源码库要新增的应用功能, 接口和运行逻辑",
@@ -259,12 +259,10 @@ impl Menu {
                 .border_b_1()
                 .border_color(pal::BORDER)
                 .when(items.is_empty(), |v| {
-                    v.child(
-                        text("无匹配任务")
-                            .px_2()
-                            .text_xs()
-                            .text_color(pal::TEXT_MUTED),
-                    )
+                    v.child(crate::ui::widgets::empty_state_compact(
+                        "search",
+                        "无匹配任务",
+                    ))
                 });
             for (i, item) in items.into_iter().enumerate() {
                 let selected = i == index;

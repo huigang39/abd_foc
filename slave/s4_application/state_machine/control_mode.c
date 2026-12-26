@@ -1,5 +1,5 @@
 #include "control_mode.h"
-static const int8_t codes[CONTROL_MODE_COUNT] = {10, 9, -128, 1, 3, 4, 6, 8, -126, -125, -124};
+static const int8_t codes[CONTROL_MODE_COUNT] = {10, 9, -128, 1, 3, 4, 6, 8, -124};
 
 bool control_mode_decode(int8_t code, ControlMode *mode) {
     if (!mode)
@@ -29,12 +29,6 @@ bool control_mode_decode(int8_t code, ControlMode *mode) {
     case 8:
         *mode = CONTROL_MODE_CSP;
         return true;
-    case -126:
-        *mode = CONTROL_MODE_IF;
-        return true;
-    case -125:
-        *mode = CONTROL_MODE_VF;
-        return true;
     case -124:
         *mode = CONTROL_MODE_ASC;
         return true;
@@ -53,5 +47,5 @@ bool control_mode_requires_feedback(ControlMode mode) {
 }
 
 bool control_mode_is_open_loop(ControlMode mode) {
-    return mode == CONTROL_MODE_IF || mode == CONTROL_MODE_VF || mode == CONTROL_MODE_ASC;
+    return mode == CONTROL_MODE_ASC;
 }

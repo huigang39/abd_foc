@@ -30,6 +30,14 @@ impl RtlinkDaemonState {
                 )
             })
             .hash(&mut h);
+        self.huayan_active
+            .as_ref()
+            .map(|hy| (hy.sdo.generation, hy.metadata_generation))
+            .hash(&mut h);
+        self.yt_active
+            .as_ref()
+            .map(|yt| (yt.sdo.generation, yt.metadata_generation))
+            .hash(&mut h);
         self.jlink_probe.hash(&mut h);
         self.probe_serials.hash(&mut h);
         self.network_adapters.hash(&mut h);
@@ -85,6 +93,8 @@ impl RtlinkDaemonState {
         self.gravity.identifying().hash(&mut h);
         self.gravity.pending_model.is_some().hash(&mut h);
         self.gravity.compensating().hash(&mut h);
+        self.sysid.revision.hash(&mut h);
+        self.sysid.config.hash_into(&mut h);
         self.midi.song.name.hash(&mut h);
         self.midi.track_index.hash(&mut h);
         self.midi.playing.hash(&mut h);
@@ -121,6 +131,41 @@ impl RtlinkDaemonState {
         self.audio.live_devices.len().hash(&mut h);
         self.audio.last_error.hash(&mut h);
         self.pcm_stream_addr().hash(&mut h);
+        self.ethercat_has_rx_tuning.hash(&mut h);
+        self.band.active.hash(&mut h);
+        self.band.playing.hash(&mut h);
+        self.band.paused.hash(&mut h);
+        self.band.loop_enabled.hash(&mut h);
+        self.ensemble.revision.hash(&mut h);
+        self.ensemble.connected.hash(&mut h);
+        self.ensemble.playing.hash(&mut h);
+        self.acoustic.fingerprint().hash(&mut h);
+        self.band.active_track.hash(&mut h);
+        self.band.active_vowel.hash(&mut h);
+        self.band.project.name.hash(&mut h);
+        self.band.project.bars.hash(&mut h);
+        self.band
+            .project
+            .vocal_clip
+            .as_ref()
+            .map(|c| {
+                (
+                    &c.name,
+                    c.ulaw_samples.len(),
+                    c.offset_s.to_bits(),
+                    c.gain.to_bits(),
+                )
+            })
+            .hash(&mut h);
+        for tr in &self.band.project.tracks {
+            tr.preset.hash(&mut h);
+            tr.mute.hash(&mut h);
+            tr.solo.hash(&mut h);
+            tr.octave_shift.hash(&mut h);
+            tr.motor_target.hash(&mut h);
+            tr.notes.len().hash(&mut h);
+            tr.drum_hits.len().hash(&mut h);
+        }
         self.rxpdo_values
             .get("mode")
             .and_then(as_f64)

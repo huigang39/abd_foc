@@ -1,9 +1,14 @@
+mod acoustic_cal;
 mod archive;
 mod audio_stream;
+mod bench;
 mod canfd;
 mod diagnostics;
+mod ensemble;
+mod ethercat_huayan;
 mod ethercat_pdo;
 mod ethercat_tchl;
+mod ethercat_yt;
 mod external_device;
 mod fault_reset;
 mod flash_progress;
@@ -17,23 +22,23 @@ mod prefs;
 mod programming;
 mod records;
 pub use records::{recording_history, recordings, recordings_to};
+mod actions;
 mod realtime;
-mod rpc;
 mod snapshot;
 mod system_volume;
 mod telemetry;
 mod virtual_device;
 mod workflow;
+pub use actions::execute_state_action;
 pub(crate) use diagnostics::poll_complete_once;
 use motion::step_cia402_enable;
-pub use rpc::handle_rpc_request;
 pub(crate) use virtual_device::VirtualActuator;
 mod server;
-pub use server::{run_daemon, run_daemon_with_options};
+pub use server::{LinkEngine, LinkEngineOptions, daemon_shm_file, run_shm_daemon};
 #[cfg(test)]
 mod tests;
 
-mod scope_stream;
+mod scope_sink;
 mod sdo;
 use crate::{
     DebugInterface, TransportKind, ethercat,
@@ -45,8 +50,7 @@ use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, VecDeque},
     fs,
-    io::{BufReader, Write},
-    net::{SocketAddr, TcpListener, TcpStream},
+    io::Write,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     thread,
@@ -69,8 +73,8 @@ pub enum WorkflowPhase {
 }
 
 pub use motion::waveform::ParametricWaveChannel;
-pub use records::log::LogEntry;
 use records::log::format_local_wall_clock;
+pub use records::log::{LogEntry, LogSource};
 
 pub struct RtlinkDaemonState {
     pub revision: u64,
@@ -109,9 +113,14 @@ pub struct RtlinkDaemonState {
     pub ethercat_claim_cycles: u16,
     pub ethercat_claim_warned: bool,
     pub ethercat_fsaneo_cal_flags: Option<u8>,
+    pub ethercat_fsaneo_tuning: bool,
+    pub ethercat_fsaneo_torque_bank: bool,
     pub ethercat_pdo_unsupported: bool,
     pub ethercat_last_cmd: [u8; ethercat_pdo::ETHERCAT_RX_BYTES],
     pub(in crate::daemon) tchl_active: Option<ethercat_tchl::TchlRuntimeState>,
+    pub(in crate::daemon) huayan_active: Option<ethercat_huayan::HuayanRuntimeState>,
+    pub(in crate::daemon) huayan_scaling: Option<ethercat_huayan::HuayanScalingConfig>,
+    pub(in crate::daemon) yt_active: Option<ethercat_yt::YtRuntimeState>,
     pub(in crate::daemon) external_device: Option<Box<dyn external_device::ExternalDevice>>,
     pub(in crate::daemon) external_diagnostic_profile: Option<Value>,
     pub(in crate::daemon) serial_settings: external_device::ExternalDeviceSettings,
@@ -133,12 +142,13 @@ pub struct RtlinkDaemonState {
     pub configured_sample_hz: f64,
     pub realtime_mode: realtime::RealtimeMode,
     pub realtime_core: Option<usize>,
+    pub(in crate::daemon) command_shm_path: Option<PathBuf>,
     pub actual_sample_hz: f64,
     pub sample_window_count: u32,
     pub sample_window_started: Instant,
     pub sdo_values: BTreeMap<String, Value>,
-    pub txpdo_values: BTreeMap<String, f64>,
-    pub rxpdo_actual_values: BTreeMap<String, f64>,
+    pub txpdo_values: telemetry::batch::TrackedValueMap,
+    pub rxpdo_actual_values: telemetry::batch::TrackedValueMap,
     pub rxpdo_values: BTreeMap<String, Value>,
     pub excitation_shape: String,
     pub excitation_amp: f64,
@@ -155,9 +165,14 @@ pub struct RtlinkDaemonState {
     pub wave_trq_ff: ParametricWaveChannel,
     pub gravity: rt_shared::gravity::GravityRuntime,
     gravity_link: motion::gravity::GravityLink,
+    pub sysid: rt_shared::sysid::SysIdRuntime,
+    sysid_link: motion::sysid::SysIdLink,
     motion_feedback: motion::MotionFeedback,
     pub midi: rt_shared::sound::MidiRuntime,
+    pub band: rt_shared::sound::BandRuntime,
+    pub ensemble: ensemble::EnsembleHost,
     pub audio: audio_stream::AudioStreamHost,
+    pub acoustic: acoustic_cal::AcousticCalHost,
     pub system_volume: system_volume::SystemVolumeMonitor,
     pub midi_preview_auto_disable: bool,
     pub pending_sound_frame: Option<[f32; 5]>,
@@ -169,6 +184,7 @@ pub struct RtlinkDaemonState {
     pub workflow_active_variant: BTreeMap<String, String>,
     pub workflow_scatter: BTreeMap<String, Vec<[f64; 2]>>,
     archive: archive::Archive,
+    pub(in crate::daemon) bench: bench::BenchRigController,
     device_session: Option<records::DeviceSession>,
     pub(super) active_mcu_uid: Option<String>,
     pub(super) active_device_label: Option<String>,
@@ -185,8 +201,7 @@ pub struct RtlinkDaemonState {
     pub elf_pcm_stream_addr: Option<u32>,
     pub logs: VecDeque<LogEntry>,
     pub(in crate::daemon) logs_json: VecDeque<Value>,
-    pub scope_port: Option<u16>,
-    scope_checked: Option<Instant>,
+    pub scope_shm_path: Option<PathBuf>,
     pub last_hw_error_at: Option<Instant>,
     sdo: sdo::Client,
     diagnostics: diagnostics::DeviceDiagnostics,
@@ -222,6 +237,10 @@ pub struct RtlinkDaemonState {
     scope_preferred_channels: Vec<String>,
     pub mbox_release_requested: bool,
     pub reboot_requested: bool,
+    pub(super) reboot_cooldown_until: Option<Instant>,
+    pub(super) flashing_in_progress: bool,
+    cached_mailbox_spec: Option<(u64, Option<Arc<MailboxProtocolSpec>>)>,
+    cached_canfd_spec: Option<(u64, Arc<crate::canfd::CanFdProfileSpec>)>,
     fault_reset: Option<fault_reset::Pending>,
     pub pending_flag_pulses: VecDeque<u8>,
     pub pending_ctrl_pulses: VecDeque<u16>,
@@ -229,11 +248,12 @@ pub struct RtlinkDaemonState {
     pub last_cmd_write_at: Option<Instant>,
     pub last_cmd_signature: u64,
     pub last_diag_poll_at: Option<Instant>,
+    pub(super) keepalive_paused_until: Option<Instant>,
     scope_layout: telemetry::batch::Layout,
     scope_channel_version: u64,
     scope_batch_seq: u64,
     pending_scope_rows: telemetry::batch::Rows,
-    pending_scope_rpcs: VecDeque<(&'static str, Value)>,
+    pending_scope_actions: VecDeque<(&'static str, Value)>,
     pub(super) prefs_path: Option<PathBuf>,
     pub(super) prefs: prefs::PersistedSettings,
     pub(super) prefs_dirty: bool,
@@ -242,24 +262,40 @@ pub struct RtlinkDaemonState {
 
 impl Drop for RtlinkDaemonState {
     fn drop(&mut self) {
+        self.bench.release_all(&self.virtual_device);
+        self.ensemble.disconnect();
         self.flush_prefs();
     }
 }
 
 impl RtlinkDaemonState {
     pub(in crate::daemon) fn active_motion_catalog(&self) -> &motion::catalog::Catalog {
-        self.tchl_active
-            .as_ref()
-            .map_or(&self.motion_catalog, |t| &t.motion_catalog)
+        if let Some(t) = &self.tchl_active {
+            return &t.motion_catalog;
+        }
+        if let Some(h) = &self.huayan_active {
+            return &h.motion_catalog;
+        }
+        if let Some(y) = &self.yt_active {
+            return &y.motion_catalog;
+        }
+        &self.motion_catalog
     }
 
     pub(in crate::daemon) fn active_diagnostics_profile(&self) -> &Value {
         if let Some(profile) = &self.external_diagnostic_profile {
             return profile;
         }
-        self.tchl_active
-            .as_ref()
-            .map_or(&self.profile.diagnostics, |t| &t.diagnostic_profile)
+        if let Some(t) = &self.tchl_active {
+            return &t.diagnostic_profile;
+        }
+        if let Some(h) = &self.huayan_active {
+            return &h.diagnostic_profile;
+        }
+        if let Some(y) = &self.yt_active {
+            return &y.diagnostic_profile;
+        }
+        &self.profile.diagnostics
     }
 
     pub(in crate::daemon) fn active_device_kind(&self) -> &'static str {
@@ -284,6 +320,10 @@ impl RtlinkDaemonState {
             external_device::device_capabilities(desc)
         } else if self.tchl_active.is_some() {
             external_device::tchl_device_capabilities()
+        } else if self.huayan_active.is_some() {
+            external_device::huayan_device_capabilities()
+        } else if let Some(y) = &self.yt_active {
+            external_device::yt_device_capabilities(y.info.save_supported, y.info.restore_supported)
         } else {
             self.profile
                 .capabilities
@@ -299,6 +339,10 @@ impl RtlinkDaemonState {
             external_device::preview_for(&self.serial_settings).capabilities
         } else if self.tchl_active.is_some() {
             external_device::tchl_capabilities_json()
+        } else if self.huayan_active.is_some() {
+            external_device::huayan_capabilities_json()
+        } else if let Some(y) = &self.yt_active {
+            external_device::yt_capabilities_json(y.info.save_supported, y.info.restore_supported)
         } else {
             external_device::joint_capabilities_json(&self.device_capabilities())
         }
@@ -337,6 +381,64 @@ impl RtlinkDaemonState {
                     json!({ "action": "load_profile", "path": comp_path.display().to_string() }),
                 );
             }
+        }
+    }
+
+    pub(super) fn supports_pcm_over_pdo(&self) -> bool {
+        self.connected
+            && ((self.transport == "ethercat"
+                && self.ethercat_pdo_active
+                && self.ethercat_has_rx_tuning)
+                || self.transport == "canfd")
+    }
+
+    pub(super) fn supports_pcm_audio(&self) -> bool {
+        self.connected
+            && ((self.has_seqlock_mailbox() && self.pcm_stream_addr().is_some())
+                || self.supports_pcm_over_pdo())
+    }
+
+    pub(super) fn transport_supports_pcm_audio(&self) -> bool {
+        !self.connected
+            || self.has_seqlock_mailbox()
+            || (self.transport == "ethercat"
+                && self.ethercat_pdo_active
+                && self.ethercat_has_rx_tuning)
+            || self.transport == "canfd"
+    }
+
+    pub(super) fn tick_ensemble(&mut self) {
+        if !self.ensemble.is_connected() {
+            return;
+        }
+        let master_vol = self.midi.volume * self.system_volume.gain();
+        let curr_lim = self.midi_current_limit_a();
+        let ended = self.ensemble.tick(Instant::now(), master_vol, curr_lim);
+        if self.band.playing && !self.band.paused {
+            self.band.position_s = self.ensemble.position_s;
+            if ended {
+                self.band.playing = false;
+                self.band.paused = false;
+                self.band.active_hz = 0.0;
+                self.revision += 1;
+            }
+        }
+    }
+
+    pub(super) fn sync_band_runtime_from_audio(&mut self) {
+        if self.band.playing && !self.band.paused {
+            self.band.position_s = self.audio.band_position_s();
+            self.band.active_hz = self.audio.band_active_hz();
+            if !self.audio.band_playing() && !self.band.loop_enabled {
+                self.band.playing = false;
+                self.band.paused = false;
+                self.band.active_hz = 0.0;
+                self.revision += 1;
+            }
+        } else if self.audio.is_band_active() {
+            self.band.active_hz = self.audio.band_active_hz();
+        } else {
+            self.band.active_hz = 0.0;
         }
     }
 
@@ -452,18 +554,18 @@ impl RtlinkDaemonState {
         }
     }
 
-    pub fn new(profile_path: Option<&Path>, scope_port: Option<u16>) -> Self {
-        let mut state = Self::initialize(profile_path, scope_port);
+    pub fn new(profile_path: Option<&Path>, scope_shm_path: Option<PathBuf>) -> Self {
+        let mut state = Self::initialize(profile_path, scope_shm_path);
         HardwareOptions::detect().apply(&mut state);
         state
     }
-    fn initialize(profile_path: Option<&Path>, scope_port: Option<u16>) -> Self {
-        Self::initialize_with_prefs(profile_path, scope_port, prefs::default_prefs_path())
+    fn initialize(profile_path: Option<&Path>, scope_shm_path: Option<PathBuf>) -> Self {
+        Self::initialize_with_prefs(profile_path, scope_shm_path, prefs::default_prefs_path())
     }
 
     pub(super) fn initialize_with_prefs(
         profile_path: Option<&Path>,
-        scope_port: Option<u16>,
+        scope_shm_path: Option<PathBuf>,
         prefs_path: Option<PathBuf>,
     ) -> Self {
         let mut s = Self {
@@ -506,9 +608,14 @@ impl RtlinkDaemonState {
             ethercat_claim_cycles: 0,
             ethercat_claim_warned: false,
             ethercat_fsaneo_cal_flags: None,
+            ethercat_fsaneo_tuning: false,
+            ethercat_fsaneo_torque_bank: false,
             ethercat_pdo_unsupported: false,
             ethercat_last_cmd: [0u8; ethercat_pdo::ETHERCAT_RX_BYTES],
             tchl_active: None,
+            huayan_active: None,
+            huayan_scaling: None,
+            yt_active: None,
             external_device: None,
             external_diagnostic_profile: None,
             serial_settings: external_device::ExternalDeviceSettings::default(),
@@ -532,12 +639,13 @@ impl RtlinkDaemonState {
             configured_sample_hz: 1000.0,
             realtime_mode: realtime::RealtimeMode::Normal,
             realtime_core: None,
+            command_shm_path: None,
             actual_sample_hz: 0.0,
             sample_window_count: 0,
             sample_window_started: Instant::now(),
             sdo_values: BTreeMap::new(),
-            txpdo_values: BTreeMap::new(),
-            rxpdo_actual_values: BTreeMap::new(),
+            txpdo_values: telemetry::batch::TrackedValueMap::new(),
+            rxpdo_actual_values: telemetry::batch::TrackedValueMap::new(),
             rxpdo_values: BTreeMap::new(),
             excitation_shape: "none".into(),
             excitation_amp: 2.0,
@@ -558,9 +666,14 @@ impl RtlinkDaemonState {
             wave_trq_ff: ParametricWaveChannel::default(),
             gravity: rt_shared::gravity::GravityRuntime::default(),
             gravity_link: motion::gravity::GravityLink::default(),
+            sysid: rt_shared::sysid::SysIdRuntime::new(),
+            sysid_link: motion::sysid::SysIdLink::default(),
             motion_feedback: motion::MotionFeedback::default(),
             midi: rt_shared::sound::MidiRuntime::default(),
+            band: rt_shared::sound::BandRuntime::default(),
+            ensemble: ensemble::EnsembleHost::new(),
             audio: audio_stream::AudioStreamHost::default(),
+            acoustic: acoustic_cal::AcousticCalHost::new(),
             system_volume: if cfg!(test) {
                 system_volume::SystemVolumeMonitor::fixed(1.0)
             } else {
@@ -576,6 +689,7 @@ impl RtlinkDaemonState {
             workflow_active_variant: BTreeMap::new(),
             workflow_scatter: BTreeMap::new(),
             archive: archive::Archive::default(),
+            bench: bench::BenchRigController::default(),
             device_session: None,
             active_mcu_uid: None,
             active_device_label: None,
@@ -592,8 +706,7 @@ impl RtlinkDaemonState {
             elf_pcm_stream_addr: None,
             logs: VecDeque::with_capacity(256),
             logs_json: VecDeque::with_capacity(256),
-            scope_port,
-            scope_checked: None,
+            scope_shm_path,
             last_hw_error_at: None,
             sdo: sdo::Client::default(),
             diagnostics: diagnostics::DeviceDiagnostics::default(),
@@ -629,6 +742,10 @@ impl RtlinkDaemonState {
             scope_preferred_channels: Vec::new(),
             mbox_release_requested: false,
             reboot_requested: false,
+            reboot_cooldown_until: None,
+            flashing_in_progress: false,
+            cached_mailbox_spec: None,
+            cached_canfd_spec: None,
             fault_reset: None,
             pending_flag_pulses: VecDeque::new(),
             pending_ctrl_pulses: VecDeque::new(),
@@ -636,11 +753,12 @@ impl RtlinkDaemonState {
             last_cmd_write_at: None,
             last_cmd_signature: 0,
             last_diag_poll_at: None,
+            keepalive_paused_until: None,
             scope_layout: Default::default(),
             scope_channel_version: 0,
             scope_batch_seq: 0,
             pending_scope_rows: Default::default(),
-            pending_scope_rpcs: VecDeque::new(),
+            pending_scope_actions: VecDeque::new(),
             prefs_path,
             prefs: prefs::PersistedSettings::default(),
             prefs_dirty: false,
@@ -651,9 +769,13 @@ impl RtlinkDaemonState {
         if let Some(p) = profile_path
             && let Err(e) = s.load_profile_file(p)
         {
-            s.push_log("warn", "rtlink", format!("加载设备描述包失败: {e}"));
+            s.push_log(
+                "warn",
+                LogSource::Rtlink,
+                format!("加载设备描述包失败: {e}"),
+            );
         }
-        s.push_log("info", "rtlink", "rtlink 通信服务已就绪");
+        s.push_log("info", LogSource::Rtlink, "rtlink 通信服务已就绪");
         s
     }
 
@@ -693,12 +815,10 @@ impl RtlinkDaemonState {
             && let Some(t) = &prof.connection.transport
         {
             let keep_user_transport = self.transport_user_set
-                && match self.transport.as_str() {
-                    "ethercat" => prof.connection.supports_ethercat,
-                    "canfd" => prof.connection.supports_canfd,
-                    "virtual" | "jlink" | "serial" => true,
-                    _ => false,
-                };
+                && matches!(
+                    self.transport.as_str(),
+                    "ethercat" | "canfd" | "virtual" | "jlink" | "serial"
+                );
             if !keep_user_transport {
                 self.transport = t.clone();
                 self.transport_user_set = false;
@@ -787,8 +907,8 @@ impl RtlinkDaemonState {
                 && let Some(build_dir) = resolved.parent()
             {
                 for cand in [
+                    rt_shared::project::SLAVE_HEX_FILE,
                     rt_shared::project::SLAVE_BIN_FILE,
-                    "foc.hex",
                     "firmware.hex",
                     "rv32.bin",
                     "firmware.bin",
@@ -826,9 +946,7 @@ impl RtlinkDaemonState {
         for entry in &prof.pdo.txpdo {
             let init = entry.default_value.as_ref().and_then(as_f64).unwrap_or(0.0);
             if same_live_target {
-                self.txpdo_values
-                    .entry(entry.key().to_owned())
-                    .or_insert(init);
+                self.txpdo_values.insert_if_absent(entry.key(), init);
             } else {
                 self.txpdo_values.insert(entry.key().to_owned(), init);
             }
@@ -840,9 +958,7 @@ impl RtlinkDaemonState {
         for entry in &prof.pdo.rxpdo {
             let init = entry.default_value.as_ref().and_then(as_f64).unwrap_or(0.0);
             if same_live_target {
-                self.rxpdo_actual_values
-                    .entry(entry.key().to_owned())
-                    .or_insert(init);
+                self.rxpdo_actual_values.insert_if_absent(entry.key(), init);
             } else {
                 self.rxpdo_actual_values
                     .insert(entry.key().to_owned(), init);
@@ -885,6 +1001,8 @@ impl RtlinkDaemonState {
         self.motion_catalog = motion::catalog::Catalog::from_profile(&prof);
         self.profile = prof;
         self.profile_revision = self.profile_revision.wrapping_add(1);
+        self.cached_mailbox_spec = None;
+        self.cached_canfd_spec = None;
         self.profile_path = path;
         if changed_project {
             self.scope_session_dir = None;
@@ -895,7 +1013,7 @@ impl RtlinkDaemonState {
                     Ok(()) => self.mark_connected(),
                     Err(e) => {
                         self.last_recording_error = Some(e.clone());
-                        self.push_log("error", "record", e);
+                        self.push_log("error", LogSource::Rtlink, e);
                     }
                 }
             }
@@ -931,7 +1049,11 @@ impl RtlinkDaemonState {
         self.scope_layout = Default::default();
         self.pending_scope_rows.clear();
         self.revision += 1;
-        self.push_log("info", "profile", format!("已加载设备描述包: {name}"));
+        self.push_log(
+            "info",
+            LogSource::Rtlink,
+            format!("已加载设备描述包: {name}"),
+        );
     }
 
     pub(super) fn pcm_stream_addr(&self) -> Option<u32> {
@@ -949,7 +1071,7 @@ impl RtlinkDaemonState {
         self.elf_symbols = loaded.symbols;
         self.push_log(
             "info",
-            "elf",
+            LogSource::Rtlink,
             format!(
                 "从 {} 解析到 {} 个全局符号",
                 loaded.path.display(),
@@ -968,7 +1090,7 @@ impl RtlinkDaemonState {
     pub fn push_log(
         &mut self,
         level: impl Into<String>,
-        source: impl Into<String>,
+        source: LogSource,
         message: impl Into<String>,
     ) {
         if self.logs.len() >= 250 {
@@ -982,7 +1104,7 @@ impl RtlinkDaemonState {
             date,
             timestamp,
             level: level.into(),
-            source: source.into(),
+            source: source.as_str().to_owned(),
             message: rt_shared::diagnostics::log_message(&message),
         };
         if let Some(session) = &self.device_session {
@@ -1044,6 +1166,28 @@ impl RtlinkDaemonState {
                 .as_ref()
                 .is_some_and(|m| m.protocol == "seqlock-v1")
             && self.profile.mailbox_base_address().is_some()
+    }
+
+    pub(super) fn cached_mailbox_spec(&mut self) -> Option<Arc<MailboxProtocolSpec>> {
+        if let Some((rev, ref cached)) = self.cached_mailbox_spec
+            && rev == self.profile_revision
+        {
+            return cached.clone();
+        }
+        let spec = self.profile.connection.mailbox.clone().map(Arc::new);
+        self.cached_mailbox_spec = Some((self.profile_revision, spec.clone()));
+        spec
+    }
+
+    pub(super) fn cached_canfd_spec(&mut self) -> Arc<crate::canfd::CanFdProfileSpec> {
+        if let Some((rev, ref cached)) = self.cached_canfd_spec
+            && rev == self.profile_revision
+        {
+            return Arc::clone(cached);
+        }
+        let spec = Arc::new(self.profile.connection.canfd.clone().unwrap_or_default());
+        self.cached_canfd_spec = Some((self.profile_revision, Arc::clone(&spec)));
+        spec
     }
 
     pub(super) fn ensure_virtual_device(
@@ -1133,8 +1277,22 @@ impl RtlinkDaemonState {
         count
     }
 
+    pub(super) fn has_active_canfd_session(&self) -> bool {
+        (self.connected && self.transport == "canfd")
+            || self.ensemble.has_active_canfd()
+            || crate::canfd::has_open_channels()
+    }
+
     pub fn refresh_canfd_adapters(&mut self) -> usize {
-        self.apply_canfd_adapters(crate::canfd::list_adapters())
+        let list = if self.has_active_canfd_session() {
+            crate::canfd::cached_or_active_adapters()
+        } else {
+            crate::canfd::list_adapters()
+        };
+        if list.is_empty() && self.has_active_canfd_session() {
+            return self.canfd_adapters.len();
+        }
+        self.apply_canfd_adapters(list)
     }
 
     pub fn scan_canfd_bus_disconnected(&mut self) -> Result<usize, String> {
@@ -1166,7 +1324,7 @@ impl RtlinkDaemonState {
         }
         self.push_log(
             "info",
-            "canfd",
+            LogSource::Connect,
             format!(
                 "CAN-FD 总线扫描完成 ({} @ {} / {} Mbps): 发现 {count} 个在线节点",
                 ch.info.label,
@@ -1181,12 +1339,6 @@ fn as_f64(v: &Value) -> Option<f64> {
     v.as_f64()
         .or_else(|| v.as_str().and_then(|s| s.trim().parse::<f64>().ok()))
         .filter(|n| n.is_finite())
-}
-
-pub fn daemon_discovery_file() -> PathBuf {
-    let dir = std::env::temp_dir().join("rtlink").join("sessions");
-    let _ = fs::create_dir_all(&dir);
-    dir.join("rtlink-daemon.json")
 }
 
 pub(super) struct PreloadedElfSymbols {

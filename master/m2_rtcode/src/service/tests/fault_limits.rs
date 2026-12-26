@@ -46,20 +46,20 @@ fn fault_thresholds_round_trip_and_reach_firmware_without_changing_response_code
     let phase_cur = fields("phase_current");
     assert_eq!(phase_cur.len(), 2);
     assert_eq!(phase_cur[0]["key"], "effectiveMaxCurrentA");
-    assert_eq!(phase_cur[0]["label"], "峰值电流");
+    assert_eq!(phase_cur[0]["label"], "峰值相电流");
     assert_eq!(phase_cur[0]["value"], 33.234);
     assert_eq!(phase_cur[0]["disabled"], true);
     assert_eq!(phase_cur[0]["readonly"], true);
     assert_eq!(
         phase_cur[0]["rangeText"],
-        "min(电机峰值电流, 驱动板峰值电流)"
+        "min(电机峰值相电流, 驱动板峰值相电流)"
     );
     assert_eq!(phase_cur[1]["key"], "phaseOvercurrentTripA");
     assert_eq!(phase_cur[1]["label"], "过流保护阈值");
     assert_eq!(phase_cur[1]["value"], 41.5425);
     assert_eq!(phase_cur[1]["disabled"], true);
     assert_eq!(phase_cur[1]["readonly"], true);
-    assert_eq!(phase_cur[1]["rangeText"], "1.25 × 峰值电流");
+    assert_eq!(phase_cur[1]["rangeText"], "1.25 × 峰值相电流");
     assert_eq!(fields("phase_current_offset")[0]["value"], 2.5);
     assert_eq!(
         fields("phase_current_offset")
@@ -110,6 +110,13 @@ fn fault_thresholds_round_trip_and_reach_firmware_without_changing_response_code
     assert_eq!(
         fields("timing")
             .iter()
+            .find(|f| f["key"] == "focMaxOverruns")
+            .and_then(|f| f["value"].as_f64()),
+        Some(3.)
+    );
+    assert_eq!(
+        fields("timing")
+            .iter()
             .find(|f| f["key"] == "focBudgetUs")
             .map(|f| (f["value"].as_f64(), f["readonly"].as_bool())),
         Some((Some(40.0), Some(true)))
@@ -126,7 +133,7 @@ fn fault_thresholds_round_trip_and_reach_firmware_without_changing_response_code
             .iter()
             .find(|f| f["key"] == "frictionCurrentLimitA")
             .map(|f| (f["value"].as_f64(), f["readonly"].as_bool())),
-        Some((Some(2.0), Some(true)))
+        Some((Some(10.889), Some(true)))
     );
     assert_eq!(
         fields("calibration_060b")
@@ -140,7 +147,7 @@ fn fault_thresholds_round_trip_and_reach_firmware_without_changing_response_code
             .iter()
             .find(|f| f["key"] == "rippleVelocityLimitRadS")
             .map(|f| (f["value"].as_f64(), f["readonly"].as_bool())),
-        Some((Some(0.2182), Some(true)))
+        Some((Some(0.25), Some(true)))
     );
     assert_eq!(fields("calibration_0508")[0]["value"], 1.2);
     let change = |kind: &str, key: &str, n: f64| {
@@ -151,6 +158,7 @@ fn fault_thresholds_round_trip_and_reach_firmware_without_changing_response_code
     for (kind, key, n) in [
         ("phase_current_offset", "adcOffsetTolerancePercent", 2.),
         ("timing", "controlIrqIntervalLimitPercent", 140.),
+        ("timing", "focMaxOverruns", 5.),
         ("adc", "adcRailPercent", 0.25),
         ("calibration_0408", "encoderQueryMs", 750.),
         ("calibration_0506", "zeroStd", 0.014),
@@ -167,6 +175,7 @@ fn fault_thresholds_round_trip_and_reach_firmware_without_changing_response_code
     let view = crate::build_view(&reopened);
     let cfg = &crate::generator::foc::configuration(&view).unwrap()["config"];
     assert_eq!(cfg["control_interval_limit_us"], 70);
+    assert_eq!(cfg["foc_max_overruns"], 5);
     assert_eq!(cfg["adc_offset_tolerance"], 0.02);
     assert_eq!(cfg["adc_rail"], 0.0025);
     assert_eq!(cfg["torque"]["zero"]["max_std_nm"], 0.014);
@@ -187,6 +196,7 @@ fn fault_thresholds_round_trip_and_reach_firmware_without_changing_response_code
     for (kind, key) in [
         ("phase_current_offset", "adcOffsetTolerancePercent"),
         ("timing", "controlIrqIntervalLimitPercent"),
+        ("timing", "focMaxOverruns"),
         ("adc", "adcRailPercent"),
         ("calibration_0408", "encoderQueryMs"),
         ("calibration_0506", "zeroStd"),

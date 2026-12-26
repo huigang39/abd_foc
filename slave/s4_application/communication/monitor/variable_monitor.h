@@ -40,10 +40,13 @@ typedef struct {
 typedef struct {
     uint32_t last_us, revision, sequence;
     VariableMonitorRequest request;
-    uint32_t status;
+    uint32_t status, valid_mask;
+    bool slot_error;
 } VariableMonitorState;
 
 typedef bool (*VariableMonitorRead)(uint32_t address, uint32_t size, uint8_t *output);
+typedef bool (*VariableMonitorValidate)(uint32_t address, uint32_t size);
+typedef void (*VariableMonitorCopy)(uint32_t address, uint32_t size, uint8_t *output);
 
 _Static_assert(sizeof(VariableMonitorRequest) == 176, "variable request ABI");
 _Static_assert(sizeof(VariableMonitorSample) == 148, "variable sample ABI");
@@ -105,14 +108,17 @@ static inline bool variable_monitor_read_sample(const volatile VariableMonitorPu
     return false;
 }
 
-static inline bool variable_monitor_step(VariableMonitorState *state,
-                                         const VariableMonitorRequest *request,
-                                         uint32_t core,
-                                         const uint8_t build[32],
-                                         uint32_t now,
-                                         uint32_t received_us,
-                                         VariableMonitorRead read,
-                                         VariableMonitorSample *sample) {
+static inline bool variable_monitor_prepare(VariableMonitorState *state,
+                                            const VariableMonitorRequest *request,
+                                            uint32_t core,
+                                            const uint8_t build[32],
+                                            uint32_t now,
+                                            uint32_t received_us,
+                                            VariableMonitorValidate validate,
+                                            VariableMonitorSample *sample,
+                                            bool *need_capture) {
+    if (need_capture)
+        *need_capture = false;
     if (!request->revision || request->core != core)
         return false;
     if (state->revision != request->revision ||
@@ -125,6 +131,19 @@ static inline bool variable_monitor_step(VariableMonitorState *state,
                            request->period_us > 1000000u)
                             ? 2u
                             : 0u;
+        state->valid_mask = 0u;
+        state->slot_error = false;
+        if (!state->status && validate) {
+            for (unsigned i = 0; i < request->count; ++i) {
+                const uint32_t size = request->slots[i].size;
+                if ((size == 1u || size == 2u || size == 4u || size == 8u) &&
+                    request->slots[i].address <= UINT32_MAX - size &&
+                    validate(request->slots[i].address, size))
+                    state->valid_mask |= 1u << i;
+                else
+                    state->slot_error = true;
+            }
+        }
     }
     if ((uint32_t)(now - state->last_us) < (request->period_us < 100u ? 100u : request->period_us))
         return false;
@@ -137,6 +156,44 @@ static inline bool variable_monitor_step(VariableMonitorState *state,
     if ((uint32_t)(now - received_us) > 250000u)
         sample->status = 3u;
     if (sample->status)
+        return true;
+    if (validate) {
+        sample->valid = state->valid_mask;
+        if (state->slot_error)
+            sample->status = 4u;
+        if (need_capture)
+            *need_capture = state->valid_mask != 0u;
+    } else if (need_capture) {
+        *need_capture = request->count != 0u;
+    }
+    return true;
+}
+
+static inline void variable_monitor_capture(const VariableMonitorState *state,
+                                            VariableMonitorCopy copy_slot,
+                                            VariableMonitorSample *sample) {
+    uint32_t mask = state->valid_mask;
+    for (unsigned i = 0; i < state->request.count && mask; ++i, mask >>= 1u) {
+        if (mask & 1u)
+            copy_slot(state->request.slots[i].address,
+                      state->request.slots[i].size,
+                      (uint8_t *)sample->values[i]);
+    }
+}
+
+static inline bool variable_monitor_step(VariableMonitorState *state,
+                                         const VariableMonitorRequest *request,
+                                         uint32_t core,
+                                         const uint8_t build[32],
+                                         uint32_t now,
+                                         uint32_t received_us,
+                                         VariableMonitorRead read,
+                                         VariableMonitorSample *sample) {
+    bool need_capture = false;
+    if (!variable_monitor_prepare(
+            state, request, core, build, now, received_us, NULL, sample, &need_capture))
+        return false;
+    if (!need_capture)
         return true;
     for (unsigned i = 0; i < request->count; ++i) {
         const uint32_t size = request->slots[i].size;

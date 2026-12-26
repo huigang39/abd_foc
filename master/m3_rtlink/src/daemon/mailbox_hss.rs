@@ -8,7 +8,7 @@ const HSS_HIGH_RATE_CTRL_INTERVAL: Duration = Duration::from_millis(16);
 const HSS_CTRL_PARAM_INTERVAL: Duration = Duration::from_millis(4);
 const HSS_START_BUDGET: Duration = Duration::from_millis(35);
 const HSS_MAX_CONSECUTIVE_FAILURES: u32 = 5;
-const DMR_BURST_BUDGET: Duration = Duration::from_millis(3);
+const DMR_BURST_BUDGET: Duration = Duration::from_micros(1_800);
 const DMR_BURST_MAX_FRAMES: u32 = 256;
 const MAILBOX_PARAM_SEQ_OFFSET: u32 = 184;
 const MAILBOX_PARAM_VALUES_START: u32 = 192;
@@ -72,7 +72,7 @@ fn hss_value_plausible(key: &str, v: f64) -> bool {
         "electrical_angle_rad" => v.abs() <= 7.0,
         "inverter_temp_c" | "motor_temp_c" => (-100.0..=500.0).contains(&v),
         "bus_voltage_v" => (-10.0..=2_000.0).contains(&v),
-        "iq_a" | "id_a" | "rx_iq_a" => v.abs() <= 10_000.0,
+        "iq_a" | "id_a" | "rx_iq_a" | "rx_id_a" => v.abs() <= 10_000.0,
         "load_torque_nm" | "em_torque_nm" => v.abs() <= 100_000.0,
         _ => v.abs() <= 1_000_000.0,
     }
@@ -473,11 +473,13 @@ pub(super) struct HssMailboxSession {
     last_ctrl_sync: Instant,
     last_frame_at: Instant,
     active_hz: u32,
+    cached_col_map: (u64, Vec<(HssSlotSource, usize, usize, bool)>),
 }
 
 pub(super) struct DmrFastSession {
     plan: HssPlan,
     last_ctrl_sync: Instant,
+    cached_col_map: (u64, Vec<(HssSlotSource, usize, usize, bool)>),
 }
 
 const SWD_FALLBACK_SPEEDS: &[u32] = &[30_000, 20_000, 12_000, 8_000, 4_000, 2_000, 1_000, 400];
@@ -773,6 +775,11 @@ impl RtlinkDaemonState {
             out.push("electrical_angle_rad".to_owned());
             out.push("id_a".to_owned());
         }
+        for ch in self.sysid_preferred_channels() {
+            if !out.iter().any(|existing| existing == &ch) {
+                out.push(ch);
+            }
+        }
         for ch in &self.scope_preferred_channels {
             if !out.iter().any(|existing| existing == ch) {
                 out.push(ch.clone());
@@ -782,6 +789,9 @@ impl RtlinkDaemonState {
     }
 
     fn fast_ctrl_interval(&self, target_hz: u32) -> Duration {
+        if self.sysid_running() {
+            return Duration::from_millis(2);
+        }
         if self.sdo.running()
             || self.sdo.has_pending_probe()
             || self.fault_reset.is_some()
@@ -820,8 +830,13 @@ impl RtlinkDaemonState {
             || (self.midi.is_live_active()
                 && (self.midi.has_live_urgent()
                     || self.last_sound_step_at.elapsed() >= Duration::from_millis(4)));
+        let sysid_due = self.sysid_running()
+            && self
+                .last_cmd_write_at
+                .is_none_or(|t| t.elapsed() >= Duration::from_millis(2));
         refresh_due
             || midi_due
+            || sysid_due
             || self.pending_tuning_mask != 0
             || self.sound_frame_dirty
             || !self.pending_ctrl_pulses.is_empty()
@@ -856,8 +871,9 @@ impl RtlinkDaemonState {
         col_map: &[(HssSlotSource, usize, usize, bool)],
         row: &[f64],
     ) {
-        let mut tx_updates = Vec::new();
-        let mut rx_updates = Vec::new();
+        let pdo = &self.profile.pdo;
+        let tx_vals = &mut self.txpdo_values;
+        let rx_vals = &mut self.rxpdo_actual_values;
         for &(source, _, col, _) in col_map {
             let v = row[col];
             if !v.is_finite() {
@@ -865,22 +881,16 @@ impl RtlinkDaemonState {
             }
             match source {
                 HssSlotSource::TxPdo(idx) => {
-                    if let Some(entry) = self.profile.pdo.txpdo.get(idx) {
-                        tx_updates.push((entry.key().to_owned(), v));
+                    if let Some(entry) = pdo.txpdo.get(idx) {
+                        tx_vals.set_or_insert(entry.key(), v);
                     }
                 }
                 HssSlotSource::RxPdo(idx) => {
-                    if let Some(entry) = self.profile.pdo.rxpdo.get(idx) {
-                        rx_updates.push((entry.key().to_owned(), v));
+                    if let Some(entry) = pdo.rxpdo.get(idx) {
+                        rx_vals.set_or_insert(entry.key(), v);
                     }
                 }
             }
-        }
-        for (k, v) in tx_updates {
-            mailbox::update_value(&mut self.txpdo_values, &k, v);
-        }
-        for (k, v) in rx_updates {
-            mailbox::update_value(&mut self.rxpdo_actual_values, &k, v);
         }
     }
 
@@ -923,6 +933,7 @@ impl RtlinkDaemonState {
                         false
                     } else {
                         session.plan = next_plan;
+                        session.cached_col_map.0 = 0;
                         false
                     }
                 } else {
@@ -941,6 +952,7 @@ impl RtlinkDaemonState {
                     |plan| DmrFastSession {
                         plan,
                         last_ctrl_sync,
+                        cached_col_map: (0, Vec::new()),
                     },
                 );
         }
@@ -951,7 +963,13 @@ impl RtlinkDaemonState {
 
         let mut row_buf = self.snapshot_scope_row_template(now_s);
         let fallback_param_idle = self.last_mbox_param_seq == 0;
-        let col_map = self.build_col_map(&session.plan);
+        if session.cached_col_map.0 != self.scope_channel_version || self.scope_channel_version == 0
+        {
+            session.cached_col_map = (
+                self.scope_channel_version,
+                self.build_col_map(&session.plan),
+            );
+        }
         let mut stack_payload = [0u8; 96];
         let mut heap_payload = (session.plan.payload_size > stack_payload.len())
             .then(|| vec![0u8; session.plan.payload_size]);
@@ -967,9 +985,9 @@ impl RtlinkDaemonState {
                 let now = Instant::now();
                 if next_sample > now {
                     let rem = next_sample - now;
-                    if rem > Duration::from_micros(200) {
-                        thread::yield_now();
-                        continue;
+                    let budget_left = DMR_BURST_BUDGET.saturating_sub(burst_started.elapsed());
+                    if rem > budget_left || rem > Duration::from_micros(250) {
+                        break;
                     }
                     while Instant::now() < next_sample {
                         std::hint::spin_loop();
@@ -988,16 +1006,12 @@ impl RtlinkDaemonState {
                 }
             }
             let wall = self.started.elapsed().as_secs_f64();
-            let frame_t_s = if wall <= self.last_scope_t_s {
-                self.last_scope_t_s + 1e-6
-            } else {
-                wall
-            };
+            let frame_t_s = self.clamp_monotonic_scope_time(wall, wall, 1e-6);
             if let Some(ref mut row) = row_buf {
                 session.plan.apply_payload(
                     &self.profile.pdo.txpdo,
                     &self.profile.pdo.rxpdo,
-                    &col_map,
+                    &session.cached_col_map.1,
                     payload,
                     fallback_param_idle,
                     row,
@@ -1015,7 +1029,7 @@ impl RtlinkDaemonState {
 
         if batch_frames > 0 {
             if let Some(ref row) = row_buf {
-                self.commit_fast_slot_values(&col_map, row);
+                self.commit_fast_slot_values(&session.cached_col_map.1, row);
             }
             self.record_hardware_samples(batch_frames);
         }
@@ -1063,7 +1077,7 @@ impl RtlinkDaemonState {
                     self.jlink_speed_khz = safe;
                     self.push_log(
                         "warn",
-                        "jlink",
+                        LogSource::Connect,
                         format!("SWD 通信自动降速至 {safe} kHz 以恢复稳定连接"),
                     );
                 }
@@ -1206,6 +1220,7 @@ impl RtlinkDaemonState {
                                     last_ctrl_sync,
                                     last_frame_at: now,
                                     active_hz,
+                                    cached_col_map: (0, Vec::new()),
                                 });
                                 self.hss_retry_after = None;
                                 self.hss_failures = 0;
@@ -1223,7 +1238,7 @@ impl RtlinkDaemonState {
                         if self.hss_failures >= HSS_MAX_CONSECUTIVE_FAILURES {
                             self.push_log(
                                 "warn",
-                                "jlink",
+                                LogSource::Connect,
                                 format!("HSS 硬件高速采样启动失败 ({last_err}), 已回退至 DMR 模式"),
                             );
                         }
@@ -1243,7 +1258,13 @@ impl RtlinkDaemonState {
 
         let mut row_buf = self.snapshot_scope_row_template(now_s);
         let fallback_param_idle = self.last_mbox_param_seq == 0;
-        let col_map = self.build_col_map(&session.plan);
+        if session.cached_col_map.0 != self.scope_channel_version || self.scope_channel_version == 0
+        {
+            session.cached_col_map = (
+                self.scope_channel_version,
+                self.build_col_map(&session.plan),
+            );
+        }
         let max_chunks = if target_hz >= 20_000 { 8 } else { 4 };
         let base_drain_limit = if target_hz >= 20_000 {
             Duration::from_millis(6)
@@ -1262,11 +1283,14 @@ impl RtlinkDaemonState {
             })
             .unwrap_or(base_drain_limit);
 
+        let min_step = (0.25 / f64::from(session.active_hz.max(1))).clamp(1e-7, 1e-4);
         for _ in 0..max_chunks {
             let mut chunk_frames = 0u32;
             let clock_origin = session.stream.clock.origin();
             let discard = session.discard_first;
             let base_time = &mut session.base_time_s;
+            let plan_ref = &session.plan;
+            let col_map_ref = &session.cached_col_map.1;
             let read_res = session.stream.read(
                 |buf| link.hss_read(buf),
                 |at, payload| {
@@ -1274,24 +1298,34 @@ impl RtlinkDaemonState {
                     if discard {
                         return Ok(());
                     }
-                    let base = *base_time.get_or_insert_with(|| {
-                        let wall = self.started.elapsed().as_secs_f64();
-                        if self.last_scope_t_s > 0.0 {
-                            wall.max(self.last_scope_t_s + 1e-6)
-                        } else {
-                            wall
-                        }
-                    });
+                    let wall = self.started.elapsed().as_secs_f64();
                     let hw_s = at.saturating_duration_since(clock_origin).as_secs_f64();
-                    let mut frame_t_s = base + hw_s;
-                    if frame_t_s <= self.last_scope_t_s {
-                        frame_t_s = self.last_scope_t_s + 1e-6;
-                    }
+                    let base = match base_time {
+                        Some(b) => {
+                            let drift = (*b + hw_s) - wall;
+                            if drift.abs() > 1.0 {
+                                *b = wall.max(self.last_scope_t_s + min_step) - hw_s;
+                            } else {
+                                *b -= drift * 0.0002;
+                            }
+                            *b
+                        }
+                        None => {
+                            let init = if self.last_scope_t_s > 0.0 {
+                                wall.max(self.last_scope_t_s + min_step) - hw_s
+                            } else {
+                                wall - hw_s
+                            };
+                            *base_time = Some(init);
+                            init
+                        }
+                    };
+                    let frame_t_s = self.clamp_monotonic_scope_time(base + hw_s, wall, min_step);
                     if let Some(ref mut row) = row_buf {
-                        session.plan.apply_payload(
+                        plan_ref.apply_payload(
                             &self.profile.pdo.txpdo,
                             &self.profile.pdo.rxpdo,
-                            &col_map,
+                            col_map_ref,
                             payload,
                             fallback_param_idle,
                             row,
@@ -1325,7 +1359,7 @@ impl RtlinkDaemonState {
 
         if batch_frames > 0 {
             if let Some(ref row) = row_buf {
-                self.commit_fast_slot_values(&col_map, row);
+                self.commit_fast_slot_values(&session.cached_col_map.1, row);
             }
             self.record_hardware_samples(batch_frames);
             self.hss_failures = 0;

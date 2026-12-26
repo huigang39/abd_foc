@@ -1,5 +1,5 @@
 use crate::{
-    auth::{TOKEN_TTL_MS, generate_token, now_ms, verify_password},
+    auth::{TOKEN_TTL_MS, generate_token, now_ms, verify_password_async},
     store::StoreError,
 };
 use deadpool_postgres::{Config, Pool, Runtime};
@@ -54,6 +54,9 @@ impl PostgresStore {
             .transaction()
             .await
             .map_err(|e| StoreError::Internal(format!("开启注册事务失败: {e}")))?;
+        tx.query_one("SELECT pg_advisory_xact_lock(739182730)", &[])
+            .await
+            .map_err(|e| StoreError::Internal(format!("获取注册顺序锁失败: {e}")))?;
         let exists = tx
             .query_opt("SELECT 1 FROM users WHERE username = $1", &[&username])
             .await
@@ -82,14 +85,36 @@ impl PostgresStore {
             ],
         )
         .await
-        .map_err(|e| StoreError::Internal(format!("写入用户失败: {e}")))?;
+        .map_err(|e| {
+            if e.as_db_error()
+                .is_some_and(|db| db.code().code() == "23505")
+            {
+                StoreError::Conflict("username already exists".into())
+            } else {
+                StoreError::Internal(format!("写入用户失败: {e}"))
+            }
+        })?;
+
+        tx.execute(
+            "DELETE FROM auth_tokens WHERE expires_at <= $1 OR revoked_at IS NOT NULL",
+            &[&now],
+        )
+        .await
+        .map_err(|e| StoreError::Internal(format!("清理过期登录令牌失败: {e}")))?;
 
         let (token, token_hash) = generate_token().map_err(StoreError::Internal)?;
         let expires_at = now + TOKEN_TTL_MS;
         tx.execute(
             "INSERT INTO auth_tokens(token_hash, user_id, machine_id, machine_name, created_at, expires_at)
              VALUES ($1, $2, $3, $4, $5, $6)",
-            &[&token_hash, &user_id, &machine_id, &machine_name, &now, &expires_at],
+            &[
+                &token_hash,
+                &user_id,
+                &machine_id,
+                &machine_name,
+                &now,
+                &expires_at,
+            ],
         )
         .await
         .map_err(|e| StoreError::Internal(format!("写入登录令牌失败: {e}")))?;
@@ -118,34 +143,48 @@ impl PostgresStore {
         machine_id: &str,
         machine_name: &str,
     ) -> Result<AuthResponse, StoreError> {
-        let client = self.client().await?;
-        let row = client
-            .query_opt(
-                "SELECT user_id, username, display_name, password_hash, role, created_at, disabled_at
-                 FROM users WHERE username = $1",
-                &[&username],
-            )
+        let (user, stored_hash) = {
+            let client = self.client().await?;
+            let row = client
+                .query_opt(
+                    "SELECT user_id, username, display_name, password_hash, role, created_at, disabled_at
+                     FROM users WHERE username = $1",
+                    &[&username],
+                )
+                .await
+                .map_err(|e| StoreError::Internal(format!("查询用户失败: {e}")))?
+                .ok_or_else(|| StoreError::Unauthorized("用户名或密码错误".into()))?;
+            let disabled_at: Option<i64> = row.get(6);
+            if disabled_at.is_some() {
+                return Err(StoreError::Forbidden("该账户已被停用".into()));
+            }
+            let stored_hash: String = row.get(3);
+            let user = AuthUser {
+                user_id: row.get(0),
+                username: row.get(1),
+                display_name: row.get(2),
+                role: row.get(4),
+                created_at: row.get(5),
+            };
+            (user, stored_hash)
+        };
+        let verified = verify_password_async(password.to_owned(), stored_hash)
             .await
-            .map_err(|e| StoreError::Internal(format!("查询用户失败: {e}")))?
-            .ok_or_else(|| StoreError::Unauthorized("用户名或密码错误".into()))?;
-        let disabled_at: Option<i64> = row.get(6);
-        if disabled_at.is_some() {
-            return Err(StoreError::Forbidden("该账户已被停用".into()));
-        }
-        let stored_hash: String = row.get(3);
-        if !verify_password(password, &stored_hash) {
+            .map_err(StoreError::Internal)?;
+        if !verified {
             return Err(StoreError::Unauthorized("用户名或密码错误".into()));
         }
-        let user = AuthUser {
-            user_id: row.get(0),
-            username: row.get(1),
-            display_name: row.get(2),
-            role: row.get(4),
-            created_at: row.get(5),
-        };
         let (token, token_hash) = generate_token().map_err(StoreError::Internal)?;
         let now = now_ms();
         let expires_at = now + TOKEN_TTL_MS;
+        let client = self.client().await?;
+        client
+            .execute(
+                "DELETE FROM auth_tokens WHERE expires_at <= $1 OR revoked_at IS NOT NULL",
+                &[&now],
+            )
+            .await
+            .map_err(|e| StoreError::Internal(format!("清理过期登录令牌失败: {e}")))?;
         client
             .execute(
                 "INSERT INTO auth_tokens(token_hash, user_id, machine_id, machine_name, created_at, expires_at)
@@ -211,11 +250,32 @@ impl PostgresStore {
         let client = self.client().await?;
         let rows = client
             .query(
-                "SELECT u.user_id, u.username, u.display_name, u.role, u.created_at,
-                        (SELECT COUNT(*) FROM sessions s WHERE s.uploaded_by_user_id = u.user_id AND s.deleted_at IS NULL),
-                        (SELECT COUNT(*) FROM model_docs d WHERE d.uploaded_by_user_id = u.user_id AND d.deleted_at IS NULL),
-                        (SELECT COUNT(*) FROM doc_blobs b WHERE b.uploaded_by_user_id = u.user_id)
+                "SELECT u.user_id,
+                        u.username,
+                        u.display_name,
+                        u.role,
+                        u.created_at,
+                        COALESCE(s.cnt, 0)::BIGINT,
+                        COALESCE(d.cnt, 0)::BIGINT,
+                        COALESCE(b.cnt, 0)::BIGINT
                  FROM users u
+                 LEFT JOIN (
+                     SELECT uploaded_by_user_id, COUNT(*) AS cnt
+                     FROM sessions
+                     WHERE deleted_at IS NULL
+                     GROUP BY uploaded_by_user_id
+                 ) s ON s.uploaded_by_user_id = u.user_id
+                 LEFT JOIN (
+                     SELECT uploaded_by_user_id, COUNT(*) AS cnt
+                     FROM model_docs
+                     WHERE deleted_at IS NULL
+                     GROUP BY uploaded_by_user_id
+                 ) d ON d.uploaded_by_user_id = u.user_id
+                 LEFT JOIN (
+                     SELECT uploaded_by_user_id, COUNT(*) AS cnt
+                     FROM doc_blobs
+                     GROUP BY uploaded_by_user_id
+                 ) b ON b.uploaded_by_user_id = u.user_id
                  ORDER BY u.created_at ASC",
                 &[],
             )
@@ -240,19 +300,21 @@ impl PostgresStore {
         if sha256s.is_empty() {
             return Ok(Vec::new());
         }
+        let normalized: Vec<String> = sha256s.iter().map(|s| s.to_ascii_lowercase()).collect();
         let client = self.client().await?;
         let rows = client
             .query(
                 "SELECT sha256 FROM doc_blobs WHERE sha256 = ANY($1)",
-                &[&sha256s],
+                &[&normalized],
             )
             .await
             .map_err(|e| StoreError::Internal(format!("检查云端资料去重失败: {e}")))?;
         let existing: HashSet<String> = rows.into_iter().map(|r| r.get::<_, String>(0)).collect();
         Ok(sha256s
             .iter()
-            .filter(|s| !existing.contains(*s))
-            .cloned()
+            .zip(normalized.iter())
+            .filter(|(_, norm)| !existing.contains(*norm))
+            .map(|(orig, _)| orig.clone())
             .collect())
     }
 
@@ -263,6 +325,7 @@ impl PostgresStore {
         cloud_key: &str,
         user: &AuthUser,
     ) -> Result<(), StoreError> {
+        let norm_sha = sha256.to_ascii_lowercase();
         let client = self.client().await?;
         let now = now_ms();
         client
@@ -271,7 +334,7 @@ impl PostgresStore {
                  VALUES ($1, $2, $3, $4, $5, $6)
                  ON CONFLICT (sha256) DO NOTHING",
                 &[
-                    &sha256,
+                    &norm_sha,
                     &bytes,
                     &now,
                     &cloud_key,
@@ -285,11 +348,12 @@ impl PostgresStore {
     }
 
     pub async fn blob_cloud_key(&self, sha256: &str) -> Result<Option<String>, StoreError> {
+        let norm_sha = sha256.to_ascii_lowercase();
         let client = self.client().await?;
         let row = client
             .query_opt(
                 "SELECT cloud_key FROM doc_blobs WHERE sha256 = $1",
-                &[&sha256],
+                &[&norm_sha],
             )
             .await
             .map_err(|e| StoreError::Internal(format!("查询资料对象路径失败: {e}")))?;
@@ -309,41 +373,53 @@ impl PostgresStore {
             .transaction()
             .await
             .map_err(|e| StoreError::Internal(format!("开启波形登记事务失败: {e}")))?;
-        let now = now_ms();
-        tx.execute(
-            "INSERT INTO session_blocks_staging(
-                session_uuid, blocks_total, blocks_bytes, cloud_key,
-                uploaded_by_user_id, uploaded_by_username, uploaded_at
-             ) VALUES ($1, $2, $3, $4, $5, $6, $7)
-             ON CONFLICT (session_uuid) DO UPDATE
-             SET blocks_total = EXCLUDED.blocks_total,
-                 blocks_bytes = EXCLUDED.blocks_bytes,
-                 cloud_key = EXCLUDED.cloud_key,
-                 uploaded_at = EXCLUDED.uploaded_at",
-            &[
-                &session_uuid,
-                &blocks_total,
-                &blocks_bytes,
-                &cloud_key,
-                &user.user_id,
-                &user.username,
-                &now,
-            ],
-        )
-        .await
-        .map_err(|e| StoreError::Internal(format!("暂存波形包状态失败: {e}")))?;
-        tx.execute(
-            "UPDATE sessions
-             SET blocks_total = GREATEST(blocks_total, $2),
-                 blocks_bytes = GREATEST(blocks_bytes, $3),
-                 blocks_remote_ready = TRUE,
-                 blocks_cloud_key = $4,
-                 server_seq = nextval('sync_seq')
-             WHERE session_uuid = $1",
-            &[&session_uuid, &blocks_total, &blocks_bytes, &cloud_key],
-        )
-        .await
-        .map_err(|e| StoreError::Internal(format!("更新会话波形云端状态失败: {e}")))?;
+        let updated = tx
+            .execute(
+                "UPDATE sessions
+                 SET blocks_total = GREATEST(blocks_total, $2),
+                     blocks_bytes = GREATEST(blocks_bytes, $3),
+                     blocks_remote_ready = TRUE,
+                     blocks_cloud_key = $4,
+                     server_seq = nextval('sync_seq')
+                 WHERE session_uuid = $1",
+                &[&session_uuid, &blocks_total, &blocks_bytes, &cloud_key],
+            )
+            .await
+            .map_err(|e| StoreError::Internal(format!("更新会话波形云端状态失败: {e}")))?;
+        if updated > 0 {
+            tx.execute(
+                "DELETE FROM session_blocks_staging WHERE session_uuid = $1",
+                &[&session_uuid],
+            )
+            .await
+            .map_err(|e| StoreError::Internal(format!("清理暂存波形记录失败: {e}")))?;
+        } else {
+            let now = now_ms();
+            tx.execute(
+                "INSERT INTO session_blocks_staging(
+                    session_uuid, blocks_total, blocks_bytes, cloud_key,
+                    uploaded_by_user_id, uploaded_by_username, uploaded_at
+                 ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+                 ON CONFLICT (session_uuid) DO UPDATE
+                 SET blocks_total = EXCLUDED.blocks_total,
+                     blocks_bytes = EXCLUDED.blocks_bytes,
+                     cloud_key = EXCLUDED.cloud_key,
+                     uploaded_by_user_id = EXCLUDED.uploaded_by_user_id,
+                     uploaded_by_username = EXCLUDED.uploaded_by_username,
+                     uploaded_at = EXCLUDED.uploaded_at",
+                &[
+                    &session_uuid,
+                    &blocks_total,
+                    &blocks_bytes,
+                    &cloud_key,
+                    &user.user_id,
+                    &user.username,
+                    &now,
+                ],
+            )
+            .await
+            .map_err(|e| StoreError::Internal(format!("暂存波形包状态失败: {e}")))?;
+        }
         tx.commit()
             .await
             .map_err(|e| StoreError::Internal(format!("提交波形登记事务失败: {e}")))?;
@@ -385,116 +461,121 @@ impl PostgresStore {
             .transaction()
             .await
             .map_err(|e| StoreError::Internal(format!("开启同步写入事务失败: {e}")))?;
-        let mut max_seq: i64 = tx
-            .query_one("SELECT last_value FROM sync_seq", &[])
+        tx.query_one("SELECT pg_advisory_xact_lock(739182731)", &[])
             .await
-            .map(|r| r.get::<_, i64>(0))
-            .unwrap_or(0);
-
-        for u in &req.units {
-            let seq: i64 = tx
-                .query_one("SELECT nextval('sync_seq')", &[])
-                .await
-                .map_err(|e| StoreError::Internal(format!("分配同步序号失败: {e}")))?
-                .get(0);
-            max_seq = max_seq.max(seq);
-            tx.execute(
-                "INSERT INTO units(
-                    model, unit_sn, created_at, updated_at, deleted_at,
-                    uploaded_by_user_id, uploaded_by_username, server_seq
-                 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-                 ON CONFLICT (model, unit_sn) DO UPDATE
-                 SET updated_at = CASE WHEN EXCLUDED.updated_at >= units.updated_at THEN EXCLUDED.updated_at ELSE units.updated_at END,
-                     deleted_at = CASE WHEN EXCLUDED.updated_at >= units.updated_at THEN EXCLUDED.deleted_at ELSE units.deleted_at END,
-                     server_seq = CASE WHEN EXCLUDED.updated_at >= units.updated_at THEN EXCLUDED.server_seq ELSE units.server_seq END",
-                &[
-                    &u.model,
-                    &u.unit_sn,
-                    &u.created_at,
-                    &u.updated_at,
-                    &u.deleted_at,
-                    &user.user_id,
-                    &user.username,
-                    &seq,
-                ],
+            .map_err(|e| StoreError::Internal(format!("获取同步顺序锁失败: {e}")))?;
+        let mut max_seq: i64 = tx
+            .query_one(
+                "SELECT CASE WHEN is_called THEN last_value ELSE 0 END FROM sync_seq",
+                &[],
             )
             .await
-            .map_err(|e| StoreError::Internal(format!("写入设备编号失败: {e}")))?;
+            .map_err(|e| StoreError::Internal(format!("读取同步序号失败: {e}")))?
+            .get(0);
+
+        for u in &req.units {
+            let row_opt = tx
+                .query_opt(
+                    "INSERT INTO units(
+                        model, unit_sn, created_at, updated_at, deleted_at,
+                        uploaded_by_user_id, uploaded_by_username, server_seq
+                     ) VALUES ($1, $2, $3, $4, $5, $6, $7, nextval('sync_seq'))
+                     ON CONFLICT (model, unit_sn) DO UPDATE
+                     SET updated_at = EXCLUDED.updated_at,
+                         deleted_at = EXCLUDED.deleted_at,
+                         server_seq = EXCLUDED.server_seq
+                     WHERE EXCLUDED.updated_at >= units.updated_at
+                     RETURNING server_seq",
+                    &[
+                        &u.model,
+                        &u.unit_sn,
+                        &u.created_at,
+                        &u.updated_at,
+                        &u.deleted_at,
+                        &user.user_id,
+                        &user.username,
+                    ],
+                )
+                .await
+                .map_err(|e| StoreError::Internal(format!("写入设备编号失败: {e}")))?;
+            if let Some(row) = row_opt {
+                max_seq = max_seq.max(row.get::<_, i64>(0));
+            }
         }
 
         for d in &req.model_docs {
-            let seq: i64 = tx
-                .query_one("SELECT nextval('sync_seq')", &[])
+            let norm_sha = d.sha256.to_ascii_lowercase();
+            let cloud_key = format!("blobs/{norm_sha}");
+            let row_opt = tx
+                .query_opt(
+                    "INSERT INTO model_docs(
+                        doc_uuid, model_name, file_name, sha256, bytes, blob_created_at,
+                        cloud_key, added_at, updated_at, deleted_at,
+                        uploaded_by_user_id, uploaded_by_username, server_seq
+                     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, nextval('sync_seq'))
+                     ON CONFLICT (doc_uuid) DO UPDATE
+                     SET model_name = EXCLUDED.model_name,
+                         file_name = EXCLUDED.file_name,
+                         sha256 = EXCLUDED.sha256,
+                         bytes = EXCLUDED.bytes,
+                         blob_created_at = EXCLUDED.blob_created_at,
+                         cloud_key = COALESCE(EXCLUDED.cloud_key, model_docs.cloud_key),
+                         updated_at = EXCLUDED.updated_at,
+                         deleted_at = EXCLUDED.deleted_at,
+                         uploaded_by_user_id = EXCLUDED.uploaded_by_user_id,
+                         uploaded_by_username = EXCLUDED.uploaded_by_username,
+                         server_seq = EXCLUDED.server_seq
+                     WHERE EXCLUDED.updated_at >= model_docs.updated_at
+                     RETURNING server_seq",
+                    &[
+                        &d.doc_uuid,
+                        &d.model_name,
+                        &d.file_name,
+                        &norm_sha,
+                        &d.bytes,
+                        &d.blob_created_at,
+                        &cloud_key,
+                        &d.added_at,
+                        &d.updated_at,
+                        &d.deleted_at,
+                        &user.user_id,
+                        &user.username,
+                    ],
+                )
                 .await
-                .map_err(|e| StoreError::Internal(format!("分配资料同步序号失败: {e}")))?
-                .get(0);
-            max_seq = max_seq.max(seq);
-            let cloud_key = d
-                .cloud_key
-                .clone()
-                .unwrap_or_else(|| format!("blobs/{}", d.sha256));
-            tx.execute(
-                "INSERT INTO model_docs(
-                    doc_uuid, model_name, file_name, sha256, bytes, blob_created_at,
-                    cloud_key, added_at, updated_at, deleted_at,
-                    uploaded_by_user_id, uploaded_by_username, server_seq
-                 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-                 ON CONFLICT (doc_uuid) DO UPDATE
-                 SET model_name = CASE WHEN EXCLUDED.updated_at >= model_docs.updated_at THEN EXCLUDED.model_name ELSE model_docs.model_name END,
-                     file_name = CASE WHEN EXCLUDED.updated_at >= model_docs.updated_at THEN EXCLUDED.file_name ELSE model_docs.file_name END,
-                     sha256 = CASE WHEN EXCLUDED.updated_at >= model_docs.updated_at THEN EXCLUDED.sha256 ELSE model_docs.sha256 END,
-                     cloud_key = COALESCE(EXCLUDED.cloud_key, model_docs.cloud_key),
-                     updated_at = CASE WHEN EXCLUDED.updated_at >= model_docs.updated_at THEN EXCLUDED.updated_at ELSE model_docs.updated_at END,
-                     deleted_at = CASE WHEN EXCLUDED.updated_at >= model_docs.updated_at THEN EXCLUDED.deleted_at ELSE model_docs.deleted_at END,
-                     server_seq = CASE WHEN EXCLUDED.updated_at >= model_docs.updated_at THEN EXCLUDED.server_seq ELSE model_docs.server_seq END",
-                &[
-                    &d.doc_uuid,
-                    &d.model_name,
-                    &d.file_name,
-                    &d.sha256,
-                    &d.bytes,
-                    &d.blob_created_at,
-                    &cloud_key,
-                    &d.added_at,
-                    &d.updated_at,
-                    &d.deleted_at,
-                    &user.user_id,
-                    &user.username,
-                    &seq,
-                ],
-            )
-            .await
-            .map_err(|e| StoreError::Internal(format!("写入资料元数据失败: {e}")))?;
+                .map_err(|e| StoreError::Internal(format!("写入资料元数据失败: {e}")))?;
+            if let Some(row) = row_opt {
+                max_seq = max_seq.max(row.get::<_, i64>(0));
+            }
         }
 
         for s in &req.sessions {
-            let seq: i64 = tx
-                .query_one("SELECT nextval('sync_seq')", &[])
-                .await
-                .map_err(|e| StoreError::Internal(format!("分配会话同步序号失败: {e}")))?
-                .get(0);
-            max_seq = max_seq.max(seq);
             let staged = tx
                 .query_opt(
                     "SELECT blocks_total, blocks_bytes, cloud_key FROM session_blocks_staging WHERE session_uuid = $1",
                     &[&s.session_uuid],
                 )
                 .await
-                .map_err(|e| StoreError::Internal(format!("查询暂存波形信息失败: {e}")))?;
+                .map_err(|e| StoreError::Internal(format!("查询暂存波形信息失败: {e}")))?
+                .map(|r| (r.get::<_, i64>(0), r.get::<_, i64>(1), r.get::<_, String>(2)));
             let (blocks_total, blocks_bytes, blocks_remote_ready, blocks_cloud_key) =
-                if let Some(row) = staged {
+                if let Some((st, sb, ref sk)) = staged {
                     (
-                        s.blocks_total.max(row.get::<_, i64>(0)),
-                        s.blocks_bytes.max(row.get::<_, i64>(1)),
+                        s.blocks_total.max(st),
+                        s.blocks_bytes.max(sb),
                         true,
-                        Some(row.get::<_, String>(2)),
+                        Some(sk.clone()),
                     )
                 } else {
+                    let canonical_blocks_key = format!("blocks/{}.rtblk", s.session_uuid);
                     (
                         s.blocks_total,
                         s.blocks_bytes,
                         s.blocks_remote_ready,
-                        s.blocks_cloud_key.clone(),
+                        s.blocks_cloud_key
+                            .as_ref()
+                            .filter(|k| k.as_str() == canonical_blocks_key)
+                            .cloned(),
                     )
                 };
             let origin = if s.origin_machine.is_empty() {
@@ -502,102 +583,212 @@ impl PostgresStore {
             } else {
                 s.origin_machine.as_str()
             };
-            tx.execute(
-                "INSERT INTO sessions(
-                    session_uuid, origin_machine, model, unit_sn, sn, project, transport,
-                    started_at, connected_at, ended_at, samples, recording_error,
-                    updated_at, deleted_at, blocks_total, blocks_bytes,
-                    blocks_remote_ready, blocks_cloud_key,
-                    uploaded_by_user_id, uploaded_by_username, server_seq
-                 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
-                 ON CONFLICT (session_uuid) DO UPDATE
-                 SET ended_at = COALESCE(EXCLUDED.ended_at, sessions.ended_at),
-                     samples = GREATEST(sessions.samples, EXCLUDED.samples),
-                     recording_error = COALESCE(EXCLUDED.recording_error, sessions.recording_error),
-                     updated_at = GREATEST(sessions.updated_at, EXCLUDED.updated_at),
-                     deleted_at = CASE WHEN EXCLUDED.updated_at >= sessions.updated_at THEN EXCLUDED.deleted_at ELSE sessions.deleted_at END,
-                     blocks_total = GREATEST(sessions.blocks_total, EXCLUDED.blocks_total),
-                     blocks_bytes = GREATEST(sessions.blocks_bytes, EXCLUDED.blocks_bytes),
-                     blocks_remote_ready = sessions.blocks_remote_ready OR EXCLUDED.blocks_remote_ready,
-                     blocks_cloud_key = COALESCE(EXCLUDED.blocks_cloud_key, sessions.blocks_cloud_key),
-                     server_seq = EXCLUDED.server_seq",
-                &[
-                    &s.session_uuid,
-                    &origin,
-                    &s.model,
-                    &s.unit_sn,
-                    &s.sn,
-                    &s.project,
-                    &s.transport,
-                    &s.started_at,
-                    &s.connected_at,
-                    &s.ended_at,
-                    &s.samples,
-                    &s.recording_error,
-                    &s.updated_at,
-                    &s.deleted_at,
-                    &blocks_total,
-                    &blocks_bytes,
-                    &blocks_remote_ready,
-                    &blocks_cloud_key,
-                    &user.user_id,
-                    &user.username,
-                    &seq,
-                ],
-            )
-            .await
-            .map_err(|e| StoreError::Internal(format!("写入会话元数据失败: {e}")))?;
+            let row_opt = tx
+                .query_opt(
+                    "INSERT INTO sessions(
+                        session_uuid, origin_machine, model, unit_sn, sn, project, transport,
+                        started_at, connected_at, ended_at, samples, recording_error,
+                        updated_at, deleted_at, blocks_total, blocks_bytes,
+                        blocks_remote_ready, blocks_cloud_key,
+                        uploaded_by_user_id, uploaded_by_username, server_seq
+                     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,nextval('sync_seq'))
+                     ON CONFLICT (session_uuid) DO UPDATE
+                     SET sn = COALESCE(EXCLUDED.sn, sessions.sn),
+                         connected_at = COALESCE(EXCLUDED.connected_at, sessions.connected_at),
+                         ended_at = COALESCE(EXCLUDED.ended_at, sessions.ended_at),
+                         samples = GREATEST(sessions.samples, EXCLUDED.samples),
+                         recording_error = COALESCE(EXCLUDED.recording_error, sessions.recording_error),
+                         updated_at = EXCLUDED.updated_at,
+                         deleted_at = EXCLUDED.deleted_at,
+                         blocks_total = GREATEST(sessions.blocks_total, EXCLUDED.blocks_total),
+                         blocks_bytes = GREATEST(sessions.blocks_bytes, EXCLUDED.blocks_bytes),
+                         blocks_remote_ready = sessions.blocks_remote_ready OR EXCLUDED.blocks_remote_ready,
+                         blocks_cloud_key = COALESCE(EXCLUDED.blocks_cloud_key, sessions.blocks_cloud_key),
+                         server_seq = EXCLUDED.server_seq
+                     WHERE EXCLUDED.updated_at >= sessions.updated_at
+                     RETURNING server_seq",
+                    &[
+                        &s.session_uuid,
+                        &origin,
+                        &s.model,
+                        &s.unit_sn,
+                        &s.sn,
+                        &s.project,
+                        &s.transport,
+                        &s.started_at,
+                        &s.connected_at,
+                        &s.ended_at,
+                        &s.samples,
+                        &s.recording_error,
+                        &s.updated_at,
+                        &s.deleted_at,
+                        &blocks_total,
+                        &blocks_bytes,
+                        &blocks_remote_ready,
+                        &blocks_cloud_key,
+                        &user.user_id,
+                        &user.username,
+                    ],
+                )
+                .await
+                .map_err(|e| StoreError::Internal(format!("写入会话元数据失败: {e}")))?;
+            if let Some(row) = row_opt {
+                max_seq = max_seq.max(row.get::<_, i64>(0));
+                if staged.is_some() {
+                    tx.execute(
+                        "DELETE FROM session_blocks_staging WHERE session_uuid = $1",
+                        &[&s.session_uuid],
+                    )
+                    .await
+                    .map_err(|e| StoreError::Internal(format!("清理暂存波形信息失败: {e}")))?;
+                }
+            } else if let Some((st, sb, sk)) = staged {
+                let promoted = tx
+                    .query_opt(
+                        "UPDATE sessions
+                         SET blocks_total = GREATEST(blocks_total, $2),
+                             blocks_bytes = GREATEST(blocks_bytes, $3),
+                             blocks_remote_ready = TRUE,
+                             blocks_cloud_key = $4,
+                             server_seq = nextval('sync_seq')
+                         WHERE session_uuid = $1
+                         RETURNING server_seq",
+                        &[&s.session_uuid, &st, &sb, &sk],
+                    )
+                    .await
+                    .map_err(|e| StoreError::Internal(format!("升级暂存波形信息失败: {e}")))?;
+                if let Some(r) = promoted {
+                    max_seq = max_seq.max(r.get::<_, i64>(0));
+                }
+                tx.execute(
+                    "DELETE FROM session_blocks_staging WHERE session_uuid = $1",
+                    &[&s.session_uuid],
+                )
+                .await
+                .map_err(|e| StoreError::Internal(format!("清理暂存波形信息失败: {e}")))?;
+            }
 
-            for ev in &s.events {
+            if !s.events.is_empty() {
+                let mut seqs: Vec<i64> = Vec::with_capacity(s.events.len());
+                let mut recorded_ats: Vec<&str> = Vec::with_capacity(s.events.len());
+                let mut time_ss: Vec<Option<f64>> = Vec::with_capacity(s.events.len());
+                let mut levels: Vec<Option<&str>> = Vec::with_capacity(s.events.len());
+                let mut sources: Vec<Option<&str>> = Vec::with_capacity(s.events.len());
+                let mut messages: Vec<Option<&str>> = Vec::with_capacity(s.events.len());
+                for ev in &s.events {
+                    seqs.push(ev.seq);
+                    recorded_ats.push(ev.recorded_at.as_str());
+                    time_ss.push(ev.time_s);
+                    levels.push(ev.level.as_deref());
+                    sources.push(ev.source.as_deref());
+                    messages.push(ev.message.as_deref());
+                }
                 tx.execute(
                     "INSERT INTO session_events(session_uuid, seq, recorded_at, time_s, level, source, message)
-                     VALUES ($1, $2, $3, $4, $5, $6, $7)
+                     SELECT $1, u.seq, u.recorded_at, u.time_s, u.level, u.source, u.message
+                     FROM UNNEST(
+                         $2::BIGINT[],
+                         $3::TEXT[],
+                         $4::DOUBLE PRECISION[],
+                         $5::TEXT[],
+                         $6::TEXT[],
+                         $7::TEXT[]
+                     ) AS u(seq, recorded_at, time_s, level, source, message)
                      ON CONFLICT (session_uuid, seq) DO NOTHING",
                     &[
                         &s.session_uuid,
-                        &ev.seq,
-                        &ev.recorded_at,
-                        &ev.time_s,
-                        &ev.level,
-                        &ev.source,
-                        &ev.message,
+                        &seqs,
+                        &recorded_ats,
+                        &time_ss,
+                        &levels,
+                        &sources,
+                        &messages,
                     ],
                 )
                 .await
                 .map_err(|e| StoreError::Internal(format!("写入会话事件失败: {e}")))?;
             }
-            for snap in &s.snapshots {
+
+            if !s.snapshots.is_empty() {
+                let mut seqs: Vec<i64> = Vec::with_capacity(s.snapshots.len());
+                let mut recorded_ats: Vec<&str> = Vec::with_capacity(s.snapshots.len());
+                let mut actions: Vec<Option<&str>> = Vec::with_capacity(s.snapshots.len());
+                let mut sources: Vec<Option<&str>> = Vec::with_capacity(s.snapshots.len());
+                let mut entries_jsons: Vec<&str> = Vec::with_capacity(s.snapshots.len());
+                for snap in &s.snapshots {
+                    seqs.push(snap.seq);
+                    recorded_ats.push(snap.recorded_at.as_str());
+                    actions.push(snap.action.as_deref());
+                    sources.push(snap.source.as_deref());
+                    entries_jsons.push(snap.entries_json.as_str());
+                }
                 tx.execute(
                     "INSERT INTO session_snapshots(session_uuid, seq, recorded_at, action, source, entries_json)
-                     VALUES ($1, $2, $3, $4, $5, $6)
+                     SELECT $1, u.seq, u.recorded_at, u.action, u.source, u.entries_json
+                     FROM UNNEST(
+                         $2::BIGINT[],
+                         $3::TEXT[],
+                         $4::TEXT[],
+                         $5::TEXT[],
+                         $6::TEXT[]
+                     ) AS u(seq, recorded_at, action, source, entries_json)
                      ON CONFLICT (session_uuid, seq) DO NOTHING",
                     &[
                         &s.session_uuid,
-                        &snap.seq,
-                        &snap.recorded_at,
-                        &snap.action,
-                        &snap.source,
-                        &snap.entries_json,
+                        &seqs,
+                        &recorded_ats,
+                        &actions,
+                        &sources,
+                        &entries_jsons,
                     ],
                 )
                 .await
                 .map_err(|e| StoreError::Internal(format!("写入参数快照失败: {e}")))?;
             }
-            for run in &s.runs {
+
+            if !s.runs.is_empty() {
+                let mut seqs: Vec<i64> = Vec::with_capacity(s.runs.len());
+                let mut recorded_ats: Vec<&str> = Vec::with_capacity(s.runs.len());
+                let mut workflows: Vec<&str> = Vec::with_capacity(s.runs.len());
+                let mut variants: Vec<Option<&str>> = Vec::with_capacity(s.runs.len());
+                let mut first_rows: Vec<i64> = Vec::with_capacity(s.runs.len());
+                let mut end_rows: Vec<i64> = Vec::with_capacity(s.runs.len());
+                let mut friction_jsons: Vec<Option<&str>> = Vec::with_capacity(s.runs.len());
+                let mut curve_jsons: Vec<Option<&str>> = Vec::with_capacity(s.runs.len());
+                for run in &s.runs {
+                    seqs.push(run.seq);
+                    recorded_ats.push(run.recorded_at.as_str());
+                    workflows.push(run.workflow.as_str());
+                    variants.push(run.variant.as_deref());
+                    first_rows.push(run.first_row);
+                    end_rows.push(run.end_row);
+                    friction_jsons.push(run.friction_json.as_deref());
+                    curve_jsons.push(run.curve_json.as_deref());
+                }
                 tx.execute(
                     "INSERT INTO session_runs(session_uuid, seq, recorded_at, workflow, variant, first_row, end_row, friction_json, curve_json)
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                     SELECT $1, u.seq, u.recorded_at, u.workflow, u.variant, u.first_row, u.end_row, u.friction_json, u.curve_json
+                     FROM UNNEST(
+                         $2::BIGINT[],
+                         $3::TEXT[],
+                         $4::TEXT[],
+                         $5::TEXT[],
+                         $6::BIGINT[],
+                         $7::BIGINT[],
+                         $8::TEXT[],
+                         $9::TEXT[]
+                     ) AS u(seq, recorded_at, workflow, variant, first_row, end_row, friction_json, curve_json)
                      ON CONFLICT (session_uuid, seq) DO NOTHING",
                     &[
                         &s.session_uuid,
-                        &run.seq,
-                        &run.recorded_at,
-                        &run.workflow,
-                        &run.variant,
-                        &run.first_row,
-                        &run.end_row,
-                        &run.friction_json,
-                        &run.curve_json,
+                        &seqs,
+                        &recorded_ats,
+                        &workflows,
+                        &variants,
+                        &first_rows,
+                        &end_rows,
+                        &friction_jsons,
+                        &curve_jsons,
                     ],
                 )
                 .await

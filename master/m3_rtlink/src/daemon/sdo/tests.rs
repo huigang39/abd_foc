@@ -3,11 +3,11 @@ use std::cell::RefCell;
 
 #[test]
 fn write_log_names_parameters_units_and_switch_states() {
-    let velocity = json!({"group":"摩擦辨识","label":"最高速度","unit":"rad/s"});
-    let tuning = json!({"key":"sdo.9303","temporary":true,"value":5.0});
+    let velocity = json!({"group":"摩擦辨识","label":"速度限幅","unit":"rad/s"});
+    let tuning = json!({"key":"sdo.9302","temporary":true,"value":5.0});
     assert_eq!(
         parameter_log(&velocity, &tuning),
-        "临时调节 摩擦辨识最高速度 = 5 rad/s"
+        "临时调节 摩擦辨识速度限幅 = 5 rad/s"
     );
     let flag = json!({"group":"电流环","name":"电压前馈","options":{"0":"关闭","1":"开启"}});
     assert_eq!(
@@ -217,12 +217,11 @@ fn tuning_checks_previous_value_at_firmware_precision_before_queueing() {
 fn tuning_cannot_fall_back_to_unguarded_sdo_io() {
     let state = Mutex::new(RtlinkDaemonState::initialize(None, None));
     for key in ["expectedSessionId", "expectedMode", "expectedValue"] {
-        let mut req = json!({"method":"sdo.write","params":{"key":"sdo.4204","value":3}});
-        req["params"][key] = json!(9);
+        let mut params = json!({"key":"sdo.4205","value":3});
+        params[key] = json!(9);
         for connected in [false, true] {
             state.lock().unwrap().connected = connected;
-            let response = dispatch(&state, &req);
-            let message = response["error"]["message"].as_str().unwrap();
+            let message = dispatch(&state, "sdo.write", &params).unwrap_err();
             assert!(message.contains(if connected {
                 "不支持在线调参"
             } else {
@@ -309,12 +308,12 @@ fn torque_loop_writes_only_the_boolean_then_reads_the_firmware_value() {
     let dev = Device::new();
     let mut c = dev.loaded();
     c.entries.as_mut().unwrap()[0] = json!({
-        "id":"sdo.420C","sdoId":0x420C,"type":"bool","min":0,"max":1,
+        "id":"sdo.4202","sdoId":0x4202,"type":"bool","min":0,"max":1,
         "value":1,"writable":true,"requiresDisabled":false
     });
     for value in [0, 1] {
         let rx = c
-            .begin("sdo.write", &json!({"key":"sdo.420C","value":value}))
+            .begin("sdo.write", &json!({"key":"sdo.4202","value":value}))
             .unwrap();
         dev.cycle(&mut c);
         {
@@ -322,7 +321,7 @@ fn torque_loop_writes_only_the_boolean_then_reads_the_firmware_value() {
             let req = &mem[16..80];
             assert_eq!(
                 [word(req, 2), word(req, 3), word(req, 5), word(req, 6)],
-                [WRITE, 0x420C, 2, value]
+                [WRITE, 0x4202, 2, value]
             );
         }
         dev.respond(1, 12 + value, 0.);
@@ -333,7 +332,7 @@ fn torque_loop_writes_only_the_boolean_then_reads_the_firmware_value() {
         {
             let mut mem = dev.memory.borrow_mut();
             let reply = &mut mem[80..336];
-            put(reply, 7, 0x420C);
+            put(reply, 7, 0x4202);
             put(reply, 9, 2);
             put(reply, 11, value);
             put(reply, 15, 1f32.to_bits());
@@ -762,17 +761,13 @@ fn enabled_drive_rejects_flash_save_reset_and_disabled_only_write_without_cleari
         "requiresDisabled": true
     })]);
     let shared = Mutex::new(state);
-    for req in [
-        json!({"id": 1, "method": "sdo.save", "params": {}}),
-        json!({"id": 2, "method": "sdo.restore", "params": {}}),
-        json!({"id": 3, "method": "sdo.write", "params": {"key": "sdo.6702", "value": 20.0}}),
+    for (method, params) in [
+        ("sdo.save", json!({})),
+        ("sdo.restore", json!({})),
+        ("sdo.write", json!({"key": "sdo.6702", "value": 20.0})),
     ] {
-        let reply = dispatch(&shared, &req);
-        assert!(
-            reply["error"]["message"]
-                .as_str()
-                .is_some_and(|m| m.contains("失能"))
-        );
+        let err = dispatch(&shared, method, &params).unwrap_err();
+        assert!(err.contains("失能"), "{err}");
     }
     let state = shared.lock().unwrap();
     assert!(!state.sdo.failed);

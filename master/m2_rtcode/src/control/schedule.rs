@@ -202,13 +202,22 @@ pub mod module_layout {
 
         pub fn directory(&self) -> &'static str {
             match self.id {
-                "actuator" => return "s2_hardware/actuator",
-                "board" => return "s2_hardware/board",
-                _ => {}
+                "actuator" => "s2_hardware/actuator",
+                "board" => "s2_hardware/board",
+                "algo-current" => "s3_algorithms/current_loop",
+                "algo-control" => "s3_algorithms/control_loop",
+                "algo-modulation" => "s3_algorithms/modulation",
+                "algo-observer" => "s3_algorithms/observer",
+                "algo-compensator" => "s3_algorithms/compensator",
+                "algo-filter" => "s3_algorithms/filter",
+                "algo-calibration" => "s3_algorithms/calibration",
+                "app-scheduler" => "s4_application/scheduler",
+                "app-state" => "s4_application/state_machine",
+                "app-communication" => "s4_application/communication",
+                "app-fault" => "s4_application/fault",
+                "app-sdo" => "s4_application/sdo",
+                _ => unreachable!("every UI page has a source directory"),
             }
-            crate::configuration::module(self.modules[0])["firmware"]["sourceRoots"][0]
-                .as_str()
-                .expect("every UI page has a source directory")
         }
     }
 
@@ -235,10 +244,10 @@ pub mod module_layout {
             purpose: "电角度源, 角度延迟补偿, 电流环分频, 采样帧和 d/q 电流调节",
         },
         Page {
-            id: "app-control",
+            id: "algo-control",
             group: Group::Algorithm,
             title_key: "application.control_loops",
-            modules: &["app-control"],
+            modules: &["algo-control"],
             purpose: "位置, 速度, PD 与力矩环的嵌套调度, Kt/Ks/Kv 力矩闭环及 DOB, 生成电流给定",
         },
         Page {
@@ -270,10 +279,10 @@ pub mod module_layout {
             purpose: "力矩传感器低通滤波及随转速变化的陷波处理",
         },
         Page {
-            id: "app-calibration",
+            id: "algo-calibration",
             group: Group::Algorithm,
             title_key: "operation.calibration",
-            modules: &["app-calibration"],
+            modules: &["algo-calibration"],
             purpose: "编码器校准, 电角度零位校准和辨识流程",
         },
         Page {
@@ -331,5 +340,21 @@ pub mod module_layout {
             ("algo-compensator", "current_calibration") => "board",
             _ => module,
         })
+    }
+
+    #[cfg(test)]
+    mod page_directory_tests {
+        use super::*;
+
+        #[test]
+        fn page_directories_match_catalog_source_roots() {
+            for page in PAGES {
+                if !page.modules.is_empty() && page.id != "board" {
+                    let mod_def = crate::configuration::module(page.modules[0]);
+                    let expected = mod_def["firmware"]["sourceRoots"][0].as_str().unwrap();
+                    assert_eq!(page.directory(), expected, "{}", page.id);
+                }
+            }
+        }
     }
 }

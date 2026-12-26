@@ -484,7 +484,7 @@ fn render_communication_capture(p: Palette, value: &Value) -> String {
         out.push_str(&render_table(
             p,
             &[
-                tr("Channel", "变量"),
+                tr("Channel", "通道"),
                 tr("Count", "点数"),
                 tr("Latest", "最新"),
                 tr("Mean", "平均值"),
@@ -598,8 +598,8 @@ fn render_stream_completed(p: Palette, value: &Value) -> String {
                 tr("Channel", "通道"),
                 tr("Direction", "方向"),
                 tr("Mode", "模式"),
-                tr("Target Hz", "目标Hz"),
-                tr("Actual Hz", "实测Hz"),
+                tr("Target Hz", "目标 Hz"),
+                tr("Actual Hz", "实测 Hz"),
                 tr("Frames", "帧数"),
                 tr("Latest", "最新"),
                 tr("Mean", "平均值"),

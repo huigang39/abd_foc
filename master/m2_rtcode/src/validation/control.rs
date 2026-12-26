@@ -2,13 +2,13 @@ use super::*;
 use crate::{model::active_equipment, runtime_configuration::observer_uses_model_angle};
 
 pub(super) fn calibration_enabled(project: &Value, procedure: &str) -> bool {
-    let params = parameters(project, "app-calibration");
+    let params = parameters(project, "algo-calibration");
     let compiled = array(&params["procedures"]);
     let allowed = params
         .get("enabledProcedures")
         .map(array)
         .unwrap_or(compiled);
-    running(project, "app-calibration")
+    running(project, "algo-calibration")
         && compiled.iter().any(|value| value == procedure)
         && allowed.iter().any(|value| value == procedure)
 }
@@ -21,12 +21,12 @@ fn capability(
     param: &str,
 ) {
     let value = &parameters(project, "hw-drivers")[key];
-    let module = if owner == "app-control" {
+    let module = if owner == "algo-control" {
         "hw-drivers"
     } else {
         owner
     };
-    let param = if owner == "app-control" { key } else { param };
+    let param = if owner == "algo-control" { key } else { param };
     if value == "absent" {
         issues.push(issue(
             &format!("capability-{key}-{owner}"),
@@ -103,7 +103,8 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             continue;
         }
         if enabled(project, id) && value(id, key).as_f64().is_some_and(|v| v <= 0.0) {
-            let label = array(&catalog()["modules"])
+            let cat = catalog();
+            let label = array(&cat["modules"])
                 .iter()
                 .find(|m| m["id"] == id)
                 .and_then(|m| array(&m["params"]).iter().find(|p| p["key"] == key))
@@ -119,7 +120,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             ));
         }
     }
-    let motion = parameters(project, "app-control");
+    let motion = parameters(project, "algo-control");
     issues.extend(array(&super::foc_capabilities(project)["issues"]).to_vec());
     let supported = crate::generator::modules::motion_supported_modes(project);
     let active = &motion["activeMode"];
@@ -131,20 +132,20 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             "error",
             "当前模式未被支持",
             "请添加该模式对应的控制环, 或选择已配置环路支持的模式",
-            "app-control",
+            "algo-control",
             "activeMode",
         ));
     }
     if supported.contains(&json!("calibration"))
         && active != "calibration"
-        && !enabled(project, "app-calibration")
+        && !enabled(project, "algo-calibration")
     {
         issues.push(issue(
             "calibration-module-required",
             "error",
             "校准模式依赖校准模块",
             "支持受限校准模式时, 必须编译包含校准管理",
-            "app-calibration",
+            "algo-calibration",
             "",
         ));
     }
@@ -231,7 +232,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             &mut issues,
             "torqueCapability",
             "力矩传感器",
-            "app-control",
+            "algo-control",
             "controlLoops",
         );
     }
@@ -241,7 +242,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             &mut issues,
             "encoderCapability",
             "电机轴编码器",
-            "app-calibration",
+            "algo-calibration",
             "procedures",
         );
         if value("hw-drivers", "motorEncoderType") != "hall" {
@@ -250,20 +251,20 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 "error",
                 "霍尔校准需要霍尔编码器",
                 "在\"电机轴编码器\"中选择霍尔方案",
-                "app-calibration",
+                "algo-calibration",
                 "procedures",
             ));
         }
     }
     if ["hall"].iter().any(|p| calibration_enabled(project, p))
-        && !positive(&value("app-calibration", "maxCurrentA"))
+        && !positive(&value("algo-calibration", "maxCurrentA"))
     {
         issues.push(issue(
             "calibration-current",
             "pending",
             "旧校准电流待迁移",
             "此旧校准流程尚未接入新的独立校准配置",
-            "app-calibration",
+            "algo-calibration",
             "maxCurrentA",
         ));
     }
@@ -296,7 +297,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
     let current = crate::generator::modules::motion_current_limit(project).ok();
     if ["hall"].iter().any(|p| calibration_enabled(project, p))
         && current.is_some_and(|current| {
-            value("app-calibration", "maxCurrentA")
+            value("algo-calibration", "maxCurrentA")
                 .as_f64()
                 .is_some_and(|v| v > current)
         })
@@ -306,7 +307,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             "error",
             "校准激励超过电流限值",
             "校准路径同样受统一输出边界约束",
-            "app-calibration",
+            "algo-calibration",
             "maxCurrentA",
         ));
     }
@@ -398,7 +399,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             &mut issues,
             "outputEncoderCapability",
             "输出轴编码器",
-            "app-control",
+            "algo-control",
             "positionFeedback",
         );
     }
@@ -408,7 +409,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             &mut issues,
             "outputEncoderCapability",
             "输出轴编码器",
-            "app-control",
+            "algo-control",
             "positionFullClosedLoop",
         );
     }
@@ -465,7 +466,7 @@ fn current_loop(project: &Value, issues: &mut Vec<Value>) {
         }
     }
     if !missing.is_empty() {
-        issues.push(issue("current-loop-motor-parameters","pending","电流环电机参数待补齐",format!("请先选择执行器, 并补齐其电机参数: {}. 内部增益保持未知, 不使用预设库中的其他执行器或旧 PI 值代替",missing.join(",")),"algo-current",""));
+        issues.push(issue("current-loop-motor-parameters","pending","电流环电机参数待补齐",format!("请先选择执行器, 并补齐其电机参数: {}. 内部增益保持未知, 不使用预设库中的其他执行器或旧 PI 值代替",missing.join(", ")),"algo-current",""));
     } else if bandwidth.is_some_and(|v| {
         v > 0.0
             && ["resistanceOhm", "inductanceDH", "inductanceQH"]
@@ -486,15 +487,16 @@ fn current_loop(project: &Value, issues: &mut Vec<Value>) {
     }
 }
 fn calibration(project: &Value, issues: &mut Vec<Value>) {
-    let params = parameters(project, "app-calibration");
+    let params = parameters(project, "algo-calibration");
     let compiled = array(&params["procedures"]);
     let allowed = params
         .get("enabledProcedures")
         .map(array)
         .unwrap_or(compiled);
-    let options = array(&catalog()["modules"])
+    let cat = catalog();
+    let options = array(&cat["modules"])
         .iter()
-        .find(|m| m["id"] == "app-calibration")
+        .find(|m| m["id"] == "algo-calibration")
         .and_then(|m| {
             array(&m["params"])
                 .iter()
@@ -524,11 +526,11 @@ fn calibration(project: &Value, issues: &mut Vec<Value>) {
             "error",
             "保存的校准选项不一致",
             format!("{quoted}尚未添加. 请重新添加对应校准项"),
-            "app-calibration",
+            "algo-calibration",
             "enabledProcedures",
         ));
     }
-    if enabled(project, "app-calibration") {
+    if enabled(project, "algo-calibration") {
         for drive in array(&metadata()["calibrationDrives"])
             .iter()
             .filter(|d| compiled.contains(&d["id"]))
@@ -546,7 +548,7 @@ fn calibration(project: &Value, issues: &mut Vec<Value>) {
                         "pending",
                         "强拖电流待填写",
                         format!("请填写\"{title}\"使用的强拖电流"),
-                        "app-calibration",
+                        "algo-calibration",
                         current_key,
                     ));
                 } else if !positive(current) {
@@ -555,7 +557,7 @@ fn calibration(project: &Value, issues: &mut Vec<Value>) {
                         "error",
                         "强拖电流必须大于零",
                         format!("\"{title}\"强拖电流必须为大于零的有效数值"),
-                        "app-calibration",
+                        "algo-calibration",
                         current_key,
                     ));
                 } else {
@@ -567,7 +569,7 @@ fn calibration(project: &Value, issues: &mut Vec<Value>) {
                             "error",
                             "强拖电流超过边界",
                             format!("\"{title}\"强拖电流不得超过组件电流边界 {limit} A"),
-                            "app-calibration",
+                            "algo-calibration",
                             current_key,
                         ));
                     }
@@ -578,22 +580,22 @@ fn calibration(project: &Value, issues: &mut Vec<Value>) {
                     "pending",
                     "校准方式待选择",
                     format!("选择\"{title}\"的强拖或已配置观测器"),
-                    "app-calibration",
+                    "algo-calibration",
                     source_key,
                 ));
             } else if !super::algorithms::calibration_source_available(project, source) {
-                issues.push(issue(&format!("calibration-{id}-source"),"error","校准观测器不可用","所引用观测器已删除, 未编译, 未运行, 配置不完整, 或无法提供独立电角度. 请恢复该链路或重新选择","app-calibration",source_key));
+                issues.push(issue(&format!("calibration-{id}-source"),"error","校准观测器不可用","所引用观测器已删除, 未编译, 未运行, 配置不完整, 或无法提供独立电角度. 请恢复该链路或重新选择","algo-calibration",source_key));
             }
         }
     }
-    if parameters(project, "app-control")["activeMode"] == "calibration" {
-        if !running(project, "app-calibration") {
+    if parameters(project, "algo-control")["activeMode"] == "calibration" {
+        if !running(project, "algo-calibration") {
             issues.push(issue(
                 "calibration-runtime-disabled",
                 "error",
                 "校准管理当前不能运行",
                 "当前选择了校准模式, 请添加需要的校准项; 已保存为停用的项目需移除后重新添加",
-                "app-calibration",
+                "algo-calibration",
                 "",
             ));
         } else if !allowed
@@ -605,7 +607,7 @@ fn calibration(project: &Value, issues: &mut Vec<Value>) {
                 "error",
                 "校准模式没有可运行项目",
                 "请添加需要的校准项; 已保存为停用的项目需移除后重新添加",
-                "app-calibration",
+                "algo-calibration",
                 "enabledProcedures",
             ));
         }
@@ -613,15 +615,16 @@ fn calibration(project: &Value, issues: &mut Vec<Value>) {
 }
 fn compensation(project: &Value, issues: &mut Vec<Value>) {
     if !running(project, "algo-compensator")
-        && enabled(project, "app-calibration")
-        && array(&parameters(project, "app-calibration")["procedures"]).contains(&json!("friction"))
+        && enabled(project, "algo-calibration")
+        && array(&parameters(project, "algo-calibration")["procedures"])
+            .contains(&json!("friction"))
     {
         issues.push(issue(
             "compensation-identification-only",
             "info",
             "摩擦辨识可独立配置",
             "补偿关闭时仍可保留摩擦辨识方案, 辨识与补偿的运行开关分别管理",
-            "app-calibration",
+            "algo-calibration",
             "procedures",
         ));
     }
@@ -820,7 +823,7 @@ fn cia402(project: &Value, issues: &mut Vec<Value>) {
             "cia402DefaultMode",
         );
     }
-    for module in ["app-communication", "app-control"] {
+    for module in ["app-communication", "algo-control"] {
         if module == "app-communication" && crate::generator::foc::is_target(project) {
             continue;
         }
@@ -850,7 +853,7 @@ fn cia402(project: &Value, issues: &mut Vec<Value>) {
                 "error",
                 format!("{} 缺少控制模式", text(&mode["label"])),
                 "请在运动控制中包含对应的控制模式; 力矩模式可使用电流估算或力矩反馈, 具体换算取决于驱动实现",
-                "app-control",
+                "algo-control",
                 "controlLoops",
             );
         }
@@ -965,10 +968,11 @@ fn validate_faults(project: &Value, issues: &mut Vec<Value>) {
             "",
         ));
     }
+    let meta = metadata();
     for fault in array(&project["design"]["faults"]) {
         let id = text(&fault["id"]);
         let detection = &fault["detection"];
-        let preset = array(&metadata()["faultPresets"])
+        let preset = array(&meta["faultPresets"])
             .iter()
             .find(|p| p["id"] == detection["kind"]);
         let title =

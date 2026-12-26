@@ -8,11 +8,11 @@ pub(super) fn render_activity_rail(ctx: &StudioCtx) -> AnyElement {
         .flex_col()
         .items_center()
         .justify_start()
-        .w(px(38.0))
+        .w(px(48.0))
         .h_full()
-        .p(px(3.0))
+        .p(px(4.0))
         .flex_shrink_0()
-        .rounded(px(10.0))
+        .rounded(px(11.0))
         .bg(pal::card_bg())
         .border_1()
         .border_color(pal::control_border())
@@ -23,7 +23,7 @@ pub(super) fn render_activity_rail(ctx: &StudioCtx) -> AnyElement {
                 .flex_col()
                 .items_center()
                 .w_full()
-                .gap(px(2.0))
+                .gap(px(4.0))
                 .child(dynamic(move || {
                     let wb = c.workbench.get();
                     let dev_mode = c.developer_mode.get();
@@ -43,8 +43,8 @@ pub(super) fn render_activity_rail(ctx: &StudioCtx) -> AnyElement {
                         .flex_col()
                         .items_center()
                         .w_full()
-                        .gap(px(2.0))
-                        .indicator_class("inset-x-0 rounded-[7px] shadow-2xs")
+                        .gap(px(4.0))
+                        .indicator_class("inset-x-0 rounded-[8px] shadow-xs transition-all ease-spring-[560,36]")
                         .indicator_style(|s| {
                             s.bg(pal::brand_soft())
                                 .border_1()
@@ -78,8 +78,8 @@ pub(super) fn render_activity_rail(ctx: &StudioCtx) -> AnyElement {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .size(px(30.0))
-                                .rounded(px(7.0))
+                                .size(px(38.0))
+                                .rounded(px(8.0))
                                 .cursor(Cursor::Pointer)
                                 .hover(|h| {
                                     h.bg(move || {
@@ -98,7 +98,7 @@ pub(super) fn render_activity_rail(ctx: &StudioCtx) -> AnyElement {
                                         .bg(pal::POPOVER_BG)
                                         .border_1()
                                         .border_color(pal::BORDER_STRONG)
-                                        .app_class("shadow-md")
+                                        .app_class(crate::ui::theme::TOOLTIP_CLASS)
                                         .child(
                                             text(ws_title)
                                                 .text_xs()
@@ -110,7 +110,7 @@ pub(super) fn render_activity_rail(ctx: &StudioCtx) -> AnyElement {
                                     c_sw.active_workspace.set(id_sw.clone());
                                     c_sw.guide.hit(&target);
                                 })
-                                .child(animated_tab_icon(&ws_icon, 16.0, move || {
+                                .child(animated_tab_icon(&ws_icon, 19.0, move || {
                                     ws_sig_ico.get() == id_ico
                                 }))
                                 .when(err_path.is_some() || act_path.is_some(), |t| {
@@ -148,14 +148,29 @@ pub(super) fn render_activity_rail(ctx: &StudioCtx) -> AnyElement {
                                             dc.resolve(p).as_bool() == Some(true)
                                         });
                                         if err_dot || act_dot {
+                                            let dot_col =
+                                                if err_dot { pal::DANGER } else { pal::SUCCESS };
                                             view()
                                                 .pointer_events(PointerEvents::None)
                                                 .absolute()
-                                                .top(px(3.5))
-                                                .right(px(3.5))
-                                                .size(px(5.5))
-                                                .rounded_full()
-                                                .bg(if err_dot { pal::DANGER } else { pal::SUCCESS })
+                                                .top(px(4.5))
+                                                .right(px(4.5))
+                                                .size(px(6.0))
+                                                .child(
+                                                    view()
+                                                        .when(
+                                                            err_dot
+                                                                && !nsh_core::element::reduce_motion(),
+                                                            |v| v.app_class("animate-pulse"),
+                                                        )
+                                                        .absolute()
+                                                        .inset(px(-2.0))
+                                                        .rounded_full()
+                                                        .bg(dot_col.opacity(0.28)),
+                                                )
+                                                .child(
+                                                    view().size(px(6.0)).rounded_full().bg(dot_col),
+                                                )
                                                 .into_element()
                                         } else {
                                             view().into_element()

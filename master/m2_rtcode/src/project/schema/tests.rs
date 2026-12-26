@@ -10,8 +10,8 @@ fn psc3_preserves_image_sectors_when_saving_and_reopening() {
         "firmware": {"memory": {"placementMode": "firmware", "placements": {}}}
     });
     let mut internal = expand_project(&legacy);
-    let expected = &crate::configuration::mcu_definition("PSC3M5")["memory"]["firmware"];
-    assert_eq!(internal["memory"]["firmware"], *expected);
+    let expected = crate::configuration::mcu_definition("PSC3M5")["memory"]["firmware"].clone();
+    assert_eq!(internal["memory"]["firmware"], expected);
     let image = json!({"bankId": "flash", "sectorIds": ["s0", "s1", "s2"], "budgetKiB": 48});
     internal["memory"]["firmware"]["cm33"] = image.clone();
     let mut saved = compact_project(&internal);

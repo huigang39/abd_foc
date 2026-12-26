@@ -15,7 +15,7 @@
           "valuePath": "$code/compiledChildren/algo-filter",
           "optionsPath": "$code/availableOptions/filter",
           "onChange": {
-            "action": "rpc",
+            "action": "invoke",
             "service": "rtcode",
             "method": "project.mutate",
             "params": {

@@ -1,13 +1,24 @@
 use super::args::*;
 use crate::{
     controls::ControlLink,
-    input::{LiveConfig, Sources},
+    input::{HubState, LiveConfig, Sources, table::infer_unit},
 };
-use rt_shared::gui::{normalize_controls_json, parse_widget_spec};
-use serde_json::Value;
+use rt_shared::{
+    contracts::{SAMPLE_BATCH_SCHEMA_VERSION, SampleChannelMeta},
+    gui::{
+        extract_profile_controls_and_units, find_rtstudio_executable, normalize_controls_json,
+        parse_widget_spec,
+    },
+    shm::ShmCommandClient,
+};
+use serde_json::{Value, json};
 use std::{
+    collections::BTreeMap,
     io::{self, IsTerminal},
-    path::PathBuf,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    thread,
+    time::{Duration, Instant},
 };
 
 fn config(args: &[String], tui: bool, input: bool) -> Result<LiveConfig, String> {
@@ -15,7 +26,12 @@ fn config(args: &[String], tui: bool, input: bool) -> Result<LiveConfig, String>
     let udp = port(args, "--udp")?;
     let demo = has_flag(args, "--demo");
     let stdin = has_flag(args, "--stdin")
-        || (!input && tail.is_none() && udp.is_none() && !demo && !io::stdin().is_terminal());
+        || (tui
+            && !input
+            && tail.is_none()
+            && udp.is_none()
+            && !demo
+            && !io::stdin().is_terminal());
     if tui && stdin && !io::stdout().is_terminal() {
         return Err(crate::tr(
             "rtscope tui requires an interactive terminal",
@@ -37,7 +53,7 @@ fn config(args: &[String], tui: bool, input: bool) -> Result<LiveConfig, String>
         .unwrap_or(20_000) as usize;
     let title = find_option(args, "--title").unwrap_or_else(|| {
         if tui {
-            "rtscope TUI".to_owned()
+            crate::tr("rtscope TUI", "rtscope 终端示波器").to_owned()
         } else {
             String::new()
         }
@@ -54,10 +70,18 @@ fn config(args: &[String], tui: bool, input: bool) -> Result<LiveConfig, String>
         .collect();
     let mut controls = Vec::new();
     if let Some(ctrl_path) = find_option(args, "--controls") {
-        let text = std::fs::read_to_string(&ctrl_path)
-            .map_err(|e| format!("无法读取 --controls 文件 {ctrl_path}: {e}"))?;
-        let parsed: Value =
-            serde_json::from_str(&text).map_err(|e| format!("--controls JSON 格式错误: {e}"))?;
+        let text = std::fs::read_to_string(&ctrl_path).map_err(|e| {
+            crate::tr_format!(
+                "Failed to read --controls file \"{ctrl_path}\": {e}",
+                "无法读取 --controls 文件 \"{ctrl_path}\": {e}"
+            )
+        })?;
+        let parsed: Value = serde_json::from_str(&text).map_err(|e| {
+            crate::tr_format!(
+                "Invalid --controls JSON: {e}",
+                "--controls JSON 格式错误: {e}"
+            )
+        })?;
         controls.extend(normalize_controls_json(&parsed)?);
     }
     for spec in collect_options(args, "--widget") {
@@ -95,19 +119,193 @@ fn config(args: &[String], tui: bool, input: bool) -> Result<LiveConfig, String>
     })
 }
 
+fn try_connect_daemon(shm_path: &Path) -> Option<ShmCommandClient> {
+    let client = ShmCommandClient::open(shm_path).ok()?;
+    let reply = client
+        .call_action("ping", &Value::Null, Duration::from_millis(500))
+        .ok()?;
+    (reply["tool"].as_str() == Some("rtscope")).then_some(client)
+}
+
+fn extract_studio_passthrough(args: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        let (key, inline) = arg
+            .split_once('=')
+            .map(|(k, v)| (k, Some(v)))
+            .unwrap_or((arg, None));
+        if matches!(
+            key,
+            "--project" | "--profile" | "--workbench" | "--preset" | "--smoke-seconds"
+        ) {
+            if let Some(val) = inline {
+                if !val.is_empty() {
+                    out.push(format!("{key}={val}"));
+                }
+            } else if let Some(next) = iter.next()
+                && !next.is_empty()
+                && !next.starts_with("--")
+            {
+                out.push(key.to_owned());
+                out.push(next.clone());
+            }
+        }
+    }
+    out
+}
+
+fn wait_for_daemon(shm_path: &Path, timeout: Duration) -> Result<ShmCommandClient, String> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if let Some(client) = try_connect_daemon(shm_path) {
+            return Ok(client);
+        }
+        if Instant::now() >= deadline {
+            return Err(crate::tr(
+                "Timed out waiting for rtscope shared-memory service",
+                "等待 rtscope 共享内存服务就绪超时",
+            )
+            .into());
+        }
+        thread::sleep(Duration::from_millis(80));
+    }
+}
+
 pub(super) fn run_gui_command(args: &[String]) -> Result<Value, String> {
-    if crate::terminal::studio_arguments(args) {
-        return crate::terminal::launch_studio(
-            rt_shared::gui::find_rtstudio_executable(),
-            "operate",
-            args,
+    let has_live_source = has_flag(args, "--demo")
+        || has_flag(args, "--stdin")
+        || find_option(args, "--tail").is_some()
+        || find_option(args, "--udp").is_some();
+    if crate::terminal::studio_arguments(args) || !has_live_source {
+        return crate::terminal::launch_studio(find_rtstudio_executable(), "operate", args);
+    }
+
+    let cfg = config(args, false, false)?;
+    let shm_path = find_option(args, "--shm")
+        .map(PathBuf::from)
+        .unwrap_or_else(crate::daemon::daemon_shm_file);
+    let open_studio = !has_flag(args, "--no-open");
+
+    if open_studio {
+        let already_alive = try_connect_daemon(&shm_path).is_some();
+        let passthrough = extract_studio_passthrough(args);
+        let launched =
+            crate::terminal::launch_studio(find_rtstudio_executable(), "operate", &passthrough);
+        if !already_alive {
+            launched?;
+        }
+    }
+
+    let client = wait_for_daemon(&shm_path, Duration::from_secs(10))?;
+
+    let mut profile_units = BTreeMap::new();
+    if let Some(prof_path) = cfg.link.profile.as_deref()
+        && let Ok(bytes) = std::fs::read(prof_path)
+        && let Ok(doc) = serde_json::from_slice::<Value>(&bytes)
+    {
+        let (_, prof_chans) = extract_profile_controls_and_units(&doc);
+        for ch in prof_chans {
+            if !ch.unit.is_empty() {
+                profile_units.insert(ch.name, ch.unit);
+            }
+        }
+    }
+
+    if find_option(args, "--window-s").is_some() {
+        let _ = client.call_action(
+            "scope.configure",
+            &json!({"action": "set_window_s", "value": cfg.window_s, "quiet": true}),
+            Duration::from_secs(2),
         );
     }
-    crate::gui_bridge::run_gui(
-        config(args, false, false)?,
-        port(args, "--gui-port")?,
-        !has_flag(args, "--no-open"),
-    )
+
+    let hub = Arc::new(Mutex::new(HubState::stream(cfg.max_points, cfg.rate_hz)));
+    let readers = cfg.sources.start(&hub)?;
+    let sources = readers.names.clone();
+    if crate::is_zh() {
+        eprintln!(
+            "rtscope gui 已连接 rtscope 共享内存服务 ({})",
+            shm_path.display()
+        );
+        eprintln!("数据源: {}", sources.join(" | "));
+        eprintln!("按 Ctrl+C 停止推流");
+    } else {
+        eprintln!(
+            "rtscope gui connected to rtscope shared-memory service ({})",
+            shm_path.display()
+        );
+        eprintln!("Sources: {}", sources.join(" | "));
+        eprintln!("Press Ctrl+C to stop");
+    }
+
+    let mut known_channels: Vec<String> = Vec::new();
+    let mut channel_meta: Vec<SampleChannelMeta> = Vec::new();
+    let mut channel_version = 0u64;
+    let mut meta_dirty = false;
+    let mut batch_seq = 0u64;
+    let mut flat_rows = Vec::with_capacity(4096);
+    let mut last_io = Instant::now();
+
+    loop {
+        let stride = {
+            let mut state = hub.lock().map_err(|_| {
+                crate::tr("Sample buffer lock poisoned", "采样缓冲区状态锁已损坏").to_owned()
+            })?;
+            if state.channels != known_channels {
+                known_channels.clone_from(&state.channels);
+                channel_version = channel_version.wrapping_add(1).max(1);
+                channel_meta = known_channels
+                    .iter()
+                    .map(|name| SampleChannelMeta {
+                        name: name.clone(),
+                        unit: profile_units
+                            .get(name)
+                            .cloned()
+                            .unwrap_or_else(|| infer_unit(name).to_owned()),
+                    })
+                    .collect();
+                meta_dirty = true;
+            }
+            state.take_flat_rows(&mut flat_rows)
+        };
+
+        if !flat_rows.is_empty() && stride >= 2 {
+            batch_seq = batch_seq.wrapping_add(1).max(1);
+            let mut payload = json!({
+                "schemaVersion": SAMPLE_BATCH_SCHEMA_VERSION,
+                "channelVersion": channel_version.max(1),
+                "seq": batch_seq,
+                "rowStride": stride,
+                "rowsB64": rt_shared::f64_b64::encode_f64s(&flat_rows),
+            });
+            if meta_dirty {
+                payload["channels"] = json!(channel_meta);
+            }
+            if client
+                .call_action("scope.ingest", &payload, Duration::from_secs(2))
+                .is_err()
+            {
+                break;
+            }
+            meta_dirty = false;
+            last_io = Instant::now();
+        } else {
+            if last_io.elapsed() >= Duration::from_millis(500) {
+                if !client.is_alive() {
+                    break;
+                }
+                last_io = Instant::now();
+            }
+            thread::sleep(Duration::from_millis(12));
+        }
+    }
+
+    Ok(json!({
+        "status": "stopped",
+        "shmPath": shm_path.display().to_string(),
+        "sources": sources
+    }))
 }
 
 pub(super) fn run_tui(args: &[String]) -> Result<Value, String> {
@@ -116,8 +314,8 @@ pub(super) fn run_tui(args: &[String]) -> Result<Value, String> {
 }
 
 pub(super) fn run_daemon_command(args: &[String]) -> Result<Value, String> {
-    crate::daemon::run_daemon(
-        port(args, "--port")?.unwrap_or(0),
-        positive(args, "--window-s")?.unwrap_or(10.),
-    )
+    let shm_path = find_option(args, "--shm")
+        .map(PathBuf::from)
+        .unwrap_or_else(crate::daemon::daemon_shm_file);
+    crate::daemon::run_shm_daemon(shm_path, positive(args, "--window-s")?.unwrap_or(10.), true)
 }

@@ -53,7 +53,8 @@ pub(super) fn check_shape(project: &Value) -> Result<(), String> {
         crate::deployment::fault_codes::validate_fault_word(project)?;
     }
     required(design, &keys, "design")?;
-    let ids = array(&catalog()["modules"])
+    let cat = catalog();
+    let ids = array(&cat["modules"])
         .iter()
         .map(|m| text(&m["id"]))
         .collect::<Vec<_>>();
@@ -108,6 +109,7 @@ pub(super) fn check_shape(project: &Value) -> Result<(), String> {
             }
         }
     }
+    let meta = metadata();
     for fault in rows(&design["faults"], "故障表")? {
         let mut keys = vec![
             "id",
@@ -121,15 +123,17 @@ pub(super) fn check_shape(project: &Value) -> Result<(), String> {
         if fault.get("detection").is_some() {
             keys.push("detection");
             let d = &fault["detection"];
-            let preset = array(&metadata()["faultPresets"])
+            let preset = array(&meta["faultPresets"])
                 .iter()
                 .find(|p| p["id"] == d["kind"])
                 .ok_or("故障检测类型无效")?;
             let fields = array(&preset["fields"]);
-            let mut keys = vec!["kind"];
-            keys.extend(fields.iter().map(|f| text(&f["key"])));
-            keys.extend(crate::deployment::fault_limits::optional_keys(d));
-            required(d, &keys, "故障检测")?;
+            let mut det_keys: Vec<&str> = vec!["kind"];
+            det_keys.extend(fields.iter().map(|f| text(&f["key"])));
+            for k in crate::deployment::fault_limits::optional_keys(d) {
+                det_keys.push(k);
+            }
+            required(d, &det_keys, "故障检测")?;
             for field in fields {
                 let value = &d[text(&field["key"])];
                 if field["type"] == "select" {
@@ -860,14 +864,15 @@ fn field_reference(structure: &Value, reference: &str) -> Option<Value> {
 }
 fn external_input(project: &Value, module: &str, field: &str) -> bool {
     metadata()["externalInputs"][module].get(field).is_some()
-        || matches!(module, "app-control" | "app-fault")
-            && parameters(project, "app-control")["commandSource"] == "local"
+        || matches!(module, "algo-control" | "app-fault")
+            && parameters(project, "algo-control")["commandSource"] == "local"
             && matches!(field, "requested_iq" | "command_valid")
 }
 fn module_contracts(project: &Value) -> Vec<Value> {
     let mut issues = Vec::new();
     let design = &project["design"];
-    let modules = array(&catalog()["modules"]);
+    let cat = catalog();
+    let modules = array(&cat["modules"]);
     let structures: HashMap<_, _> = array(&design["structures"])
         .iter()
         .map(|s| (text(&s["id"]), s))
@@ -1286,10 +1291,14 @@ fn module_contracts(project: &Value) -> Vec<Value> {
     }
     issues
 }
-pub(super) fn validate(project: &Value) -> Vec<Value> {
+
+pub(super) fn validate_with_hardware(
+    project: &Value,
+    precomputed_hw: Option<&[Value]>,
+) -> Vec<Value> {
     let mut issues = design(project);
     issues.extend(module_contracts(project));
-    issues.extend(equipment::validate(project));
+    issues.extend(equipment::validate_with_hardware(project, precomputed_hw));
     issues.extend(versions::validate(project));
     issues
 }

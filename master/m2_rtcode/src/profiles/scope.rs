@@ -36,28 +36,30 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
     });
 
     let channels = vec![
-        json!({ "id": "output_position_rad", "label": "输出轴位置", "group": "TxPDO · 输出轴", "unit": "rad", "axisGroup": "angle", "color": "#8B5CF6", "defaultVisible": false, "dashed": false }),
-        json!({ "id": "output_velocity_rad_s", "label": "输出轴速度", "group": "TxPDO · 输出轴", "unit": "rad/s", "axisGroup": "velocity", "color": "#10B981", "defaultVisible": false, "dashed": false }),
-        json!({ "id": "load_torque_nm", "label": "负载力矩", "group": "TxPDO · 输出轴", "unit": "N·m", "axisGroup": "torque", "color": "#EF4444", "defaultVisible": false, "dashed": false }),
-        json!({ "id": "em_torque_nm", "label": "电磁力矩", "group": "TxPDO · 输出轴", "unit": "N·m", "axisGroup": "torque", "color": "#D946EF", "defaultVisible": false, "dashed": true }),
-        json!({ "id": "motor_position_rad", "label": "电机轴位置", "group": "TxPDO · 电机轴", "unit": "rad", "axisGroup": "angle", "color": "#EC4899", "defaultVisible": false, "dashed": false }),
-        json!({ "id": "motor_velocity_rpm", "label": "电机轴速度", "group": "TxPDO · 电机轴", "unit": "rpm", "axisGroup": "rpm", "color": "#14B8A6", "defaultVisible": false, "dashed": false }),
-        json!({ "id": "electrical_angle_rad", "label": "电角度", "group": "TxPDO · 电机轴", "unit": "rad", "axisGroup": "angle", "color": "#F97316", "defaultVisible": false, "dashed": false }),
-        json!({ "id": "id_a", "label": "d 轴电流", "group": "TxPDO · 电流电压", "unit": "A", "axisGroup": "current", "color": "#6366F1", "defaultVisible": false, "dashed": false }),
-        json!({ "id": "iq_a", "label": "q 轴电流", "group": "TxPDO · 电流电压", "unit": "A", "axisGroup": "current", "color": "#0EA5E9", "defaultVisible": false, "dashed": false }),
-        json!({ "id": "bus_voltage_v", "label": "母线电压", "group": "TxPDO · 电流电压", "unit": "V", "axisGroup": "voltage", "color": "#EAB308", "defaultVisible": false, "dashed": false }),
-        json!({ "id": "inverter_temp_c", "label": "驱动板温度", "group": "TxPDO · 温度", "unit": "°C", "axisGroup": "temp", "color": "#94A3B8", "defaultVisible": false, "dashed": false }),
-        json!({ "id": "motor_temp_c", "label": "电机温度", "group": "TxPDO · 温度", "unit": "°C", "axisGroup": "temp", "color": "#FB7185", "defaultVisible": false, "dashed": false }),
-        json!({ "id": "rx_output_position_rad", "label": "Rx 输出轴目标位置", "group": "RxPDO · 实际接收", "unit": "rad", "axisGroup": "angle", "color": "#A78BFA", "defaultVisible": false, "dashed": true }),
-        json!({ "id": "rx_output_velocity_rad_s", "label": "Rx 输出轴目标速度", "group": "RxPDO · 实际接收", "unit": "rad/s", "axisGroup": "velocity", "color": "#34D399", "defaultVisible": false, "dashed": true }),
-        json!({ "id": "rx_motor_position_rad", "label": "Rx 电机轴目标位置", "group": "RxPDO · 实际接收", "unit": "rad", "axisGroup": "angle", "color": "#F472B6", "defaultVisible": false, "dashed": true }),
-        json!({ "id": "rx_motor_velocity_rpm", "label": "Rx 电机轴目标速度", "group": "RxPDO · 实际接收", "unit": "rpm", "axisGroup": "rpm", "color": "#2DD4BF", "defaultVisible": false, "dashed": true }),
-        json!({ "id": "rx_iq_a", "label": "Rx q 轴目标电流", "group": "RxPDO · 实际接收", "unit": "A", "axisGroup": "current", "color": "#F59E0B", "defaultVisible": false, "dashed": true }),
-        json!({ "id": "cmd_output_position_rad", "label": "下发 输出轴目标位置", "group": "工作台 · 下发指令", "unit": "rad", "axisGroup": "angle", "color": "#C084FC", "defaultVisible": false, "dashed": true }),
-        json!({ "id": "cmd_output_velocity_rad_s", "label": "下发 输出轴目标速度", "group": "工作台 · 下发指令", "unit": "rad/s", "axisGroup": "velocity", "color": "#6EE7B7", "defaultVisible": false, "dashed": true }),
-        json!({ "id": "cmd_motor_position_rad", "label": "下发 电机轴目标位置", "group": "工作台 · 下发指令", "unit": "rad", "axisGroup": "angle", "color": "#F9A8D4", "defaultVisible": false, "dashed": true }),
-        json!({ "id": "cmd_motor_velocity_rpm", "label": "下发 电机轴目标速度", "group": "工作台 · 下发指令", "unit": "rpm", "axisGroup": "rpm", "color": "#5EEAD4", "defaultVisible": false, "dashed": true }),
-        json!({ "id": "cmd_iq_a", "label": "下发 q 轴目标电流", "group": "工作台 · 下发指令", "unit": "A", "axisGroup": "current", "color": "#38BDF8", "defaultVisible": false, "dashed": true }),
+        json!({ "id": "output_position_rad", "label": "Tx 输出轴位置", "group": "TxPDO · 输出轴", "unit": "rad", "axisGroup": "angle", "color": "#8B5CF6", "defaultVisible": false, "dashed": false }),
+        json!({ "id": "output_velocity_rad_s", "label": "Tx 输出轴速度", "group": "TxPDO · 输出轴", "unit": "rad/s", "axisGroup": "velocity", "color": "#10B981", "defaultVisible": false, "dashed": false }),
+        json!({ "id": "load_torque_nm", "label": "Tx 负载力矩", "group": "TxPDO · 输出轴", "unit": "N·m", "axisGroup": "torque", "color": "#EF4444", "defaultVisible": false, "dashed": false }),
+        json!({ "id": "em_torque_nm", "label": "Tx 电磁力矩", "group": "TxPDO · 输出轴", "unit": "N·m", "axisGroup": "torque", "color": "#D946EF", "defaultVisible": false, "dashed": false }),
+        json!({ "id": "motor_position_rad", "label": "Tx 电机轴位置", "group": "TxPDO · 电机轴", "unit": "rad", "axisGroup": "angle", "color": "#EC4899", "defaultVisible": false, "dashed": false }),
+        json!({ "id": "motor_velocity_rpm", "label": "Tx 电机轴速度", "group": "TxPDO · 电机轴", "unit": "rpm", "axisGroup": "rpm", "color": "#14B8A6", "defaultVisible": false, "dashed": false }),
+        json!({ "id": "electrical_angle_rad", "label": "Tx 电角度", "group": "TxPDO · 电机轴", "unit": "rad", "axisGroup": "angle", "color": "#F97316", "defaultVisible": false, "dashed": false }),
+        json!({ "id": "id_a", "label": "Tx d 轴电流", "group": "TxPDO · 电流电压", "unit": "A", "axisGroup": "current", "color": "#6366F1", "defaultVisible": false, "dashed": false }),
+        json!({ "id": "iq_a", "label": "Tx q 轴电流", "group": "TxPDO · 电流电压", "unit": "A", "axisGroup": "current", "color": "#0EA5E9", "defaultVisible": false, "dashed": false }),
+        json!({ "id": "bus_voltage_v", "label": "Tx 母线电压", "group": "TxPDO · 电流电压", "unit": "V", "axisGroup": "voltage", "color": "#EAB308", "defaultVisible": false, "dashed": false }),
+        json!({ "id": "inverter_temp_c", "label": "Tx 驱动板温度", "group": "TxPDO · 温度", "unit": "°C", "axisGroup": "temp", "color": "#94A3B8", "defaultVisible": false, "dashed": false }),
+        json!({ "id": "motor_temp_c", "label": "Tx 电机温度", "group": "TxPDO · 温度", "unit": "°C", "axisGroup": "temp", "color": "#FB7185", "defaultVisible": false, "dashed": false }),
+        json!({ "id": "rx_output_position_rad", "label": "Rx 输出轴位置", "group": "RxPDO · 实际接收", "unit": "rad", "axisGroup": "angle", "color": "#A78BFA", "defaultVisible": false, "dashed": true }),
+        json!({ "id": "rx_output_velocity_rad_s", "label": "Rx 输出轴速度", "group": "RxPDO · 实际接收", "unit": "rad/s", "axisGroup": "velocity", "color": "#34D399", "defaultVisible": false, "dashed": true }),
+        json!({ "id": "rx_motor_position_rad", "label": "Rx 电机轴位置", "group": "RxPDO · 实际接收", "unit": "rad", "axisGroup": "angle", "color": "#F472B6", "defaultVisible": false, "dashed": true }),
+        json!({ "id": "rx_motor_velocity_rpm", "label": "Rx 电机轴速度", "group": "RxPDO · 实际接收", "unit": "rpm", "axisGroup": "rpm", "color": "#2DD4BF", "defaultVisible": false, "dashed": true }),
+        json!({ "id": "rx_iq_a", "label": "Rx q 轴电流", "group": "RxPDO · 实际接收", "unit": "A", "axisGroup": "current", "color": "#F59E0B", "defaultVisible": false, "dashed": true }),
+        json!({ "id": "rx_id_a", "label": "Rx d 轴电流", "group": "RxPDO · 实际接收", "unit": "A", "axisGroup": "current", "color": "#818CF8", "defaultVisible": false, "dashed": true }),
+        json!({ "id": "cmd_output_position_rad", "label": "下发 输出轴位置", "group": "工作台 · 下发指令", "unit": "rad", "axisGroup": "angle", "color": "#C084FC", "defaultVisible": false, "dashed": true }),
+        json!({ "id": "cmd_output_velocity_rad_s", "label": "下发 输出轴速度", "group": "工作台 · 下发指令", "unit": "rad/s", "axisGroup": "velocity", "color": "#6EE7B7", "defaultVisible": false, "dashed": true }),
+        json!({ "id": "cmd_motor_position_rad", "label": "下发 电机轴位置", "group": "工作台 · 下发指令", "unit": "rad", "axisGroup": "angle", "color": "#F9A8D4", "defaultVisible": false, "dashed": true }),
+        json!({ "id": "cmd_motor_velocity_rpm", "label": "下发 电机轴速度", "group": "工作台 · 下发指令", "unit": "rpm", "axisGroup": "rpm", "color": "#5EEAD4", "defaultVisible": false, "dashed": true }),
+        json!({ "id": "cmd_iq_a", "label": "下发 q 轴电流", "group": "工作台 · 下发指令", "unit": "A", "axisGroup": "current", "color": "#38BDF8", "defaultVisible": false, "dashed": true }),
+        json!({ "id": "cmd_id_a", "label": "下发 d 轴电流", "group": "工作台 · 下发指令", "unit": "A", "axisGroup": "current", "color": "#A5B4FC", "defaultVisible": false, "dashed": true }),
         json!({ "id": "feedback_mode", "label": "控制模式", "unit": "", "hidden": true }),
         json!({ "id": "statusword", "label": "状态字", "unit": "", "hidden": true }),
         json!({ "id": "error_code", "label": "故障码", "unit": "", "hidden": true }),
@@ -66,21 +68,41 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
         json!({ "id": "fault_bits_2", "label": "故障字 · 软件", "unit": "", "hidden": true }),
         json!({ "id": "fault_bits_3", "label": "故障字 · 校准 · 编码器", "unit": "", "hidden": true }),
         json!({ "id": "fault_bits_4", "label": "故障字 · 校准 · 力矩传感器", "unit": "", "hidden": true }),
-        json!({ "id": "fault_bits_5", "label": "故障字 · 校准 · 摩擦", "unit": "", "hidden": true }),
+        json!({ "id": "fault_bits_5", "label": "故障字 · 校准 · 摩擦与齿槽", "unit": "", "hidden": true }),
         json!({ "id": "calibration_progress", "label": "校准进度", "unit": "%", "axisGroup": "percent", "hidden": true }),
         json!({ "id": "pending_calibration_confirm", "label": "待确认校准结果", "unit": "", "hidden": true }),
         json!({ "id": "completed_calibrations", "label": "已校准掩码", "unit": "", "hidden": true }),
-        json!({ "id": "rx_mode", "label": "Rx 控制模式", "unit": "", "hidden": true }),
-        json!({ "id": "rx_controlword", "label": "Rx 控制字", "unit": "", "hidden": true }),
-        json!({ "id": "cmd_mode", "label": "下发控制模式", "unit": "", "hidden": true }),
-        json!({ "id": "cmd_controlword", "label": "下发控制字", "unit": "", "hidden": true }),
-        json!({ "id": "controlword", "label": "控制字", "unit": "", "hidden": true }),
-        json!({ "id": "mode", "label": "控制模式", "unit": "", "hidden": true }),
-        json!({ "id": "target", "label": "目标给定", "unit": "", "hidden": true }),
-        json!({ "id": "velocity_ff", "label": "速度前馈", "unit": "rad/s", "hidden": true }),
-        json!({ "id": "torque_ff", "label": "电流前馈", "unit": "A", "hidden": true }),
-        json!({ "id": "cal_command", "label": "校准指令", "unit": "", "hidden": true }),
-        json!({ "id": "cal_confirm", "label": "校准确认字", "unit": "", "hidden": true }),
+        json!({ "id": "rx_mode", "label": "Rx 控制模式", "unit": "", "hidden": true, "dashed": true }),
+        json!({ "id": "rx_controlword", "label": "Rx 控制字", "unit": "", "hidden": true, "dashed": true }),
+        json!({ "id": "rx_torque_nm", "label": "Rx 输出轴力矩", "unit": "N·m", "axisGroup": "torque", "hidden": true, "dashed": true }),
+        json!({ "id": "rx_torque_kt", "label": "Rx 力矩环 Kt", "unit": "", "hidden": true, "dashed": true }),
+        json!({ "id": "rx_torque_ks", "label": "Rx 力矩环 Ks", "unit": "", "hidden": true, "dashed": true }),
+        json!({ "id": "rx_torque_kv", "label": "Rx 力矩环 Kv", "unit": "", "hidden": true, "dashed": true }),
+        json!({ "id": "rx_torque_limit", "label": "Rx 力矩限幅", "unit": "N·m", "axisGroup": "torque", "hidden": true, "dashed": true }),
+        json!({ "id": "rx_pd_kp", "label": "Rx PD 环 Kp", "unit": "", "hidden": true, "dashed": true }),
+        json!({ "id": "rx_pd_kd", "label": "Rx PD 环 Kd", "unit": "", "hidden": true, "dashed": true }),
+        json!({ "id": "rx_velocity_kp", "label": "Rx 速度环 Kp", "unit": "", "hidden": true, "dashed": true }),
+        json!({ "id": "rx_velocity_ki", "label": "Rx 速度环 Ki", "unit": "", "hidden": true, "dashed": true }),
+        json!({ "id": "rx_position_kp", "label": "Rx 位置环 Kp", "unit": "", "hidden": true, "dashed": true }),
+        json!({ "id": "cmd_mode", "label": "下发控制模式", "unit": "", "hidden": true, "dashed": true }),
+        json!({ "id": "cmd_controlword", "label": "下发控制字", "unit": "", "hidden": true, "dashed": true }),
+        json!({ "id": "cmd_torque_nm", "label": "下发 输出轴力矩", "unit": "N·m", "axisGroup": "torque", "hidden": true, "dashed": true }),
+        json!({ "id": "torque_kt", "label": "下发 力矩环 Kt", "unit": "", "hidden": true, "dashed": true }),
+        json!({ "id": "torque_ks", "label": "下发 力矩环 Ks", "unit": "", "hidden": true, "dashed": true }),
+        json!({ "id": "torque_kv", "label": "下发 力矩环 Kv", "unit": "", "hidden": true, "dashed": true }),
+        json!({ "id": "torque_limit", "label": "下发 力矩限幅", "unit": "N·m", "axisGroup": "torque", "hidden": true, "dashed": true }),
+        json!({ "id": "pd_kp", "label": "下发 PD 环 Kp", "unit": "", "hidden": true, "dashed": true }),
+        json!({ "id": "pd_kd", "label": "下发 PD 环 Kd", "unit": "", "hidden": true, "dashed": true }),
+        json!({ "id": "velocity_kp", "label": "下发 速度环 Kp", "unit": "", "hidden": true, "dashed": true }),
+        json!({ "id": "velocity_ki", "label": "下发 速度环 Ki", "unit": "", "hidden": true, "dashed": true }),
+        json!({ "id": "position_kp", "label": "下发 位置环 Kp", "unit": "", "hidden": true, "dashed": true }),
+        json!({ "id": "controlword", "label": "控制字", "unit": "", "hidden": true, "dashed": true }),
+        json!({ "id": "mode", "label": "控制模式", "unit": "", "hidden": true, "dashed": true }),
+        json!({ "id": "target", "label": "目标给定", "unit": "", "hidden": true, "dashed": true }),
+        json!({ "id": "velocity_ff", "label": "速度前馈", "unit": "rad/s", "hidden": true, "dashed": true }),
+        json!({ "id": "torque_ff", "label": "电流前馈", "unit": "A", "hidden": true, "dashed": true }),
+        json!({ "id": "cal_command", "label": "校准指令", "unit": "", "hidden": true, "dashed": true }),
+        json!({ "id": "cal_confirm", "label": "校准确认字", "unit": "", "hidden": true, "dashed": true }),
     ];
 
     let live = |id: &str, label: &str, channels: &[&str], seconds: f64| {
@@ -125,7 +147,7 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
         ),
         live(
             "friction_id",
-            "摩擦辨识",
+            "摩擦与齿槽辨识",
             &[
                 "iq_a",
                 "output_velocity_rad_s",
@@ -219,18 +241,18 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
             "yLabel": "力矩 (N·m)",
             "xDomain": [0.0, std::f64::consts::TAU, 721],
             "parameters": {
-                "c1":  { "paramKey": "sdo.8104", "default": 0.0 },
-                "s1":  { "paramKey": "sdo.8105", "default": 0.0 },
-                "c2":  { "paramKey": "sdo.8106", "default": 0.0 },
-                "s2":  { "paramKey": "sdo.8107", "default": 0.0 },
-                "c4":  { "paramKey": "sdo.8108", "default": 0.0 },
-                "s4":  { "paramKey": "sdo.8109", "default": 0.0 },
-                "c8":  { "paramKey": "sdo.810A", "default": 0.0 },
-                "s8":  { "paramKey": "sdo.810B", "default": 0.0 },
-                "c20": { "paramKey": "sdo.810C", "default": 0.0 },
-                "s20": { "paramKey": "sdo.810D", "default": 0.0 },
-                "oc":  { "paramKey": "sdo.810E", "default": 0.0 },
-                "os":  { "paramKey": "sdo.810F", "default": 0.0 }
+                "c1":  { "paramKey": "sdo.E302", "default": 0.0 },
+                "s1":  { "paramKey": "sdo.E303", "default": 0.0 },
+                "c2":  { "paramKey": "sdo.E304", "default": 0.0 },
+                "s2":  { "paramKey": "sdo.E305", "default": 0.0 },
+                "c4":  { "paramKey": "sdo.E306", "default": 0.0 },
+                "s4":  { "paramKey": "sdo.E307", "default": 0.0 },
+                "c8":  { "paramKey": "sdo.E308", "default": 0.0 },
+                "s8":  { "paramKey": "sdo.E309", "default": 0.0 },
+                "c20": { "paramKey": "sdo.E30A", "default": 0.0 },
+                "s20": { "paramKey": "sdo.E30B", "default": 0.0 },
+                "oc":  { "paramKey": "sdo.E30C", "default": 0.0 },
+                "os":  { "paramKey": "sdo.E30D", "default": 0.0 }
             },
             "series": [
                 {
@@ -344,4 +366,58 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
             "models": []
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scope_channel_labels_prefix_tx_rx_and_host_commands_consistently() {
+        let profile = build_rtscope_profile(&json!({ "name": "test" }));
+        let channels = profile["channels"].as_array().unwrap();
+        let label_of = |id: &str| {
+            channels
+                .iter()
+                .find(|c| c["id"] == id)
+                .and_then(|c| c["label"].as_str())
+                .unwrap()
+        };
+
+        for ch in channels {
+            let id = ch["id"].as_str().unwrap();
+            if ch["hidden"] == true {
+                let expected_dashed = rt_shared::contracts::is_default_dashed_channel(
+                    id,
+                    ch["group"].as_str(),
+                    ch["label"].as_str(),
+                );
+                assert_eq!(
+                    ch["dashed"].as_bool().unwrap_or(false),
+                    expected_dashed,
+                    "hidden channel {id}"
+                );
+                continue;
+            }
+            let label = ch["label"].as_str().unwrap();
+            let group = ch["group"].as_str().unwrap();
+            if group.starts_with("TxPDO") {
+                assert!(label.starts_with("Tx "), "{label}");
+                assert_eq!(ch["dashed"], false, "Tx channel {id} must be solid");
+            } else if group.starts_with("RxPDO") {
+                assert!(label.starts_with("Rx "), "{label}");
+                assert!(!label.contains("目标"), "{label}");
+                assert_eq!(ch["dashed"], true, "Rx channel {id} must be dashed");
+            } else if group.starts_with("工作台") {
+                assert!(label.starts_with("下发 "), "{label}");
+                assert!(!label.contains("目标"), "{label}");
+                assert_eq!(ch["dashed"], true, "host cmd channel {id} must be dashed");
+            }
+        }
+
+        assert_eq!(label_of("output_velocity_rad_s"), "Tx 输出轴速度");
+        assert_eq!(label_of("iq_a"), "Tx q 轴电流");
+        assert_eq!(label_of("rx_output_velocity_rad_s"), "Rx 输出轴速度");
+        assert_eq!(label_of("cmd_output_velocity_rad_s"), "下发 输出轴速度");
+    }
 }

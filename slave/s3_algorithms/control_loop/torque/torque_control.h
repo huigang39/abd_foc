@@ -7,6 +7,7 @@
 #include "torque_dob.h"
 #include "torque_harmonic.h"
 #include "friction.h"
+#include "cogging.h"
 #include "torque_zero.h"
 #include "torque_residual.h"
 #include "vibration_damping.h"
@@ -39,6 +40,7 @@ typedef struct {
     TorqueDobConfig dob;
     TorqueHarmonicConfig harmonic;
     FrictionConfig friction;
+    CoggingConfig cogging;
     TorqueZeroConfig zero;
     TorqueResidualConfig residual;
     VibrationDampingConfig vibration_damping;
@@ -50,6 +52,7 @@ typedef struct {
     TorqueFilterState report_filter;
     TorqueDobState dob;
     FrictionState friction;
+    float cogging_output_a;
     TorqueZeroState zero;
     TorqueZeroMotion zero_motion;
     TorqueResidualState residual;

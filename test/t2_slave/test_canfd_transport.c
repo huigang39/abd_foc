@@ -119,6 +119,30 @@ static void sdo_bridge(CanFdTransport *state, SdoService *sdo) {
     assert(!state->sdo_reply_pending);
     assert(outgoing.id == 0x582 && outgoing.length == 64);
     assert(outgoing.data[0] == 0xa0 && outgoing.data[4] == 7 && outgoing.data[8] == 5);
+
+    incoming = (CanFdRawFrame){.id = 0x602, .length = 64, .data = {0x20, [4] = 8, [12] = 1}};
+    canfd_transport_poll(state, sdo, NULL, 15);
+    assert(!state->sdo_reply_pending);
+    assert(request[0] == 7);
+    assert(outgoing.id == 0x582 && outgoing.data[0] == 0xa0 && outgoing.data[4] == 8 &&
+           outgoing.data[8] == 2);
+
+    incoming = (CanFdRawFrame){.id = 0x602, .length = 64, .data = {0x20, [4] = 9, [12] = 7}};
+    canfd_transport_poll(state, sdo, NULL, 16);
+    assert(!state->sdo_reply_pending);
+    assert(outgoing.id == 0x582 && outgoing.data[0] == 0xa0 && outgoing.data[4] == 9 &&
+           outgoing.data[8] == 2);
+
+    incoming = (CanFdRawFrame){.id = 0x602, .length = 64, .data = {0x20, [4] = 10, [12] = 2}};
+    canfd_transport_poll(state, sdo, NULL, 17);
+    assert(state->sdo_reply_pending && request[0] == 10);
+    state->sdo_mailbox.response[1] = 1;
+    state->sdo_mailbox.response[20] = 0xdeadbeefu;
+    state->sdo_mailbox.response[0] = 10;
+    canfd_transport_poll(state, sdo, NULL, 18);
+    assert(!state->sdo_reply_pending);
+    assert(outgoing.data[0] == 0xa0 && outgoing.data[4] == 10 && outgoing.data[8] == 2);
+    state->sdo_mailbox.response[20] = 0u;
 }
 
 static void storage_diagnostics(CanFdTransport *state, SdoService *sdo) {

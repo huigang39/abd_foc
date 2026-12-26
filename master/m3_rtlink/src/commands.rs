@@ -7,17 +7,15 @@ use rt_shared::terminal::{
     tr,
 };
 use serde_json::{Value, json};
-use std::io::{BufRead, BufReader, Write};
-use std::net::TcpStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub fn schema() -> Vec<Value> {
     vec![
         json!({"name":"history","description":tr("Read recorded samples offline","只读查询设备和历史波形"),"usage":"rtlink history --db <data/abd_foc.sqlite3> --model <model> --query <JSON> --compact"}),
         json!({"name": "records", "description": tr("List device recordings or export a session or calibration", "列出设备记录, 或按编号导出波形 CSV 或校准曲线"), "usage": "rtlink records --db <data/abd_foc.sqlite3> [--model <model> --sn <sn>] [--session <id> | --calibration <id>] [--output-dir <dir>]"}),
-        json!({"name": "diagnostics", "args": ["[--profile <profile.json>]", "[--port <daemon_port>]", "[--virtual]", "[--profiling]", "[--events]", "[--domain <all|isr|foreground>]", "[--reset-profiling]", "[--clear-events]"], "description": tr("Read firmware module profiling timings and RAM runtime event logs via daemon, J-Link, or virtual actuator", "通过后台服务, J-Link 或虚拟执行器读取固件模块耗时测量与 RAM 运行事件记录")}),
-        json!({"name": "daemon", "args": ["[--port <port>]", "[--profile <profile.json>]", "[--scope-port <port>]", "[--virtual]"], "description": tr("Run shared background rtlink JSON-RPC daemon for concurrent rtstudio GUI and CLI access (pass --virtual to default to in-memory loopback actuator)", "启动 rtlink 后台通信服务, 工作台和命令行可同时使用该服务 (传入 --virtual 默认启用内存环回虚拟执行器)")}),
+        json!({"name": "diagnostics", "args": ["[--profile <profile.json>]", "[--shm <daemon_shm>]", "[--virtual]", "[--profiling]", "[--events]", "[--domain <all|isr|foreground>]", "[--reset-profiling]", "[--clear-events]"], "description": tr("Read firmware module profiling timings and RAM runtime event logs via shared-memory service, J-Link, or virtual actuator", "通过共享内存后台服务, J-Link 或虚拟执行器读取固件模块耗时测量与 RAM 运行事件记录")}),
+        json!({"name": "daemon", "args": ["[--shm <path>]", "[--profile <profile.json>]", "[--scope-shm <path>]", "[--virtual]"], "description": tr("Run shared-memory background rtlink service for concurrent CLI and automation access (pass --virtual to default to in-memory loopback actuator)", "启动基于共享内存的 rtlink 后台通信服务 (传入 --virtual 默认启用内存环回虚拟执行器)")}),
         json!({"name": "sound", "args": ["--file <song.mid>"], "description": tr("Inspect MIDI excitation notes and piano-roll vector canvas preview", "解析 MIDI 激励乐曲音符与钢琴卷帘矢量预览帧")}),
     ]
 }
@@ -58,33 +56,14 @@ fn records(args: &[String]) -> Result<Value, String> {
     )
 }
 
-fn daemon_rpc(port: u16, method: &str, params: Value) -> Result<Value, String> {
-    let mut stream = TcpStream::connect(("127.0.0.1", port))
-        .map_err(|e| format!("无法连接本地 rtlink 后台服务 (127.0.0.1:{port}): {e}"))?;
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-    let req = json!({
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": method,
-        "params": params
-    });
-    let mut line = serde_json::to_string(&req).map_err(|e| e.to_string())?;
-    line.push('\n');
-    stream
-        .write_all(line.as_bytes())
-        .map_err(|e| format!("发送 RPC 请求失败: {e}"))?;
-    let mut reader = BufReader::new(stream);
-    let mut resp_line = String::new();
-    reader
-        .read_line(&mut resp_line)
-        .map_err(|e| format!("读取 RPC 响应失败: {e}"))?;
-    let mut parsed: Value =
-        serde_json::from_str(resp_line.trim()).map_err(|e| format!("解析 RPC 响应失败: {e}"))?;
-    if let Some(err) = parsed.get("error") {
-        return Err(err["message"].as_str().unwrap_or("操作失败").to_owned());
-    }
-    Ok(parsed["result"].take())
+fn daemon_call(shm_path: &Path, action: &str, params: Value) -> Result<Value, String> {
+    let client = rt_shared::shm::ShmCommandClient::open(shm_path).map_err(|e| {
+        format!(
+            "无法连接本地 rtlink 共享内存服务 ({}): {e}",
+            shm_path.display()
+        )
+    })?;
+    client.call_action(action, &params, Duration::from_secs(5))
 }
 
 fn diagnostics(args: &[String]) -> Result<Value, String> {
@@ -103,15 +82,13 @@ fn diagnostics(args: &[String]) -> Result<Value, String> {
         ));
     }
 
-    if let Some(port_str) = find_option(args, "--port") {
-        let port: u16 = port_str
-            .parse()
-            .map_err(|_| format!("端口号无效: {port_str}"))?;
+    if let Some(shm_raw) = find_option(args, "--shm") {
+        let shm_path = PathBuf::from(&shm_raw);
         if reset_profiling {
-            let _ = daemon_rpc(port, "diagnostics.reset_profiling", json!({}))?;
+            let _ = daemon_call(&shm_path, "diagnostics.reset_profiling", json!({}))?;
         }
         if clear_events {
-            let _ = daemon_rpc(port, "diagnostics.clear_event_log", json!({}))?;
+            let _ = daemon_call(&shm_path, "diagnostics.clear_event_log", json!({}))?;
         }
         if reset_mask != 0 {
             std::thread::sleep(Duration::from_millis(350));
@@ -119,19 +96,19 @@ fn diagnostics(args: &[String]) -> Result<Value, String> {
         let mut out = json!({
             "kind": "firmware_diagnostics",
             "source": "daemon",
-            "port": port,
+            "shmPath": shm_raw,
             "domain": domain,
             "resetProfiling": reset_profiling,
             "clearEvents": clear_events
         });
         if include_profiling {
-            let p = daemon_rpc(port, "diagnostics.profiling", json!({}))?;
+            let p = daemon_call(&shm_path, "diagnostics.profiling", json!({}))?;
             out["connected"] = p["connected"].clone();
             out["stale"] = p["stale"].clone();
             out["profiling"] = p["profiling"].clone();
         }
         if include_events {
-            let e = daemon_rpc(port, "diagnostics.events", json!({"domain": domain}))?;
+            let e = daemon_call(&shm_path, "diagnostics.events", json!({"domain": domain}))?;
             out["connected"] = e["connected"].clone();
             out["stale"] = e["stale"].clone();
             out["eventLog"] = e["eventLog"].clone();
@@ -147,9 +124,7 @@ fn diagnostics(args: &[String]) -> Result<Value, String> {
             ..Default::default()
         },
         None => {
-            return Err(
-                "请指定 --profile <profile.json>, --port <daemon_port> 或 --virtual".into(),
-            );
+            return Err("请指定 --profile <profile.json>, --shm <daemon_shm> 或 --virtual".into());
         }
     };
 
@@ -172,21 +147,24 @@ fn diagnostics(args: &[String]) -> Result<Value, String> {
             || dev.step(),
         )?
     } else {
-        let probe = find_option(args, "--probe")
-            .or_else(|| find_option(args, "--serial"))
-            .map(|s| s.parse::<u32>().map_err(|_| format!("探针序列号无效: {s}")))
-            .transpose()?;
-        let device = find_option(args, "--device");
-        let interface = match find_option(args, "--interface")
-            .unwrap_or_else(|| "swd".to_owned())
-            .to_ascii_lowercase()
-            .as_str()
-        {
-            "jtag" => DebugInterface::Jtag,
-            _ => DebugInterface::Swd,
+        let probe = match find_option(args, "--probe").or_else(|| find_option(args, "--serial")) {
+            Some(s) => Some(
+                s.parse::<u32>()
+                    .map_err(|_| format!("探针序列号无效: {s}"))?,
+            ),
+            None => profile.connection.probe,
+        };
+        let device = find_option(args, "--device")
+            .or_else(|| profile.connection.device.clone())
+            .filter(|s| !s.trim().is_empty());
+        let interface = match find_option(args, "--interface").as_deref() {
+            Some(s) if s.eq_ignore_ascii_case("jtag") => DebugInterface::Jtag,
+            Some(_) => DebugInterface::Swd,
+            None => profile.connection.interface.unwrap_or(DebugInterface::Swd),
         };
         let speed_khz = find_option(args, "--speed-khz")
             .and_then(|s| s.parse::<u32>().ok())
+            .or(profile.connection.speed_khz)
             .unwrap_or(4_000);
         let io = ObjectIo::open(
             Some(&profile),
@@ -237,17 +215,21 @@ fn diagnostics(args: &[String]) -> Result<Value, String> {
 }
 
 fn daemon(args: &[String]) -> Result<Value, String> {
-    let port = find_option(args, "--port")
-        .and_then(|s| s.parse::<u16>().ok())
-        .unwrap_or(0);
-    let scope_port = find_option(args, "--scope-port").and_then(|s| s.parse::<u16>().ok());
-    let prof = find_option(args, "--profile");
+    let command_shm_path = find_option(args, "--shm").map(PathBuf::from);
+    let scope_shm_path = find_option(args, "--scope-shm").map(PathBuf::from);
+    let profile_path = find_option(args, "--profile").map(PathBuf::from);
+    let prefs_path_override = find_option(args, "--prefs-path").map(PathBuf::from);
     let virtual_mode = args.iter().any(|a| a == "--virtual");
-    crate::daemon::run_daemon_with_options(
-        port,
-        prof.as_deref().map(Path::new),
-        scope_port,
-        virtual_mode,
+    crate::daemon::run_shm_daemon(
+        crate::daemon::LinkEngineOptions {
+            profile_path,
+            scope_shm_path,
+            virtual_mode,
+            prefs_path_override,
+            command_shm_path,
+            telemetry_shm_path: None,
+        },
+        true,
     )
 }
 

@@ -1,11 +1,16 @@
 use super::time::is_time_column;
 use serde_json::Value;
 use std::{collections::VecDeque, time::Instant};
+
+const DEFAULT_STREAM_CAP: usize = 262_144;
+const MAX_DYNAMIC_CHANNELS: usize = 128;
+
 pub(crate) struct HubState {
     pub(crate) channels: Vec<String>,
     pub(crate) buffer: VecDeque<Vec<f64>>,
     pub(crate) total_ingested: u64,
     pub(crate) revision: u64,
+    pub(crate) clear_seq: u64,
     max_points: Option<usize>,
     started_at: Instant,
     sample_index: u64,
@@ -26,17 +31,19 @@ impl HubState {
         Self {
             channels: Vec::new(),
             buffer: VecDeque::with_capacity(capacity.min(4096)),
-            max_points: None,
+            max_points: Some(capacity.max(DEFAULT_STREAM_CAP)),
             started_at: Instant::now(),
             sample_index: 0,
             total_ingested: 0,
             revision: 0,
+            clear_seq: 0,
             rate_hz,
             csv_columns: Vec::new(),
             csv_time_col: None,
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn take_rows(&mut self) -> Vec<Vec<f64>> {
         let width = self.channels.len() + 1;
         self.buffer
@@ -48,12 +55,33 @@ impl HubState {
             .collect()
     }
 
-    fn ensure_channel(&mut self, name: &str) -> usize {
+    pub(crate) fn take_flat_rows(&mut self, out: &mut Vec<f64>) -> usize {
+        out.clear();
+        let stride = self.channels.len() + 1;
+        if self.buffer.is_empty() || stride < 2 {
+            self.buffer.clear();
+            return stride;
+        }
+        out.reserve(self.buffer.len() * stride);
+        while let Some(row) = self.buffer.pop_front() {
+            let copy_n = row.len().min(stride);
+            out.extend_from_slice(&row[..copy_n]);
+            for _ in copy_n..stride {
+                out.push(f64::NAN);
+            }
+        }
+        stride
+    }
+
+    fn ensure_channel(&mut self, name: &str) -> Option<usize> {
         if let Some(idx) = self.channels.iter().position(|c| c == name) {
-            return idx;
+            return Some(idx);
+        }
+        if self.channels.len() >= MAX_DYNAMIC_CHANNELS {
+            return None;
         }
         self.channels.push(name.to_owned());
-        self.channels.len() - 1
+        Some(self.channels.len() - 1)
     }
 
     fn next_time(&mut self) -> f64 {
@@ -73,16 +101,23 @@ impl HubState {
         if !time_s.is_finite() || !pairs.iter().any(|(_, value)| value.is_finite()) {
             return;
         }
-        let mut row = self.begin_row(time_s);
+        let mut resolved = Vec::with_capacity(pairs.len());
         for (name, value) in pairs {
-            if value.is_finite() {
-                let col = self.ensure_channel(name) + 1;
-                if col == row.len() {
-                    row.push(*value);
-                } else {
-                    row[col] = *value;
-                }
+            if value.is_finite()
+                && let Some(ch_idx) = self.ensure_channel(name)
+            {
+                resolved.push((ch_idx + 1, *value));
             }
+        }
+        if resolved.is_empty() {
+            return;
+        }
+        let mut row = self.begin_row(time_s);
+        for (col, value) in resolved {
+            if col >= row.len() {
+                row.resize(col + 1, f64::NAN);
+            }
+            row[col] = value;
         }
         self.finish_row(row);
     }
@@ -127,8 +162,13 @@ impl HubState {
             }
         } else {
             use std::io::BufRead;
-            let input = std::fs::File::open(path)
-                .map_err(|e| format!("无法读取波形文件 {}: {e}", path.display()))?;
+            let input = std::fs::File::open(path).map_err(|e| {
+                crate::tr_format!(
+                    "Failed to read waveform file \"{}\": {e}",
+                    "无法读取波形文件 \"{}\": {e}",
+                    path.display()
+                )
+            })?;
             for line in std::io::BufReader::new(input).lines() {
                 self.ingest_line(&line.map_err(|e| e.to_string())?);
             }
@@ -231,7 +271,7 @@ impl HubState {
                 let column = if self.csv_time_col == Some(idx) || name.is_empty() {
                     None
                 } else {
-                    Some(self.ensure_channel(name) + 1)
+                    self.ensure_channel(name).map(|c| c + 1)
                 };
                 self.csv_columns.push(column);
             }
@@ -251,7 +291,7 @@ impl HubState {
         if self.csv_columns.len() < parsed.len() {
             self.csv_columns.resize(parsed.len(), None);
         }
-        let mut row = self.begin_row(time_s);
+        let mut resolved = Vec::with_capacity(parsed.len());
         for (idx, value) in parsed.into_iter().enumerate() {
             let Some(num) = value else {
                 continue;
@@ -260,17 +300,27 @@ impl HubState {
                 continue;
             }
             let column = if let Some(column) = self.csv_columns[idx] {
-                column
+                Some(column)
             } else {
-                let col = self.ensure_channel(&format!("ch{}", idx + 1)) + 1;
-                self.csv_columns[idx] = Some(col);
+                let col = self
+                    .ensure_channel(&format!("ch{}", idx + 1))
+                    .map(|c| c + 1);
+                self.csv_columns[idx] = col;
                 col
             };
-            if column == row.len() {
-                row.push(num);
-            } else {
-                row[column] = num;
+            if let Some(col) = column {
+                resolved.push((col, num));
             }
+        }
+        if resolved.is_empty() {
+            return;
+        }
+        let mut row = self.begin_row(time_s);
+        for (col, num) in resolved {
+            if col >= row.len() {
+                row.resize(col + 1, f64::NAN);
+            }
+            row[col] = num;
         }
         self.finish_row(row);
     }
@@ -286,9 +336,11 @@ impl HubState {
         self.started_at = Instant::now();
         self.sample_index = 0;
         self.total_ingested = 0;
+        self.clear_seq = self.clear_seq.wrapping_add(1);
         self.revision = self.revision.wrapping_add(1);
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -314,6 +366,7 @@ mod tests {
     #[test]
     fn stream_drains_every_row_once_and_pads_new_columns() {
         let mut hub = HubState::stream(1024, None);
+        assert_eq!(hub.max_points, Some(DEFAULT_STREAM_CAP));
         for _ in 0..2048 {
             hub.ingest_line("x=1");
         }
@@ -325,6 +378,16 @@ mod tests {
         assert_eq!(rows[2048][2], 2.);
         assert!(hub.take_rows().is_empty());
         assert_eq!(hub.channels, ["x", "y"]);
+    }
+
+    #[test]
+    fn stream_bounds_dynamic_channels_against_malformed_keys() {
+        let mut hub = HubState::stream(256, Some(100.0));
+        for i in 0..200 {
+            hub.ingest_line(&format!("ch_{i}={i}"));
+        }
+        assert_eq!(hub.channels.len(), MAX_DYNAMIC_CHANNELS);
+        assert_eq!(hub.buffer.len(), MAX_DYNAMIC_CHANNELS);
     }
 
     #[test]

@@ -17,10 +17,10 @@ static uint32_t rotate(uint32_t x, unsigned n) {
     return (x >> n) | (x << (32u - n));
 }
 
-static void compress(BootHash *hash) {
+static void compress_block(BootHash *hash, const uint8_t block[64]) {
     uint32_t words[64];
     for (unsigned i = 0; i < 16; ++i) {
-        const uint8_t *p = hash->block + i * 4;
+        const uint8_t *p = block + i * 4;
         words[i] = (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
     }
     for (unsigned i = 16; i < 64; ++i) {
@@ -44,9 +44,14 @@ static void compress(BootHash *hash) {
         b = a;
         a = first + second;
     }
-    const uint32_t values[8] = {a, b, c, d, e, f, g, h};
-    for (unsigned i = 0; i < 8; ++i)
-        hash->state[i] += values[i];
+    hash->state[0] += a;
+    hash->state[1] += b;
+    hash->state[2] += c;
+    hash->state[3] += d;
+    hash->state[4] += e;
+    hash->state[5] += f;
+    hash->state[6] += g;
+    hash->state[7] += h;
 }
 
 void boot_hash_init(BootHash *hash) {
@@ -63,7 +68,7 @@ void boot_hash_init(BootHash *hash) {
 void boot_hash_update(BootHash *hash, const void *data, size_t bytes) {
     const uint8_t *source = data;
     hash->bytes += bytes;
-    while (bytes) {
+    if (hash->buffered) {
         size_t count = sizeof(hash->block) - hash->buffered;
         if (count > bytes)
             count = bytes;
@@ -71,25 +76,42 @@ void boot_hash_update(BootHash *hash, const void *data, size_t bytes) {
         hash->buffered += count;
         source += count;
         bytes -= count;
-        if (hash->buffered == sizeof(hash->block)) {
-            compress(hash);
-            hash->buffered = 0;
-        }
+        if (hash->buffered < sizeof(hash->block))
+            return;
+        compress_block(hash, hash->block);
+        hash->buffered = 0;
+    }
+    while (bytes >= sizeof(hash->block)) {
+        compress_block(hash, source);
+        source += sizeof(hash->block);
+        bytes -= sizeof(hash->block);
+    }
+    if (bytes) {
+        memcpy(hash->block, source, bytes);
+        hash->buffered = bytes;
     }
 }
 
 void boot_hash_finish(BootHash *hash, uint8_t digest[32]) {
     const uint64_t bits = hash->bytes * 8u;
-    const uint8_t marker = 0x80, zero = 0;
-    boot_hash_update(hash, &marker, 1);
-    while (hash->buffered != 56)
-        boot_hash_update(hash, &zero, 1);
-    uint8_t length[8];
-    for (unsigned i = 0; i < 8; ++i)
-        length[i] = (uint8_t)(bits >> (56u - 8u * i));
-    boot_hash_update(hash, length, sizeof(length));
-    for (unsigned i = 0; i < 32; ++i)
-        digest[i] = (uint8_t)(hash->state[i / 4] >> (24u - 8u * (i % 4)));
+    hash->block[hash->buffered++] = 0x80u;
+    if (hash->buffered > 56u) {
+        memset(hash->block + hash->buffered, 0, sizeof(hash->block) - hash->buffered);
+        compress_block(hash, hash->block);
+        hash->buffered = 0u;
+    }
+    memset(hash->block + hash->buffered, 0, 56u - hash->buffered);
+    for (unsigned i = 0u; i < 8u; ++i)
+        hash->block[56u + i] = (uint8_t)(bits >> (56u - 8u * i));
+    compress_block(hash, hash->block);
+    hash->buffered = 0u;
+    for (unsigned i = 0u; i < 8u; ++i) {
+        const uint32_t s = hash->state[i];
+        digest[i * 4u + 0u] = (uint8_t)(s >> 24);
+        digest[i * 4u + 1u] = (uint8_t)(s >> 16);
+        digest[i * 4u + 2u] = (uint8_t)(s >> 8);
+        digest[i * 4u + 3u] = (uint8_t)s;
+    }
 }
 
 void boot_hash(const void *data, size_t bytes, uint8_t digest[32]) {

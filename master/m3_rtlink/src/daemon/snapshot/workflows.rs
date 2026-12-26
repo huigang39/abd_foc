@@ -2,10 +2,15 @@ use super::*;
 
 impl RtlinkDaemonState {
     pub(in crate::daemon) fn serialize_workflows(&self) -> Vec<Value> {
-        let workflow_defs: &[Value] = self
-            .tchl_active
-            .as_ref()
-            .map_or(&self.profile.workflows, |t| &t.workflows);
+        let workflow_defs: &[Value] = if let Some(t) = &self.tchl_active {
+            &t.workflows
+        } else if let Some(h) = &self.huayan_active {
+            &h.workflows
+        } else if let Some(y) = &self.yt_active {
+            &y.workflows
+        } else {
+            &self.profile.workflows
+        };
         let mut out = Vec::with_capacity(workflow_defs.len());
         for (idx, wf) in workflow_defs.iter().enumerate() {
             let wf_id = wf["id"].as_str().unwrap_or("");

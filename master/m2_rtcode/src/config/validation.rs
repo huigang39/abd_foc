@@ -27,7 +27,7 @@ pub mod configuration_validation {
             "driver" | "hw-platform" => Section::Target,
             "hw-peripherals" => Section::Power,
             "hw-drivers" => Section::Feedback,
-            "app-fault" | "app-calibration" => Section::Fault,
+            "app-fault" | "algo-calibration" => Section::Fault,
             "app-communication" => Section::Communication,
             "build" => Section::Build,
             _ => Section::Control,
@@ -154,7 +154,7 @@ pub mod configuration_validation {
                 if key.starts_with("cia402") {
                     "app-state"
                 } else {
-                    "app-control"
+                    "algo-control"
                 },
                 error,
             );
@@ -252,14 +252,14 @@ pub mod configuration_validation {
             }
         }
         for definition in items(&catalog()["motionLoops"]) {
-            if items(&config.parameters("app-control")["controlLoops"]).contains(&definition["id"])
+            if items(&config.parameters("algo-control")["controlLoops"]).contains(&definition["id"])
             {
                 for field in items(&definition["fields"]) {
                     check_field(
                         &mut result,
-                        "app-control",
+                        "algo-control",
                         field,
-                        &config.parameters("app-control")[string(&field["key"])],
+                        &config.parameters("algo-control")[string(&field["key"])],
                         false,
                     );
                 }
@@ -368,12 +368,13 @@ pub mod configuration_validation {
                 }
             }
         }
-        let temp_template_name = items(&catalog()["resourcePresets"])
+        let cat = catalog();
+        let temp_template_name = items(&cat["resourcePresets"])
             .iter()
             .find(|p| p["id"] == "temperature")
             .map(|p| label(&p["template"]["name"]))
             .unwrap_or_default();
-        let default_temp_location = label(&catalog()["temperatureLocations"][0]);
+        let default_temp_location = label(&cat["temperatureLocations"][0]);
         let generic_platform = crate::platforms::for_mcu(mcu)
             .is_some_and(|p| p.backend == crate::platforms::Backend::Generic);
         let mut ids = BTreeMap::new();
@@ -549,7 +550,7 @@ pub mod configuration_validation {
                     );
                 }
             }
-            let definition = items(&catalog()["resourceKinds"])
+            let definition = items(&cat["resourceKinds"])
                 .iter()
                 .find(|d| d["id"] == resource["kind"]);
             let drv8353_spi = c::is_drv8353_spi_resource(drivers_params, resource);
@@ -596,7 +597,7 @@ pub mod configuration_validation {
             }
         }
         for drive in items(&catalog()["calibrationDrives"]) {
-            let p = config.parameters("app-calibration");
+            let p = config.parameters("algo-calibration");
             if !items(&p["procedures"]).contains(&drive["id"]) {
                 continue;
             }
@@ -605,8 +606,8 @@ pub mod configuration_validation {
             if p[source] == "forced" {
                 check_field(
                     &mut result,
-                    "app-calibration",
-                    c::field("app-calibration", key),
+                    "algo-calibration",
+                    &c::field("algo-calibration", key),
                     &p[key],
                     true,
                 );
@@ -627,7 +628,7 @@ pub mod configuration_validation {
             if let Some(reason) = crate::firmware_policy::fault_availability(&config.0, kind) {
                 issue(&mut result, "app-fault", reason.into());
             }
-            if let Some(preset) = items(&catalog()["faults"])
+            if let Some(preset) = items(&cat["faults"])
                 .iter()
                 .find(|p| p["id"] == fault["detection"]["kind"])
             {

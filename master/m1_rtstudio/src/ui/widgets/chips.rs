@@ -54,7 +54,7 @@ fn render_single_multi_chip_reactive(
 
         button()
             .selected(move || is_active.get())
-            .app_class("shadow-2xs transition duration-150 ease-out active:scale-[0.97]")
+            .app_class("shadow-2xs hover:shadow-xs transition-all duration-150 ease-out active:scale-[0.97]")
             .flex()
             .flex_row()
             .items_center()
@@ -97,10 +97,34 @@ fn render_single_multi_chip_reactive(
                 sel_sig.set(next.clone());
                 cb(next);
             })
-            .child(when(
-                move || is_active.get(),
-                move || icon_svg("check", 12.0).text_color(pal::primary_fg()),
-            ))
+            .child(
+                view()
+                    .size(px(12.0))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(dynamic(move || {
+                        if is_active.get() {
+                            view()
+                                .app_class("transition-all ease-spring-[560,32] starting:opacity-0 starting:scale-75")
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(icon_svg("check", 12.0).text_color(pal::primary_fg()))
+                                .into_element()
+                        } else {
+                            view()
+                                .app_class("transition-opacity duration-150 ease-out")
+                                .size(px(10.0))
+                                .rounded(px(3.0))
+                                .border_1()
+                                .border_color(pal::BORDER_STRONG)
+                                .opacity(0.55)
+                                .into_element()
+                        }
+                    })),
+            )
             .child(
                 text(disp)
                     .text_xs()
@@ -133,7 +157,7 @@ fn render_single_multi_chip_reactive(
         .child(
             view()
                 .pointer_events(PointerEvents::None)
-                .app_class("shadow-md")
+                .app_class(crate::ui::theme::TOOLTIP_CLASS)
                 .max_w(px(340.0))
                 .px_2p5()
                 .py_1p5()
@@ -466,6 +490,85 @@ mod tests {
         assert!(
             (gw_y - child_y).abs() < 16.0,
             "gw_y={gw_y}, child_y={child_y}"
+        );
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct ChipStabilityProps {}
+
+    #[component]
+    fn ChipStabilityView(_props: ChipStabilityProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+        let sel = signal(Vec::<Value>::new());
+        let options = vec![
+            json!({"value": "a", "label": "过压保护"}),
+            json!({"value": "b", "label": "欠压保护"}),
+            json!({"value": "c", "label": "过流保护"}),
+        ];
+        view()
+            .flex()
+            .flex_col()
+            .child(view().test_id("toggle-chip-a").on_press(move || {
+                sel.set(vec![json!("a")]);
+            }))
+            .child(multi_chip_selector_reactive(sel, &options, |_| {}))
+    }
+
+    #[test]
+    fn multi_chip_selector_keeps_sibling_positions_when_toggling() {
+        use nsh_core::{EventKind, EventPayload, PressEvent};
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(640.0), px(120.0)));
+        core.mount_root(&Root::new::<ChipStabilityView>(ChipStabilityProps::default));
+        let mut items = core.commit().unwrap().items;
+        let driver = items
+            .iter()
+            .find_map(|item| match item {
+                MountItem::ViewProps { id, props }
+                    if props.test_id.as_deref() == Some("toggle-chip-a") =>
+                {
+                    Some(*id)
+                }
+                _ => None,
+            })
+            .unwrap();
+        let text_pos = |core: &Core<ApproxTextEngine>, items: &[MountItem], needle: &str| {
+            let id = items
+                .iter()
+                .rev()
+                .find_map(|item| match item {
+                    MountItem::Text { id, text, .. }
+                        if text.text.as_str() == needle && core.measure(*id).is_some() =>
+                    {
+                        Some(*id)
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            let b = core.measure(id).unwrap();
+            (b.page.x.0, b.page.y.0)
+        };
+        let before = (
+            text_pos(&core, &items, "过压保护"),
+            text_pos(&core, &items, "欠压保护"),
+            text_pos(&core, &items, "过流保护"),
+        );
+        assert!(core.component_event(
+            driver,
+            EventKind::Press,
+            &EventPayload::Press(PressEvent::default()),
+        ));
+        if let Some(batch) = core.commit() {
+            items.extend(batch.items);
+        }
+        let after = (
+            text_pos(&core, &items, "过压保护"),
+            text_pos(&core, &items, "欠压保护"),
+            text_pos(&core, &items, "过流保护"),
+        );
+        assert!(
+            (before.0.0 - after.0.0).abs() < 0.5
+                && (before.1.0 - after.1.0).abs() < 0.5
+                && (before.2.0 - after.2.0).abs() < 0.5,
+            "chips shifted on toggle: before={before:?}, after={after:?}"
         );
     }
 }

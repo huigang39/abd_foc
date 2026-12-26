@@ -33,6 +33,8 @@ pub fn open_rw(db_path: &Path) -> Result<Connection, String> {
     let _ = conn.execute_batch(
         "PRAGMA trusted_schema = OFF;
          PRAGMA foreign_keys = ON;
+         PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = NORMAL;
          PRAGMA temp_store = MEMORY;",
     );
     ensure_schema(&conn)?;

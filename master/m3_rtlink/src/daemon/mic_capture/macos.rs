@@ -249,7 +249,7 @@ pub(super) fn list_devices() -> Vec<AudioInputDevice> {
 
 struct CallbackContext {
     shared: Arc<MicShared>,
-    dsp: Mutex<LiveVoiceProcessor>,
+    dsp: Mutex<(LiveVoiceProcessor, u64)>,
     stopping: Arc<AtomicBool>,
 }
 
@@ -277,10 +277,12 @@ extern "C" fn input_callback(
         for chunk in raw.chunks_exact(4) {
             samples.push(f32::from_ne_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
         }
-        if let Ok(mut dsp) = ctx.dsp.try_lock() {
+        if let Ok(mut guard) = ctx.dsp.try_lock() {
+            let (ref mut dsp, ref mut acoustic_seen) = *guard;
             ctx.shared.push_raw_pcm(&samples);
             let mut ulaw = Vec::with_capacity(sample_n);
             dsp.set_tone(ctx.shared.tone());
+            ctx.shared.sync_acoustic_comp(dsp, acoustic_seen);
             let lvl = dsp.process_f32(
                 &samples,
                 SOUND_PCM_SAMPLE_RATE_HZ,
@@ -355,7 +357,7 @@ impl PlatformCapture {
         let stopping = Arc::new(AtomicBool::new(false));
         let ctx_box = Box::new(CallbackContext {
             shared,
-            dsp: Mutex::new(LiveVoiceProcessor::new(SOUND_PCM_SAMPLE_RATE_HZ)),
+            dsp: Mutex::new((LiveVoiceProcessor::new(SOUND_PCM_SAMPLE_RATE_HZ), 0)),
             stopping: Arc::clone(&stopping),
         });
         let ctx_ptr = Box::into_raw(ctx_box);

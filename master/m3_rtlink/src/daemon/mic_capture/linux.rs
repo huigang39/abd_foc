@@ -234,6 +234,7 @@ impl PlatformCapture {
         let worker_child = Arc::clone(&child_slot);
         let worker = thread::spawn(move || {
             let mut dsp = LiveVoiceProcessor::new(SOUND_PCM_SAMPLE_RATE_HZ);
+            let mut acoustic_seen = 0u64;
             let mut raw = vec![0u8; BLOCK_SAMPLES * 2 + 1];
             let mut carry = 0usize;
             let mut mono = Vec::with_capacity(BLOCK_SAMPLES);
@@ -264,6 +265,7 @@ impl PlatformCapture {
                         shared.push_raw_pcm(&mono);
                         ulaw.clear();
                         dsp.set_tone(shared.tone());
+                        shared.sync_acoustic_comp(&mut dsp, &mut acoustic_seen);
                         let lvl = dsp.process_f32(
                             &mono,
                             SOUND_PCM_SAMPLE_RATE_HZ,

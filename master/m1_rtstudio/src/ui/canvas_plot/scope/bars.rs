@@ -80,7 +80,9 @@ impl Columns {
         let width = (slot * 0.91).max(0.8);
         let mut label_x = left;
         for (i, c) in curves.iter().enumerate() {
-            painter = painter.fill_style(rgba_c(c.rgb[0], c.rgb[1], c.rgb[2], 0.9));
+            let body_fill = rgba_c(c.rgb[0], c.rgb[1], c.rgb[2], 0.72);
+            let cap_fill = rgb_c(c.rgb[0], c.rgb[1], c.rgb[2]);
+            let glow_fill = rgba_c(c.rgb[0], c.rgb[1], c.rgb[2], 0.16);
             for chunk in self.visible(c).chunks(group) {
                 let amp = chunk.iter().map(|p| p[1]).fold(0., f64::max);
                 if amp <= 1e-12 {
@@ -97,6 +99,7 @@ impl Columns {
                     let label = format!("↑ 0 Hz  {}", units(chunk[0][1], &c.unit));
                     let advance = label.chars().count() as f32 * 6.5 + 14.;
                     painter = painter
+                        .fill_style(cap_fill)
                         .begin_path()
                         .move_to(center - 3., top + 3.)
                         .line_to(center, top - 1.)
@@ -111,8 +114,36 @@ impl Columns {
                         label_x += advance;
                     }
                 }
-                if bottom - y >= 0.25 {
-                    painter = painter.fill_rect(center - width * 0.5, y, width, bottom - y);
+                let bh = bottom - y;
+                if bh >= 0.25 {
+                    let x0 = center - width * 0.5;
+                    if width >= 2.4 && bh >= 3.0 {
+                        let r = (width * 0.28).min(2.5);
+                        if bh >= 10.0 {
+                            painter = painter
+                                .fill_style(glow_fill)
+                                .begin_path()
+                                .round_rect(
+                                    rect_bounds(
+                                        x0 - 1.0,
+                                        (y - 1.0).max(top),
+                                        width + 2.0,
+                                        bh + 1.0,
+                                    ),
+                                    px(r + 0.8),
+                                )
+                                .fill();
+                        }
+                        painter = painter
+                            .fill_style(body_fill)
+                            .begin_path()
+                            .round_rect(rect_bounds(x0, y, width, bh), px(r))
+                            .fill()
+                            .fill_style(cap_fill)
+                            .fill_rect(x0, y, width, 2.0_f32.min(bh));
+                    } else {
+                        painter = painter.fill_style(cap_fill).fill_rect(x0, y, width, bh);
+                    }
                 }
             }
         }

@@ -34,8 +34,9 @@ pub(super) fn check_shape(value: &Value) -> Result<(), String> {
         let settings = resource["settings"]
             .as_object()
             .ok_or("外设参数必须是对象")?;
+        let meta = metadata();
         for (key, value) in settings {
-            let field = array(&metadata()["resourceFields"][kind])
+            let field = array(&meta["resourceFields"][kind])
                 .iter()
                 .find(|field| field[0] == *key)
                 .ok_or_else(|| format!("未知外设参数: {key}"))?;
@@ -177,7 +178,8 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             push("-instance", "pending", "请选择外设实例");
             continue;
         }
-        let Some(route) = routes(project).iter().find(|route| {
+        let all_routes = routes(project);
+        let Some(route) = all_routes.iter().find(|route| {
             route["instance"] == instance
                 && (route["kind"] == kind
                     || (kind == "pwm"

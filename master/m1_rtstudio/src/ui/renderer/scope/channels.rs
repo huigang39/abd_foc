@@ -1,4 +1,48 @@
 use super::*;
+fn toggle_solo_channel(
+    cid: &str,
+    all: &[String],
+    hidden: &mut std::collections::BTreeSet<String>,
+    restore: &mut Option<(String, std::collections::BTreeSet<String>)>,
+) {
+    if all.len() <= 1 {
+        hidden.remove(cid);
+        *restore = None;
+        return;
+    }
+    let is_solo = !hidden.contains(cid)
+        && all
+            .iter()
+            .filter(|id| id.as_str() != cid)
+            .all(|id| hidden.contains(id.as_str()));
+    if is_solo {
+        let prev = restore
+            .take()
+            .filter(|(owner, _)| owner == cid)
+            .map(|(_, set)| {
+                set.into_iter()
+                    .filter(|id| all.iter().any(|cur| cur == id))
+                    .collect::<std::collections::BTreeSet<_>>()
+            });
+        match prev {
+            Some(prev_set) if prev_set != *hidden => *hidden = prev_set,
+            _ => hidden.clear(),
+        }
+    } else {
+        let saved = match restore.take() {
+            Some((_, prev_set)) => prev_set,
+            None => hidden.clone(),
+        };
+        *restore = Some((cid.to_owned(), saved));
+        hidden.clear();
+        for id in all {
+            if id != cid {
+                hidden.insert(id.clone());
+            }
+        }
+    }
+}
+
 pub(super) fn channel_strip(ctx: &StudioCtx, controls: ChannelControls) -> AnyElement {
     let ChannelControls {
         visible_channels,
@@ -10,6 +54,7 @@ pub(super) fn channel_strip(ctx: &StudioCtx, controls: ChannelControls) -> AnyEl
         trig_mode_sig,
         trig_ch_sig,
         channel_defs_memo,
+        solo_restore,
         ..
     } = controls;
     let defs = channel_defs_memo.get();
@@ -51,6 +96,7 @@ pub(super) fn channel_strip(ctx: &StudioCtx, controls: ChannelControls) -> AnyEl
         let cid_pop_chg = cid.clone();
         let cid_pop_body = cid.clone();
         let clbl_pop = clbl.clone();
+        let default_dashed = default_channel_dashed(cid, ch);
         let pill_ref = element_ref();
 
         let cid_style = cid.clone();
@@ -62,11 +108,14 @@ pub(super) fn channel_strip(ctx: &StudioCtx, controls: ChannelControls) -> AnyEl
                 .element_ref(&pill_ref)
                 .on_context_menu(move |_ev: &ContextMenuEvent| {
                     add_ch_pop_open.set(false);
-                    if style_pop_ch.get_untracked().as_deref() == Some(cid_ctx.as_str()) {
-                        style_pop_ch.set(None);
-                    } else {
-                        style_pop_ch.set(Some(cid_ctx.clone()));
-                    }
+                    style_pop_ch.set(None);
+                    let all = visible_channels.get_untracked();
+                    let mut hidden = hidden_channels.get_untracked();
+                    let mut restore = solo_restore.get_untracked();
+                    toggle_solo_channel(&cid_ctx, &all, &mut hidden, &mut restore);
+                    solo_restore.set(restore);
+                    user_customized.set(true);
+                    hidden_channels.set(hidden);
                 })
                 .flex()
                 .flex_row()
@@ -112,6 +161,7 @@ pub(super) fn channel_strip(ctx: &StudioCtx, controls: ChannelControls) -> AnyEl
                 chip_box
                     .child(
                         button()
+                            .relative()
                             .flex()
                             .items_center()
                             .justify_center()
@@ -134,14 +184,30 @@ pub(super) fn channel_strip(ctx: &StudioCtx, controls: ChannelControls) -> AnyEl
                                     .and_then(|st| st.color_pair)
                                     .unwrap_or((base_lc, base_dc));
                                 AdaptiveColor::rgb(lc, dc_u)
-                            })),
+                            }))
+                            .child(
+                                view()
+                                    .pointer_events(PointerEvents::None)
+                                    .absolute()
+                                    .top(px(-2.0))
+                                    .right(px(-2.0))
+                                    .opacity(move || {
+                                        if trig_ch_sig.get() == cid_zap
+                                            && trig_mode_sig.get() != "auto"
+                                        {
+                                            1.0_f32
+                                        } else {
+                                            0.0_f32
+                                        }
+                                    })
+                                    .child(icon_svg("zap", 8.5).text_color(pal::WARNING)),
+                            ),
                     )
                     .child(
                         button()
                             .flex()
                             .flex_row()
                             .items_center()
-                            .gap_1p5()
                             .h_full()
                             .cursor(Cursor::Pointer)
                             .on_press(move || {
@@ -149,6 +215,7 @@ pub(super) fn channel_strip(ctx: &StudioCtx, controls: ChannelControls) -> AnyEl
                                 if !set.remove(&cid_hide) {
                                     set.insert(cid_hide.clone());
                                 }
+                                solo_restore.set(None);
                                 user_customized.set(true);
                                 hidden_channels.set(set);
                             })
@@ -157,16 +224,7 @@ pub(super) fn channel_strip(ctx: &StudioCtx, controls: ChannelControls) -> AnyEl
                                     .text_xs()
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(pal::TEXT_PRIMARY),
-                            )
-                            .child(dynamic(move || {
-                                if trig_ch_sig.get() == cid_zap && trig_mode_sig.get() != "auto" {
-                                    icon_svg("zap", 10.5)
-                                        .text_color(pal::WARNING)
-                                        .into_element()
-                                } else {
-                                    view().into_element()
-                                }
-                            })),
+                            ),
                     )
                     .when(PositionView::axis(cid).is_some(), |v| {
                         v.child(position_turn_switch(ctx, cid))
@@ -233,6 +291,7 @@ pub(super) fn channel_strip(ctx: &StudioCtx, controls: ChannelControls) -> AnyEl
                                     title.clone(),
                                     base_lc,
                                     base_dc,
+                                    default_dashed,
                                     picking,
                                 )
                             }
@@ -265,6 +324,7 @@ fn style_menu(
     ch_title: String,
     base_lc: u32,
     base_dc: u32,
+    default_dashed: bool,
     picking: Signal<bool>,
 ) -> AnyElement {
     let ChannelControls {
@@ -477,21 +537,23 @@ fn style_menu(
                         .and_then(|s| s.color_pair);
                     let auto_active = cur_pair.is_none();
                     let ch_auto = ch_sw_state.clone();
-                    let mut swatch_row = view()
+                    let custom = cur_pair.filter(|pair| !SCOPE_SWATCH_PAIRS.contains(pair));
+                    let action_row = view()
                         .flex()
                         .flex_row()
-                        .flex_wrap()
                         .items_center()
+                        .w_full()
                         .gap_1p5()
                         .child(
                             button()
                                 .selected(auto_active)
                                 .flex()
+                                .flex_1()
                                 .items_center()
                                 .justify_center()
-                                .h(px(20.0))
-                                .px_1p5()
-                                .rounded(px(5.0))
+                                .h(px(24.0))
+                                .px_2()
+                                .rounded(px(5.5))
                                 .cursor(Cursor::Pointer)
                                 .bg(if auto_active {
                                     pal::primary()
@@ -520,7 +582,67 @@ fn style_menu(
                                             pal::TEXT_SECONDARY
                                         }),
                                 ),
+                        )
+                        .child(
+                            button()
+                                .selected(custom.is_some())
+                                .flex()
+                                .flex_1()
+                                .flex_row()
+                                .items_center()
+                                .justify_center()
+                                .gap_1()
+                                .px_2()
+                                .h(px(24.0))
+                                .rounded(px(5.5))
+                                .cursor(Cursor::Pointer)
+                                .border_1()
+                                .border_color(if custom.is_some() {
+                                    pal::brand_border()
+                                } else {
+                                    pal::control_border()
+                                })
+                                .bg(if custom.is_some() {
+                                    pal::brand_soft()
+                                } else {
+                                    pal::RAISED_BG
+                                })
+                                .hover(|s| s.bg(pal::HOVER_SURFACE))
+                                .on_press(move || picking.set(true))
+                                .child(
+                                    view()
+                                        .size(px(11.0))
+                                        .flex_shrink_0()
+                                        .rounded_full()
+                                        .border_1()
+                                        .border_color(if custom.is_some() {
+                                            pal::HOVER_CLEAR
+                                        } else {
+                                            pal::BORDER_STRONG
+                                        })
+                                        .when_some(custom, |v, (l, d)| {
+                                            v.bg(AdaptiveColor::rgb(l, d))
+                                        })
+                                        .when(custom.is_none(), |v| v.bg(pal::MUTED_BG)),
+                                )
+                                .child(
+                                    text("自定义...")
+                                        .text_size(px(11.0))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(if custom.is_some() {
+                                            pal::brand_ink()
+                                        } else {
+                                            pal::TEXT_PRIMARY
+                                        }),
+                                ),
                         );
+
+                    let mut swatch_row = view()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .w_full();
 
                     for (sl, sd) in SCOPE_SWATCH_PAIRS {
                         let sw_col = AdaptiveColor::rgb(sl, sd);
@@ -553,37 +675,13 @@ fn style_menu(
                                 }),
                         );
                     }
-                    let custom = cur_pair.filter(|pair| !SCOPE_SWATCH_PAIRS.contains(pair));
-                    swatch_row
-                        .child(
-                            button()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap_1()
-                                .px_1p5()
-                                .h(px(21.))
-                                .rounded(px(5.))
-                                .cursor(Cursor::Pointer)
-                                .border_1()
-                                .border_color(pal::control_border())
-                                .bg(pal::RAISED_BG)
-                                .hover(|s| s.bg(pal::HOVER_SURFACE))
-                                .on_press(move || picking.set(true))
-                                .when_some(custom, |b, (l, d)| {
-                                    b.child(
-                                        view()
-                                            .size(px(11.))
-                                            .rounded_full()
-                                            .bg(AdaptiveColor::rgb(l, d)),
-                                    )
-                                })
-                                .child(
-                                    text("自定义...")
-                                        .text_size(px(11.))
-                                        .text_color(pal::TEXT_PRIMARY),
-                                ),
-                        )
+                    view()
+                        .flex()
+                        .flex_col()
+                        .w_full()
+                        .gap_1p5()
+                        .child(action_row)
+                        .child(swatch_row)
                         .into_element()
                 })),
         )
@@ -604,8 +702,10 @@ fn style_menu(
                         channel_styles
                             .get()
                             .get(&ch_pat_read)
-                            .map(|s| s.pattern.clone())
-                            .unwrap_or_else(|| "solid".to_owned())
+                            .and_then(|s| s.pattern.clone())
+                            .unwrap_or_else(|| {
+                                if default_dashed { "dashed" } else { "solid" }.to_owned()
+                            })
                     },
                     &[("solid", "实线"), ("dashed", "虚线"), ("dotted", "点线")],
                     true,
@@ -613,7 +713,7 @@ fn style_menu(
                     move |next_p| {
                         let mut map = channel_styles.get_untracked();
                         let entry = map.entry(ch_pat_write.clone()).or_default();
-                        entry.pattern = next_p;
+                        entry.pattern = Some(next_p);
                         channel_styles.set(map);
                     },
                 )),
@@ -763,4 +863,36 @@ fn style_menu(
             },
         ))
         .into_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn right_click_solo_isolates_channel_and_second_right_click_restores() {
+        let all = vec!["a".to_owned(), "b".to_owned(), "c".to_owned()];
+        let mut hidden = BTreeSet::from(["c".to_owned()]);
+        let mut restore = None;
+
+        toggle_solo_channel("a", &all, &mut hidden, &mut restore);
+        assert_eq!(hidden, BTreeSet::from(["b".to_owned(), "c".to_owned()]));
+
+        toggle_solo_channel("a", &all, &mut hidden, &mut restore);
+        assert_eq!(hidden, BTreeSet::from(["c".to_owned()]));
+        assert!(restore.is_none());
+
+        toggle_solo_channel("a", &all, &mut hidden, &mut restore);
+        toggle_solo_channel("b", &all, &mut hidden, &mut restore);
+        assert_eq!(hidden, BTreeSet::from(["a".to_owned(), "c".to_owned()]));
+
+        toggle_solo_channel("b", &all, &mut hidden, &mut restore);
+        assert_eq!(hidden, BTreeSet::from(["c".to_owned()]));
+
+        let mut manual_solo = BTreeSet::from(["b".to_owned(), "c".to_owned()]);
+        let mut no_restore = None;
+        toggle_solo_channel("a", &all, &mut manual_solo, &mut no_restore);
+        assert!(manual_solo.is_empty());
+    }
 }

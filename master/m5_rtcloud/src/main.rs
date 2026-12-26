@@ -139,7 +139,7 @@ fn run_client_command(command: &str, args: &[String]) -> Result<Value, String> {
             let rep = cloud_sync::pull(&db_path, &cfg)?;
             serde_json::to_value(rep).map_err(|e| e.to_string())
         }
-        "sync" | "now" => {
+        "sync" => {
             let cfg = cloud_sync::load_config(&db_path)?;
             let rep = cloud_sync::sync_now(&db_path, &cfg)?;
             serde_json::to_value(rep).map_err(|e| e.to_string())
@@ -175,14 +175,14 @@ async fn run_server(args: &[String]) -> Result<(), String> {
     let metadata = if let Some(db_url) = env_opt("DATABASE_URL") {
         let pg = PostgresStore::connect(&db_url)
             .await
-            .map_err(|e| format!("连接 PostgreSQL 失败: {e:?}"))?;
+            .map_err(|e| format!("连接 PostgreSQL 失败: {e}"))?;
         MetadataBackend::Postgres(pg)
     } else {
         let sqlite_path = env_opt("RTCLOUD_SQLITE_PATH")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("./rtcloud_data/metadata.sqlite3"));
-        let sq = SqliteStore::open(&sqlite_path)
-            .map_err(|e| format!("打开元数据 SQLite 失败: {e:?}"))?;
+        let sq =
+            SqliteStore::open(&sqlite_path).map_err(|e| format!("打开元数据 SQLite 失败: {e}"))?;
         MetadataBackend::Sqlite(sq)
     };
 
@@ -204,12 +204,14 @@ async fn run_server(args: &[String]) -> Result<(), String> {
             secret_key,
             path_style,
         })
-        .map_err(|e| format!("初始化 S3 存储失败: {e:?}"))?;
+        .map_err(|e| format!("初始化 S3 存储失败: {e}"))?;
         if env_opt("S3_AUTO_CREATE_BUCKET")
             .map(|v| matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
             .unwrap_or(true)
         {
-            let _ = s3.ensure_bucket().await;
+            s3.ensure_bucket()
+                .await
+                .map_err(|e| format!("初始化 S3 存储桶失败: {e}"))?;
         }
         ObjectBackend::S3(s3)
     } else {
@@ -217,7 +219,7 @@ async fn run_server(args: &[String]) -> Result<(), String> {
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("./rtcloud_data/objects"));
         let fs =
-            LocalFsStore::new(objects_dir).map_err(|e| format!("初始化本地对象存储失败: {e:?}"))?;
+            LocalFsStore::new(objects_dir).map_err(|e| format!("初始化本地对象存储失败: {e}"))?;
         ObjectBackend::LocalFs(fs)
     };
 
@@ -234,7 +236,10 @@ async fn run_server(args: &[String]) -> Result<(), String> {
     let listener = tokio::net::TcpListener::bind(addr)
         .await
         .map_err(|e| format!("绑定端口 {addr} 失败: {e}"))?;
-    println!("rtcloud listening on http://{addr} ({storage_label})");
+    let bound = listener
+        .local_addr()
+        .map_err(|e| format!("获取实际监听地址失败: {e}"))?;
+    println!("rtcloud listening on http://{bound} ({storage_label})");
     axum::serve(listener, app)
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
@@ -304,5 +309,17 @@ mod tests {
         ];
         let out = run_client_command("status", &args).unwrap();
         assert_eq!(out["loggedIn"], false);
+    }
+
+    #[test]
+    fn rejects_removed_now_alias() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("abd_foc.sqlite3");
+        let args = vec![
+            "now".to_owned(),
+            "--db".to_owned(),
+            db.display().to_string(),
+        ];
+        assert!(run_client_command("now", &args).is_err());
     }
 }

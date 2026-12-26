@@ -95,11 +95,11 @@ pub(super) fn pendulum_view(
             let angle = f
                 .angle_rad
                 .map(|x| format!("{:.1} deg", (x.to_degrees() * 10.).round() / 10. + 0.))
-                .unwrap_or_else(|| "—".into());
+                .unwrap_or_else(|| "-".into());
             let velocity = f
                 .velocity_rad_s
                 .map(|x| format!("{:.3} rad/s", (x * 1000.).round() / 1000. + 0.))
-                .unwrap_or_else(|| "—".into());
+                .unwrap_or_else(|| "-".into());
             view()
                 .flex()
                 .flex_row()
@@ -114,34 +114,51 @@ pub(super) fn pendulum_view(
                 .child(metric("角速度", velocity))
                 .into_element()
         }))
-        .when(compensating && connected, |v| {
-            v.child(dynamic(move || {
+        .child(dynamic(move || {
+            let active = compensating && connected;
+            let reading = if active {
                 let link = fast.get();
                 let g = &link["gravity"];
-                let reading = g["currentEffort"]
+                g["currentEffort"]
                     .as_f64()
                     .map(|v| format!("{v:+.3} {}", g["effortUnit"].as_str().unwrap_or("")))
-                    .unwrap_or_else(|| "—".into());
-                view()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .w_full()
-                    .px_3p5()
-                    .py_2()
-                    .bg(pal::SUCCESS_SOFT)
-                    .child(text("实时补偿输出").text_xs().text_color(pal::SUCCESS))
-                    .child(
-                        text(reading)
-                            .app_class("tabular-nums")
-                            .text_xs()
-                            .font_family(pal::FONT_MONO)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(pal::SUCCESS),
-                    )
-                    .into_element()
-            }))
-        })
+                    .unwrap_or_else(|| "-".into())
+            } else {
+                "-".into()
+            };
+            view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .w_full()
+                .h(px(32.0))
+                .px_3p5()
+                .border_t_1()
+                .border_color(pal::BORDER)
+                .bg(if active {
+                    pal::SUCCESS_SOFT
+                } else {
+                    pal::card_subtle()
+                })
+                .child(text("实时补偿输出").text_xs().text_color(if active {
+                    pal::SUCCESS
+                } else {
+                    pal::TEXT_FAINT
+                }))
+                .child(
+                    text(reading)
+                        .app_class("tabular-nums")
+                        .text_xs()
+                        .font_family(pal::FONT_MONO)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(if active {
+                            pal::SUCCESS
+                        } else {
+                            pal::TEXT_FAINT
+                        }),
+                )
+                .into_element()
+        }))
         .into_element()
 }

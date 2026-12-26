@@ -58,7 +58,7 @@ pub(super) fn render_button_spec_opts(
     let job_method = match on_click["action"].as_str() {
         Some("project_build") => Some("project.build"),
         Some("project_generate") => Some("project.generate"),
-        Some("rpc") if on_click["method"] == "update.transfer" => Some("update.transfer"),
+        Some("invoke") if on_click["method"] == "update.transfer" => Some("update.transfer"),
         _ => None,
     };
     if job_method.is_some()
@@ -96,19 +96,33 @@ pub(super) fn render_button_spec_opts(
         });
         let c = ctx.clone();
         let ic = icon.map(str::to_owned);
+        let fixed_w = (!flex_fill)
+            .then(|| {
+                active_lbl.as_deref().map(|al| {
+                    estimate_action_btn_width(
+                        &[&raw_lbl, al],
+                        icon.is_some() || active_icon.is_some(),
+                        compact_pad,
+                    )
+                })
+            })
+            .flatten();
         return dynamic(move || {
             let (is_disabled, dyn_tone, is_active) = btn_state_memo.get();
             let job = job_method.and_then(|_| c.active_job.get());
             let running = job_method
                 .is_some_and(|method| c.job_progress.get().is_some_and(|p| p.method == method));
-            let eff_lbl =
-                if running && !matches!(job_method, Some("project.build" | "update.transfer")) {
-                    job.clone().unwrap_or_else(|| raw_lbl.clone())
-                } else if is_active {
-                    active_lbl.clone().unwrap_or_else(|| raw_lbl.clone())
-                } else {
-                    raw_lbl.clone()
-                };
+            let eff_lbl = if running
+                && !matches!(
+                    job_method,
+                    Some("project.build" | "project.generate" | "update.transfer")
+                ) {
+                job.clone().unwrap_or_else(|| raw_lbl.clone())
+            } else if is_active {
+                active_lbl.clone().unwrap_or_else(|| raw_lbl.clone())
+            } else {
+                raw_lbl.clone()
+            };
             let eff_ic = if is_active {
                 active_icon.as_deref().or(ic.as_deref())
             } else {
@@ -126,15 +140,28 @@ pub(super) fn render_button_spec_opts(
                 &on_click
             }
             .clone();
-            action_btn_flex(
-                eff_lbl,
-                eff_ic,
-                eff_tone,
-                is_disabled || job.is_some(),
-                flex_fill,
-                compact_pad,
-                move || c_act.execute_action(&act_cp, Value::Null, None),
-            )
+            if let Some(w) = fixed_w {
+                action_btn_fixed_opts(
+                    w,
+                    eff_lbl,
+                    eff_ic,
+                    eff_tone,
+                    is_disabled || job.is_some(),
+                    compact_pad,
+                    None,
+                    move || c_act.execute_action(&act_cp, Value::Null, None),
+                )
+            } else {
+                action_btn_flex(
+                    eff_lbl,
+                    eff_ic,
+                    eff_tone,
+                    is_disabled || job.is_some(),
+                    flex_fill,
+                    compact_pad,
+                    move || c_act.execute_action(&act_cp, Value::Null, None),
+                )
+            }
         })
         .into_element();
     }
@@ -182,7 +209,7 @@ mod tests {
                 "icon": "download",
                 "tone": "primary",
                 "onClick": {
-                    "action": "rpc",
+                    "action": "invoke",
                     "service": "rtlink",
                     "method": "update.transfer",
                     "params": {}
@@ -211,6 +238,112 @@ mod tests {
         assert!(
             !texts.iter().any(|t| t.contains("正在烧录")),
             "flash button label should not change while flashing: {texts:?}"
+        );
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct ActionStabilityProps {}
+
+    #[component]
+    fn ActionStabilityFixture(
+        _props: ActionStabilityProps,
+        _cx: Scope<NoEvent>,
+    ) -> impl IntoElement {
+        let ctx = StudioCtx::new_headless(json!({}), true);
+        let _ = ctx.start_job("project.generate", "job:gen", "正在生成源码...");
+        let c_toggle = ctx.clone();
+        view()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .child(view().test_id("toggle-edit-flash").on_press(move || {
+                c_toggle.ui_state.set(json!({"edit_flash": true}));
+            }))
+            .child(render_button_spec(
+                &ctx,
+                &json!({
+                    "label": "仅生成源码",
+                    "icon": "code",
+                    "tone": "outline",
+                    "onClick": {"action": "project_generate"}
+                }),
+            ))
+            .child(render_button_spec(
+                &ctx,
+                &json!({
+                    "label": "编辑分区",
+                    "icon": "sliders",
+                    "tone": "ghost",
+                    "activeWhenPath": "$ui/edit_flash",
+                    "activeLabel": "收起",
+                    "activeIcon": "check",
+                    "onClick": {"action": "toggle_ui", "key": "edit_flash"}
+                }),
+            ))
+            .child(text("尾标").text_xs())
+    }
+
+    #[test]
+    fn generate_and_active_label_buttons_keep_stable_width() {
+        use nsh_core::{EventKind, EventPayload, PressEvent};
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(600.0), px(80.0)));
+        core.mount_root(&Root::new::<ActionStabilityFixture>(
+            ActionStabilityProps::default,
+        ));
+        let mut items = core.commit().unwrap().items;
+        let texts: Vec<&str> = items
+            .iter()
+            .filter_map(|item| match item {
+                MountItem::Text { text, .. } => Some(text.text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(texts.contains(&"仅生成源码"), "got {texts:?}");
+        assert!(
+            !texts.iter().any(|t| t.contains("正在生成")),
+            "generate button should keep static label while running: {texts:?}"
+        );
+
+        let driver = items
+            .iter()
+            .find_map(|item| match item {
+                MountItem::ViewProps { id, props }
+                    if props.test_id.as_deref() == Some("toggle-edit-flash") =>
+                {
+                    Some(*id)
+                }
+                _ => None,
+            })
+            .unwrap();
+        let tail_x = |core: &Core<ApproxTextEngine>, items: &[MountItem]| {
+            let id = items
+                .iter()
+                .rev()
+                .find_map(|item| match item {
+                    MountItem::Text { id, text, .. }
+                        if text.text.as_str() == "尾标" && core.measure(*id).is_some() =>
+                    {
+                        Some(*id)
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            core.measure(id).unwrap().page.x.0
+        };
+        let before = tail_x(&core, &items);
+        assert!(core.component_event(
+            driver,
+            EventKind::Press,
+            &EventPayload::Press(PressEvent::default()),
+        ));
+        if let Some(batch) = core.commit() {
+            items.extend(batch.items);
+        }
+        let after = tail_x(&core, &items);
+        assert!(
+            (before - after).abs() < 0.5,
+            "activeLabel toggle shifted trailing element from {before} to {after}"
         );
     }
 }

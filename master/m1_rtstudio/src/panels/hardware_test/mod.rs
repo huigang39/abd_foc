@@ -1,18 +1,25 @@
+mod characteristic_view;
 mod runner;
 mod spec;
 mod view;
 
 use super::*;
 use crate::ui::{shell::capture, state::collect_layout_panels};
-use nsh_base::dock::{DockAreaApi, DockAreaLayout, DockLayout, PanelId};
+use nsh_base::dock::{DockAreaApi, DockAreaLayout, PanelId};
 use nsh_core::{
     PasteEvent,
     access::file_url_path,
     element::{FileDropEvent, SignalEquals, blocking, pick_paths, pick_save_path, signal_with},
     file_dialog::{FileFilter, OpenDialog, SaveDialog},
 };
-use runner::{CaseRecord, CaseStatus, NoteAttachment, NoteAttachmentKind, PowerCycleStage};
-use spec::{SuiteDefaults, TestCaseSpec, TestMode, TestSuiteSpec};
+use runner::{
+    CaseRecord, CaseStatus, CharacteristicRecord, NoteAttachment, NoteAttachmentKind,
+    PowerCycleStage,
+};
+use spec::{
+    BenchRigConfig, CharacteristicDefaults, CompanionDriveTransport, LoadRigMode, PowerSourceKind,
+    SuiteDefaults, TestCaseSpec, TestMode, TestSuiteKind, TestSuiteSpec, TorqueSourceKind,
+};
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
@@ -40,11 +47,11 @@ pub(super) const FRICTION_VARIANTS: &[(&str, &str)] = &[
 ];
 
 pub(super) fn default_test_dock_layout() -> DockAreaLayout {
-    DockAreaLayout::new(DockLayout::tabs().panel(TEST_DETAIL_PANEL)).normalized()
+    DockAreaLayout::default()
 }
 
 pub(super) fn is_comm_case(id: &str) -> bool {
-    matches!(id, "comm_pdo_test" | "comm_sdo_test")
+    matches!(id, "comm_pdo_link" | "comm_sdo_fast" | "comm_sdo_defense")
 }
 
 pub(super) fn is_calibration_case(id: &str) -> bool {
@@ -71,7 +78,7 @@ fn apply_comm_transport_outcome(
             transport.to_owned(),
             runner::TransportResult {
                 status: verdict,
-                seconds,
+                seconds: seconds,
                 detail: detail.clone(),
                 metrics: metrics.clone(),
             },
@@ -110,9 +117,15 @@ fn apply_comm_transport_outcome(
 #[derive(Clone, Copy)]
 pub(crate) struct HardwareTestState {
     pub suite: Signal<Rc<TestSuiteSpec>>,
+    pub suite_kind: Signal<TestSuiteKind>,
     pub thresholds: Signal<Rc<SuiteDefaults>>,
     pub criteria_overrides: Signal<Rc<BTreeMap<String, String>>>,
-    pub records: Signal<Rc<BTreeMap<String, CaseRecord>>>,
+    pub release_records: Signal<Rc<BTreeMap<String, CaseRecord>>>,
+    pub factory_records: Signal<Rc<BTreeMap<String, CaseRecord>>>,
+    pub char_records: Signal<Rc<BTreeMap<String, CharacteristicRecord>>>,
+    pub bench_rig: Signal<Rc<BenchRigConfig>>,
+    pub char_config: Signal<Rc<CharacteristicDefaults>>,
+    pub selected_char_id: Signal<String>,
     pub active_group: Signal<String>,
     pub collapsed_groups: Signal<Rc<BTreeSet<String>>>,
     pub filter: Signal<String>,
@@ -135,17 +148,53 @@ impl HardwareTestState {
             .expect("hardware_test bound at startup")
     }
 
-    pub fn applicable_cases(suite: &TestSuiteSpec, code: &Value) -> Vec<TestCaseSpec> {
+    pub fn records_for(&self, kind: TestSuiteKind) -> Signal<Rc<BTreeMap<String, CaseRecord>>> {
+        match kind {
+            TestSuiteKind::Factory => self.factory_records,
+            _ => self.release_records,
+        }
+    }
+
+    pub fn current_records(&self) -> Rc<BTreeMap<String, CaseRecord>> {
+        self.records_for(self.suite_kind.get()).get()
+    }
+
+    pub fn current_records_untracked(&self) -> Rc<BTreeMap<String, CaseRecord>> {
+        self.records_for(self.suite_kind.get_untracked())
+            .get_untracked()
+    }
+
+    pub fn effective_thresholds_untracked(&self, kind: TestSuiteKind) -> SuiteDefaults {
+        match kind {
+            TestSuiteKind::Factory => self.suite.get_untracked().defaults.clone(),
+            _ => (*self.thresholds.get_untracked()).clone(),
+        }
+    }
+
+    pub fn set_suite_kind(&self, kind: TestSuiteKind) {
+        if self.suite_kind.get_untracked() != kind {
+            self.suite_kind.set(kind);
+            self.active_group.set("all".into());
+            self.expanded_id.set(None);
+        }
+    }
+
+    pub fn applicable_cases(
+        suite: &TestSuiteSpec,
+        suite_kind: TestSuiteKind,
+        code: &Value,
+    ) -> Vec<TestCaseSpec> {
         suite
             .cases
             .iter()
-            .filter(|case| case.matches_project(code))
+            .filter(|case| case.is_visible_in(suite_kind, code))
             .cloned()
             .collect()
     }
 
     pub fn visible_cases(
         suite: &TestSuiteSpec,
+        suite_kind: TestSuiteKind,
         code: &Value,
         recs: &BTreeMap<String, CaseRecord>,
         active_group: &str,
@@ -154,7 +203,7 @@ impl HardwareTestState {
         suite
             .cases
             .iter()
-            .filter(|case| case.matches_project(code))
+            .filter(|case| case.is_visible_in(suite_kind, code))
             .filter(|case| active_group == "all" || case.group == active_group)
             .filter(|case| {
                 let status = recs
@@ -170,6 +219,21 @@ impl HardwareTestState {
             })
             .cloned()
             .collect()
+    }
+
+    pub fn jump_to_configure_page(&self, ctx: &StudioCtx, page_id: &str) {
+        let mut pages = ctx.active_pages.get_untracked();
+        pages.insert("configure".into(), page_id.to_owned());
+        ctx.active_pages.set(pages);
+        if ctx.workspace_allowed("configure") {
+            ctx.active_workspace.set("configure".into());
+            ctx.save_view_state();
+        } else if ctx.headless {
+            ctx.set_developer_mode(true);
+            ctx.active_workspace.set("configure".into());
+        } else {
+            ctx.request_developer_mode(true);
+        }
     }
 
     pub fn toggle_group(&self, group_id: &str) {
@@ -208,6 +272,9 @@ impl HardwareTestState {
     }
 
     pub fn update_threshold(&self, f: impl FnOnce(&mut SuiteDefaults)) {
+        if self.suite_kind.get_untracked() == TestSuiteKind::Factory {
+            return;
+        }
         let mut next = (*self.thresholds.get_untracked()).clone();
         f(&mut next);
         self.thresholds.set(Rc::new(next));
@@ -216,6 +283,23 @@ impl HardwareTestState {
     pub fn reset_thresholds(&self) {
         let defaults = self.suite.get_untracked().defaults.clone();
         self.thresholds.set(Rc::new(defaults));
+    }
+
+    pub fn update_bench_rig(&self, f: impl FnOnce(&mut BenchRigConfig)) {
+        let mut next = (*self.bench_rig.get_untracked()).clone();
+        f(&mut next);
+        self.bench_rig.set(Rc::new(next));
+    }
+
+    pub fn update_char_config(&self, f: impl FnOnce(&mut CharacteristicDefaults)) {
+        let mut next = (*self.char_config.get_untracked()).clone();
+        f(&mut next);
+        self.char_config.set(Rc::new(next));
+    }
+
+    pub fn reset_char_config(&self) {
+        let defaults = self.suite.get_untracked().characteristic_defaults.clone();
+        self.char_config.set(Rc::new(defaults));
     }
 
     pub fn set_criteria_override(&self, case_id: &str, text: String) {
@@ -235,11 +319,12 @@ impl HardwareTestState {
 
     pub fn step_case(&self, ctx: &StudioCtx, delta: isize) {
         let suite = self.suite.get_untracked();
+        let kind = self.suite_kind.get_untracked();
         let code = ctx.code_state.get_untracked();
-        let recs = self.records.get_untracked();
+        let recs = self.current_records_untracked();
         let group = self.active_group.get_untracked();
         let filter = self.filter.get_untracked();
-        let visible = Self::visible_cases(&suite, &code, &recs, &group, &filter);
+        let visible = Self::visible_cases(&suite, kind, &code, &recs, &group, &filter);
         if visible.is_empty() {
             return;
         }
@@ -270,24 +355,48 @@ impl HardwareTestState {
         });
     }
 
-    fn update_record(&self, id: &str, f: impl FnOnce(&mut CaseRecord)) {
-        let mut map = (*self.records.get_untracked()).clone();
+    fn update_record_in(&self, kind: TestSuiteKind, id: &str, f: impl FnOnce(&mut CaseRecord)) {
+        let sig = self.records_for(kind);
+        let mut map = (*sig.get_untracked()).clone();
         let entry = map.entry(id.to_owned()).or_default();
         f(entry);
-        self.records.set(Rc::new(map));
+        sig.set(Rc::new(map));
+    }
+
+    fn update_record(&self, id: &str, f: impl FnOnce(&mut CaseRecord)) {
+        self.update_record_in(self.suite_kind.get_untracked(), id, f);
+    }
+
+    fn update_char_record(&self, id: &str, f: impl FnOnce(&mut CharacteristicRecord)) {
+        let mut map = (*self.char_records.get_untracked()).clone();
+        let entry = map.entry(id.to_owned()).or_default();
+        f(entry);
+        self.char_records.set(Rc::new(map));
     }
 
     pub fn stop_active(&self, ctx: &StudioCtx) {
         self.cancel_running();
         self.batch_running.set(false);
         if let Some(id) = self.running_id.get_untracked() {
-            self.update_record(&id, |r| {
-                if r.status == CaseStatus::Running {
-                    r.status = CaseStatus::Pending;
-                    r.detail = "已停止执行".into();
-                    r.push_log(CaseStatus::WaitingJudge, 0.0, "已停止执行", None);
+            if id.starts_with("char_") {
+                self.update_char_record(&id, |r| {
+                    if r.status == CaseStatus::Running {
+                        r.status = CaseStatus::Pending;
+                        r.detail = "已停止特性扫点".into();
+                        r.push_log(CaseStatus::WaitingJudge, 0.0, "已停止特性扫点");
+                    }
+                });
+            } else {
+                for kind in [TestSuiteKind::Release, TestSuiteKind::Factory] {
+                    self.update_record_in(kind, &id, |r| {
+                        if r.status == CaseStatus::Running {
+                            r.status = CaseStatus::Pending;
+                            r.detail = "已停止执行".into();
+                            r.push_log(CaseStatus::WaitingJudge, 0.0, "已停止执行", None);
+                        }
+                    });
                 }
-            });
+            }
             self.running_id.set(None);
         }
         self.running_transport.set(None);
@@ -295,6 +404,7 @@ impl HardwareTestState {
         if fast["connected"] == true {
             ctx.call_rtlink("waveform.toggle", json!({"running": false}), None);
             ctx.call_rtlink("device.disable", json!({}), None);
+            ctx.call_rtlink("bench.release", json!({}), None);
             if fast["sound"]["playing"] == true {
                 ctx.call_rtlink("sound.stop", json!({}), None);
             }
@@ -303,22 +413,36 @@ impl HardwareTestState {
 
     pub fn reset_all(&self, ctx: &StudioCtx) {
         self.stop_active(ctx);
-        self.records.set(Rc::new(BTreeMap::new()));
-        self.power_cycle.set(None);
-        self.expanded_id.set(None);
-        ctx.push_toast("info", "已重置全部测试项状态", "");
+        match self.suite_kind.get_untracked() {
+            TestSuiteKind::Characteristic => {
+                self.char_records.set(Rc::new(BTreeMap::new()));
+                ctx.push_toast("info", "已重置特性测试结果", "");
+            }
+            kind => {
+                self.records_for(kind).set(Rc::new(BTreeMap::new()));
+                self.power_cycle.set(None);
+                self.expanded_id.set(None);
+                ctx.push_toast("info", format!("已重置{}全部状态", kind.label()), "");
+            }
+        }
     }
 
     pub fn reload_catalog(&self, ctx: &StudioCtx) {
         let loaded = spec::load_suite();
         let defaults = loaded.defaults.clone();
+        let char_defs = loaded.characteristic_defaults.clone();
         self.suite.set(Rc::new(loaded));
         self.thresholds.set(Rc::new(defaults));
+        self.char_config.set(Rc::new(char_defs));
         ctx.push_toast("info", "已重新加载测试清单", "");
     }
 
     pub fn set_note(&self, id: &str, note: String) {
-        self.update_record(id, |r| r.note = note);
+        if id.starts_with("char_") {
+            self.update_char_record(id, |r| r.note = note);
+        } else {
+            self.update_record(id, |r| r.note = note);
+        }
     }
 
     pub fn add_note_attachments(&self, id: &str, items: Vec<NoteAttachment>) {
@@ -350,7 +474,10 @@ impl HardwareTestState {
         let path = PathBuf::from(&att.path);
         match att.kind {
             NoteAttachmentKind::Image => {
-                super::shelf::image_viewer::open_image_preview_window(path, att.file_name.clone());
+                super::database::image_viewer::open_image_preview_window(
+                    path,
+                    att.file_name.clone(),
+                );
             }
             NoteAttachmentKind::Video | NoteAttachmentKind::File => {
                 capture::open_file(&path);
@@ -377,7 +504,11 @@ impl HardwareTestState {
                     }
                 }
                 Ok(_) => {}
-                Err(err) => c.push_toast("warning", "打开文件对话框失败", err.to_string()),
+                Err(err) => c.push_toast(
+                    "warning",
+                    "打开文件对话框失败",
+                    rt_shared::diagnostics::with_detail("未能打开文件选择对话框", err.to_string()),
+                ),
             }
         });
     }
@@ -487,15 +618,16 @@ impl HardwareTestState {
         }
         if matches!(
             id,
-            "midi_sound_manual"
-                | "ctrl_mode_hm"
-                | "ctrl_mode_asc"
-                | "ctrl_mode_if"
-                | "ctrl_mode_vf"
+            "sched_sound_synthesis"
+                | "state_mode_hm"
+                | "state_mode_asc"
+                | "ctrl_factory_direction"
+                | "mod_vf_open_loop"
+                | "mod_if_open_loop"
         ) {
             let fast = ctx.link_fast.get_untracked();
             if fast["connected"] == true {
-                if id == "midi_sound_manual" && fast["sound"]["playing"] == true {
+                if id == "sched_sound_synthesis" && fast["sound"]["playing"] == true {
                     ctx.call_rtlink("sound.stop", json!({}), None);
                 }
                 if fast["enabled"] == true {
@@ -520,6 +652,10 @@ impl HardwareTestState {
     }
 
     pub fn start_case(&self, ctx: &StudioCtx, id: &str) {
+        if id.starts_with("char_") {
+            self.start_characteristic(ctx, id);
+            return;
+        }
         if self.running_id.get_untracked().is_some() || self.batch_running.get_untracked() {
             ctx.push_toast(
                 "warning",
@@ -529,10 +665,23 @@ impl HardwareTestState {
             return;
         }
         let suite = self.suite.get_untracked();
+        let kind = self.suite_kind.get_untracked();
+        let code = ctx.code_state.get_untracked();
         let Some(case) = suite.cases.iter().find(|c| c.id == id).cloned() else {
             return;
         };
         self.expanded_id.set(Some(case.id.clone()));
+
+        if let Some(gap) = case.config_gap(&code) {
+            let msg = format!("当前工程未启用: {}", gap.reason);
+            self.update_record(&case.id, |r| {
+                r.status = CaseStatus::Skip;
+                r.detail = msg.clone();
+                r.push_log(CaseStatus::Skip, 0.0, msg, None);
+            });
+            ctx.push_toast("warning", "当前工程未启用该配置项", &gap.reason);
+            return;
+        }
 
         if case.requires_connected && ctx.link_fast.get_untracked()["connected"] != true {
             let st = if case.mode == TestMode::Auto {
@@ -540,17 +689,17 @@ impl HardwareTestState {
             } else {
                 CaseStatus::WaitingJudge
             };
-            let msg = "尚未连接关节设备, 请先在顶部连接设备后再开始";
+            let msg = "尚未连接设备, 请先在顶部连接设备后再开始";
             self.update_record(&case.id, |r| {
                 r.status = st;
                 r.detail = msg.into();
                 r.push_log(st, 0.0, msg, None);
             });
-            ctx.push_toast("warning", "请先连接关节设备后再开始测试", "");
+            ctx.push_toast("warning", "请先连接设备后再开始测试", "");
             return;
         }
 
-        let defaults = (*self.thresholds.get_untracked()).clone();
+        let defaults = self.effective_thresholds_untracked(kind);
         if is_comm_case(&case.id) {
             let selected = self.comm_transport.get_untracked();
             let live = ctx.link_fast.get_untracked()["transport"]
@@ -563,8 +712,8 @@ impl HardwareTestState {
             }
         }
         match case.mode {
-            TestMode::Auto => self.start_auto_case(ctx, case, defaults),
-            TestMode::Manual => self.start_manual_case(ctx, case, defaults),
+            TestMode::Auto => self.start_auto_case(ctx, kind, case, defaults),
+            TestMode::Manual => self.start_manual_case(ctx, kind, case, defaults),
         }
     }
 
@@ -581,13 +730,14 @@ impl HardwareTestState {
             return;
         }
         let suite = self.suite.get_untracked();
+        let kind = self.suite_kind.get_untracked();
         let Some(case) = suite.cases.iter().find(|c| c.id == id).cloned() else {
             return;
         };
         self.expanded_id.set(Some(case.id.clone()));
         self.comm_transport.set(transport.to_owned());
 
-        let defaults = (*self.thresholds.get_untracked()).clone();
+        let defaults = self.effective_thresholds_untracked(kind);
         let cancel = self.fresh_cancel();
         let case_id = case.id.clone();
         let tr = transport.to_owned();
@@ -597,11 +747,11 @@ impl HardwareTestState {
         let running_detail = match case.duration_s {
             Some(def_dur) => {
                 let dur = defaults.duration_for(&case_id, def_dur);
-                format!("正在切换至 {tr_label} 并执行检测 (持续 {dur:.1}s)...")
+                format!("正在切换至 {tr_label} 并执行检测 (持续 {dur:.1} s)...")
             }
             None => format!("正在切换至 {tr_label} 并执行检测..."),
         };
-        self.update_record(&case_id, |r| {
+        self.update_record_in(kind, &case_id, |r| {
             r.status = CaseStatus::Running;
             r.detail = running_detail.clone();
             r.overridden = false;
@@ -648,7 +798,7 @@ impl HardwareTestState {
             } else {
                 CaseStatus::Fail
             };
-            state.update_record(&case_id, |r| {
+            state.update_record_in(kind, &case_id, |r| {
                 apply_comm_transport_outcome(
                     r,
                     &tr,
@@ -664,15 +814,22 @@ impl HardwareTestState {
             }
             c.push_toast(
                 if outcome.passed { "success" } else { "danger" },
-                format!("{} ({tr_label}) — {}", case.title, verdict.label()),
+                format!("{} ({tr_label}) · {}", case.title, verdict.label()),
                 &outcome.detail,
             );
         });
     }
 
-    fn start_auto_case(&self, ctx: &StudioCtx, case: TestCaseSpec, defaults: SuiteDefaults) {
+    fn start_auto_case(
+        &self,
+        ctx: &StudioCtx,
+        kind: TestSuiteKind,
+        case: TestCaseSpec,
+        defaults: SuiteDefaults,
+    ) {
         let cancel = self.fresh_cancel();
         let case_id = case.id.clone();
+        let code_val = (*ctx.code_state.get_untracked()).clone();
         let active_transport = ctx.link_fast.get_untracked()["transport"]
             .as_str()
             .unwrap_or("")
@@ -689,11 +846,11 @@ impl HardwareTestState {
         let running_detail = match case.duration_s {
             Some(def_dur) => {
                 let dur = defaults.duration_for(&case_id, def_dur);
-                format!("正在自动执行检测 (持续 {dur:.1}s)...")
+                format!("正在自动执行检测 (持续 {dur:.1} s)...")
             }
             None => "正在自动执行检测...".into(),
         };
-        self.update_record(&case_id, |r| {
+        self.update_record_in(kind, &case_id, |r| {
             r.status = CaseStatus::Running;
             r.detail = running_detail;
             r.overridden = false;
@@ -705,20 +862,22 @@ impl HardwareTestState {
         let c = ctx.clone();
         ctx.spawn_task(async move {
             let cid = case_id.clone();
-            let outcome = blocking(move || runner::run_auto_case(&orch, &cid, &defaults, &cancel))
-                .await
-                .unwrap_or_else(|_| runner::AutoOutcome {
-                    passed: false,
-                    seconds: 0.0,
-                    detail: "后台测试任务异常中断".into(),
-                    metrics: Value::Null,
-                });
+            let outcome = blocking(move || {
+                runner::run_auto_case(&orch, &cid, kind, &code_val, &defaults, &cancel)
+            })
+            .await
+            .unwrap_or_else(|_| runner::AutoOutcome {
+                passed: false,
+                seconds: 0.0,
+                detail: "后台测试任务异常中断".into(),
+                metrics: Value::Null,
+            });
             let verdict = if outcome.passed {
                 CaseStatus::Pass
             } else {
                 CaseStatus::Fail
             };
-            state.update_record(&case_id, |r| {
+            state.update_record_in(kind, &case_id, |r| {
                 if is_comm_case(&case_id) {
                     let tr = outcome.metrics["transport"]
                         .as_str()
@@ -748,23 +907,29 @@ impl HardwareTestState {
             }
             c.push_toast(
                 if outcome.passed { "success" } else { "danger" },
-                format!("{} — {}", case.title, verdict.label()),
+                format!("{} · {}", case.title, verdict.label()),
                 &outcome.detail,
             );
         });
     }
 
-    fn start_manual_case(&self, ctx: &StudioCtx, case: TestCaseSpec, defaults: SuiteDefaults) {
+    fn start_manual_case(
+        &self,
+        ctx: &StudioCtx,
+        kind: TestSuiteKind,
+        case: TestCaseSpec,
+        defaults: SuiteDefaults,
+    ) {
         let case_id = case.id.clone();
-        let assist = case.assist.clone().unwrap_or_default();
-        self.update_record(&case_id, |r| {
+        let assist = case.assist.clone().unwrap_or_else(|| case.id.clone());
+        self.update_record_in(kind, &case_id, |r| {
             r.status = CaseStatus::WaitingJudge;
             r.overridden = false;
             r.detail = "已进入人工核验, 请按步骤操作后点击\"通过\"或\"失败\"".into();
         });
 
         let record_hint = |msg: &str| {
-            self.update_record(&case_id, |r| {
+            self.update_record_in(kind, &case_id, |r| {
                 r.detail = msg.to_owned();
                 r.push_log(CaseStatus::WaitingJudge, 0.0, msg, None);
             });
@@ -788,51 +953,54 @@ impl HardwareTestState {
             "cal_torque_zero" => {
                 self.start_calibration_workflow(ctx, "cal_torque_zero", None);
             }
-            "ctrl_mode_hm" => {
-                ctx.call_rtlink("pdo.write", json!({"writes": {"rxpdo.mode": 6}}), None);
-                record_hint(
-                    "已切入 HM (6) 回零模式, 确认机械安全后点击\"使能回零\"或打开控制面板操作",
-                );
-            }
-            "ctrl_mode_asc" => {
-                ctx.call_rtlink("pdo.write", json!({"writes": {"rxpdo.mode": -124}}), None);
-                record_hint("已切入 ASC (-124) 主动短路制动模式, 请使能验证阻尼制动后点击\"失能\"");
-            }
-            "ctrl_mode_if" => {
+            "cal_cogging" => {
+                ctx.call_rtlink("device.disable", json!({}), None);
                 ctx.call_rtlink(
                     "pdo.write",
-                    json!({"writes": {"rxpdo.mode": -126, "rxpdo.target": 0.0}}),
+                    json!({"writes": {"rxpdo.cal_command": 133}}),
                     None,
                 );
-                record_hint(
-                    "已切入 IF (-126) 电流开环模式 (目标 0), 请在本页打开控制与示波器面板试转",
-                );
+                record_hint("已下发齿槽独立辨识指令 (133), 完成后点击\"确认写入\"并核对完成标志");
             }
-            "ctrl_mode_vf" => {
+            "cal_output_zero" => {
+                ctx.call_rtlink("device.disable", json!({}), None);
                 ctx.call_rtlink(
                     "pdo.write",
-                    json!({"writes": {"rxpdo.mode": -125, "rxpdo.target": 0.0}}),
+                    json!({"writes": {"rxpdo.cal_command": 16}}),
                     None,
                 );
-                record_hint(
-                    "已切入 VF (-125) 电压开环模式 (目标 0), 请在本页打开控制与示波器面板试转",
-                );
+                record_hint("已在失能态下发输出轴标零指令 (16), 请确认输出轴位置归零后判定");
             }
-            "perf_rated" | "perf_peak" | "perf_dynamic" => {
-                self.open_dock(ctx, "op::control");
+            "direction_jog" => {
+                record_hint("请使用下方\"正转试转 / 反转试转\"目视转向极性并听辨机械平顺度");
+            }
+            "sysid" => {
+                self.open_dock(ctx, "op::sysid");
                 self.open_dock(ctx, "op::scope");
+                record_hint("已弹出系统辨识与示波器面板, 请执行扫频并核对幅相频响裕度");
+            }
+            "state_mode_hm" => {
+                ctx.call_rtlink("pdo.write", json!({"writes": {"rxpdo.mode": 6}}), None);
+                record_hint("已切入 HM (6) 回零模式, 确认行程安全后点击\"使能回零\"");
+            }
+            "state_mode_asc" => {
+                ctx.call_rtlink(
+                    "pdo.write",
+                    json!({"writes": {"rxpdo.mode": -124, "rxpdo.target": 100.0}}),
+                    None,
+                );
                 record_hint(
-                    "已在本页弹出控制与示波器面板, 请在安全台架加载条件下测试并记录实测数据",
+                    "已切入 ASC (-124) 主动短路模式, 请使能手转确认电磁制动阻尼后点击\"失能\"",
                 );
             }
-            "power_cycle_sdo" => {
+            "power_cycle" => {
                 let cancel = self.fresh_cancel();
                 let orch = Arc::clone(&ctx.orch);
                 let state = *self;
                 self.running_id.set(Some(case_id.clone()));
-                self.update_record(&case_id, |r| {
+                self.update_record_in(kind, &case_id, |r| {
                     r.status = CaseStatus::Running;
-                    r.detail = "正在写入测试参数并写入 Flash, 随后断开连接...".into();
+                    r.detail = "正在写入冷启动验证标记并保存到 Flash, 随后断开连接...".into();
                 });
                 ctx.spawn_task(async move {
                     let res =
@@ -843,7 +1011,7 @@ impl HardwareTestState {
                     match res {
                         Ok((stage, msg)) => {
                             state.power_cycle.set(Some(Rc::new(stage)));
-                            state.update_record(&case_id, |r| {
+                            state.update_record_in(kind, &case_id, |r| {
                                 r.status = CaseStatus::WaitingJudge;
                                 r.detail = msg.clone();
                                 r.push_log(CaseStatus::WaitingJudge, 0.0, msg, None);
@@ -851,7 +1019,7 @@ impl HardwareTestState {
                         }
                         Err(err) => {
                             let msg = format!("前置写入失败: {err}");
-                            state.update_record(&case_id, |r| {
+                            state.update_record_in(kind, &case_id, |r| {
                                 r.status = CaseStatus::Fail;
                                 r.detail = msg.clone();
                                 r.push_log(CaseStatus::Fail, 0.0, msg, None);
@@ -860,18 +1028,11 @@ impl HardwareTestState {
                     }
                 });
             }
-            "fault_safety" => {
-                record_hint(
-                    "请触发急停/保护并观察实时状态字与故障位变化, 排除后点击\"清除故障\"验证恢复",
-                );
-            }
-            "midi_demo" => {
+            "sound" => {
                 ctx.call_rtlink("sound.demo", json!({}), None);
-                record_hint(
-                    "已加载内置示例曲目 (Nokia Tune), 请点击下方\"播放 / 暂停\"听辨电机发声",
-                );
+                record_hint("已加载示例曲目, 请点击下方\"播放 / 暂停\"试听并发实时性");
             }
-            "gravity_panel" => {
+            "gravity" => {
                 self.open_dock(ctx, "op::gravity");
                 let orch = Arc::clone(&ctx.orch);
                 let state = *self;
@@ -886,7 +1047,7 @@ impl HardwareTestState {
                             "已采集基准位置 {} | 辨识前置检查: {}{}",
                             ref_rad
                                 .map(|v| format!("{:.1}° ({v:.3} rad)", v.to_degrees()))
-                                .unwrap_or_else(|| "—".into()),
+                                .unwrap_or_else(|| "-".into()),
                             if ready { "就绪" } else { "待调整" },
                             if reason.is_empty() {
                                 String::new()
@@ -897,7 +1058,7 @@ impl HardwareTestState {
                     })
                     .await
                     .unwrap_or_else(|_| Err("重力基准采集任务中断".into()));
-                    state.update_record(&case_id, |r| {
+                    state.update_record_in(kind, &case_id, |r| {
                         let (st, msg) = match res {
                             Ok(msg) => (CaseStatus::WaitingJudge, msg),
                             Err(err) => (CaseStatus::Fail, format!("前置检查失败: {err}")),
@@ -914,16 +1075,21 @@ impl HardwareTestState {
     }
 
     pub fn run_all_auto(&self, ctx: &StudioCtx) {
+        if self.suite_kind.get_untracked() == TestSuiteKind::Characteristic {
+            self.run_all_characteristics(ctx);
+            return;
+        }
         if self.running_id.get_untracked().is_some() || self.batch_running.get_untracked() {
             return;
         }
         if ctx.link_fast.get_untracked()["connected"] != true {
-            ctx.push_toast("warning", "请先连接关节设备后再运行自动测试项", "");
+            ctx.push_toast("warning", "请先连接设备后再运行自动测试项", "");
             return;
         }
         let suite = self.suite.get_untracked();
-        let code = ctx.code_state.get_untracked();
-        let auto_cases: Vec<TestCaseSpec> = Self::applicable_cases(&suite, &code)
+        let kind = self.suite_kind.get_untracked();
+        let code = (*ctx.code_state.get_untracked()).clone();
+        let auto_cases: Vec<TestCaseSpec> = Self::applicable_cases(&suite, kind, &code)
             .into_iter()
             .filter(|c| c.mode == TestMode::Auto)
             .collect();
@@ -935,20 +1101,31 @@ impl HardwareTestState {
         self.batch_running.set(true);
         let state = *self;
         let orch = Arc::clone(&ctx.orch);
-        let defaults = (*self.thresholds.get_untracked()).clone();
+        let defaults = self.effective_thresholds_untracked(kind);
         let c = ctx.clone();
 
         ctx.spawn_task(async move {
             let mut pass_n = 0usize;
             let mut fail_n = 0usize;
+            let mut skip_n = 0usize;
             for case in auto_cases {
                 if cancel.load(Ordering::Relaxed) {
                     break;
                 }
                 let cid = case.id.clone();
+                if let Some(gap) = case.config_gap(&code) {
+                    skip_n += 1;
+                    let msg = format!("当前工程未启用: {}", gap.reason);
+                    state.update_record_in(kind, &cid, |r| {
+                        r.status = CaseStatus::Skip;
+                        r.detail = msg.clone();
+                        r.push_log(CaseStatus::Skip, 0.0, msg, None);
+                    });
+                    continue;
+                }
                 state.running_id.set(Some(cid.clone()));
                 state.expanded_id.set(Some(cid.clone()));
-                state.update_record(&cid, |r| {
+                state.update_record_in(kind, &cid, |r| {
                     r.status = CaseStatus::Running;
                     r.detail = "正在自动执行检测...".into();
                     r.overridden = false;
@@ -959,16 +1136,18 @@ impl HardwareTestState {
                 let d = defaults.clone();
                 let fl = Arc::clone(&cancel);
                 let run_id = cid.clone();
-                let outcome = blocking(move || runner::run_auto_case(&o, &run_id, &d, &fl))
-                    .await
-                    .unwrap_or_else(|_| runner::AutoOutcome {
-                        passed: false,
-                        seconds: 0.0,
-                        detail: "后台测试任务异常中断".into(),
-                        metrics: Value::Null,
-                    });
+                let code_run = code.clone();
+                let outcome =
+                    blocking(move || runner::run_auto_case(&o, &run_id, kind, &code_run, &d, &fl))
+                        .await
+                        .unwrap_or_else(|_| runner::AutoOutcome {
+                            passed: false,
+                            seconds: 0.0,
+                            detail: "后台测试任务异常中断".into(),
+                            metrics: Value::Null,
+                        });
                 if cancel.load(Ordering::Relaxed) {
-                    state.update_record(&cid, |r| {
+                    state.update_record_in(kind, &cid, |r| {
                         r.status = CaseStatus::Pending;
                         r.detail = "已被用户中止".into();
                         r.push_log(CaseStatus::WaitingJudge, 0.0, "已被用户中止", None);
@@ -982,7 +1161,7 @@ impl HardwareTestState {
                     fail_n += 1;
                     CaseStatus::Fail
                 };
-                state.update_record(&cid, |r| {
+                state.update_record_in(kind, &cid, |r| {
                     if is_comm_case(&cid) {
                         let tr = outcome.metrics["transport"]
                             .as_str()
@@ -1010,13 +1189,279 @@ impl HardwareTestState {
             state.running_id.set(None);
             state.batch_running.set(false);
             if !cancel.load(Ordering::Relaxed) {
+                let skip_txt = if skip_n > 0 {
+                    format!(" / {skip_n} 未配置跳过")
+                } else {
+                    String::new()
+                };
                 c.push_toast(
                     if fail_n == 0 { "success" } else { "warning" },
-                    format!("自动测试完成: {pass_n} 通过 / {fail_n} 失败"),
-                    "可继续逐项确认剩余人工核验项",
+                    format!(
+                        "{}自动项完成: {pass_n} 通过 / {fail_n} 失败{skip_txt}",
+                        kind.label()
+                    ),
+                    "可继续核验人工点检项或归档报告",
                 );
             }
         });
+    }
+
+    pub fn start_characteristic(&self, ctx: &StudioCtx, id: &str) {
+        if self.running_id.get_untracked().is_some() || self.batch_running.get_untracked() {
+            ctx.push_toast("warning", "当前已有测试正在运行, 请先停止或等待完成", "");
+            return;
+        }
+        if ctx.link_fast.get_untracked()["connected"] != true {
+            ctx.push_toast("warning", "请先连接被测设备后再开始特性扫点", "");
+            return;
+        }
+        let suite = self.suite.get_untracked();
+        let Some(case) = suite
+            .characteristic_cases
+            .iter()
+            .find(|c| c.id == id)
+            .cloned()
+        else {
+            return;
+        };
+        self.selected_char_id.set(case.id.clone());
+        let cancel = self.fresh_cancel();
+        let cid = case.id.clone();
+        self.running_id.set(Some(cid.clone()));
+
+        let code = (*ctx.code_state.get_untracked()).clone();
+        let rig = (*self.bench_rig.get_untracked()).clone();
+        let cfg = (*self.char_config.get_untracked()).clone();
+        let orch = Arc::clone(&ctx.orch);
+        let state = *self;
+        let c = ctx.clone();
+
+        self.update_char_record(&cid, |r| {
+            r.status = CaseStatus::Running;
+            r.detail = "正在准备测功台架与扫点序列...".into();
+            r.points.clear();
+            r.curves.clear();
+            r.kpis.clear();
+        });
+
+        ctx.spawn_task(async move {
+            let (tx, rx) = std::sync::mpsc::channel::<CharacteristicRecord>();
+            let cid_prog = cid.clone();
+            let case_run = case.clone();
+            let state_poll = state;
+            let worker = blocking(move || {
+                runner::run_characteristic_case(
+                    &orch,
+                    &case_run,
+                    &code,
+                    &rig,
+                    &cfg,
+                    |snap| {
+                        let _ = tx.send(snap.clone());
+                    },
+                    &cancel,
+                )
+            });
+
+            let cid_live = cid_prog.clone();
+            c.spawn_task(async move {
+                loop {
+                    let mut latest = None;
+                    while let Ok(item) = rx.try_recv() {
+                        latest = Some(item);
+                    }
+                    if let Some(snap) = latest {
+                        state_poll.update_char_record(&cid_live, |r| {
+                            let prev_hist = std::mem::take(&mut r.history);
+                            let prev_note = std::mem::take(&mut r.note);
+                            *r = snap;
+                            r.history = prev_hist;
+                            r.note = prev_note;
+                        });
+                    }
+                    if state_poll.running_id.get_untracked().as_deref() != Some(cid_live.as_str()) {
+                        break;
+                    }
+                    let _ =
+                        blocking(|| std::thread::sleep(std::time::Duration::from_millis(60))).await;
+                }
+            });
+
+            let final_rec = worker.await.unwrap_or_else(|_| CharacteristicRecord {
+                status: CaseStatus::Fail,
+                detail: "特性测试后台任务异常中断".into(),
+                ..Default::default()
+            });
+            let passed = final_rec.status == CaseStatus::Pass;
+            let summary = final_rec.detail.clone();
+            state.update_char_record(&cid, |r| {
+                let mut hist = std::mem::take(&mut r.history);
+                let prev_note = std::mem::take(&mut r.note);
+                for h in final_rec.history.iter().rev() {
+                    hist.insert(0, h.clone());
+                }
+                hist.truncate(30);
+                *r = final_rec;
+                r.history = hist;
+                r.note = prev_note;
+            });
+            if state.running_id.get_untracked().as_deref() == Some(cid.as_str()) {
+                state.running_id.set(None);
+            }
+            c.push_toast(
+                if passed { "success" } else { "danger" },
+                format!("{} · {}", case.title, if passed { "完成" } else { "失败" }),
+                &summary,
+            );
+        });
+    }
+
+    pub fn run_all_characteristics(&self, ctx: &StudioCtx) {
+        if self.running_id.get_untracked().is_some() || self.batch_running.get_untracked() {
+            return;
+        }
+        if ctx.link_fast.get_untracked()["connected"] != true {
+            ctx.push_toast("warning", "请先连接被测设备后再启动全项特性扫点", "");
+            return;
+        }
+        let cases = self.suite.get_untracked().characteristic_cases.clone();
+        if cases.is_empty() {
+            return;
+        }
+        let cancel = self.fresh_cancel();
+        self.batch_running.set(true);
+        let code = (*ctx.code_state.get_untracked()).clone();
+        let rig = (*self.bench_rig.get_untracked()).clone();
+        let cfg = (*self.char_config.get_untracked()).clone();
+        let orch = Arc::clone(&ctx.orch);
+        let state = *self;
+        let c = ctx.clone();
+
+        ctx.spawn_task(async move {
+            let mut pass_n = 0usize;
+            let mut fail_n = 0usize;
+            for case in cases {
+                if cancel.load(Ordering::Relaxed) {
+                    break;
+                }
+                let cid = case.id.clone();
+                state.selected_char_id.set(cid.clone());
+                state.running_id.set(Some(cid.clone()));
+                state.update_char_record(&cid, |r| {
+                    r.status = CaseStatus::Running;
+                    r.detail = "正在自动执行特性扫点...".into();
+                    r.points.clear();
+                    r.curves.clear();
+                });
+
+                let o = Arc::clone(&orch);
+                let code_run = code.clone();
+                let rig_run = rig.clone();
+                let cfg_run = cfg.clone();
+                let fl = Arc::clone(&cancel);
+                let case_run = case.clone();
+                let final_rec = blocking(move || {
+                    runner::run_characteristic_case(
+                        &o,
+                        &case_run,
+                        &code_run,
+                        &rig_run,
+                        &cfg_run,
+                        |_| {},
+                        &fl,
+                    )
+                })
+                .await
+                .unwrap_or_else(|_| CharacteristicRecord {
+                    status: CaseStatus::Fail,
+                    detail: "特性测试后台任务异常中断".into(),
+                    ..Default::default()
+                });
+                if final_rec.status == CaseStatus::Pass {
+                    pass_n += 1;
+                } else {
+                    fail_n += 1;
+                }
+                state.update_char_record(&cid, |r| {
+                    let prev_note = std::mem::take(&mut r.note);
+                    *r = final_rec;
+                    r.note = prev_note;
+                });
+            }
+            state.running_id.set(None);
+            state.batch_running.set(false);
+            if !cancel.load(Ordering::Relaxed) {
+                c.push_toast(
+                    if fail_n == 0 { "success" } else { "warning" },
+                    format!("全项特性扫点完成: {pass_n} 完成 / {fail_n} 失败"),
+                    "可在各子项查看特性曲线并一键回填工程或归档数据库",
+                );
+            }
+        });
+    }
+
+    pub fn apply_characteristic_writeback(&self, ctx: &StudioCtx, case_id: &str) {
+        let Some(rec) = self.char_records.get_untracked().get(case_id).cloned() else {
+            return;
+        };
+        let wb = &rec.writeback;
+        match wb["kind"].as_str() {
+            Some("torque_calibration") => {
+                let Some(ptr) = wb["pointer"].as_str() else {
+                    return;
+                };
+                let rows = wb["rows"].clone();
+                ctx.call_rtcode(
+                    "project.mutate",
+                    json!({
+                        "op": "set_pointer",
+                        "pointer": ptr,
+                        "value": rows,
+                    }),
+                    Some("已将实测电流-力矩曲线回填至工程标定表"),
+                );
+            }
+            Some("stall_and_peak") => {
+                if let Some(ptr) = wb["stallPointer"].as_str()
+                    && wb["stallRows"].is_array()
+                {
+                    ctx.call_rtcode(
+                        "project.mutate",
+                        json!({
+                            "op": "set_pointer",
+                            "pointer": ptr,
+                            "value": wb["stallRows"],
+                        }),
+                        None,
+                    );
+                }
+                if let Some(ptr) = wb["maxTorquePointer"].as_str()
+                    && let Some(peak_t) = wb["peakTorqueNm"].as_f64().filter(|v| *v > 0.1)
+                {
+                    ctx.call_rtcode(
+                        "project.mutate",
+                        json!({
+                            "op": "set_pointer",
+                            "pointer": ptr,
+                            "value": peak_t,
+                        }),
+                        Some("已回填实测峰值输出力矩与过载堵转表"),
+                    );
+                }
+            }
+            Some("rated_envelope") => {
+                ctx.push_toast(
+                    "success",
+                    "已校验外特性包络指标",
+                    format!(
+                        "最大机械功率 {} W, 峰值效率 {}%",
+                        wb["maxMechPowerW"], wb["peakEfficiencyPct"]
+                    ),
+                );
+            }
+            _ => return,
+        }
+        self.update_char_record(case_id, |r| r.writeback_applied = true);
     }
 
     pub fn start_calibration_workflow(
@@ -1028,7 +1473,7 @@ impl HardwareTestState {
         let Some((wf_id, default_title, verb, requires_confirm)) = (match case_id {
             "cal_encoder" => Some(("encoder_joint", "编码器校准", "校准", false)),
             "cal_electrical_zero" => Some(("electrical_zero", "电角度零位校准", "校准", true)),
-            "cal_friction_id" => Some(("friction_id", "摩擦辨识", "辨识", true)),
+            "cal_friction_id" => Some(("friction_id", "摩擦与齿槽辨识", "辨识", true)),
             "cal_torque_ripple" => Some(("torque_ripple", "负载力矩倍频辨识", "辨识", true)),
             "cal_torque_zero" => Some(("load_torque_zero", "力矩传感器零位校准", "校准", true)),
             _ => None,
@@ -1070,13 +1515,13 @@ impl HardwareTestState {
             .unwrap_or(default_title);
 
         if ctx.link_fast.get_untracked()["connected"] != true {
-            let msg = format!("尚未连接关节设备, 请先在顶部连接设备后再开始{verb}");
+            let msg = format!("尚未连接设备, 请先在顶部连接设备后再开始{verb}");
             self.update_record(case_id, |r| {
                 r.status = CaseStatus::WaitingJudge;
                 r.detail = msg.clone();
                 r.push_log(CaseStatus::WaitingJudge, 0.0, msg, None);
             });
-            ctx.push_toast("warning", format!("请先连接关节设备后再开始{verb}"), "");
+            ctx.push_toast("warning", format!("请先连接设备后再开始{verb}"), "");
             return;
         }
 
@@ -1101,7 +1546,11 @@ impl HardwareTestState {
     }
 
     pub fn confirm_calibration_workflow(&self, ctx: &StudioCtx, case_id: &str, wf_id: &str) {
-        ctx.call_rtlink("workflow.confirm", json!({"id": wf_id}), Some("结果已保存"));
+        ctx.call_rtlink(
+            "workflow.confirm",
+            json!({"id": wf_id}),
+            Some("校准结果已写入"),
+        );
         let msg = "已提交确认写入校准结果";
         self.update_record(case_id, |r| {
             r.detail = msg.into();
@@ -1119,7 +1568,72 @@ impl HardwareTestState {
     }
 
     pub fn assist_action(&self, ctx: &StudioCtx, kind: &str) {
+        let vel = self
+            .effective_thresholds_untracked(self.suite_kind.get_untracked())
+            .low_velocity_rad_s
+            .abs()
+            .clamp(0.15, 2.0);
         match kind {
+            "jog_forward" => {
+                ctx.call_rtlink(
+                    "pdo.write",
+                    json!({"writes": {"rxpdo.mode": 9, "rxpdo.target": 0.0}}),
+                    None,
+                );
+                if ctx.link_fast.get_untracked()["enabled"] != true {
+                    ctx.call_rtlink("pdo.enable_neutral", json!({"expectedMode": 9}), None);
+                }
+                ctx.call_rtlink(
+                    "pdo.write",
+                    json!({"writes": {"rxpdo.mode": 9, "rxpdo.target": vel}}),
+                    None,
+                );
+            }
+            "jog_reverse" => {
+                ctx.call_rtlink(
+                    "pdo.write",
+                    json!({"writes": {"rxpdo.mode": 9, "rxpdo.target": 0.0}}),
+                    None,
+                );
+                if ctx.link_fast.get_untracked()["enabled"] != true {
+                    ctx.call_rtlink("pdo.enable_neutral", json!({"expectedMode": 9}), None);
+                }
+                ctx.call_rtlink(
+                    "pdo.write",
+                    json!({"writes": {"rxpdo.mode": 9, "rxpdo.target": -vel}}),
+                    None,
+                );
+            }
+            "cal_cogging_start" => {
+                ctx.call_rtlink("device.disable", json!({}), None);
+                ctx.call_rtlink(
+                    "pdo.write",
+                    json!({"writes": {"rxpdo.cal_command": 133}}),
+                    None,
+                );
+            }
+            "cal_cogging_confirm" => {
+                ctx.call_rtlink(
+                    "pdo.write",
+                    json!({"writes": {"rxpdo.cal_command": 130}}),
+                    Some("已确认写入齿槽辨识表"),
+                );
+            }
+            "cal_cogging_discard" => {
+                ctx.call_rtlink(
+                    "pdo.write",
+                    json!({"writes": {"rxpdo.cal_command": 131}}),
+                    None,
+                );
+            }
+            "cal_output_zero_exec" => {
+                ctx.call_rtlink("device.disable", json!({}), None);
+                ctx.call_rtlink(
+                    "pdo.write",
+                    json!({"writes": {"rxpdo.cal_command": 16}}),
+                    Some("已执行输出轴机械标零"),
+                );
+            }
             "mode_hm_enable" => {
                 ctx.call_rtlink("pdo.write", json!({"writes": {"rxpdo.mode": 6}}), None);
                 if ctx.link_fast.get_untracked()["enabled"] != true {
@@ -1127,25 +1641,9 @@ impl HardwareTestState {
                 }
             }
             "mode_asc_enable" => {
-                ctx.call_rtlink("pdo.write", json!({"writes": {"rxpdo.mode": -124}}), None);
-                if ctx.link_fast.get_untracked()["enabled"] != true {
-                    ctx.call_rtlink("device.enable", json!({}), None);
-                }
-            }
-            "mode_if_enable" => {
                 ctx.call_rtlink(
                     "pdo.write",
-                    json!({"writes": {"rxpdo.mode": -126, "rxpdo.target": 0.2}}),
-                    None,
-                );
-                if ctx.link_fast.get_untracked()["enabled"] != true {
-                    ctx.call_rtlink("device.enable", json!({}), None);
-                }
-            }
-            "mode_vf_enable" => {
-                ctx.call_rtlink(
-                    "pdo.write",
-                    json!({"writes": {"rxpdo.mode": -125, "rxpdo.target": 0.2}}),
+                    json!({"writes": {"rxpdo.mode": -124, "rxpdo.target": 100.0}}),
                     None,
                 );
                 if ctx.link_fast.get_untracked()["enabled"] != true {
@@ -1155,86 +1653,20 @@ impl HardwareTestState {
             "disable" => {
                 ctx.call_rtlink("device.disable", json!({}), None);
             }
-            "cal_enc_all" => {
-                ctx.call_rtlink("device.disable", json!({}), None);
-                ctx.call_rtlink(
-                    "workflow.start",
-                    json!({"id": "encoder_joint", "variant": "all"}),
-                    None,
-                );
-            }
-            "cal_enc_motor" => {
-                ctx.call_rtlink("device.disable", json!({}), None);
-                ctx.call_rtlink(
-                    "workflow.start",
-                    json!({"id": "encoder_joint", "variant": "motor"}),
-                    None,
-                );
-            }
-            "cal_enc_output" => {
-                ctx.call_rtlink("device.disable", json!({}), None);
-                ctx.call_rtlink(
-                    "workflow.start",
-                    json!({"id": "encoder_joint", "variant": "output"}),
-                    None,
-                );
-            }
-            "cal_enc_discard" => {
-                ctx.call_rtlink("workflow.discard", json!({"id": "encoder_joint"}), None);
-            }
-            "cal_ez_start" => {
-                ctx.call_rtlink("device.disable", json!({}), None);
-                ctx.call_rtlink("workflow.start", json!({"id": "electrical_zero"}), None);
-            }
-            "cal_ez_confirm" => {
-                ctx.call_rtlink("workflow.confirm", json!({"id": "electrical_zero"}), None);
-            }
-            "cal_ez_discard" => {
-                ctx.call_rtlink("workflow.discard", json!({"id": "electrical_zero"}), None);
-            }
-            "cal_fric_start" => {
-                ctx.call_rtlink("device.disable", json!({}), None);
-                ctx.call_rtlink("workflow.start", json!({"id": "friction_id"}), None);
-            }
-            "cal_fric_confirm" => {
-                ctx.call_rtlink("workflow.confirm", json!({"id": "friction_id"}), None);
-            }
-            "cal_fric_discard" => {
-                ctx.call_rtlink("workflow.discard", json!({"id": "friction_id"}), None);
-            }
-            "cal_rip_start" => {
-                ctx.call_rtlink("device.disable", json!({}), None);
-                ctx.call_rtlink("workflow.start", json!({"id": "torque_ripple"}), None);
-            }
-            "cal_rip_confirm" => {
-                ctx.call_rtlink("workflow.confirm", json!({"id": "torque_ripple"}), None);
-            }
-            "cal_rip_discard" => {
-                ctx.call_rtlink("workflow.discard", json!({"id": "torque_ripple"}), None);
-            }
-            "cal_trq_start" => {
-                ctx.call_rtlink("device.disable", json!({}), None);
-                ctx.call_rtlink("workflow.start", json!({"id": "load_torque_zero"}), None);
-            }
-            "cal_trq_confirm" => {
-                ctx.call_rtlink("workflow.confirm", json!({"id": "load_torque_zero"}), None);
-            }
-            "cal_trq_discard" => {
-                ctx.call_rtlink("workflow.discard", json!({"id": "load_torque_zero"}), None);
-            }
             "power_cycle_verify" => {
                 let Some(stage) = self.power_cycle.get_untracked() else {
-                    ctx.push_toast("warning", "请先点击\"开始测试\"写入并保存掉电测试参数", "");
+                    ctx.push_toast("warning", "请先点击\"开始\"执行第 1 步写入并断连", "");
                     return;
                 };
                 let cancel = self.fresh_cancel();
                 let orch = Arc::clone(&ctx.orch);
                 let state = *self;
+                let suite_k = self.suite_kind.get_untracked();
                 let st_clone = (*stage).clone();
-                self.running_id.set(Some("power_cycle_manual".into()));
-                self.update_record("power_cycle_manual", |r| {
+                self.running_id.set(Some("build_power_cycle".into()));
+                self.update_record_in(suite_k, "build_power_cycle", |r| {
                     r.status = CaseStatus::Running;
-                    r.detail = "正在重连并回读 Flash 参数...".into();
+                    r.detail = "正在重连并回读冷启动 Flash 参数...".into();
                 });
                 ctx.spawn_task(async move {
                     let res =
@@ -1245,7 +1677,7 @@ impl HardwareTestState {
                     match res {
                         Ok(msg) => {
                             state.power_cycle.set(None);
-                            state.update_record("power_cycle_manual", |r| {
+                            state.update_record_in(suite_k, "build_power_cycle", |r| {
                                 r.status = CaseStatus::WaitingJudge;
                                 r.detail = msg.clone();
                                 r.push_log(CaseStatus::WaitingJudge, 0.0, msg, None);
@@ -1253,7 +1685,7 @@ impl HardwareTestState {
                         }
                         Err(err) => {
                             let msg = format!("核验异常: {err}");
-                            state.update_record("power_cycle_manual", |r| {
+                            state.update_record_in(suite_k, "build_power_cycle", |r| {
                                 r.status = CaseStatus::WaitingJudge;
                                 r.detail = msg.clone();
                                 r.push_log(CaseStatus::Fail, 0.0, msg, None);
@@ -1280,6 +1712,7 @@ impl HardwareTestState {
             "gravity_capture" => {
                 ctx.call_rtlink("gravity.capture_ref", json!({}), None);
             }
+            "open_sysid" => self.open_dock(ctx, "op::sysid"),
             "open_scope" => self.open_dock(ctx, "op::scope"),
             "open_control" => self.open_dock(ctx, "op::control"),
             "open_pdo" => self.open_dock(ctx, "op::pdo"),
@@ -1313,11 +1746,8 @@ impl HardwareTestState {
         md_path: PathBuf,
     ) -> Result<(PathBuf, PathBuf), String> {
         let suite = self.suite.get_untracked();
+        let kind = self.suite_kind.get_untracked();
         let code = ctx.code_state.get_untracked();
-        let active_cases = Self::applicable_cases(&suite, &code);
-        let recs = self.records.get_untracked();
-        let thresholds = self.thresholds.get_untracked();
-        let criteria = self.criteria_overrides.get_untracked();
         let (project, mcu, transport, sn) = self.report_context(ctx);
         let json_path = md_path.with_extension("json");
         let base_dir = md_path
@@ -1330,29 +1760,66 @@ impl HardwareTestState {
             .and_then(|s| s.to_str())
             .filter(|s| !s.is_empty())
             .unwrap_or("report");
-        let bundled = bundle_report_attachments(&recs, base_dir, &format!("{stem}_attachments"))?;
-        let md = runner::render_report_markdown(
-            &suite,
-            &active_cases,
-            &bundled,
-            &thresholds,
-            &criteria,
-            &project,
-            &mcu,
-            &transport,
-            &sn,
-        );
-        let json_val = runner::build_report_json(
-            &suite,
-            &active_cases,
-            &bundled,
-            &thresholds,
-            &criteria,
-            &project,
-            &mcu,
-            &transport,
-            &sn,
-        );
+
+        let (md, json_val) = if kind == TestSuiteKind::Characteristic {
+            let crecs = self.char_records.get_untracked();
+            let rig = self.bench_rig.get_untracked();
+            let cfg = self.char_config.get_untracked();
+            let md = runner::render_characteristic_report_markdown(
+                &suite.characteristic_cases,
+                &crecs,
+                &rig,
+                &cfg,
+                &project,
+                &mcu,
+                &transport,
+                &sn,
+            );
+            let jv = runner::build_characteristic_report_json(
+                &suite.characteristic_cases,
+                &crecs,
+                &rig,
+                &cfg,
+                &project,
+                &mcu,
+                &transport,
+                &sn,
+            );
+            (md, jv)
+        } else {
+            let active_cases = Self::applicable_cases(&suite, kind, &code);
+            let recs = self.records_for(kind).get_untracked();
+            let thresholds = self.effective_thresholds_untracked(kind);
+            let criteria = self.criteria_overrides.get_untracked();
+            let bundled =
+                bundle_report_attachments(&recs, base_dir, &format!("{stem}_attachments"))?;
+            let md = runner::render_report_markdown(
+                &suite,
+                kind,
+                &active_cases,
+                &bundled,
+                &thresholds,
+                &criteria,
+                &project,
+                &mcu,
+                &transport,
+                &sn,
+            );
+            let jv = runner::build_report_json(
+                &suite,
+                kind,
+                &active_cases,
+                &bundled,
+                &thresholds,
+                &criteria,
+                &project,
+                &mcu,
+                &transport,
+                &sn,
+            );
+            (md, jv)
+        };
+
         std::fs::write(&md_path, md).map_err(|e| e.to_string())?;
         let pretty = serde_json::to_string_pretty(&json_val).map_err(|e| e.to_string())?;
         std::fs::write(&json_path, format!("{pretty}\n")).map_err(|e| e.to_string())?;
@@ -1362,20 +1829,21 @@ impl HardwareTestState {
     pub fn export_report_dialog(&self, ctx: &StudioCtx) {
         let state = *self;
         let c = ctx.clone();
+        let kind = self.suite_kind.get_untracked();
         let project = ctx.code_state.get_untracked()["projectName"]
             .as_str()
             .unwrap_or("ABD-FOC")
             .to_owned();
         ctx.spawn_task(async move {
             let dialog = SaveDialog::new()
-                .title("导出实机验收测试报告")
-                .file_name(format!("{project}-hardware-test-report.md"))
+                .title(format!("导出{}报告", kind.label()))
+                .file_name(format!("{project}-{}-report.md", kind.as_str()))
                 .filter(FileFilter::new("Markdown 报告", ["md"]));
             match pick_save_path(dialog).await {
                 Ok(Some(path)) => match state.export_report_to_path(&c, path) {
                     Ok((md_p, json_p)) => c.push_toast(
                         "success",
-                        "验收测试报告已导出",
+                        format!("{}报告已导出", kind.label()),
                         format!(
                             "已保存 {} 与 {}",
                             md_p.display(),
@@ -1385,12 +1853,17 @@ impl HardwareTestState {
                     Err(err) => c.push_toast("danger", "导出测试报告失败", err),
                 },
                 Ok(None) => {}
-                Err(err) => c.push_toast("danger", "打开保存对话框失败", err.to_string()),
+                Err(err) => c.push_toast(
+                    "danger",
+                    "打开保存对话框失败",
+                    rt_shared::diagnostics::with_detail("未能打开文件保存对话框", err.to_string()),
+                ),
             }
         });
     }
 
-    pub fn save_report_to_shelf(&self, ctx: &StudioCtx) {
+    pub fn save_report_to_database(&self, ctx: &StudioCtx) {
+        let kind = self.suite_kind.get_untracked();
         let code = ctx.code_state.get_untracked();
         let fast = ctx.link_fast.get_untracked();
         let full = ctx.link_full.get_untracked();
@@ -1443,10 +1916,10 @@ impl HardwareTestState {
             Ok((json_p, _)) => {
                 ctx.push_toast(
                     "success",
-                    format!("测试报告已存入数据库 ({label} / {sn})"),
+                    format!("{}报告已存入数据库 ({label} / {sn})", kind.label()),
                     json_p.file_name().and_then(|n| n.to_str()).unwrap_or(""),
                 );
-                super::shelf::ShelfState::get(ctx).refresh(ctx);
+                super::database::DatabaseState::get(ctx).refresh(ctx);
             }
             Err(err) => ctx.push_toast("danger", "存入数据库失败", err),
         }
@@ -1460,11 +1933,8 @@ pub(crate) fn save_current_report_to_dir(
 ) -> Result<(PathBuf, PathBuf), String> {
     let state = HardwareTestState::get(ctx);
     let suite = state.suite.get_untracked();
+    let kind = state.suite_kind.get_untracked();
     let code = ctx.code_state.get_untracked();
-    let active_cases = HardwareTestState::applicable_cases(&suite, &code);
-    let recs = state.records.get_untracked();
-    let thresholds = state.thresholds.get_untracked();
-    let criteria = state.criteria_overrides.get_untracked();
     let (project, mcu, transport, current_sn) = state.report_context(ctx);
     let sn = if !sn_override.is_empty() && sn_override != rt_shared::device_sn::UNASSIGNED {
         sn_override.to_owned()
@@ -1475,31 +1945,66 @@ pub(crate) fn save_current_report_to_dir(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let (tests_dir, stem) = super::shelf::store::allocate_test_report_stem(unit_dir, ts)?;
-    let bundled = bundle_report_attachments(&recs, &tests_dir, &format!("{stem}_attachments"))?;
-    let md = runner::render_report_markdown(
-        &suite,
-        &active_cases,
-        &bundled,
-        &thresholds,
-        &criteria,
-        &project,
-        &mcu,
-        &transport,
-        &sn,
-    );
-    let json_val = runner::build_report_json(
-        &suite,
-        &active_cases,
-        &bundled,
-        &thresholds,
-        &criteria,
-        &project,
-        &mcu,
-        &transport,
-        &sn,
-    );
-    super::shelf::store::save_test_report_with_stem(&tests_dir, &stem, &json_val, &md)
+    let (tests_dir, stem) = super::database::store::allocate_test_report_stem(unit_dir, ts)?;
+
+    let (json_val, md) = if kind == TestSuiteKind::Characteristic {
+        let crecs = state.char_records.get_untracked();
+        let rig = state.bench_rig.get_untracked();
+        let cfg = state.char_config.get_untracked();
+        let jv = runner::build_characteristic_report_json(
+            &suite.characteristic_cases,
+            &crecs,
+            &rig,
+            &cfg,
+            &project,
+            &mcu,
+            &transport,
+            &sn,
+        );
+        let md = runner::render_characteristic_report_markdown(
+            &suite.characteristic_cases,
+            &crecs,
+            &rig,
+            &cfg,
+            &project,
+            &mcu,
+            &transport,
+            &sn,
+        );
+        (jv, md)
+    } else {
+        let active_cases = HardwareTestState::applicable_cases(&suite, kind, &code);
+        let recs = state.records_for(kind).get_untracked();
+        let thresholds = state.effective_thresholds_untracked(kind);
+        let criteria = state.criteria_overrides.get_untracked();
+        let bundled = bundle_report_attachments(&recs, &tests_dir, &format!("{stem}_attachments"))?;
+        let md = runner::render_report_markdown(
+            &suite,
+            kind,
+            &active_cases,
+            &bundled,
+            &thresholds,
+            &criteria,
+            &project,
+            &mcu,
+            &transport,
+            &sn,
+        );
+        let jv = runner::build_report_json(
+            &suite,
+            kind,
+            &active_cases,
+            &bundled,
+            &thresholds,
+            &criteria,
+            &project,
+            &mcu,
+            &transport,
+            &sn,
+        );
+        (jv, md)
+    };
+    super::database::store::save_test_report_with_stem(&tests_dir, &stem, &json_val, &md)
 }
 
 fn sanitize_attachment_name(raw: &str, fallback_ext: &str) -> String {
@@ -1671,6 +2176,12 @@ pub(crate) fn bundle_report_attachments(
 pub(crate) fn bind(ctx: &StudioCtx) {
     let loaded = spec::load_suite();
     let defaults = loaded.defaults.clone();
+    let char_defs = loaded.characteristic_defaults.clone();
+    let first_char = loaded
+        .characteristic_cases
+        .first()
+        .map(|c| c.id.clone())
+        .unwrap_or_else(|| "char_no_load".into());
     let mut layouts = ctx.dock_layouts.get_untracked();
     layouts
         .entry(TEST_WORKSPACE_ID.to_owned())
@@ -1679,9 +2190,15 @@ pub(crate) fn bind(ctx: &StudioCtx) {
     ctx.app_owner.run(|| {
         provide_context(HardwareTestState {
             suite: signal(Rc::new(loaded)),
+            suite_kind: signal(TestSuiteKind::Release),
             thresholds: signal(Rc::new(defaults)),
             criteria_overrides: signal(Rc::new(BTreeMap::new())),
-            records: signal(Rc::new(BTreeMap::new())),
+            release_records: signal(Rc::new(BTreeMap::new())),
+            factory_records: signal(Rc::new(BTreeMap::new())),
+            char_records: signal(Rc::new(BTreeMap::new())),
+            bench_rig: signal(Rc::new(BenchRigConfig::default())),
+            char_config: signal(Rc::new(char_defs)),
+            selected_char_id: signal(first_char),
             active_group: signal("all".into()),
             collapsed_groups: signal(Rc::new(BTreeSet::new())),
             filter: signal("all".into()),
@@ -1706,10 +2223,11 @@ pub(crate) fn render(ctx: &StudioCtx, _spec: &Value) -> AnyElement {
 pub(crate) fn snapshot(ctx: &StudioCtx) -> Value {
     let state = HardwareTestState::get(ctx);
     let suite = state.suite.get_untracked();
+    let kind = state.suite_kind.get_untracked();
     let code = ctx.code_state.get_untracked();
-    let active_cases = HardwareTestState::applicable_cases(&suite, &code);
-    let recs = state.records.get_untracked();
-    let thresholds = state.thresholds.get_untracked();
+    let active_cases = HardwareTestState::applicable_cases(&suite, kind, &code);
+    let recs = state.records_for(kind).get_untracked();
+    let thresholds = state.effective_thresholds_untracked(kind);
     let criteria = state.criteria_overrides.get_untracked();
     let mut passed = 0usize;
     let mut failed = 0usize;
@@ -1723,13 +2241,15 @@ pub(crate) fn snapshot(ctx: &StudioCtx) -> Value {
 
     for c in &active_cases {
         let rec = recs.get(&c.id).cloned().unwrap_or_default();
+        let gap = c.config_gap(&code);
+        let is_opt = c.optional || gap.is_some();
         match rec.status {
             CaseStatus::Pass => passed += 1,
             CaseStatus::Fail => failed += 1,
             CaseStatus::Skip => skipped += 1,
             CaseStatus::WaitingJudge => {
                 waiting += 1;
-                if c.optional {
+                if is_opt {
                     optional_pending += 1;
                 } else {
                     required_pending += 1;
@@ -1737,7 +2257,7 @@ pub(crate) fn snapshot(ctx: &StudioCtx) -> Value {
             }
             CaseStatus::Running => {
                 running += 1;
-                if c.optional {
+                if is_opt {
                     optional_pending += 1;
                 } else {
                     required_pending += 1;
@@ -1745,7 +2265,7 @@ pub(crate) fn snapshot(ctx: &StudioCtx) -> Value {
             }
             CaseStatus::Pending => {
                 pending += 1;
-                if c.optional {
+                if is_opt {
                     optional_pending += 1;
                 } else {
                     required_pending += 1;
@@ -1758,6 +2278,8 @@ pub(crate) fn snapshot(ctx: &StudioCtx) -> Value {
             "title": c.title,
             "mode": c.mode,
             "optional": c.optional,
+            "executable": gap.is_none(),
+            "configGap": gap.map(|g| json!({"reason": g.reason, "pageId": g.page_id})),
             "status": rec.status,
             "overridden": rec.overridden,
             "seconds": rec.seconds,
@@ -1769,6 +2291,65 @@ pub(crate) fn snapshot(ctx: &StudioCtx) -> Value {
         }));
     }
 
+    let crecs = state.char_records.get_untracked();
+    let mut char_passed = 0usize;
+    let mut char_failed = 0usize;
+    let mut char_skipped = 0usize;
+    let mut char_running = 0usize;
+    let mut char_pending = 0usize;
+    let char_items: Vec<Value> = suite
+        .characteristic_cases
+        .iter()
+        .map(|c| {
+            let r = crecs.get(&c.id).cloned().unwrap_or_default();
+            match r.status {
+                CaseStatus::Pass => char_passed += 1,
+                CaseStatus::Fail => char_failed += 1,
+                CaseStatus::Skip => char_skipped += 1,
+                CaseStatus::Running => char_running += 1,
+                _ => char_pending += 1,
+            }
+            json!({
+                "id": c.id,
+                "title": c.title,
+                "status": r.status,
+                "seconds": r.seconds,
+                "detail": r.detail,
+                "pointCount": r.points.len(),
+                "kpis": r.kpis,
+                "writeback": r.writeback,
+                "writebackApplied": r.writeback_applied,
+            })
+        })
+        .collect();
+
+    if kind == TestSuiteKind::Characteristic {
+        passed = char_passed;
+        failed = char_failed;
+        skipped = char_skipped;
+        running = char_running;
+        pending = char_pending;
+        waiting = 0;
+        required_pending = char_pending + char_running;
+        optional_pending = 0;
+    }
+    let (total_n, auto_n, manual_n) = if kind == TestSuiteKind::Characteristic {
+        let n = suite.characteristic_cases.len();
+        (n, n, 0)
+    } else {
+        (
+            active_cases.len(),
+            active_cases
+                .iter()
+                .filter(|c| c.mode == TestMode::Auto)
+                .count(),
+            active_cases
+                .iter()
+                .filter(|c| c.mode == TestMode::Manual)
+                .count(),
+        )
+    };
+
     let collapsed: Vec<String> = state
         .collapsed_groups
         .get_untracked()
@@ -1778,9 +2359,11 @@ pub(crate) fn snapshot(ctx: &StudioCtx) -> Value {
 
     json!({
         "schema": suite.schema,
-        "total": active_cases.len(),
-        "autoTotal": active_cases.iter().filter(|c| c.mode == TestMode::Auto).count(),
-        "manualTotal": active_cases.iter().filter(|c| c.mode == TestMode::Manual).count(),
+        "suiteKind": kind.as_str(),
+        "suiteLabel": kind.label(),
+        "total": total_n,
+        "autoTotal": auto_n,
+        "manualTotal": manual_n,
         "passed": passed,
         "failed": failed,
         "skipped": skipped,
@@ -1795,10 +2378,20 @@ pub(crate) fn snapshot(ctx: &StudioCtx) -> Value {
         "activeGroup": state.active_group.get_untracked(),
         "collapsedGroups": collapsed,
         "openDocks": state.open_dock_ids(ctx),
-        "thresholds": &*thresholds,
+        "thresholds": thresholds,
         "filter": state.filter.get_untracked(),
         "expandedId": state.expanded_id.get_untracked(),
         "cases": cases,
+        "selectedCharacteristicId": state.selected_char_id.get_untracked(),
+        "benchRig": &*state.bench_rig.get_untracked(),
+        "characteristicConfig": &*state.char_config.get_untracked(),
+        "characteristicCases": char_items,
+        "characteristic": {
+            "selectedId": state.selected_char_id.get_untracked(),
+            "benchRig": &*state.bench_rig.get_untracked(),
+            "config": &*state.char_config.get_untracked(),
+            "cases": char_items,
+        }
     })
 }
 
@@ -1809,9 +2402,139 @@ pub(crate) fn handle_action(ctx: &StudioCtx, spec: &Value) -> Result<Value, Stri
     let state = HardwareTestState::get(ctx);
     let op = spec["op"].as_str().ok_or("hw_test 缺少 op 字段")?;
     match op {
+        "set_suite" => {
+            let raw = spec["suite"].as_str().unwrap_or("release");
+            state.set_suite_kind(TestSuiteKind::parse(raw));
+        }
+        "jump_configure" => {
+            let page = spec["page"]
+                .as_str()
+                .ok_or("hw_test jump_configure 缺少 page")?;
+            state.jump_to_configure_page(ctx, page);
+        }
         "start" => {
             let id = spec["id"].as_str().ok_or("hw_test start 缺少 id")?;
             state.start_case(ctx, id);
+        }
+        "start_characteristic" => {
+            let id = spec["id"]
+                .as_str()
+                .ok_or("hw_test start_characteristic 缺少 id")?;
+            state.set_suite_kind(TestSuiteKind::Characteristic);
+            state.start_characteristic(ctx, id);
+        }
+        "run_all_characteristics" => {
+            state.set_suite_kind(TestSuiteKind::Characteristic);
+            state.run_all_characteristics(ctx);
+        }
+        "select_characteristic" | "select_char" => {
+            let id = spec["id"]
+                .as_str()
+                .ok_or("hw_test select_characteristic 缺少 id")?;
+            state.selected_char_id.set(id.to_owned());
+        }
+        "writeback_characteristic" => {
+            let id = spec["id"]
+                .as_str()
+                .ok_or("hw_test writeback_characteristic 缺少 id")?;
+            state.apply_characteristic_writeback(ctx, id);
+        }
+        "set_bench_rig" => {
+            state.update_bench_rig(|r| {
+                if let Some(v) = spec["loadMode"].as_str() {
+                    r.load_mode = LoadRigMode::parse(v);
+                }
+                if let Some(v) = spec["companionTransport"].as_str() {
+                    r.companion_transport = CompanionDriveTransport::parse(v);
+                }
+                if let Some(v) = spec["companionEndpoint"].as_str() {
+                    r.companion_endpoint = v.to_owned();
+                }
+                if let Some(v) = spec["dynoPort"].as_str() {
+                    r.dyno_port = v.to_owned();
+                }
+                if let Some(v) = spec["torqueSource"].as_str() {
+                    r.torque_source = TorqueSourceKind::parse(v);
+                }
+                if let Some(v) = spec["torquePort"].as_str() {
+                    r.torque_port = v.to_owned();
+                }
+                if let Some(v) = spec["powerSource"].as_str() {
+                    r.power_source = PowerSourceKind::parse(v);
+                }
+                if let Some(v) = spec["powerPort"].as_str() {
+                    r.power_port = v.to_owned();
+                }
+            });
+        }
+        "set_char_config" | "set_char_param" => {
+            state.update_char_config(|c| {
+                let apply_key = |c: &mut CharacteristicDefaults, k: &str, val: &Value| match k {
+                    "noLoadSpeedSteps" => {
+                        if let Some(v) = val.as_u64().or_else(|| val.as_f64().map(|x| x as u64)) {
+                            c.no_load_speed_steps = (v as usize).clamp(3, 16);
+                        }
+                    }
+                    "ktPointCount" => {
+                        if let Some(v) = val.as_u64().or_else(|| val.as_f64().map(|x| x as u64)) {
+                            c.kt_point_count = (v as usize).clamp(4, 24);
+                        }
+                    }
+                    "ktDwellMs" => {
+                        if let Some(v) = val.as_u64().or_else(|| val.as_f64().map(|x| x as u64)) {
+                            c.kt_dwell_ms = v.clamp(80, 3000);
+                        }
+                    }
+                    "ktCooldownMs" => {
+                        if let Some(v) = val.as_u64().or_else(|| val.as_f64().map(|x| x as u64)) {
+                            c.kt_cooldown_ms = v;
+                        }
+                    }
+                    "ktMaxCurrentRatio" => {
+                        if let Some(v) = val.as_f64() {
+                            c.kt_max_current_ratio = v.clamp(0.5, 3.5);
+                        }
+                    }
+                    "tnSpeedSteps" => {
+                        if let Some(v) = val.as_u64().or_else(|| val.as_f64().map(|x| x as u64)) {
+                            c.tn_speed_steps = (v as usize).clamp(3, 12);
+                        }
+                    }
+                    "tnLoadSteps" => {
+                        if let Some(v) = val.as_u64().or_else(|| val.as_f64().map(|x| x as u64)) {
+                            c.tn_load_steps = (v as usize).clamp(2, 10);
+                        }
+                    }
+                    "tnPointDwellMs" => {
+                        if let Some(v) = val.as_u64().or_else(|| val.as_f64().map(|x| x as u64)) {
+                            c.tn_point_dwell_ms = v.clamp(80, 3000);
+                        }
+                    }
+                    "ratedDurationS" => {
+                        if let Some(v) = val.as_f64() {
+                            c.rated_duration_s = v.clamp(0.5, 7200.0);
+                        }
+                    }
+                    "peakPulseMs" => {
+                        if let Some(v) = val.as_u64().or_else(|| val.as_f64().map(|x| x as u64)) {
+                            c.peak_pulse_ms = v.clamp(80, 3000);
+                        }
+                    }
+                    "peakCooldownMs" => {
+                        if let Some(v) = val.as_u64().or_else(|| val.as_f64().map(|x| x as u64)) {
+                            c.peak_cooldown_ms = v;
+                        }
+                    }
+                    _ => {}
+                };
+                if let Some(k) = spec["key"].as_str() {
+                    apply_key(c, k, &spec["value"]);
+                } else if let Some(obj) = spec.as_object() {
+                    for (k, val) in obj {
+                        apply_key(c, k, val);
+                    }
+                }
+            });
         }
         "start_transport" => {
             let id = spec["id"]
@@ -1932,6 +2655,7 @@ pub(crate) fn handle_action(ctx: &StudioCtx, spec: &Value) -> Result<Value, Stri
             let id = spec["id"].as_str().ok_or("hw_test set_duration 缺少 id")?;
             let seconds = spec["seconds"]
                 .as_f64()
+                .or_else(|| spec["value"].as_f64())
                 .ok_or("hw_test set_duration 缺少 seconds")?;
             if !seconds.is_finite() || seconds <= 0.0 {
                 return Err("持续时间必须大于 0".into());

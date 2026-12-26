@@ -34,6 +34,17 @@ typedef struct {
 
 typedef bool (*CurrentExecutor)(const CurrentRequest *request, CurrentResponse *response);
 
+typedef bool (*CurrentDirectStep)(const DriveFrame *frame,
+                                  const DriveSetpoint *setpoint,
+                                  uint32_t session,
+                                  uint32_t cycle,
+                                  uint32_t diagnostics_request,
+                                  uint32_t timebase_revision,
+                                  bool force_disable,
+                                  CurrentResponse *response,
+                                  bool copy_sample,
+                                  bool ref_updated);
+
 typedef enum {
     CURRENT_DELIVERY_READY,
     CURRENT_DELIVERY_NO_REFERENCE,
@@ -50,6 +61,8 @@ typedef struct {
     uint32_t session, cycle, updated_us, delivery_faults;
     CurrentDeliveryStatus status;
 } CurrentFeedback;
+
+typedef bool (*CurrentFeedbackReader)(CurrentFeedback *feedback, uint32_t *sequence);
 
 typedef struct {
     atomic_uint_least32_t session;

@@ -45,8 +45,8 @@ impl ObjectIo {
             None
         };
 
-        let mut needs_memory = false;
-        let mut needs_bus = false;
+        let mut needs_memory = entries.is_empty() && transport == Some(TransportKind::Jlink);
+        let mut needs_bus = entries.is_empty() && transport == Some(TransportKind::Ethercat);
         for entry in entries {
             match entry.resolve_for_transport_with_mailbox(
                 transport,
@@ -69,14 +69,17 @@ impl ObjectIo {
             {
                 shared_jlink = Some(active);
             } else {
-                let dev = device.ok_or_else(|| {
-                    crate::transport::tr(
-                        "J-Link access requires target device name (--device <chip> or profile connection.device)",
-                        "J-Link 访问需要目标芯片名称: 请传入 --device <型号> 或在 profile.json 的 connection.device 中指定",
-                    )
-                    .to_owned()
-                })?;
-                let serial = match probe {
+                let dev = device
+                    .or_else(|| profile.and_then(|p| p.connection.device.clone()))
+                    .filter(|s| !s.trim().is_empty())
+                    .ok_or_else(|| {
+                        crate::transport::tr(
+                            "J-Link access requires target device name (--device <chip> or profile connection.device)",
+                            "J-Link 访问需要目标芯片名称: 请传入 --device <型号> 或在 profile.json 的 connection.device 中指定",
+                        )
+                        .to_owned()
+                    })?;
+                let serial = match probe.or_else(|| profile.and_then(|p| p.connection.probe)) {
                     Some(s) => s,
                     None => {
                         let probes = crate::transport::jlink::list_probes();
@@ -90,13 +93,18 @@ impl ObjectIo {
                                 .into());
                             }
                             _ => {
+                                let joined = probes
+                                    .iter()
+                                    .map(u32::to_string)
+                                    .collect::<Vec<_>>()
+                                    .join(", ");
                                 return Err(if crate::transport::is_zh() {
                                     format!(
-                                        "检测到多个 J-Link ({probes:?}), 请通过 --probe <S/N> 指定"
+                                        "检测到多个 J-Link ({joined}), 请通过 --probe <S/N> 指定"
                                     )
                                 } else {
                                     format!(
-                                        "Multiple J-Link probes detected ({probes:?}); pass --probe <S/N>"
+                                        "Multiple J-Link probes detected ({joined}); pass --probe <S/N>"
                                     )
                                 });
                             }
@@ -131,7 +139,10 @@ impl ObjectIo {
                 shared_ethercat = Some(active);
                 None
             } else {
-                let nic = ethercat_interface.ok_or_else(|| {
+                let nic = ethercat_interface
+                    .or_else(|| profile.and_then(|p| p.connection.ethercat_interface.clone()))
+                    .filter(|s| !s.trim().is_empty())
+                    .ok_or_else(|| {
                     crate::transport::tr(
                         "EtherCAT access requires adapter name (--interface <nic>, profile connection.ethercatInterface, or `rtlink connect --transport ethercat --interface <nic>`)",
                         "EtherCAT 访问需要网卡名称: 请传入 --interface <网卡>, 在 profile.json 中指定 ethercatInterface, 或先执行 `rtlink connect --transport ethercat --interface <网卡>`",

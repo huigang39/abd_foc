@@ -7,6 +7,84 @@ pub(crate) fn supported(project: &Value) -> bool {
             == "STM32H745"
 }
 
+pub(crate) fn is_yita(project: &Value) -> bool {
+    project["target"]["board"] == "YTD-DRV-HPMMAIN62H-V101"
+        && configuration::canonical_mcu(project["target"]["mcu"].as_str().unwrap_or(""))
+            == "HPM5E3Y"
+}
+
+pub(crate) fn hpm_number(pin: &str) -> Option<(u8, u8)> {
+    let rest = pin.strip_prefix('P')?;
+    let letter = *rest.as_bytes().first()?;
+    if !(b'A'..=b'F').contains(&letter) {
+        return None;
+    }
+    let n = rest[1..].parse::<u8>().ok()?;
+    (n < 32).then_some((letter - b'A' + 1, n))
+}
+
+pub(crate) fn encode_hpm_pin(pin: &str) -> Option<u32> {
+    let (port, num) = hpm_number(pin)?;
+    Some((u32::from(port) << 5) | u32::from(num))
+}
+
+pub(crate) fn encode_hpm_adc(ch: u8, port: u8, pin: u8) -> u32 {
+    (u32::from(ch) << 8) | (u32::from(port) << 5) | u32::from(pin)
+}
+
+pub(crate) fn sdo_hpm_adc_options() -> serde_json::Map<String, Value> {
+    [
+        (2u8, 6u8, 21u8, "PF21 · IN2"),
+        (3, 6, 20, "PF20 · IN3"),
+        (4, 6, 29, "PF29 · IN4"),
+        (5, 6, 28, "PF28 · IN5"),
+        (6, 6, 30, "PF30 · IN6"),
+        (7, 6, 31, "PF31 · IN7"),
+    ]
+    .into_iter()
+    .map(|(ch, port, pin, label)| (encode_hpm_adc(ch, port, pin).to_string(), json!(label)))
+    .collect()
+}
+
+pub(crate) fn sdo_hpm_pwm_pin_options(slot: usize) -> serde_json::Map<String, Value> {
+    let mut map = serde_json::Map::new();
+    if slot < 6 {
+        let code = (5u32 << 5) | (slot as u32);
+        map.insert(code.to_string(), json!(format!("PE0{slot}")));
+    }
+    map
+}
+
+pub(crate) fn sdo_hpm_gpio_options() -> serde_json::Map<String, Value> {
+    let mut map = serde_json::Map::new();
+    if let Some(code) = encode_hpm_pin("PF06") {
+        map.insert(code.to_string(), json!("PF06"));
+    }
+    map
+}
+
+pub(crate) fn sdo_hpm_uart_pin_options(
+    instance: u32,
+    signal: &str,
+) -> serde_json::Map<String, Value> {
+    let mut map = serde_json::Map::new();
+    let pin = match (instance, signal) {
+        (0, "TX") => Some("PC00"),
+        (0, "RX") => Some("PC01"),
+        (0, "DE") => Some("PC02"),
+        (4, "TX") => Some("PC16"),
+        (4, "RX") => Some("PC17"),
+        (4, "DE") => Some("PC18"),
+        _ => None,
+    };
+    if let Some(name) = pin
+        && let Some(code) = encode_hpm_pin(name)
+    {
+        map.insert(code.to_string(), json!(name));
+    }
+    map
+}
+
 fn resources(p: &Value) -> &[Value] {
     configuration::items(&p["instances"]["hw-peripherals"]["parameters"]["resources"])
 }
@@ -58,6 +136,9 @@ pub(crate) fn pwm_timer_code(instance: &str) -> Option<u32> {
 }
 
 pub(crate) fn pwm_timer(project: &Value) -> String {
+    if is_yita(project) {
+        return "PWM0".to_owned();
+    }
     if !supported(project) {
         return String::new();
     }
@@ -68,6 +149,20 @@ pub(crate) fn pwm_timer(project: &Value) -> String {
         .filter(|inst| pwm_timer_code(inst).is_some())
         .unwrap_or("HRTIM1")
         .to_owned()
+}
+
+pub(crate) fn pwm_timer_options(project: &Value) -> Vec<Value> {
+    if is_yita(project) {
+        return vec![json!({"value": "PWM0", "label": "PWM0"})];
+    }
+    if supported(project) {
+        return vec![
+            json!({"value": "HRTIM1", "label": "HRTIM1"}),
+            json!({"value": "TIM1", "label": "TIM1"}),
+            json!({"value": "TIM8", "label": "TIM8"}),
+        ];
+    }
+    Vec::new()
 }
 
 pub(crate) fn pwm_timer_name(code: u32) -> Option<&'static str> {
@@ -213,12 +308,12 @@ fn pin_sdo_slot(resource: &Value, group: &str, signal: &str) -> Option<String> {
     }
 }
 
-fn route(instance: &str) -> &'static Value {
+fn route(instance: &str) -> Value {
     configuration::items(&configuration::mcu_definition("STM32H745")["routes"])
         .iter()
         .find(|r| r["instance"] == instance)
-        .map(|r| &r["pins"])
-        .unwrap_or(&Value::Null)
+        .map(|r| r["pins"].clone())
+        .unwrap_or(Value::Null)
 }
 
 struct PinUsage<'a> {
@@ -294,11 +389,7 @@ fn is_gate_resource(p: &Value, r: &Value) -> bool {
     gate_resource(p).is_some_and(|g| g["id"] == r["id"])
 }
 
-fn routes<'a>(
-    project: &Value,
-    resource: &Value,
-    signal: &'a str,
-) -> impl Iterator<Item = (&'static str, &'static str)> + 'a {
+fn routes(project: &Value, resource: &Value, signal: &str) -> std::vec::IntoIter<(String, String)> {
     let instance = resource["instance"].as_str().unwrap_or("");
     let adc = resource["kind"] == "adc";
     let gate = resource["kind"] == "gpio"
@@ -307,10 +398,12 @@ fn routes<'a>(
         && pwm_timer_code(instance).is_some();
     let supported = adc || gate || pwm || matches!(instance, "USART2" | "USART3" | "SPI2");
     let requested = if signal == "CS" { "NSS" } else { signal };
-    let pins = supported.then(|| route(instance).as_object()).flatten();
-    pins.into_iter()
+    let route_val = supported.then(|| route(instance));
+    let pins = route_val.as_ref().and_then(Value::as_object);
+    let pairs: Vec<(String, String)> = pins
+        .into_iter()
         .flatten()
-        .filter(move |(role, _)| {
+        .filter(|(role, _)| {
             if adc {
                 role.strip_prefix("INP")
                     .and_then(|s| s.parse::<u8>().ok())
@@ -319,22 +412,24 @@ fn routes<'a>(
                 role.as_str() == requested
             }
         })
-        .flat_map(move |(role, list)| {
+        .flat_map(|(role, list)| {
             configuration::items(list)
                 .iter()
                 .filter_map(Value::as_str)
-                .filter(move |pin| adc || !pin.ends_with("_C"))
-                .map(move |pin| (role.as_str(), pin))
+                .filter(|pin| adc || !pin.ends_with("_C"))
+                .map(move |pin| (role.clone(), pin.to_owned()))
         })
+        .collect();
+    pairs.into_iter()
 }
 
 fn choices(project: &Value, usage: &PinUsage, resource: &Value, signal: &str) -> Vec<Value> {
     let id = resource["id"].as_str().unwrap_or("");
     let adc = resource["kind"] == "adc";
     let mut options: Vec<_> = routes(project, resource, signal)
-        .filter(|&(_, pin)| usage.usable(id, signal, pin))
+        .filter(|(_, pin)| usage.usable(id, signal, pin))
         .collect();
-    options.sort_by_key(|&(_, pin)| number(pin));
+    options.sort_by_key(|(_, pin)| number(pin));
     options
         .into_iter()
         .map(|(role, pin)| {
@@ -375,8 +470,91 @@ fn pin_group(resource: &Value, drivers: &Value) -> &'static str {
     }
 }
 
+fn hpm_pin_sdo_slot(resource: &Value, group: &str, signal: &str) -> Option<String> {
+    let id = resource["id"].as_str().unwrap_or("");
+    match group {
+        "current" => match id {
+            "iu" => Some("$pin/current/0".into()),
+            "iv" => Some("$pin/current/1".into()),
+            "iw" => Some("$pin/current/2".into()),
+            _ => None,
+        },
+        "voltage" if resource["preset"].as_str() == Some("bus-voltage") => {
+            Some("$pin/voltage/bus".into())
+        }
+        "temperature" => match id {
+            "inverter-temperature" => Some("$pin/temperature/0".into()),
+            "motor-temperature" => Some("$pin/temperature/1".into()),
+            _ => None,
+        },
+        "pwm" => match signal {
+            "P0" => Some("$pin/pwm/0".into()),
+            "P1" => Some("$pin/pwm/1".into()),
+            "P2" => Some("$pin/pwm/2".into()),
+            "P3" => Some("$pin/pwm/3".into()),
+            "P4" => Some("$pin/pwm/4".into()),
+            "P5" => Some("$pin/pwm/5".into()),
+            _ => None,
+        },
+        "encoder" => matches!(signal, "TX" | "RX" | "DE").then(|| format!("$pin/encoder/{signal}")),
+        _ => None,
+    }
+}
+
 pub(crate) fn fields(p: &Value, rows: &[Value]) -> Vec<Value> {
     let drivers = &p["instances"]["hw-drivers"]["parameters"];
+    if is_yita(p) {
+        let mut fields = Vec::new();
+        for r in resources(p) {
+            let Some(pins) = r["pins"].as_object() else {
+                continue;
+            };
+            let Some(id) = r["id"].as_str() else { continue };
+            let instance = r["instance"].as_str().unwrap_or("");
+            let name = r["name"].as_str().unwrap_or(id);
+            let group = pin_group(r, drivers);
+            let ordered_keys: Vec<String> = if group == "pwm" {
+                ["P0", "P1", "P2", "P3", "P4", "P5"]
+                    .into_iter()
+                    .filter(|s| pins.contains_key(*s))
+                    .map(str::to_owned)
+                    .collect()
+            } else if group == "encoder" {
+                ["TX", "RX", "DE"]
+                    .into_iter()
+                    .filter(|s| pins.contains_key(*s))
+                    .map(str::to_owned)
+                    .collect()
+            } else {
+                pins.keys().cloned().collect()
+            };
+            for signal in &ordered_keys {
+                let raw = pins[signal].as_str().unwrap_or("");
+                let label = if r["kind"] == "adc" {
+                    format!("{name} {instance}")
+                } else if group == "encoder" {
+                    signal.to_owned()
+                } else {
+                    format!("{instance} {signal}")
+                };
+                let value = if r["kind"] == "adc" {
+                    format!("{raw} · {signal}")
+                } else {
+                    raw.to_owned()
+                };
+                let mut entry = json!({
+                    "group": group, "key": format!("{id}/{signal}"), "op": "set_peripheral_pin",
+                    "label": label, "type": "string",
+                    "value": value, "disabled": true, "options": []
+                });
+                if let Some(slot) = hpm_pin_sdo_slot(r, group, signal) {
+                    entry["sdoSlot"] = json!(slot);
+                }
+                fields.push(entry);
+            }
+        }
+        return fields;
+    }
     if !supported(p) {
         return rows.iter().map(|r| json!({
             "group": pin_group(r, drivers), "label": r["name"], "type": "string",
@@ -461,7 +639,7 @@ pub(crate) fn set_pin(p: &mut Value, key: &str, pin: &Value) -> Result<(), Strin
     let role = pin
         .as_str()
         .filter(|pad| PinUsage::new(p).usable(id, signal, pad))
-        .and_then(|pad| routes(p, r, signal).find(|&(_, candidate)| candidate == pad))
+        .and_then(|pad| routes(p, r, signal).find(|(_, candidate)| candidate == pad))
         .map(|(role, _)| role)
         .ok_or("该引脚已占用或不支持此信号")?;
     let adc = r["kind"] == "adc";
@@ -479,6 +657,13 @@ pub(crate) fn set_pin(p: &mut Value, key: &str, pin: &Value) -> Result<(), Strin
 }
 
 pub(crate) fn set_pwm_timer(p: &mut Value, timer: &str) -> Result<(), String> {
+    if is_yita(p) {
+        return if timer == "PWM0" {
+            Ok(())
+        } else {
+            Err("当前驱动板不支持切换 PWM 定时器".into())
+        };
+    }
     if !supported(p) {
         return Err("当前驱动板不支持切换 PWM 定时器".into());
     }
@@ -582,7 +767,7 @@ pub(crate) fn valid(p: &Value, r: &Value) -> bool {
             value.as_str().is_some_and(|pin| {
                 usage.usable(id, signal, pin)
                     && routes(p, r, signal).any(|(role, candidate)| {
-                        candidate == pin && (r["kind"] != "adc" || role == signal)
+                        candidate == pin && (r["kind"] != "adc" || role == *signal)
                     })
             })
         })

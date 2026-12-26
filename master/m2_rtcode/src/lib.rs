@@ -26,10 +26,7 @@ pub mod bootloader {
     pub use crate::packaging::bootloader::{generate, package};
 }
 
-pub use compiler::{
-    drivers::{driver_integration, driver_registration},
-    foc as compiler_foc, process, toolchains,
-};
+pub use compiler::{foc as compiler_foc, process, toolchains};
 pub(crate) use compiler::{generic as compiler_generic, hpm as compiler_hpm, incremental};
 pub use config::model::*;
 pub use config::validation::*;

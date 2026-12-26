@@ -46,7 +46,7 @@ pub(super) fn append(
         } else if has_error {
             ("有故障事件", "danger")
         } else if has_warn {
-            ("有告警事件", "warning")
+            ("有警告事件", "warning")
         } else {
             ("记录中", "success")
         };
@@ -104,8 +104,8 @@ pub(super) fn append(
         "actions": [{
             "label": "清空事件",
             "icon": "trash",
-            "rpcMethod": "diagnostics.clear_event_log",
-            "rpcParams": {},
+            "actionMethod": "diagnostics.clear_event_log",
+            "actionParams": {},
             "successMessage": "已请求清空固件运行事件",
             "disabled": event_log.is_none()
         }],

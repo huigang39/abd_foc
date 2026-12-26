@@ -487,7 +487,7 @@ float iq = 0;
             .flex()
             .flex_col()
             .w_full()
-            .child(recorded(Message::new("我", "怎么连接关节?"), vec![]))
+            .child(recorded(Message::new("我", "怎么连接设备?"), vec![]))
             .child(recorded(Message::new("Codex", SAMPLE), vec![]))
     }
 

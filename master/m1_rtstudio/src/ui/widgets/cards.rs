@@ -47,6 +47,8 @@ pub fn kpi_tile(
     let u = unit.into();
     let sub = sub.filter(|s| !s.is_empty());
     view()
+        .relative()
+        .app_class("shadow-2xs hover:shadow-xs transition-all duration-150 ease-out")
         .flex()
         .flex_col()
         .flex_1()
@@ -57,8 +59,19 @@ pub fn kpi_tile(
         .bg(pal::card_bg())
         .border_1()
         .border_color(pal::BORDER)
+        .hover(|h| h.border_color(pal::BORDER_STRONG))
         .overflow_hidden()
         .gap_1()
+        .child(
+            view()
+                .pointer_events(PointerEvents::None)
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .h(px(2.0))
+                .bg(pal::brand_border().opacity(0.45)),
+        )
         .child(
             text(lbl)
                 .min_w(px(0.0))
@@ -153,7 +166,7 @@ pub fn section_card_with_toc(
     let en_body_pe = card_enabled;
 
     let mut card = view()
-        .app_class("shadow-2xs transition duration-150 ease-out")
+        .app_class("shadow-2xs hover:shadow-xs transition-all duration-200 ease-out")
         .flex()
         .flex_col()
         .w_full()
@@ -215,6 +228,7 @@ pub fn section_card_with_toc(
             .flex_row()
             .items_center()
             .justify_between()
+            .when(header_right.is_some(), |h| h.min_h(px(44.0)))
             .gap_3()
             .px_3p5()
             .py_2()
@@ -306,9 +320,70 @@ pub fn empty_state_with_hint(
     empty_state_inner(icon, title.into(), Some(hint.into()))
 }
 
-fn empty_state_inner(icon: &str, title: String, hint: Option<String>) -> AnyElement {
-    let hint = hint.filter(|s| !s.is_empty());
+pub fn empty_state_compact(icon: &str, title: impl Into<String>) -> AnyElement {
     view()
+        .app_class("transition duration-200 ease-out starting:opacity-0")
+        .flex()
+        .flex_col()
+        .w_full()
+        .items_center()
+        .justify_center()
+        .px_3()
+        .py_4()
+        .gap_1p5()
+        .child(
+            view()
+                .size(px(30.0))
+                .rounded_full()
+                .bg(pal::card_subtle())
+                .border_1()
+                .border_color(pal::BORDER)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon_svg(icon, 15.0).text_color(pal::TEXT_FAINT)),
+        )
+        .child(text(title.into()).text_xs().text_color(pal::TEXT_MUTED))
+        .into_element()
+}
+
+pub fn empty_state_overlay(icon: &str, title: impl Into<String>) -> AnyElement {
+    view()
+        .pointer_events(PointerEvents::None)
+        .app_class("transition duration-200 ease-out starting:opacity-0 starting:scale-95")
+        .absolute()
+        .inset_0()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .px_4()
+        .gap_2()
+        .child(
+            view()
+                .size(px(40.0))
+                .rounded_full()
+                .bg(pal::card_subtle())
+                .border_1()
+                .border_color(pal::BORDER)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon_svg(icon, 20.0).text_color(pal::TEXT_FAINT)),
+        )
+        .child(
+            text(title.into())
+                .text_sm()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(pal::TEXT_SECONDARY),
+        )
+        .into_element()
+}
+
+fn empty_state_inner(icon: &str, title: String, hint: Option<String>) -> AnyElement {
+    let hint = hint.filter(|s| !s.trim().is_empty());
+    view()
+        .app_class("transition duration-200 ease-out starting:opacity-0 starting:scale-95")
         .flex()
         .flex_col()
         .flex_1()
@@ -320,15 +395,26 @@ fn empty_state_inner(icon: &str, title: String, hint: Option<String>) -> AnyElem
         .px_4()
         .py_8()
         .gap_2()
-        .child(icon_svg(icon, 24.0).text_color(pal::TEXT_FAINT))
+        .child(
+            view()
+                .size(px(40.0))
+                .rounded_full()
+                .bg(pal::card_subtle())
+                .border_1()
+                .border_color(pal::BORDER)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon_svg(icon, 20.0).text_color(pal::TEXT_FAINT)),
+        )
         .child(
             text(title)
                 .text_sm()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(pal::TEXT_SECONDARY),
         )
-        .when_some(hint, |v, detail| {
-            v.child(text(detail).text_xs().text_color(pal::TEXT_FAINT))
+        .when_some(hint, |v, note| {
+            v.child(text(note).text_xs().text_color(pal::TEXT_MUTED))
         })
         .into_element()
 }
@@ -351,7 +437,7 @@ mod tests {
                 .flex_1()
                 .size_full()
                 .child(dynamic(move || {
-                    empty_state("shelf", "当前工作区未发现关节模组型号")
+                    empty_state("layers", "当前工作区未发现设备型号")
                 }))
         }
         let mut core = Core::new(ApproxTextEngine, Size::new(px(1000.0), px(600.0)));

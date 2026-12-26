@@ -24,10 +24,11 @@ typedef struct {
 typedef struct {
     float stator_alpha_wb, stator_beta_wb, previous_alpha_a, previous_beta_a;
     float previous_angle_rad, angle_rad, velocity_rad_s, emf_v;
+    uint32_t valid_elapsed_us, invalid_elapsed_us;
+    bool initialized, have_angle, configuration_valid;
     float drift_step, drift_weight, velocity_weight, inverse_dt, inductance_step;
     float pll_kp, pll_ki, minimum_velocity_rad_s, minimum_emf_v;
-    uint32_t coefficients_period_us, valid_elapsed_us, invalid_elapsed_us;
-    bool initialized, have_angle, configuration_valid;
+    uint32_t coefficients_period_us;
     FluxObserverConfig configuration;
 } FluxObserverState;
 

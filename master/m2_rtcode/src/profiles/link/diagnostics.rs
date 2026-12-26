@@ -103,19 +103,17 @@ pub(super) fn build_diagnostics_descriptor(project: &Value, parameters_addr: &st
         .or_else(|| hw_drv["torqueRateHz"].as_u64())
         .unwrap_or(1000);
 
+    let slots = crate::deployment::fault_codes::fault_word_slots(project);
     let wire_slot = |id: &str| {
-        crate::deployment::fault_codes::wire_slot(project, id)
-            .or_else(|| {
-                crate::deployment::fault_codes::canonical_index(id)
-                    .map(crate::deployment::fault_codes::default_slot)
-            })
+        crate::deployment::fault_codes::canonical_index(id)
+            .map(|idx| slots[idx])
             .unwrap_or(0)
     };
     let wire_mask = |id: &str| 1u32 << (wire_slot(id) % 32);
     let mut faults: Vec<(usize, Value)> = crate::deployment::fault_codes::CANONICAL_FAULTS
         .iter()
         .map(|cf| {
-            let slot = wire_slot(&cf.kind);
+            let slot = slots[cf.index];
             let word = slot / 32;
             let bit_index = slot % 32;
             (

@@ -8,7 +8,7 @@ static bool started;
 
 static bool gpio_gate_start(const GateDriverConfig *configuration) {
     started = false;
-    if (!configuration || configuration->pin >= 16u)
+    if (!configuration || configuration->pin >= 32u)
         return false;
     if (!gpio_output_start(configuration->port, configuration->pin, !configuration->enable_high))
         return false;

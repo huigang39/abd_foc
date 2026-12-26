@@ -26,7 +26,7 @@
           "icon": "refresh",
           "tone": "outline",
           "onClick": {
-            "action": "rpc",
+            "action": "invoke",
             "service": "rtlink",
             "method": "device.discover",
             "params": {
@@ -48,25 +48,11 @@
               "optionsPath": "$link/connection/probes",
               "maxWidth": 230,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {
                   "jlinkProbe": "$value"
-                }
-              }
-            },
-            {
-              "kind": "field",
-              "control": "text",
-              "label": "目标芯片",
-              "valuePath": "$link/connection/jlinkDevice",
-              "onChange": {
-                "action": "rpc",
-                "service": "rtlink",
-                "method": "device.configure",
-                "params": {
-                  "jlinkDevice": "$value"
                 }
               }
             },
@@ -87,7 +73,7 @@
                 }
               ],
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {
@@ -120,7 +106,7 @@
                 }
               ],
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {
@@ -137,7 +123,7 @@
               "min": 100,
               "max": 50000,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {
@@ -155,7 +141,7 @@
               "max": 50000,
               "defaultMax": 30000,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {
@@ -180,7 +166,7 @@
                     "axf"
                   ],
                   "then": {
-                    "action": "rpc",
+                    "action": "invoke",
                     "service": "rtlink",
                     "method": "device.configure",
                     "params": {
@@ -190,7 +176,7 @@
                 }
               },
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {
@@ -215,7 +201,7 @@
           "icon": "refresh",
           "tone": "outline",
           "onClick": {
-            "action": "rpc",
+            "action": "invoke",
             "service": "rtlink",
             "method": "device.discover",
             "params": {
@@ -237,7 +223,7 @@
               "optionsPath": "$link/connection/adapters",
               "maxWidth": 280,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {
@@ -256,7 +242,7 @@
                 "label": "扫描",
                 "icon": "refresh",
                 "onClick": {
-                  "action": "rpc",
+                  "action": "invoke",
                   "service": "rtlink",
                   "method": "device.discover",
                   "params": {
@@ -266,7 +252,7 @@
                 }
               },
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {
@@ -283,7 +269,7 @@
               "min": 10,
               "max": 10000,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {
@@ -308,7 +294,7 @@
           "icon": "refresh",
           "tone": "outline",
           "onClick": {
-            "action": "rpc",
+            "action": "invoke",
             "service": "rtlink",
             "method": "device.discover",
             "params": {
@@ -330,7 +316,7 @@
               "optionsPath": "$link/connection/canfdAdapters",
               "maxWidth": 280,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {
@@ -349,7 +335,7 @@
                 "label": "扫描",
                 "icon": "refresh",
                 "onClick": {
-                  "action": "rpc",
+                  "action": "invoke",
                   "service": "rtlink",
                   "method": "device.discover",
                   "params": {
@@ -359,7 +345,7 @@
                 }
               },
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {
@@ -384,7 +370,7 @@
                 }
               ],
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {
@@ -417,7 +403,7 @@
                 }
               ],
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {
@@ -431,7 +417,7 @@
               "label": "内置终端电阻",
               "valuePath": "$link/connection/canfdTermination",
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {
@@ -449,7 +435,7 @@
               "max": 2000,
               "defaultMax": 1000,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {
@@ -474,7 +460,7 @@
           "icon": "refresh",
           "tone": "outline",
           "onClick": {
-            "action": "rpc",
+            "action": "invoke",
             "service": "rtlink",
             "method": "device.discover",
             "params": {
@@ -496,7 +482,7 @@
               "optionsPath": "$link/connection/serialDevices",
               "maxWidth": 280,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {
@@ -516,7 +502,7 @@
                 "label": "刷新",
                 "icon": "refresh",
                 "onClick": {
-                  "action": "rpc",
+                  "action": "invoke",
                   "service": "rtlink",
                   "method": "device.discover",
                   "params": {
@@ -526,7 +512,7 @@
                 }
               },
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {
@@ -543,7 +529,7 @@
               "min": 300,
               "max": 5000000,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {
@@ -563,7 +549,7 @@
               "min": 1,
               "max": 247,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {
@@ -588,7 +574,7 @@
                 }
               ],
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {
@@ -605,19 +591,19 @@
               "options": [
                 {
                   "value": "none",
-                  "label": "无 (None)"
+                  "label": "无校验"
                 },
                 {
                   "value": "even",
-                  "label": "偶校验 (Even)"
+                  "label": "偶校验"
                 },
                 {
                   "value": "odd",
-                  "label": "奇校验 (Odd)"
+                  "label": "奇校验"
                 }
               ],
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {
@@ -642,7 +628,7 @@
                 }
               ],
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {

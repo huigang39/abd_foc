@@ -65,7 +65,8 @@ pub fn structures<'a>(project: &'a Value, module_id: &str) -> Result<Vec<&'a Val
         .collect()
 }
 pub fn check_layout(project: &Value, id: &str) -> Result<(), String> {
-    let metadata = array(&catalog()["modules"])
+    let cat = catalog();
+    let metadata = array(&cat["modules"])
         .iter()
         .find(|module| module["id"] == id)
         .ok_or("未知模块")?;

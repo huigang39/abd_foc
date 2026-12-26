@@ -20,12 +20,12 @@ typedef struct {
     float current_alpha_a, current_beta_a, emf_alpha_v, emf_beta_v;
     float previous_alpha_a, previous_beta_a, previous_angle_rad;
     float angle_rad, velocity_rad_s;
-    float model_decay, model_response, correction_scale, filter_weight, velocity_weight;
-    float pll_kp, pll_ki;
-    uint32_t coefficients_period_us;
     uint32_t valid_elapsed_us, invalid_elapsed_us, direction_elapsed_us;
     int8_t direction;
     bool initialized, have_angle, configuration_valid;
+    float model_decay, model_response, correction_scale, filter_weight, velocity_weight;
+    float pll_kp, pll_ki;
+    uint32_t coefficients_period_us;
     SlidingModeObserverConfig configuration;
 } SlidingModeObserverState;
 

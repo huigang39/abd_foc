@@ -40,8 +40,8 @@ pub(super) fn prepare(ctx: &StudioCtx, op: &Operation) -> Result<Plan, String> {
     )
 }
 
-fn rpc(method: &str, params: Value) -> Value {
-    json!({"cmd":"rpc","service":"rtlink","method":method,"params":params})
+fn invoke_link(method: &str, params: Value) -> Value {
+    json!({"cmd":"invoke","service":"rtlink","method":method,"params":params})
 }
 
 pub(super) fn build(
@@ -133,26 +133,30 @@ pub(super) fn build(
     ]);
     let (title, detail, command) = match action.as_str() {
         "disconnect" if !in_use => (
-            "断开连接", "停止本次设备通信和记录.".into(), rpc("device.disconnect", params)
+            "断开连接",
+            "停止本次设备通信和记录.".into(),
+            invoke_link("device.disconnect", params),
         ),
         "disable" => (
             "失能",
             "撤销使能, 同时中止正在运行的运动或校准.".into(),
-            rpc("device.disable", params),
+            invoke_link("device.disable", params),
         ),
         "neutral" if fast["jogActive"] != true => (
             "归零指令",
             "位置模式保持执行时的当前位置, 其他模式目标清零. 前馈清零.".into(),
-            rpc("pdo.zero", json!({"deviceSessionId":id,"expectedMode":mode})),
+            invoke_link("pdo.zero", json!({"deviceSessionId":id,"expectedMode":mode})),
         ),
         "enable" if !in_use => (
-            "使能关节",
-            "关节即将通电使能并输出力矩. 位置模式保持当前位置, 其他模式目标值与前馈均清零. 请确认现场安全并可随时停机.".into(),
-            rpc("pdo.enable_neutral", params),
+            "使能设备",
+            "设备即将通电使能并输出力矩. 位置模式保持当前位置, 其他模式目标值与前馈均清零. 请确认现场安全并可随时停机.".into(),
+            invoke_link("pdo.enable_neutral", params),
         ),
         "jog" => jog(fast, *value, *ms, params)?,
         "sdo_refresh" => (
-            "读取 SDO", "从当前设备重新读取 SDO.".into(), rpc("sdo.read", params)
+            "读取 SDO",
+            "从当前设备重新读取 SDO.".into(),
+            invoke_link("sdo.read", params),
         ),
         "sdo_tune" | "sdo_stage" | "sdo_save" => sdo(fast, full, action, index, *value, in_use, params)?,
         _ => return Err("未知操作或设备当前状态不允许执行".into()),
@@ -206,7 +210,7 @@ fn jog(fast: &Value, value: f64, ms: u64, mut params: Value) -> ActionPlan {
         "CSV 输出轴 {value:+} rad/s, 持续 {ms} ms\n按指令估算位移 {:+.5} rad. 到时由 RTLink 下发失能. 请确认行程充足, 台架固定且现场可立即停机.",
         value * (ms as f64) * 0.001
     );
-    Ok(("限时试转", info, rpc("pdo.jog", params)))
+    Ok(("限时试转", info, invoke_link("pdo.jog", params)))
 }
 
 fn sdo(
@@ -232,7 +236,7 @@ fn sdo(
         (
             "写入全部暂存的 SDO",
             "设备会保存当前全部暂存值, 包括此前手动暂存的修改. 重启后生效.".into(),
-            rpc("sdo.save", params),
+            invoke_link("sdo.save", params),
         )
     } else {
         let temporary = action == "sdo_tune";
@@ -285,7 +289,7 @@ fn sdo(
                 row["label"].as_str().unwrap_or(""),
                 row["index"].as_str().unwrap_or("")
             ),
-            rpc("sdo.write", params),
+            invoke_link("sdo.write", params),
         )
     })
 }
@@ -337,7 +341,7 @@ fn flash(code: &Value, conn: &Value, guard: Value) -> Result<Plan, String> {
         preview: None,
         detail,
         guard,
-        command: rpc(
+        command: invoke_link(
             "update.transfer",
             json!({"path":path,"expectedImage":{"device":device,"probe":probe,"digest":digest}}),
         ),

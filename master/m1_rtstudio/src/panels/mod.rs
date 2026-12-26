@@ -1,15 +1,16 @@
-mod actuator_tables;
+pub(crate) mod actuator_tables;
 mod assistant;
 pub(crate) use assistant::{before_exit_developer, developer_prompt, task_prompt};
 mod backup;
+pub(crate) mod database;
 mod device;
 mod flash;
 mod friction;
 mod gravity;
 mod hardware_test;
 mod motion;
-pub(crate) mod shelf;
 mod sound;
+mod sysid;
 mod timing;
 
 use crate::ui::state::StudioCtx;
@@ -83,6 +84,12 @@ pub(crate) const PANELS: &[Panel] = &[
         toggle: Some(sound::toggle),
     },
     Panel {
+        kind: "sysid_panel",
+        render: |ctx, _| sysid::render(ctx),
+        active: Some(|state| state["sysid"]["running"] == true),
+        toggle: None,
+    },
+    Panel {
         kind: "motion_command_panel",
         render: motion::render,
         active: Some(|state| {
@@ -101,8 +108,8 @@ pub(crate) const PANELS: &[Panel] = &[
         toggle: None,
     },
     Panel {
-        kind: "shelf_panel",
-        render: shelf::render,
+        kind: "database_panel",
+        render: database::render,
         active: None,
         toggle: None,
     },
@@ -132,7 +139,7 @@ pub(crate) fn snapshot(ctx: &StudioCtx, link: &Value, out: &mut Value) {
     out["backup"] = backup::snapshot(ctx);
     out["assistant"] = assistant::snapshot(ctx);
     out["hardwareTest"] = hardware_test::snapshot(ctx);
-    out["shelf"] = shelf::snapshot(ctx);
+    out["database"] = database::snapshot(ctx);
     out["pendulumPaints"] = json!(ctx.paint_counter("pendulum").get());
 }
 
@@ -142,12 +149,12 @@ pub(crate) fn bind(ctx: &StudioCtx) {
     friction::bind(ctx);
     hardware_test::bind(ctx);
     sound::bind(ctx);
-    shelf::bind(ctx);
+    database::bind(ctx);
 }
 
 pub(crate) fn custom_action(ctx: &StudioCtx, spec: &Value) -> Result<Value, String> {
     match spec["action"].as_str() {
-        Some("shelf") => shelf::handle_action(ctx, spec),
+        Some("database") => database::handle_action(ctx, spec),
         _ => hardware_test::handle_action(ctx, spec),
     }
 }
@@ -157,11 +164,11 @@ pub(crate) fn dynamic_panel(id: &str) -> Option<Value> {
 }
 
 pub(crate) fn capture_target(ctx: &StudioCtx) -> Option<CaptureTarget> {
-    shelf::capture_target(ctx)
+    database::capture_target(ctx)
 }
 
 pub(crate) fn on_capture_saved(ctx: &StudioCtx, path: &Path) {
-    shelf::on_capture_saved(ctx, path);
+    database::on_capture_saved(ctx, path);
 }
 
 pub const FAST_FIELDS: &[&str] = &[
@@ -171,13 +178,17 @@ pub const FAST_FIELDS: &[&str] = &[
     "pdoTuningSupported",
     "targetUnit",
     "targetMax",
+    "targetBounds",
     "modeHasVelFf",
     "modeHasTrqFf",
     "effortUnit",
     "effortFfLabel",
     "velSpan",
+    "velBounds",
     "effortSpan",
+    "effortBounds",
     "gravity",
+    "sysid",
     "sound",
 ];
 

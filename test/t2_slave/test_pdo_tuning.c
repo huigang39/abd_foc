@@ -1,9 +1,12 @@
 #include "byte_order.h"
 #include "canfd_port.h"
 #include "canfd_transport.h"
+#include "checksum.h"
 #include "ethercat_bridge.h"
 #include "ethercat_pdo.h"
+#include "float16.h"
 #include "host.h"
+#include "shared_memory_transport.h"
 #include <assert.h>
 #include <math.h>
 #include <string.h>
@@ -382,13 +385,18 @@ static void test_sdo_sensorless_config_drives_command(void) {
     EthercatCommand en_cst_forced = {.controlword = 15u, .mode = 10, .sequence = 5u};
     ethercat_publish_command(&mailbox, 55u, &en_cst_forced, 1u);
     cmd = host_command(&host, &mailbox, 5000u, &drive.config, &prev);
-    assert(cmd.valid && !cmd.sensorless && !cmd.enable);
+    assert(cmd.valid && cmd.sensorless && cmd.enable);
+
+    EthercatCommand en_hm = {.controlword = 15u, .mode = 6, .sequence = 6u};
+    ethercat_publish_command(&mailbox, 55u, &en_hm, 1u);
+    cmd = host_command(&host, &mailbox, 6000u, &drive.config, &prev);
+    assert(cmd.valid && !cmd.sensorless);
 
     drive.config.sensorless.startup = 1u;
     for (unsigned i = 0u; i < 3u; ++i) {
-        EthercatCommand step = {.controlword = enable_seq[i], .mode = 10, .sequence = 6u + i};
+        EthercatCommand step = {.controlword = enable_seq[i], .mode = 10, .sequence = 7u + i};
         ethercat_publish_command(&mailbox, 55u, &step, 1u);
-        cmd = host_command(&host, &mailbox, 6000u + i * 1000u, &drive.config, &prev);
+        cmd = host_command(&host, &mailbox, 7000u + i * 1000u, &drive.config, &prev);
     }
     assert(cmd.valid && cmd.sensorless && cmd.enable);
 }
@@ -435,6 +443,181 @@ static void test_host_idle_vs_active_timeout_and_poll_grace(void) {
     assert(!cmd.valid && cmd.enable && !host.owner && host.timed_out);
 }
 
+static void test_pdo_velocity_tuning_allowed_during_calibration(void) {
+    DriveConfig limits = sample_config();
+    DriveState drive = {.configured = true, .calibrating = true, .config = limits};
+    DriveOutput prev = {.offset_ready = true, .alignment_ready = true, .calibrating = true};
+    HostState host = {0};
+    volatile HostMailbox mailbox = {0};
+    host_init(&host, &mailbox);
+
+    EthercatCommand claim = {.controlword = 0u, .mode = 9, .sequence = 1u};
+    ethercat_publish_command(&mailbox, 71u, &claim, 1u);
+    DriveCommand cmd = host_command(&host, &mailbox, 1000u, &drive.config, &prev);
+    assert(cmd.valid && host.owner == 71u);
+
+    EthercatCommand tune = {
+        .controlword = (uint16_t)(6u | HOST_CONTROLWORD_TUNING_WRITE),
+        .mode = 9,
+        .sequence = 2u,
+        .velocity_kp = 8.5f,
+        .velocity_ki = 16.25f,
+        .tuning_mask = HOST_TUNING_VELOCITY_KP | HOST_TUNING_VELOCITY_KI,
+    };
+    ethercat_publish_command(&mailbox, 71u, &tune, 1u);
+    cmd = host_command(&host, &mailbox, 2000u, &drive.config, &prev);
+    assert(cmd.valid && host.pdo_tuning_mask == tune.tuning_mask);
+    host_tuning(&host, &drive, &limits);
+    assert(host.pdo_tuning_mask == 0u);
+    assert(drive.config.velocity.kp == 8.5f && drive.config.velocity.ki == 16.25f);
+}
+
+static void test_cst_d_axis_current_command(void) {
+    DriveConfig cfg = {0};
+    cfg.supported_modes = CONTROL_MODE_BIT(CONTROL_MODE_CST) | CONTROL_MODE_BIT(CONTROL_MODE_CSV);
+    cfg.current.current_limit_a = 10.0f;
+    DriveOutput prev = {.offset_ready = true, .alignment_ready = true};
+    HostState host = {0};
+    volatile HostMailbox mailbox = {0};
+    host_init(&host, &mailbox);
+
+    EthercatCommand claim = {.controlword = 0u, .mode = 10, .sequence = 1u};
+    ethercat_publish_command(&mailbox, 88u, &claim, 1u);
+    DriveCommand cmd = host_command(&host, &mailbox, 1000u, &cfg, &prev);
+    assert(cmd.valid && cmd.id_a == 0.0f);
+
+    EthercatCommand d_cmd = {
+        .controlword = 15u, .mode = 10, .sequence = 2u, .effort = 0.0f, .reserved_current = 2.5f};
+    ethercat_publish_command(&mailbox, 88u, &d_cmd, 1u);
+    cmd = host_command(&host, &mailbox, 2000u, &cfg, &prev);
+    assert(cmd.valid && cmd.id_a == 2.5f && cmd.iq_a == 0.0f);
+
+    EthercatCommand over_limit = {
+        .controlword = 15u, .mode = 10, .sequence = 3u, .effort = 0.0f, .reserved_current = 12.0f};
+    ethercat_publish_command(&mailbox, 88u, &over_limit, 1u);
+    cmd = host_command(&host, &mailbox, 3000u, &cfg, &prev);
+    assert(cmd.valid && !host.command_bad && fabsf(cmd.id_a - 10.0f) < 1e-6f);
+
+    EthercatCommand wrong_mode = {
+        .controlword = 15u, .mode = 9, .sequence = 4u, .reserved_current = 1.0f};
+    ethercat_publish_command(&mailbox, 88u, &wrong_mode, 1u);
+    cmd = host_command(&host, &mailbox, 4000u, &cfg, &prev);
+    assert(!cmd.valid);
+}
+
+static void test_motion_bounds_clamp_without_command_bad(void) {
+    DriveConfig cfg = sample_config();
+    cfg.supported_modes = CONTROL_MODE_ALL;
+    cfg.torque_calibration =
+        (TorqueCalibration){.count = 1, .current_a = {1.0f}, .torque_nm = {2.0f}};
+    cfg.open_loop.velocity_limit_rad_s = 30.0f;
+    DriveOutput prev = {.offset_ready = true, .alignment_ready = true};
+    HostState host = {0};
+    volatile HostMailbox mailbox = {0};
+    host_init(&host, &mailbox);
+
+    const uint16_t seq_ctrl[4] = {0u, 6u, 7u, 15u};
+    for (unsigned i = 0u; i < 4u; ++i) {
+        EthercatCommand step = {.controlword = seq_ctrl[i], .mode = 9, .sequence = i + 1u};
+        ethercat_publish_command(&mailbox, 77u, &step, 1u);
+        DriveCommand cmd = host_command(&host, &mailbox, 1000u + i * 200u, &cfg, &prev);
+        assert(cmd.valid && !host.command_bad);
+    }
+
+    EthercatCommand over_vel = {
+        .controlword = 15u, .mode = 9, .sequence = 5u, .velocity = 120.0f, .effort = 35.0f};
+    ethercat_publish_command(&mailbox, 77u, &over_vel, 1u);
+    DriveCommand cmd = host_command(&host, &mailbox, 2000u, &cfg, &prev);
+    assert(cmd.valid && cmd.enable && !host.command_bad && host.feedback_status == 1u);
+    assert(fabsf(cmd.velocity_rad_s - 50.0f) < 1e-6f);
+    assert(fabsf(cmd.effort - 20.0f) < 1e-6f);
+    assert(fabsf(cmd.iq_a - 10.0f) < 1e-6f);
+
+    EthercatCommand neg_vel = {
+        .controlword = 15u, .mode = 9, .sequence = 6u, .velocity = -95.0f, .effort = -28.0f};
+    ethercat_publish_command(&mailbox, 77u, &neg_vel, 1u);
+    cmd = host_command(&host, &mailbox, 2500u, &cfg, &prev);
+    assert(cmd.valid && cmd.enable && !host.command_bad);
+    assert(fabsf(cmd.velocity_rad_s + 50.0f) < 1e-6f);
+    assert(fabsf(cmd.effort + 20.0f) < 1e-6f);
+    assert(fabsf(cmd.iq_a + 10.0f) < 1e-6f);
+
+    EthercatCommand asc_over = {.controlword = 15u, .mode = -124, .sequence = 7u, .effort = 135.0f};
+    ethercat_publish_command(&mailbox, 77u, &asc_over, 1u);
+    cmd = host_command(&host, &mailbox, 3000u, &cfg, &prev);
+    assert(cmd.valid && !host.command_bad && fabsf(cmd.effort - 100.0f) < 1e-6f);
+
+    EthercatCommand nan_vel = {
+        .controlword = 15u, .mode = 9, .sequence = 8u, .velocity = NAN, .effort = 0.0f};
+    ethercat_publish_command(&mailbox, 77u, &nan_vel, 1u);
+    cmd = host_command(&host, &mailbox, 3500u, &cfg, &prev);
+    assert(!cmd.valid && host.command_bad && host.feedback_status == 3u);
+}
+
+static void test_shared_memory_coe_tuning_sync_and_rejection_snapback(void) {
+    static _Alignas(4) uint8_t memory[SHARED_MEMORY_BYTES];
+    memset(memory, 0, sizeof(memory));
+    const SharedMemoryPort port = {
+        .memory = memory, .uid = {1, 2, 3}, .version = 1, .description = "fsaneo"};
+    SharedMemoryTransport shm;
+    shared_memory_transport_init(&shm, port);
+
+    DriveConfig limits = sample_config();
+    limits.torque_calibration =
+        (TorqueCalibration){.count = 1, .current_a = {1.0f}, .torque_nm = {2.0f}};
+    DriveState drive = {.configured = true, .config = limits};
+    DriveOutput prev = {.offset_ready = true, .alignment_ready = true};
+    DriveFrame frame = {.now_us = 500u};
+
+    shared_memory_transport_feedback(&shm, &frame, &drive.config, &prev);
+    assert(byte_order_read_u16_le(memory + 0x1400) == float16_encode(2.0f));
+    assert(byte_order_read_u16_le(memory + 0x1402) == float16_encode(0.2f));
+    assert(byte_order_read_u32_le(memory + 0x1410) == 0u);
+
+    uint8_t payload[24] = {0};
+    byte_order_write_u32_le(payload, 1u);
+    byte_order_write_u16_le(payload + 4, 0u);
+    payload[6] = 9u;
+    byte_order_write_u32_le(memory + 0x33fc, 1u);
+    byte_order_write_u32_le(memory + 0x3100, 0u);
+    byte_order_write_u32_le(memory + 0x3180, 9u);
+    byte_order_write_u32_le(memory + 0x31e8, checksum_crc32(payload, sizeof(payload)));
+    shared_memory_transport_receive(&shm, &drive.config, 1000u);
+    DriveCommand cmd = host_command(&shm.host, &shm.mailbox, 1000u, &drive.config, &prev);
+    assert(cmd.valid && shm.host.owner == SHARED_MEMORY_PROTOCOL);
+
+    byte_order_write_u16_le(memory + 0x1400, float16_encode(64.0f));
+    byte_order_write_u16_le(memory + 0x1402, float16_encode(1.5f));
+    uint32_t pos_bits = 0u, vkp_bits = 0u, vki_bits = 0u;
+    const float next_pos = 48.0f, next_vkp = 14.5f, next_vki = 28.0f;
+    memcpy(&pos_bits, &next_pos, 4u);
+    memcpy(&vkp_bits, &next_vkp, 4u);
+    memcpy(&vki_bits, &next_vki, 4u);
+    byte_order_write_u32_le(memory + 0x1404, pos_bits);
+    byte_order_write_u32_le(memory + 0x1408, vkp_bits);
+    byte_order_write_u32_le(memory + 0x140c, vki_bits);
+
+    shared_memory_transport_receive(&shm, &drive.config, 1500u);
+    host_tuning(&shm.host, &drive, &limits);
+    shared_memory_transport_feedback(&shm, &frame, &drive.config, &prev);
+    assert(drive.config.pd_kp == 64.0f && drive.config.pd_kd == 1.5f);
+    assert(drive.config.position.kp == 48.0f);
+    assert(drive.config.velocity.kp == 14.5f && drive.config.velocity.ki == 28.0f);
+
+    const float bad_vkp = 2500.0f, inactive_cur_kp = 99.0f;
+    uint32_t bad_bits = 0u, inactive_bits = 0u;
+    memcpy(&bad_bits, &bad_vkp, 4u);
+    memcpy(&inactive_bits, &inactive_cur_kp, 4u);
+    byte_order_write_u32_le(memory + 0x1408, bad_bits);
+    byte_order_write_u32_le(memory + 0x1414, inactive_bits);
+    shared_memory_transport_receive(&shm, &drive.config, 2000u);
+    host_tuning(&shm.host, &drive, &limits);
+    shared_memory_transport_feedback(&shm, &frame, &drive.config, &prev);
+    assert(drive.config.velocity.kp == 14.5f);
+    assert(byte_order_read_u32_le(memory + 0x1408) == vkp_bits);
+    assert(byte_order_read_u32_le(memory + 0x1414) == 0u);
+}
+
 int main(void) {
     test_ethercat_bridge_and_mailbox_pdo_tuning();
     test_canfd_tuning_frame_updates_ram_directly();
@@ -443,5 +626,9 @@ int main(void) {
     test_pdo_torque_default_off_allows_runtime_tuning();
     test_sdo_sensorless_config_drives_command();
     test_host_idle_vs_active_timeout_and_poll_grace();
+    test_pdo_velocity_tuning_allowed_during_calibration();
+    test_cst_d_axis_current_command();
+    test_motion_bounds_clamp_without_command_bad();
+    test_shared_memory_coe_tuning_sync_and_rejection_snapback();
     return 0;
 }

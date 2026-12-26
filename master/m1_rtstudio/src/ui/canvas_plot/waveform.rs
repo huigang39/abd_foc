@@ -37,7 +37,13 @@ pub fn paint_waveform_preview_canvas(
         [124, 82, 204]
     };
 
-    let f = freq_hz.abs().max(0.05);
+    let safe_amp = if amp.is_finite() { amp } else { 0.0 };
+    let safe_off = if offset.is_finite() { offset } else { 0.0 };
+    let f = if freq_hz.is_finite() {
+        freq_hz.abs().max(0.05)
+    } else {
+        1.0
+    };
     let duration = (2.0 / f).max(0.002);
     let pad_l = 44.0_f32;
     let pad_r = 8.0_f32;
@@ -46,9 +52,9 @@ pub fn paint_waveform_preview_canvas(
     let pw = (w - pad_l - pad_r).max(40.0);
     let ph = (h - pad_t - pad_b).max(32.0);
 
-    let y_span = (amp.abs() * 2.3).max(0.4);
-    let y_lo = offset - y_span * 0.5;
-    let y_hi = offset + y_span * 0.5;
+    let y_span = (safe_amp.abs() * 2.3).max(0.4);
+    let y_lo = safe_off - y_span * 0.5;
+    let y_hi = safe_off + y_span * 0.5;
 
     let mut p = Painter::new()
         .fill_style(rgb_c(surface[0], surface[1], surface[2]))
@@ -92,24 +98,17 @@ pub fn paint_waveform_preview_canvas(
     p = p
         .text_baseline(CanvasTextBaseline::Top)
         .text_align(CanvasTextAlign::Left)
-        .fill_text("0s", pad_l, pad_t + ph + 3.0)
+        .fill_text("0 s", pad_l, pad_t + ph + 3.0)
         .text_align(CanvasTextAlign::Right)
         .fill_text(
-            &format!("{}s", format_eng_num(duration, duration)),
+            &format!("{} s", format_eng_num(duration, duration)),
             pad_l + pw,
             pad_t + ph + 3.0,
         );
 
-    let samples = 180usize;
-    p = p
-        .stroke_style(rgb_c(accent[0], accent[1], accent[2]))
-        .line_width(1.65)
-        .line_cap(LineCap::Round)
-        .line_join(LineJoin::Round)
-        .begin_path();
-
-    for i in 0..=samples {
-        let frac = i as f64 / samples as f64;
+    const SAMPLES: usize = 180;
+    let pts: [(f32, f32); SAMPLES + 1] = std::array::from_fn(|i| {
+        let frac = i as f64 / SAMPLES as f64;
         let t = frac * duration;
         let phase = (t * f).fract();
         let wave = match shape {
@@ -136,14 +135,63 @@ pub fn paint_waveform_preview_canvas(
             }
             _ => (std::f64::consts::TAU * f * t).sin(),
         };
-        let y = offset + amp * wave;
+        let y = safe_off + safe_amp * wave;
         let sx = pad_l + (frac as f32) * pw;
-        let sy = pad_t + ph - (((y - y_lo) / (y_hi - y_lo)).clamp(0.0, 1.0) as f32) * ph;
-        if i == 0 {
-            p = p.move_to(sx, sy);
+        let sy = if y.is_finite() {
+            pad_t + ph - (((y - y_lo) / (y_hi - y_lo)).clamp(0.0, 1.0) as f32) * ph
         } else {
-            p = p.line_to(sx, sy);
-        }
+            pad_t + ph * 0.5
+        };
+        (sx, sy)
+    });
+
+    let mid_y = pad_t + ph * 0.5;
+    p = p
+        .fill_style(rgba_c(
+            accent[0],
+            accent[1],
+            accent[2],
+            if is_dark { 0.13 } else { 0.09 },
+        ))
+        .begin_path()
+        .move_to(pts[0].0, mid_y);
+    for &(sx, sy) in &pts {
+        p = p.line_to(sx, sy);
+    }
+    p = p
+        .line_to(pts[SAMPLES].0, mid_y)
+        .close_path()
+        .fill()
+        .stroke_style(rgba_c(
+            accent[0],
+            accent[1],
+            accent[2],
+            if is_dark { 0.20 } else { 0.13 },
+        ))
+        .line_width(3.8)
+        .line_cap(LineCap::Round)
+        .line_join(LineJoin::Round)
+        .begin_path();
+    for (i, &(sx, sy)) in pts.iter().enumerate() {
+        p = if i == 0 {
+            p.move_to(sx, sy)
+        } else {
+            p.line_to(sx, sy)
+        };
+    }
+    p = p
+        .stroke()
+        .stroke_style(rgb_c(accent[0], accent[1], accent[2]))
+        .line_width(1.7)
+        .line_cap(LineCap::Round)
+        .line_join(LineJoin::Round)
+        .begin_path();
+    for (i, &(sx, sy)) in pts.iter().enumerate() {
+        p = if i == 0 {
+            p.move_to(sx, sy)
+        } else {
+            p.line_to(sx, sy)
+        };
     }
     p.stroke()
 }
@@ -155,8 +203,6 @@ pub struct WavePreviewCurve {
     pub amplitude: f64,
     pub offset: f64,
     pub freq_hz: f64,
-    pub end_freq_hz: f64,
-    pub sweep_s: f64,
     pub duty_pct: f64,
     pub phase_deg: f64,
     pub rgb: [u8; 3],
@@ -171,15 +217,10 @@ impl WavePreviewCurve {
         match self.shape.as_str() {
             "sine" => {
                 let f0 = self.freq_hz.max(0.01);
-                let f1 = self.end_freq_hz.max(0.01);
-                let cyc = if self.sweep_s > 0.05 && (f1 - f0).abs() > 1e-6 {
-                    let u = (t / self.sweep_s).fract();
-                    let tau = u * self.sweep_s;
-                    f0 * tau + 0.5 * (f1 - f0) * tau * tau / self.sweep_s + phase0
-                } else {
-                    f0 * t + phase0
-                };
-                Some(self.offset + self.amplitude * (std::f64::consts::TAU * cyc).sin())
+                Some(
+                    self.offset
+                        + self.amplitude * (std::f64::consts::TAU * (f0 * t + phase0)).sin(),
+                )
             }
             "square" => {
                 let u = (self.freq_hz.max(0.01) * t + phase0).rem_euclid(1.0);
@@ -275,13 +316,7 @@ pub fn paint_multi_waveform_preview_canvas(
 
     let duration = active
         .iter()
-        .map(|c| {
-            if c.shape == "sine" && c.sweep_s > 0.05 && (c.end_freq_hz - c.freq_hz).abs() > 1e-6 {
-                c.sweep_s.min(10.0)
-            } else {
-                (2.0 / c.freq_hz.max(0.05)).max(0.002)
-            }
-        })
+        .map(|c| (2.0 / c.freq_hz.max(0.05)).max(0.002))
         .fold(0.002_f64, f64::max);
 
     let mut y_lo = f64::INFINITY;
@@ -329,10 +364,10 @@ pub fn paint_multi_waveform_preview_canvas(
     p = p
         .text_baseline(CanvasTextBaseline::Top)
         .text_align(CanvasTextAlign::Left)
-        .fill_text("0s", pad_l, pad_t + ph + 3.0)
+        .fill_text("0 s", pad_l, pad_t + ph + 3.0)
         .text_align(CanvasTextAlign::Right)
         .fill_text(
-            &format!("{}s", format_eng_num(duration, duration)),
+            &format!("{} s", format_eng_num(duration, duration)),
             pad_l + pw,
             pad_t + ph + 3.0,
         );
@@ -353,23 +388,46 @@ pub fn paint_multi_waveform_preview_canvas(
         }
     }
 
-    let samples = 220usize;
+    const MULTI_SAMPLES: usize = 220;
     for c in &active {
+        let pts: [Option<(f32, f32)>; MULTI_SAMPLES + 1] = std::array::from_fn(|i| {
+            let frac = i as f64 / MULTI_SAMPLES as f64;
+            let t = frac * duration;
+            let y = c.eval(t).filter(|v| v.is_finite())?;
+            let sx = pad_l + (frac as f32) * pw;
+            let sy = pad_t + ph - (((y - y_lo) / y_span).clamp(0.0, 1.0) as f32) * ph;
+            Some((sx, sy))
+        });
+
         p = p
-            .stroke_style(rgb_c(c.rgb[0], c.rgb[1], c.rgb[2]))
-            .line_width(1.65)
+            .stroke_style(rgba_c(
+                c.rgb[0],
+                c.rgb[1],
+                c.rgb[2],
+                if is_dark { 0.18 } else { 0.11 },
+            ))
+            .line_width(3.6)
             .line_cap(LineCap::Round)
             .line_join(LineJoin::Round)
             .begin_path();
         let mut started = false;
-        for i in 0..=samples {
-            let frac = i as f64 / samples as f64;
-            let t = frac * duration;
-            let Some(y) = c.eval(t) else {
-                continue;
-            };
-            let sx = pad_l + (frac as f32) * pw;
-            let sy = pad_t + ph - (((y - y_lo) / y_span).clamp(0.0, 1.0) as f32) * ph;
+        for &(sx, sy) in pts.iter().flatten() {
+            if !started {
+                p = p.move_to(sx, sy);
+                started = true;
+            } else {
+                p = p.line_to(sx, sy);
+            }
+        }
+        p = p
+            .stroke()
+            .stroke_style(rgb_c(c.rgb[0], c.rgb[1], c.rgb[2]))
+            .line_width(1.7)
+            .line_cap(LineCap::Round)
+            .line_join(LineJoin::Round)
+            .begin_path();
+        started = false;
+        for &(sx, sy) in pts.iter().flatten() {
             if !started {
                 p = p.move_to(sx, sy);
                 started = true;

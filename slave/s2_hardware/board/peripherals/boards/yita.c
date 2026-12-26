@@ -61,8 +61,9 @@ static FAST_DATA float half_period_f;
 static FAST_DATA float bus_v_scale;
 static FAST_DATA volatile uint32_t last_frame, sequence, pending, sticky_faults;
 static FAST_DATA volatile bool initialized, running, short_active, gate_on;
-static FAST_DATA volatile uint8_t resync_frames;
-static const uint8_t channels[2][3] = {{5, 6, 2}, {4, 7, 3}};
+static FAST_DATA volatile uint8_t resync_frames, short_mode;
+static const uint8_t default_channels[2][3] = {{5, 6, 2}, {4, 7, 3}};
+static FAST_DATA uint8_t active_channels[2][3];
 __attribute__((section(".ahb_dma"),
                aligned(32))) static volatile adc16_pmt_dma_data_t samples[2][16];
 static FAST_DATA volatile uint16_t temperatures[2];
@@ -97,16 +98,21 @@ PLATFORM_RAMFUNC void board_gate_off(void) {
     pwmv2_shadow_register_lock(HPM_PWM0);
     HPM_PWM0->GLB_CTRL |= PWMV2_GLB_CTRL_SW_FORCE_SET(0x3fu);
     short_active = false;
+    short_mode = 0u;
     gate_on = false;
-    if (gate_driver_ready())
+    if (gate_driver_ready()) {
         gate_driver_set_enabled(false);
-    else
-        gpio_write(6, 6, !gate_driver_config.enable_high);
+    } else {
+        const GateDriverConfig *gate = hardware_runtime_gate_driver();
+        gpio_write(gate->port, gate->pin, !gate->enable_high);
+    }
 }
 
 bool board_validate_config(const BoardConfig *board_config) {
     if (!board_config || board_config->adc_clock_hz != 50000000 || board_config->adc_bits != 16 ||
-        board_config->adc_reference_v != 3.3f || board_config->bus_voltage_scale != 25.0f ||
+        board_config->adc_reference_v != 3.3f || !isfinite(board_config->bus_voltage_scale) ||
+        board_config->bus_voltage_scale <= 0.0f ||
+        !isfinite(board_config->bus_voltage_scale * board_config->adc_reference_v) ||
         board_config->pwm_hz < 10000 || board_config->pwm_hz > 40000 ||
         200000000u % board_config->pwm_hz || board_config->deadtime_ns < 100 ||
         board_config->deadtime_ns > 2000 || (board_config->deadtime_ns * 400u) % 1000u)
@@ -116,6 +122,15 @@ bool board_validate_config(const BoardConfig *board_config) {
             board_config->phase_sample_cycles[i] != 40 &&
             board_config->phase_sample_cycles[i] != 80)
             return false;
+    for (unsigned i = 0; i < 6; ++i) {
+        if (!board_config->adc_ports[i])
+            continue;
+        if (board_config->adc_ports[i] != 6u || board_config->adc_channels[i] < 2u ||
+            board_config->adc_channels[i] > 7u ||
+            !(board_config->adc_pins[i] == 20u || board_config->adc_pins[i] == 21u ||
+              (board_config->adc_pins[i] >= 28u && board_config->adc_pins[i] <= 31u)))
+            return false;
+    }
     return board_duty_limits_valid(board_config) && board_deadtime_fits(board_config);
 }
 
@@ -180,7 +195,7 @@ static bool adc_init_unit(ADC16_Type *adc, unsigned index) {
     for (unsigned i = 0; i < 3; ++i) {
         adc16_channel_config_t channel;
         adc16_get_channel_default_config(&channel);
-        channel.ch = channels[index][i];
+        channel.ch = active_channels[index][i];
         channel.sample_cycle = (uint32_t)cycles[index][i];
         if (adc16_init_channel(adc, &channel) != status_success)
             return false;
@@ -246,10 +261,12 @@ bool board_init(const BoardConfig *board_config) {
     initialized = false;
     running = false;
     short_active = false;
+    short_mode = 0u;
     gate_on = false;
     resync_frames = 0u;
     clock_add_to_group(clock_gpio, 0);
-    if (!gpio_output_start(6, 6, !gate_driver_config.enable_high)) {
+    const GateDriverConfig *gate = hardware_runtime_gate_driver();
+    if (!gpio_output_start(gate->port, gate->pin, !gate->enable_high)) {
         platform_irq_restore(irq);
         return false;
     }
@@ -258,7 +275,7 @@ bool board_init(const BoardConfig *board_config) {
         return false;
     }
     config = *board_config;
-    if (!clocks() || !gate_driver_start(&gate_driver_config)) {
+    if (!clocks() || !gate_driver_start(gate)) {
         platform_irq_restore(irq);
         return false;
     }
@@ -272,11 +289,22 @@ bool board_init(const BoardConfig *board_config) {
         return false;
     }
 
-    const unsigned pads[] = {
+    static const unsigned slot_map[2][3] = {{0u, 2u, 4u}, {1u, 3u, 5u}};
+    for (unsigned a = 0; a < 2u; ++a) {
+        for (unsigned i = 0; i < 3u; ++i) {
+            const unsigned slot = slot_map[a][i];
+            active_channels[a][i] = config.adc_ports[slot] ? (uint8_t)config.adc_channels[slot]
+                                                           : default_channels[a][i];
+        }
+    }
+    static const unsigned default_pads[6] = {
         IOC_PAD_PF28, IOC_PAD_PF29, IOC_PAD_PF30, IOC_PAD_PF31, IOC_PAD_PF21, IOC_PAD_PF20};
     for (unsigned i = 0; i < 6; ++i) {
-        HPM_IOC->PAD[pads[i]].FUNC_CTL = IOC_PAD_FUNC_CTL_ANALOG_MASK;
-        HPM_IOC->PAD[pads[i]].PAD_CTL = 0;
+        const unsigned pad = config.adc_ports[i]
+                                 ? (config.adc_ports[i] - 1u) * 32u + config.adc_pins[i]
+                                 : default_pads[i];
+        HPM_IOC->PAD[pad].FUNC_CTL = IOC_PAD_FUNC_CTL_ANALOG_MASK;
+        HPM_IOC->PAD[pad].PAD_CTL = 0;
     }
     memset((void *)samples, 0, sizeof(samples));
     if (!adc_init_unit(HPM_ADC0, 0) || !adc_init_unit(HPM_ADC1, 1) || !pwm_init()) {
@@ -300,6 +328,7 @@ bool board_start(void) {
     if (!initialized)
         return false;
     short_active = false;
+    short_mode = 0u;
     gate_on = false;
     resync_frames = 0u;
     const float scale = hardware_runtime_bus_scale();
@@ -318,6 +347,7 @@ bool board_start(void) {
     pending = 0;
     sequence = 0;
     sticky_faults = 0;
+    board_gate_off();
     running = true;
     platform_fence();
     enable_global_irq(CSR_MSTATUS_MIE_MASK);
@@ -327,34 +357,79 @@ bool board_start(void) {
 }
 
 PLATFORM_RAMFUNC void board_apply(const float duty[3], bool enable, bool short_circuit) {
+    if (!enable) {
+        if (gate_on || short_active)
+            board_gate_off();
+        return;
+    }
     if (!running || !sequence || resync_frames ||
-        (sticky_faults & (BOARD_FAULT_MASK | FAULT_ADC)) || !duty || !enable) {
+        (sticky_faults & (BOARD_FAULT_MASK | FAULT_ADC)) || !duty) {
         board_gate_off();
         return;
     }
     if (short_circuit != short_active) {
         board_gate_off();
-        pwmv2_shadow_register_unlock(HPM_PWM0);
-        for (unsigned i = 0; i < 6; ++i) {
-            pwmv2_force_output(HPM_PWM0,
-                               (pwm_channel_t)i,
-                               (i & 1u) ? pwm_force_output_1 : pwm_force_output_0,
-                               false);
-            pwmv2_force_update_time_by_shadow(
-                HPM_PWM0, (pwm_channel_t)i, pwm_force_update_shadow_immediately);
-            pwmv2_set_force_update_time(HPM_PWM0, (pwm_channel_t)i, pwm_force_immediately);
-            pwmv2_enable_force_by_software(HPM_PWM0, (pwm_channel_t)i);
-        }
-        pwmv2_shadow_register_lock(HPM_PWM0);
-        if (short_circuit)
-            HPM_PWM0->GLB_CTRL |= PWMV2_GLB_CTRL_SW_FORCE_SET(0x3fu);
-        else
-            HPM_PWM0->GLB_CTRL &= ~PWMV2_GLB_CTRL_SW_FORCE_SET(0x3fu);
-        platform_fence();
         short_active = short_circuit;
+        short_mode = 0u;
         return;
     }
     if (short_circuit) {
+        const float low_duty = isfinite(duty[0]) ? fmaxf(0.0f, fminf(1.0f, 1.0f - duty[0])) : 1.0f;
+        const uint8_t mode = low_duty <= 0.001f ? 1u : low_duty >= 0.999f ? 3u : 2u;
+        if (mode == 1u) {
+            if (gate_on || short_mode != 1u) {
+                board_gate_off();
+                short_active = true;
+                short_mode = 1u;
+            }
+            return;
+        }
+        if (mode == 2u) {
+            const uint32_t half =
+                board_pwm_compare(1.0f - low_duty, half_period_f, 1u, half_period_u - 1u);
+            const uint32_t a = half_period_u - half;
+            const uint32_t b = half_period_u + half;
+            pwmv2_shadow_register_unlock(HPM_PWM0);
+            for (unsigned i = 0; i < 3; ++i) {
+                pwmv2_set_shadow_val(HPM_PWM0, 1 + 2 * i, a, 0, false);
+                pwmv2_set_shadow_val(HPM_PWM0, 2 + 2 * i, b, 0, false);
+            }
+            if (short_mode != 2u) {
+                for (unsigned i = 0; i < 6; ++i) {
+                    if ((i & 1u) == 0u) {
+                        pwmv2_force_output(HPM_PWM0, (pwm_channel_t)i, pwm_force_output_0, false);
+                        pwmv2_force_update_time_by_shadow(
+                            HPM_PWM0, (pwm_channel_t)i, pwm_force_update_shadow_immediately);
+                        pwmv2_set_force_update_time(
+                            HPM_PWM0, (pwm_channel_t)i, pwm_force_immediately);
+                        pwmv2_enable_force_by_software(HPM_PWM0, (pwm_channel_t)i);
+                    }
+                }
+            }
+            pwmv2_shadow_register_lock(HPM_PWM0);
+            if (short_mode != 2u) {
+                HPM_PWM0->GLB_CTRL = (HPM_PWM0->GLB_CTRL & ~PWMV2_GLB_CTRL_SW_FORCE_SET(0x3fu)) |
+                                     PWMV2_GLB_CTRL_SW_FORCE_SET(0x15u);
+                platform_fence();
+                short_mode = 2u;
+            }
+        } else if (short_mode != 3u) {
+            pwmv2_shadow_register_unlock(HPM_PWM0);
+            for (unsigned i = 0; i < 6; ++i) {
+                pwmv2_force_output(HPM_PWM0,
+                                   (pwm_channel_t)i,
+                                   (i & 1u) ? pwm_force_output_1 : pwm_force_output_0,
+                                   false);
+                pwmv2_force_update_time_by_shadow(
+                    HPM_PWM0, (pwm_channel_t)i, pwm_force_update_shadow_immediately);
+                pwmv2_set_force_update_time(HPM_PWM0, (pwm_channel_t)i, pwm_force_immediately);
+                pwmv2_enable_force_by_software(HPM_PWM0, (pwm_channel_t)i);
+            }
+            pwmv2_shadow_register_lock(HPM_PWM0);
+            HPM_PWM0->GLB_CTRL |= PWMV2_GLB_CTRL_SW_FORCE_SET(0x3fu);
+            platform_fence();
+            short_mode = 3u;
+        }
         if (!gate_driver_set_enabled(true)) {
             board_gate_off();
             return;
@@ -420,6 +495,8 @@ static inline uint32_t adc_flags_and_faults(uint32_t flags, unsigned index, uint
 }
 
 PLATFORM_RAMFUNC static void adc_irq(ADC16_Type *adc, unsigned index) {
+    if (!resync_frames && pending != 3u && adc16_get_status_flags(adc) == 0u)
+        return;
     const uint32_t interrupt_started_ticks = platform_counter_read();
     const uint32_t now = board_now_us();
     const uint32_t elapsed = sequence ? (uint32_t)(now - last_frame) : 0u;
@@ -499,7 +576,7 @@ PLATFORM_RAMFUNC static void adc_irq(ADC16_Type *adc, unsigned index) {
     sticky_faults = 0;
     for (unsigned a = 0; a < 2; ++a) {
         for (unsigned i = 0; i < 3; ++i) {
-            if (snapshot[a][i].adc_ch != channels[a][i] || snapshot[a][i].trig_ch != 0 ||
+            if (snapshot[a][i].adc_ch != active_channels[a][i] || snapshot[a][i].trig_ch != 0 ||
                 snapshot[a][i].seq_num != i || snapshot[a][i].cycle_bit != 1u)
                 sticky_faults |= FAULT_ADC;
         }
@@ -519,6 +596,7 @@ PLATFORM_RAMFUNC static void adc_irq(ADC16_Type *adc, unsigned index) {
         .now_us = now,
         .sequence = board_record_frame(&sequence),
         .source_faults = (previous_faults | sticky_faults) & BOARD_FAULT_MASK,
+        .hardware_fault = gate_driver_fault(),
         .inverter_temperature_c = temperature_c[0],
         .motor_temperature_c = temperature_c[1],
         .inverter_temperature_valid =
@@ -547,6 +625,7 @@ void ytd_adc1_isr(void) {
 SDK_DECLARE_EXT_ISR_M(IRQn_ADC1, ytd_adc1_isr)
 
 void board_poll(void) {
+    gate_driver_service(board_now_us());
     if (running && (BOARD_FAULT_MASK & FAULT_TIMING) &&
         board_frame_overdue(&last_frame, BOARD_FRAME_TIMEOUT_US)) {
         const uint32_t key = platform_irq_save();

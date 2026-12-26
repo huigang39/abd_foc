@@ -2,6 +2,7 @@ use crate::{
     auth::{hex_encode, sha256_hex},
     store::StoreError,
 };
+use bytes::Bytes;
 use chrono::Utc;
 use reqwest::Client;
 use ring::hmac;
@@ -48,6 +49,9 @@ fn build_object_url(cfg: &S3Config, key: &str) -> Result<(String, String, String
         .ok_or_else(|| StoreError::Internal("S3_ENDPOINT 缺少主机名".into()))?;
     let port_suffix = base.port().map(|p| format!(":{p}")).unwrap_or_default();
     let clean_key = key.trim_start_matches('/');
+    if clean_key.contains('\\') || clean_key.split('/').any(|seg| seg == "." || seg == "..") {
+        return Err(StoreError::BadRequest("无效的 S3 对象存储键路径".into()));
+    }
     if cfg.path_style {
         let host = format!("{host_only}{port_suffix}");
         let canonical_uri = if clean_key.is_empty() {
@@ -153,12 +157,15 @@ impl S3Store {
         )))
     }
 
-    pub async fn put_object(&self, key: &str, data: Vec<u8>) -> Result<(), StoreError> {
+    pub async fn put_blob(&self, key: &str, data: Bytes) -> Result<(), StoreError> {
         let (url, host, uri) = build_object_url(&self.cfg, key)?;
         let now = Utc::now();
         let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
         let date_stamp = now.format("%Y%m%d").to_string();
-        let payload_hash = sha256_hex(&data);
+        let data_for_hash = data.clone();
+        let payload_hash = tokio::task::spawn_blocking(move || sha256_hex(&data_for_hash))
+            .await
+            .map_err(|e| StoreError::Internal(format!("计算 S3 对象哈希失败: {e}")))?;
         let auth = sign_v4(
             &self.cfg,
             "PUT",
@@ -190,7 +197,7 @@ impl S3Store {
         Ok(())
     }
 
-    pub async fn get_object(&self, key: &str) -> Result<Option<Vec<u8>>, StoreError> {
+    pub async fn get_blob(&self, key: &str) -> Result<Option<Bytes>, StoreError> {
         let (url, host, uri) = build_object_url(&self.cfg, key)?;
         let now = Utc::now();
         let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
@@ -229,7 +236,7 @@ impl S3Store {
             .bytes()
             .await
             .map_err(|e| StoreError::Internal(format!("读取 S3 对象内容失败: {e}")))?;
-        Ok(Some(bytes.to_vec()))
+        Ok(Some(bytes))
     }
 }
 

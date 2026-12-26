@@ -4,6 +4,7 @@ pub const RTCODE_EXT: &str = ".rtcode.json";
 pub const RTLINK_EXT: &str = ".rtlink.json";
 pub const RTSCOPE_EXT: &str = ".rtscope.json";
 pub const RTSTUDIO_EXT: &str = ".rtstudio.json";
+pub const SLAVE_HEX_FILE: &str = "slave.hex";
 pub const SLAVE_BIN_FILE: &str = "slave.bin";
 
 pub fn has_suffix(path: &Path, suffix: &str) -> bool {

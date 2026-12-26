@@ -103,21 +103,6 @@ fn recent_devices(db_path: &Path, model: &str) -> Vec<RecentDevice> {
         .ok()
         .map(|it| it.flatten().collect())
         .unwrap_or_default()
-    } else if let Ok(mut stmt) = db.prepare(
-        "SELECT unit_sn, mcu_uid FROM device_uids
-         WHERE model = ?1
-         ORDER BY updated_at DESC",
-    ) {
-        stmt.query_map(params![model], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                String::new(),
-            ))
-        })
-        .ok()
-        .map(|it| it.flatten().collect())
-        .unwrap_or_default()
     } else {
         Vec::new()
     };
@@ -303,7 +288,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             .filter(|s| !s.is_empty())
             .map(PathBuf::from)
             .or_else(|| {
-                crate::panels::shelf::store::resolve_records_db_from_code_state(
+                crate::panels::database::store::resolve_records_db_from_code_state(
                     &ctx.code_state.get_untracked(),
                 )
             });
@@ -498,16 +483,18 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                 },
                             })),
                     )
-                    .child(dynamic(move || {
-                        let value = draft.get();
-                        match device_sn::normalize(&value) {
-                            Err(e) => text(e.to_owned())
-                                .text_xs()
-                                .text_color(pal::DANGER)
-                                .into_element(),
-                            Ok(_) => view().into_element(),
-                        }
-                    })),
+                    .child(view().min_h(px(16.0)).flex().items_center().child(dynamic(
+                        move || {
+                            let value = draft.get();
+                            match device_sn::normalize(&value) {
+                                Err(e) => text(e.to_owned())
+                                    .text_xs()
+                                    .text_color(pal::DANGER)
+                                    .into_element(),
+                                Ok(_) => view().into_element(),
+                            }
+                        },
+                    ))),
             )
             .child(dynamic(move || {
                 let mut history = history_memo.get();
@@ -595,13 +582,17 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                         "选择"
                     };
                     if !status_label.is_empty() {
-                        right = right.child(text(status_label).text_xs().text_color(
-                            if is_current_uid {
-                                pal::SUCCESS
-                            } else {
-                                pal::TEXT_FAINT
-                            },
-                        ));
+                        right = right.child(
+                            text(status_label)
+                                .min_w(px(48.0))
+                                .text_right()
+                                .text_xs()
+                                .text_color(if is_current_uid {
+                                    pal::SUCCESS
+                                } else {
+                                    pal::TEXT_FAINT
+                                }),
+                        );
                     }
 
                     let interactive = !uid_mode || is_current_uid || item.mcu_uid.is_none();
@@ -731,25 +722,33 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 false,
                 move || prompt.set(None),
             ))
-            .child(dynamic(move || {
-                let value = draft.get();
-                let ctx = submit.clone();
-                let invalid = device_sn::normalize(&value).is_err();
-                let id_state = identify.get();
-                let label = match &id_state {
-                    IdentifyState::Done(info) if info.mcu_uid.is_some() => "确认连接",
-                    IdentifyState::Probing => "连接",
-                    IdentifyState::Done(_) if value.trim().is_empty() => "不填 SN 连接",
-                    IdentifyState::Done(_) => "连接",
-                };
-                action_btn(
-                    label,
-                    Some("connection"),
-                    BtnTone::Primary,
-                    invalid,
-                    move || connect(&ctx, &draft.get_untracked(), &identify.get_untracked()),
-                )
-            }));
+            .child({
+                let submit_w = crate::ui::widgets::estimate_action_btn_width(
+                    &["确认连接", "连接", "不填 SN 连接"],
+                    true,
+                    false,
+                );
+                dynamic(move || {
+                    let value = draft.get();
+                    let ctx = submit.clone();
+                    let invalid = device_sn::normalize(&value).is_err();
+                    let id_state = identify.get();
+                    let label = match &id_state {
+                        IdentifyState::Done(info) if info.mcu_uid.is_some() => "确认连接",
+                        IdentifyState::Probing => "连接",
+                        IdentifyState::Done(_) if value.trim().is_empty() => "不填 SN 连接",
+                        IdentifyState::Done(_) => "连接",
+                    };
+                    crate::ui::widgets::action_btn_fixed(
+                        submit_w,
+                        label,
+                        Some("connection"),
+                        BtnTone::Primary,
+                        invalid,
+                        move || connect(&ctx, &draft.get_untracked(), &identify.get_untracked()),
+                    )
+                })
+            });
         view()
             .absolute()
             .inset_0()

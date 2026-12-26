@@ -6,18 +6,21 @@ use rusqlite::{OptionalExtension, params};
 use std::f64::consts::TAU;
 mod harmonics;
 
-pub(in crate::daemon) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value {
+pub(in crate::daemon) fn dispatch(
+    shared: &Mutex<RtlinkDaemonState>,
+    params: &Value,
+) -> std::result::Result<Value, String> {
     let run = || -> Result<Value> {
-        let kind = req["params"]["workflow"].as_str().ok_or("缺少校准项目")?;
+        let kind = params["workflow"].as_str().ok_or("缺少校准项目")?;
         let (db_path, model, unit_sn, session_id, report, entries, pending) = {
             let state = shared.lock().map_err(|_| "设备状态不可用")?;
             let s = state.device_session.as_ref().ok_or("设备记录不可用")?;
-            if !state.connected || Some(s.id) != req["params"]["deviceSessionId"].as_i64() {
+            if !state.connected || Some(s.id) != params["deviceSessionId"].as_i64() {
                 return Err("已切换设备".into());
             }
             let entries = state.sdo.entries.as_deref().unwrap_or_default();
             let report = if kind == "friction_id"
-                && let Some(target) = req["params"]["targetC"].as_u64()
+                && let Some(target) = params["targetC"].as_u64()
             {
                 let view = s.thermal_report(&state.sdo.thermal_models, &state.sdo.friction);
                 view["temperatures"]
@@ -64,12 +67,7 @@ pub(in crate::daemon) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value
         }
         Ok(result)
     };
-    match run() {
-        Ok(v) => json!({"jsonrpc":"2.0","id":req["id"],"result":v}),
-        Err(e) => {
-            json!({"jsonrpc":"2.0","id":req["id"],"error":{"code":-32000,"message":e.to_string()}})
-        }
-    }
+    run().map_err(|e| e.to_string())
 }
 
 fn equal_parameters(saved: &[Value], live: &[Value], keys: &[&str]) -> bool {
@@ -82,10 +80,10 @@ fn equal_parameters(saved: &[Value], live: &[Value], keys: &[&str]) -> bool {
 }
 
 const RIPPLE: &[&str] = &[
-    "sdo.1201", "sdo.8104", "sdo.8105", "sdo.8106", "sdo.8107", "sdo.8108", "sdo.8109", "sdo.810A",
-    "sdo.810B", "sdo.810C", "sdo.810D", "sdo.810E", "sdo.810F",
+    "sdo.1403", "sdo.E302", "sdo.E303", "sdo.E304", "sdo.E305", "sdo.E306", "sdo.E307", "sdo.E308",
+    "sdo.E309", "sdo.E30A", "sdo.E30B", "sdo.E30C", "sdo.E30D",
 ];
-const ZERO: &[&str] = &["sdo.1201", "sdo.1202", "sdo.1204", "sdo.1205"];
+const ZERO: &[&str] = &["sdo.1403", "sdo.E401", "sdo.E402", "sdo.E403"];
 
 fn load(
     db_path: &Path,

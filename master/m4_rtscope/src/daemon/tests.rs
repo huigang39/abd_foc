@@ -7,8 +7,8 @@ fn load_scope_profile(state: &mut RtscopeDaemonState) {
         "channels":[
             {"id":"supply","label":"Supply"},
             {"id":"ambient","label":"Ambient"},
-            {"id":"rate","label":"Rate","axisGroup":"flow","defaultVisible":true},
-            {"id":"inlet","label":"Inlet","axisGroup":"pressure","defaultVisible":true},
+            {"id":"rate","label":"Rate","unit":"rad/s","axisGroup":"flow","defaultVisible":true},
+            {"id":"inlet","label":"Inlet","unit":"A","axisGroup":"pressure","defaultVisible":true},
             {"id":"outlet","label":"Outlet","axisGroup":"pressure","defaultVisible":true},
             {"id":"flags","label":"Flags","hidden":true}
         ],
@@ -37,11 +37,9 @@ fn scope_diagnostics_reports_sample_counts_and_channel_stats() {
     load_scope_profile(&mut state);
     state.ingest(0.0, &["rate".into(), "inlet".into()], &[-2.0, 1.0]);
     state.ingest(0.01, &["rate".into(), "inlet".into()], &[4.0, 3.0]);
-    let reply = handle_rpc_request(
-        &mut state,
-        &json!({"jsonrpc": "2.0", "id": 1, "method": "scope.read", "params": {"view": "diagnostics"}}),
-    );
-    let res = &reply["result"];
+    let res = state
+        .execute("scope.read", &json!({"view": "diagnostics"}))
+        .unwrap();
     assert_eq!(res["sampleSeq"], 2);
     assert_eq!(res["bufferedRows"], 2);
     assert_eq!(res["channelStats"]["rate"]["min"], -2.0);
@@ -70,7 +68,7 @@ fn falling_edge_and_summary_match_the_plotted_window() {
 }
 
 #[test]
-fn full_ring_recycles_storage_without_leaking_values_from_missing_channels() {
+fn full_ring_evicts_oldest_without_leaking_missing_channels_and_recovers_on_timestamp_reset() {
     let mut s = RtscopeDaemonState {
         max_points: 2,
         channels: vec!["a".into(), "b".into()],
@@ -78,13 +76,39 @@ fn full_ring_recycles_storage_without_leaking_values_from_missing_channels() {
     };
     s.ingest_row(1., &[1, 2], [1., 2.]);
     s.ingest_row(2., &[1, 2], [3., 4.]);
-    let buffer = s.samples.time_ptr();
     s.ingest_row(3., &[1], [5.]);
-    assert_eq!(buffer, s.samples.time_ptr());
+    assert_eq!(s.samples.len(), 2);
+    assert_eq!(s.samples.front_time(), Some(2.0));
     assert!(s.samples.value_at(s.samples.len() - 1, 1).unwrap().is_nan());
-    s.ingest_row(1., &[1], [9.]);
+    s.ingest_row(2.8, &[1], [9.]);
     s.ingest_row(f64::NAN, &[1], [9.]);
     assert_eq!(s.sample_seq, 3);
+
+    let prev_clear = s.clear_seq;
+    s.ingest_row(0.0, &[1, 2], [11., 22.]);
+    assert_ne!(s.clear_seq, prev_clear);
+    assert_eq!(s.samples.len(), 1);
+    assert_eq!(s.samples.front_time(), Some(0.0));
+    assert_eq!(s.samples.value_at(0, 0), Some(11.));
+}
+
+#[test]
+fn estimated_rate_ignores_pause_gap_and_toggle_channel_rejects_unknown_names() {
+    let mut s = RtscopeDaemonState::new(4000, 1.0);
+    for i in 0..50 {
+        s.ingest(i as f64 * 0.001, &["iq".into()], &[1.0]);
+    }
+    for i in 0..50 {
+        s.ingest(30.0 + i as f64 * 0.001, &["iq".into()], &[1.0]);
+    }
+    let rate = s.estimated_rate_hz();
+    assert!(
+        (rate - 1000.0).abs() < 5.0,
+        "unexpected rate after pause gap: {rate}"
+    );
+
+    s.toggle_channel_visibility("does_not_exist");
+    assert_eq!(s.channels, ["iq"]);
 }
 
 #[test]
@@ -190,7 +214,7 @@ fn dual_axis_and_profile_default_visibility_prevent_dc_offset_squashing() {
 }
 
 #[test]
-fn single_shot_trigger_and_dual_cursors_compute_exact_deltas() {
+fn single_shot_trigger_and_dual_cursors_compute_exact_deltas_and_spaced_units() {
     let mut state = RtscopeDaemonState::new(4000, 1.0);
     load_scope_profile(&mut state);
     state.window_s = 1.0;
@@ -204,8 +228,8 @@ fn single_shot_trigger_and_dual_cursors_compute_exact_deltas() {
 
     for i in 0..300 {
         let t = (i as f64) * 0.01;
-        let sample = if t < 0.50 { 0.0 } else { 1.2 };
-        state.ingest(t, &["inlet".into()], &[sample]);
+        let sample = if t < 0.50 { 0.0 } else { 1.5 };
+        state.ingest(t, &["inlet".into(), "rate".into()], &[sample, sample * 0.8]);
     }
     assert!(state.paused);
     assert!(!state.single_armed);
@@ -217,6 +241,20 @@ fn single_shot_trigger_and_dual_cursors_compute_exact_deltas() {
     let frame = state
         .apply_scope_action(&json!({"action": "place_cursor", "x": 0.65, "slot": "b"}))
         .unwrap();
+    let inlet_chip = frame["channelChips"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "inlet")
+        .unwrap();
+    assert_eq!(inlet_chip["liveText"], "1.500 A");
+
+    let headline = frame["cursorSummary"]["headline"].as_str().unwrap();
+    let details = frame["cursorSummary"]["details"].as_str().unwrap();
+    assert!(headline.contains("A: 0.4000 s"), "headline={headline}");
+    assert!(headline.contains("B: 0.6500 s"), "headline={headline}");
+    assert!(details.contains("+1.200 rad/s"), "details={details}");
+
     let readout = &frame["plot"]["cursorReadout"];
     let dx = readout["dx"].as_f64().unwrap();
     let freq = readout["freqHz"].as_f64().unwrap();
@@ -229,15 +267,13 @@ fn single_shot_trigger_and_dual_cursors_compute_exact_deltas() {
         .unwrap();
     assert!((dx - 0.25).abs() < 1e-6);
     assert!((freq - 4.0).abs() < 1e-6);
-    assert!((dy - 1.2).abs() < 1e-6);
+    assert!((dy - 1.5).abs() < 1e-6);
 }
 
 #[test]
 fn delta_poll_reuses_channel_definitions_until_the_schema_changes() {
     let mut state = RtscopeDaemonState::new(4096, 1.0);
-    let mut call = |method: &str, params: Value| {
-        handle_rpc_request(&mut state, &json!({"method":method,"params":params}))["result"].take()
-    };
+    let mut call = |action: &str, params: Value| state.execute(action, &params).unwrap();
     call(
         "scope.ingest",
         json!({
@@ -297,11 +333,11 @@ fn delta_poll_reuses_channel_definitions_until_the_schema_changes() {
     let empty = call("scope.read", json!({"view": "samples"}));
     assert!(empty["clearSeq"] != first["clearSeq"]);
     assert_eq!(empty["rows"], json!([]));
-    let bad_ver = handle_rpc_request(
-        &mut state,
-        &json!({"method": "scope.ingest", "params": {"schemaVersion": 99, "channels": ["a"], "rows": [[4., 1.]]}}),
+    let bad_ver = state.execute(
+        "scope.ingest",
+        &json!({"schemaVersion": 99, "channels": ["a"], "rows": [[4., 1.]]}),
     );
-    assert!(bad_ver.get("error").is_some());
+    assert!(bad_ver.is_err());
 }
 
 #[test]
@@ -340,23 +376,19 @@ fn spectrum_uses_the_trigger_window_even_with_newer_samples() {
 #[test]
 fn invalid_channel_names_do_not_shift_columns_during_ingestion() {
     let mut s = RtscopeDaemonState::default();
-    let response = handle_rpc_request(
-        &mut s,
-        &json!({
-            "method": "scope.ingest",
-            "params": {"channels": ["a", null, "b"], "t": 0., "values": [1., 2., 3.], "rows": [[0., 1., 2., 3.]]}
-        }),
+    let response = s.execute(
+        "scope.ingest",
+        &json!({"channels": ["a", null, "b"], "t": 0., "values": [1., 2., 3.], "rows": [[0., 1., 2., 3.]]}),
     );
-    assert!(response.get("error").is_some());
+    assert!(response.is_err());
     assert!(s.channels.is_empty() && s.samples.is_empty());
-    let response = handle_rpc_request(
-        &mut s,
-        &json!({
-            "method": "scope.ingest",
-            "params": {"channels": ["a", "b", "c"], "rows": [[0., 1., null, 3.]]}
-        }),
-    );
-    assert_eq!(response["result"]["seq"], 1);
+    let response = s
+        .execute(
+            "scope.ingest",
+            &json!({"channels": ["a", "b", "c"], "rows": [[0., 1., null, 3.]]}),
+        )
+        .unwrap();
+    assert_eq!(response["seq"], 1);
     assert!(s.samples.value_at(0, 1).unwrap().is_nan());
     assert_eq!(s.samples.value_at(0, 2), Some(3.));
 }
@@ -381,29 +413,23 @@ fn background_profile_sync_ignores_foreign_project_and_live_capture() {
     s.load_profile_from_path(&main_path).unwrap();
     s.ingest(0.1, &["a".to_owned()], &[3.5]);
 
-    let res = handle_rpc_request(
-        &mut s,
+    s.execute(
+        "scope.configure",
         &json!({
-            "method": "scope.configure",
-            "params": {
-                "background": true,
-                "profile": {"name": "other", "channels": [{"id": "b", "label": "B"}]}
-            }
+            "background": true,
+            "profile": {"name": "other", "channels": [{"id": "b", "label": "B"}]}
         }),
-    );
-    assert!(res.get("error").is_none());
+    )
+    .unwrap();
     assert_eq!(s.profile.as_ref().unwrap().name, "main");
     assert_eq!(s.channels, ["a"]);
     assert_eq!(s.samples.len(), 1);
 
-    let res = handle_rpc_request(
-        &mut s,
-        &json!({
-            "method": "scope.configure",
-            "params": {"path": other_path.display().to_string(), "background": true}
-        }),
-    );
-    assert!(res.get("error").is_none());
+    s.execute(
+        "scope.configure",
+        &json!({"path": other_path.display().to_string(), "background": true}),
+    )
+    .unwrap();
     assert_eq!(s.profile.as_ref().unwrap().name, "main");
     assert_eq!(s.samples.len(), 1);
 }
@@ -423,14 +449,12 @@ fn configure_action_load_and_apply_profile_populates_channel_labels() {
     fs::write(&path, profile.to_string()).unwrap();
 
     let mut applied = RtscopeDaemonState::default();
-    let res = handle_rpc_request(
-        &mut applied,
-        &json!({
-            "method": "scope.configure",
-            "params": {"action": "apply_profile", "profile": profile}
-        }),
-    );
-    assert!(res.get("error").is_none());
+    applied
+        .execute(
+            "scope.configure",
+            &json!({"action": "apply_profile", "profile": profile}),
+        )
+        .unwrap();
     assert_eq!(
         applied.channel_meta("output_position_rad", 0).label,
         "输出轴位置"
@@ -439,22 +463,135 @@ fn configure_action_load_and_apply_profile_populates_channel_labels() {
     assert_eq!(applied.channel_meta("iq_a", 2).label, "q 轴电流");
 
     let mut loaded = RtscopeDaemonState::default();
-    let res = handle_rpc_request(
-        &mut loaded,
-        &json!({
-            "method": "scope.configure",
-            "params": {"action": "load_profile", "path": path.display().to_string()}
-        }),
-    );
-    assert!(res.get("error").is_none());
-    let delta = handle_rpc_request(
-        &mut loaded,
-        &json!({"method": "scope.read", "params": {"view": "samples"}}),
-    );
-    let defs = delta["result"]["channelDefs"].as_array().unwrap();
+    loaded
+        .execute(
+            "scope.configure",
+            &json!({"action": "load_profile", "path": path.display().to_string()}),
+        )
+        .unwrap();
+    let delta = loaded
+        .execute("scope.read", &json!({"view": "samples"}))
+        .unwrap();
+    let defs = delta["channelDefs"].as_array().unwrap();
     assert_eq!(defs[0]["label"], "输出轴位置");
     assert_eq!(defs[1]["label"], "负载力矩");
     assert_eq!(defs[2]["label"], "q 轴电流");
+}
+
+#[test]
+fn tx_channels_default_to_solid_while_rx_and_host_commands_default_to_dashed() {
+    let mut state = RtscopeDaemonState::default();
+    state
+        .apply_profile_value(&json!({
+            "name": "legacy",
+            "channels": [
+                {"id": "em_torque_nm", "label": "Tx 电磁力矩", "group": "TxPDO · 输出轴", "dashed": true},
+                {"id": "iq_a", "label": "Tx q 轴电流", "group": "TxPDO · 电流电压"},
+                {"id": "rx_mode", "label": "Rx 控制模式", "hidden": true},
+                {"id": "cmd_mode", "label": "下发控制模式", "hidden": true}
+            ],
+            "custom": {
+                "channels": [
+                    {"id": "custom_tx_override", "label": "Tx 自定义", "group": "TxPDO · 输出轴", "dashed": true}
+                ]
+            }
+        }))
+        .unwrap();
+
+    assert!(!state.channel_meta("em_torque_nm", 0).dashed);
+    assert!(!state.channel_meta("iq_a", 1).dashed);
+    assert!(state.channel_meta("rx_mode", 2).dashed);
+    assert!(state.channel_meta("cmd_mode", 3).dashed);
+    assert!(state.channel_meta("custom_tx_override", 4).dashed);
+    assert!(!state.channel_meta("joint_torque_raw", 5).dashed);
+    assert!(state.channel_meta("rx_torque_nm", 6).dashed);
+    assert!(state.channel_meta("cmd_torque_nm", 7).dashed);
+    assert!(state.channel_meta("pd_kp", 8).dashed);
+}
+
+#[test]
+fn server_shutdown_and_unlocked_csv_export_clean_up_shm_files() {
+    use rt_shared::contracts::SampleChannelMeta;
+    use rt_shared::shm::{ShmCommandClient, ShmSampleRingReader};
+    use std::thread;
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().unwrap();
+    let cmd_shm = dir.path().join("rtscope-daemon.shm");
+    let csv_out = dir.path().join("exported.csv");
+    let cmd_clone = cmd_shm.clone();
+    let handle = thread::spawn(move || run_shm_daemon(cmd_clone, 2.0, false).unwrap());
+
+    let mut client = None;
+    for _ in 0..100 {
+        if let Ok(c) = ShmCommandClient::open(&cmd_shm) {
+            client = Some(c);
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    let client = client.expect("rtscope shm command server should start");
+    let info = client
+        .call_action("daemon.info", &Value::Null, Duration::from_secs(2))
+        .unwrap();
+    let samples_shm = PathBuf::from(info["shmSamplesPath"].as_str().unwrap());
+    assert!(samples_shm.is_file());
+
+    let meta = vec![SampleChannelMeta {
+        name: "iq_a".into(),
+        unit: "A".into(),
+    }];
+    let ack = client
+        .call_action(
+            "scope.ingest",
+            &json!({
+                "schemaVersion": 1,
+                "channelVersion": 1,
+                "seq": 1,
+                "channels": meta,
+                "rowStride": 2,
+                "rowsB64": rt_shared::f64_b64::encode_f64s(&[0.01, 1.25, 0.02, 2.50])
+            }),
+            Duration::from_secs(2),
+        )
+        .unwrap();
+    assert_eq!(ack["seq"], 2);
+
+    let mut ring_reader = ShmSampleRingReader::open(&samples_shm).unwrap();
+    let snap = ring_reader.read_since(0, 64).unwrap();
+    assert_eq!(snap.seq, 2);
+    assert_eq!(snap.flat_rows, vec![0.01, 1.25, 0.02, 2.50]);
+    drop(ring_reader);
+
+    let exp_resp = client
+        .call_action(
+            "scope.configure",
+            &json!({"action": "export_csv", "path": csv_out.display().to_string()}),
+            Duration::from_secs(2),
+        )
+        .unwrap();
+    assert_eq!(
+        exp_resp["exportedPath"].as_str(),
+        Some(csv_out.display().to_string().as_str())
+    );
+    assert!(csv_out.is_file());
+
+    let stop_ack = client
+        .call_action("server.shutdown", &Value::Null, Duration::from_secs(2))
+        .unwrap();
+    assert_eq!(stop_ack["ok"], true);
+    drop(client);
+
+    let res = handle.join().unwrap();
+    assert_eq!(res["status"], "stopped");
+    assert!(
+        !cmd_shm.exists(),
+        "command shm file should be removed on shutdown"
+    );
+    assert!(
+        !samples_shm.exists(),
+        "samples shm file should be removed on shutdown"
+    );
 }
 
 #[test]

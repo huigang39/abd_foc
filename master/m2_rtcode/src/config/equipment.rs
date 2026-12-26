@@ -3,7 +3,7 @@ pub mod actuator {
     use serde_json::Value;
 
     pub const MAX_TORQUE_POINTS: usize = 32;
-    pub const MAX_STALL_POINTS: usize = 16;
+    pub const MAX_STALL_POINTS: usize = 32;
 
     #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -348,7 +348,7 @@ pub mod equipment_profiles {
                     let rows = table
                         .as_array()
                         .filter(|a| a.len() <= crate::actuator::MAX_STALL_POINTS)
-                        .ok_or("堵转数据应为最多 16 行的表格")?;
+                        .ok_or("堵转数据应为最多 32 行的表格")?;
                     if rows.iter().any(|r| {
                         !r.is_object()
                             || ["currentA", "durationS"]

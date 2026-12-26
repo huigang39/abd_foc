@@ -9,7 +9,7 @@ pub fn platform_sdk(workspace: &Path, project: &Value) -> Result<String, String>
     match platform.backend {
         crate::platforms::Backend::Stm32h7 => cube_sdk(workspace).map(|p| p.display().to_string()),
         crate::platforms::Backend::Hpm5e => hpm_sdk(workspace).map(|p| p.display().to_string()),
-        crate::platforms::Backend::Generic => crate::compiler_generic::sdk(workspace, platform)
+        crate::platforms::Backend::Generic => crate::compiler_generic::sdk(workspace, &platform)
             .map(|p| {
                 p.map_or_else(
                     || "适配包已包含所需源文件".into(),
@@ -64,7 +64,7 @@ pub fn validate_platform_sdk_dir(
 ) -> Result<(String, String, PathBuf), String> {
     let platform =
         crate::platforms::for_project(project).ok_or("请先在\"驱动板\"页面选择支持的 MCU")?;
-    let validated = validate_for_platform(platform, candidate)?;
+    let validated = validate_for_platform(&platform, candidate)?;
     Ok((platform.id.clone(), platform.name.clone(), validated))
 }
 

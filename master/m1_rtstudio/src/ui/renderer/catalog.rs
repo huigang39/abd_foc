@@ -183,10 +183,7 @@ pub(super) fn render_catalog_module_block(ctx: &StudioCtx, block: &Value) -> Any
             {
                 let count = params.len();
                 let body = if params.is_empty() {
-                    text("无可调参数")
-                        .text_xs()
-                        .text_color(pal::TEXT_MUTED)
-                        .into_element()
+                    empty_state_compact("sliders", "无可调参数")
                 } else {
                     build_schema_param_table(&c, params, false)
                 };

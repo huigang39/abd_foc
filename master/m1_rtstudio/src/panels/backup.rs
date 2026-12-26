@@ -1,11 +1,13 @@
 use super::*;
 use crate::ui::{
-    theme::pal,
+    theme::{icon_svg, pal},
     widgets::{
-        BtnTone, action_btn, choice_bar_reactive, dropdown_select, page_header_bar,
-        readonly_dropdown, text_input_box,
+        BtnTone, action_btn, action_btn_fixed, choice_bar_reactive, dropdown_select,
+        estimate_action_btn_width, page_header_bar, readonly_dropdown, sidebar_toggle_btn,
+        text_input_box,
     },
 };
+use nsh_base::{PopoverEvent, popover};
 use nsh_core::element::blocking;
 use std::time::Duration;
 
@@ -49,7 +51,6 @@ fn source(fast: &Value, full: &Value) -> Source {
 struct Cache {
     source: Memo<Source>,
     pages: [Signal<Rc<Value>>; 3],
-    latest_parameters: Signal<Rc<Value>>,
     loading: Signal<Option<usize>>,
     erasing: Signal<bool>,
     request: Signal<Option<(usize, Option<String>)>>,
@@ -179,14 +180,7 @@ impl Cache {
         });
     }
 
-    async fn load(
-        self,
-        ctx: &StudioCtx,
-        attached: Device,
-        index: usize,
-        sequence: Option<String>,
-        background: bool,
-    ) {
+    async fn load(self, ctx: &StudioCtx, attached: Device, index: usize, sequence: Option<String>) {
         if self.source.get_untracked() != Source::Ready(attached) {
             return;
         }
@@ -211,14 +205,7 @@ impl Cache {
             Ok(Err(error)) => json!({"error":error}),
             _ => json!({"error":"读取备份失败, 请重新读取"}),
         };
-        let next = Rc::new(next);
-        if index == 0 && sequence.is_none() {
-            self.latest_parameters.set(next.clone());
-        }
-        let selected = self.pages[index].get_untracked();
-        if !background || selected["sequence"] == selected["versions"][0]["sequence"] {
-            self.pages[index].set(next);
-        }
+        self.pages[index].set(Rc::new(next));
     }
 }
 
@@ -229,7 +216,6 @@ pub(super) fn bind(ctx: &StudioCtx) {
     let cache = Cache {
         source,
         pages: std::array::from_fn(|_| signal(Rc::new(Value::Null))),
-        latest_parameters: signal(Rc::new(Value::Null)),
         loading: signal(None),
         erasing: signal(false),
         request: signal(None),
@@ -244,7 +230,6 @@ pub(super) fn bind(ctx: &StudioCtx) {
         for page in cache.pages {
             page.set(Rc::new(Value::Null));
         }
-        cache.latest_parameters.set(Rc::new(Value::Null));
         let Source::Ready(attached) = state else {
             return;
         };
@@ -253,7 +238,7 @@ pub(super) fn bind(ctx: &StudioCtx) {
         cache.loading.set(Some(first));
         spawn(async move {
             for i in [first, (first + 1) % 3, (first + 2) % 3] {
-                cache.load(&init, attached, i, None, false).await;
+                cache.load(&init, attached, i, None).await;
             }
             if source.get_untracked() == Source::Ready(attached) {
                 cache.loading.set(None);
@@ -267,10 +252,7 @@ pub(super) fn bind(ctx: &StudioCtx) {
             let manual = manual.clone();
             cache.loading.set(Some(i));
             spawn(async move {
-                if i == 1 && seq.is_none() {
-                    cache.load(&manual, attached, 0, None, true).await;
-                }
-                cache.load(&manual, attached, i, seq, false).await;
+                cache.load(&manual, attached, i, seq).await;
                 if source.get_untracked() == Source::Ready(attached) {
                     cache.loading.set(None);
                     cache.request.set(None);
@@ -302,6 +284,7 @@ pub(super) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
         link["transport"] == "jlink" && link["enabled"] != true
     });
     let bar = page_header_bar()
+        .child(sidebar_toggle_btn(ctx, "backup", "分组栏"))
         .child(choice_bar_reactive(
             move || region.get().to_string(),
             &[("0", "参数区"), ("1", "校准区"), ("2", "日志区")],
@@ -317,12 +300,12 @@ pub(super) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
                 }
             },
         ))
-        .child(dynamic(move || {
+        .child(view().w(px(185.0)).flex_shrink_0().child(dynamic(move || {
             let i = region.get();
             let data = cache.pages[i].get();
             let options = versions(&data);
             if options.is_empty() {
-                return view().into_element();
+                return readonly_dropdown(&Value::Null, &[], "暂无版本", 185.);
             }
             let latest = data["versions"][0]["sequence"].clone();
             if cache.loading.get().is_some() {
@@ -339,7 +322,7 @@ pub(super) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
                     }
                 },
             )
-        }))
+        })))
         .child(view().flex_1().min_w(px(140.)).child(dynamic(move || {
             text_input_box(
                 &query.get(),
@@ -348,63 +331,111 @@ pub(super) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
                 move |s| query.set(s.trim().to_owned()),
             )
         })))
-        .child(dynamic(move || {
-            let loading = cache.loading.get().is_some();
-            let erasing = cache.erasing.get();
-            action_btn(
-                if loading { "读取中" } else { "读取" },
-                Some("upload"),
-                BtnTone::Outline,
-                loading || erasing || !matches!(cache.source.get(), Source::Ready(_)),
-                move || {
-                    confirm_erase.set(None);
-                    cache.read(region.get_untracked(), None);
-                },
-            )
-        }))
-        .child(dynamic(move || {
-            let i = region.get();
-            let loading = cache.loading.get().is_some();
-            let erasing = cache.erasing.get();
-            let busy_job = erase_ctx.active_job.get().is_some();
-            let can_erase = !loading && !erasing && !busy_job && can_erase_link.get();
-            if confirm_erase.get() == Some(i) && can_erase {
-                let c = erase_ctx.clone();
-                view()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_1()
-                    .child(action_btn(
-                        "取消",
-                        None,
-                        BtnTone::Outline,
-                        false,
-                        move || {
-                            confirm_erase.set(None);
-                        },
-                    ))
-                    .child(action_btn(
-                        format!("确认擦除{}", region_label(i)),
+        .child({
+            let read_w = estimate_action_btn_width(&["读取", "读取中..."], true, false);
+            dynamic(move || {
+                let loading = cache.loading.get().is_some();
+                let erasing = cache.erasing.get();
+                action_btn_fixed(
+                    read_w,
+                    if loading { "读取中..." } else { "读取" },
+                    Some("upload"),
+                    BtnTone::Outline,
+                    loading || erasing || !matches!(cache.source.get(), Source::Ready(_)),
+                    move || {
+                        confirm_erase.set(None);
+                        cache.read(region.get_untracked(), None);
+                    },
+                )
+            })
+        })
+        .child({
+            let erase_w = estimate_action_btn_width(&["擦除", "擦除中..."], true, false);
+            popover()
+                .open(move || {
+                    let i = region.get();
+                    let loading = cache.loading.get().is_some();
+                    let erasing = cache.erasing.get();
+                    let busy_job = erase_ctx.active_job.get().is_some();
+                    let can_erase = !loading && !erasing && !busy_job && can_erase_link.get();
+                    confirm_erase.get() == Some(i) && can_erase
+                })
+                .placement(Placement::Bottom)
+                .align(Align::End)
+                .offset(px(6.0))
+                .on_open_change(move |ev: &PopoverEvent| {
+                    if let PopoverEvent::OpenChange(false, _) = ev {
+                        confirm_erase.set(None);
+                    }
+                })
+                .trigger(dynamic(move || {
+                    let i = region.get();
+                    let loading = cache.loading.get().is_some();
+                    let erasing = cache.erasing.get();
+                    let busy_job = erase_ctx.active_job.get().is_some();
+                    let can_erase = !loading && !erasing && !busy_job && can_erase_link.get();
+                    action_btn_fixed(
+                        erase_w,
+                        if erasing { "擦除中..." } else { "擦除" },
                         Some("trash"),
                         BtnTone::Danger,
-                        false,
+                        !can_erase,
                         move || {
-                            confirm_erase.set(None);
-                            cache.erase(&c, i);
+                            if confirm_erase.get_untracked() == Some(i) {
+                                confirm_erase.set(None);
+                            } else {
+                                confirm_erase.set(Some(i));
+                            }
                         },
-                    ))
-                    .into_element()
-            } else {
-                action_btn(
-                    if erasing { "擦除中" } else { "擦除" },
-                    Some("trash"),
-                    BtnTone::Danger,
-                    !can_erase,
-                    move || confirm_erase.set(Some(i)),
-                )
-            }
-        }));
+                    )
+                }))
+                .child(dynamic(move || {
+                    let i = region.get();
+                    let c = erase_ctx.clone();
+                    view()
+                        .app_class("shadow-lg")
+                        .flex()
+                        .flex_col()
+                        .w(px(236.0))
+                        .p_3()
+                        .gap_2p5()
+                        .rounded(px(10.0))
+                        .bg(pal::POPOVER_BG)
+                        .border_1()
+                        .border_color(pal::control_border())
+                        .child(
+                            text(format!("确定擦除{}备份? 此操作不可恢复", region_label(i)))
+                                .text_xs()
+                                .text_color(pal::TEXT_PRIMARY),
+                        )
+                        .child(
+                            view()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .justify_end()
+                                .gap_1p5()
+                                .child(action_btn(
+                                    "取消",
+                                    None,
+                                    BtnTone::Outline,
+                                    false,
+                                    move || confirm_erase.set(None),
+                                ))
+                                .child(action_btn(
+                                    format!("确认擦除{}", region_label(i)),
+                                    Some("trash"),
+                                    BtnTone::Danger,
+                                    false,
+                                    move || {
+                                        confirm_erase.set(None);
+                                        cache.erase(&c, i);
+                                    },
+                                )),
+                        )
+                        .into_element()
+                }))
+        });
     let ctx = ctx.clone();
     view()
         .flex()
@@ -423,30 +454,42 @@ pub(super) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
                 .child(dynamic(move || {
                     match cache.source.get() {
                         Source::Offline => {
-                            return message("未连接设备, 请先连接执行器查看备份记录", false);
+                            return message(
+                                "unlink",
+                                "未连接设备, 请先连接设备查看备份记录",
+                                false,
+                            );
                         }
-                        Source::Waiting => return message("等待读取 SDO...", false),
-                        Source::Unavailable => return message("当前连接不支持设备备份", false),
+                        Source::Waiting => {
+                            return message("loader-circle", "等待读取 SDO...", false);
+                        }
+                        Source::Unavailable => {
+                            return message("database", "当前连接不支持设备备份", false);
+                        }
                         Source::Failed => {
-                            return message("未能读取 SDO, 请在 SDO 页重新读取", true);
+                            return message(
+                                "triangle-alert",
+                                "未能读取 SDO, 请在 SDO 页重新读取",
+                                true,
+                            );
                         }
                         Source::Ready(_) => {}
                     }
                     let i = region.get();
                     let v = cache.pages[i].get();
                     if v.is_null() {
-                        return message("正在读取备份...", false);
+                        return message("loader-circle", "正在读取备份...", false);
                     }
                     if let Some(err) = v["error"].as_str() {
-                        return message(err, true);
+                        return message("triangle-alert", err, true);
                     }
                     let warning = issue_message(&v);
                     let mut pane = view().flex().flex_col().flex_1().min_h(px(0.)).w_full();
                     if v["rows"].as_array().is_none_or(|rows| rows.is_empty()) {
                         return if let Some(w) = warning {
-                            message(&w, true)
+                            message("triangle-alert", &w, true)
                         } else {
-                            message(empty_message(i, &v), false)
+                            message("archive", empty_message(i, &v), false)
                         };
                     }
                     if let Some(w) = warning {
@@ -461,7 +504,6 @@ pub(super) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
                     pane.child(crate::ui::renderer::render_backup_table(
                         &ctx,
                         v,
-                        (i == 1).then(|| cache.latest_parameters.get()),
                         query,
                         "configure",
                     ))
@@ -495,7 +537,7 @@ fn issue_message(data: &Value) -> Option<String> {
     let unknown = issues.iter().any(|v| v["code"] == 2);
     if data["region"] == 1 && empty && unknown {
         return Some(
-            "校准区存在不兼容数据, 已只读保护, 无法保存新的校准结果; 请擦除该分区后重试".into(),
+            "校准区存在不兼容数据, 已只读保护, 无法写入新的校准结果; 请擦除该分区后重试".into(),
         );
     }
     if data["region"] == 2 && empty && unknown {
@@ -534,18 +576,30 @@ fn versions(v: &Value) -> Vec<Value> {
         .collect()
 }
 
-fn message(label: &str, warning: bool) -> AnyElement {
+fn message(icon: &str, label: &str, warning: bool) -> AnyElement {
     view()
         .flex()
+        .flex_col()
         .size_full()
         .items_center()
         .justify_center()
-        .p_3()
-        .child(text(label.to_owned()).text_xs().text_color(if warning {
+        .p_4()
+        .gap_2()
+        .child(icon_svg(icon, 24.0).text_color(if warning {
             pal::WARNING
         } else {
-            pal::TEXT_MUTED
+            pal::TEXT_FAINT
         }))
+        .child(
+            text(label.to_owned())
+                .text_sm()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(if warning {
+                    pal::WARNING
+                } else {
+                    pal::TEXT_SECONDARY
+                }),
+        )
         .into_element()
 }
 
@@ -579,7 +633,7 @@ mod tests {
         assert!(
             issue_message(&cal)
                 .unwrap()
-                .contains("无法保存新的校准结果")
+                .contains("无法写入新的校准结果")
         );
         cal["versions"] = json!([{"sequence":1}]);
         assert!(!issue_message(&cal).unwrap().contains("只读"));

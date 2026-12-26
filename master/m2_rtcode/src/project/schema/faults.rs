@@ -154,6 +154,9 @@ pub(crate) fn instantiate_catalog_fault(
 pub(crate) fn build_default_faults(project: &Value) -> Vec<Value> {
     let mut faults = Vec::new();
     for cf in &*crate::deployment::fault_codes::CANONICAL_FAULTS {
+        if !crate::deployment::calibration_faults::applicable(project, &cf.kind) {
+            continue;
+        }
         if let Some(f) = instantiate_catalog_fault(project, &faults, &cf.kind) {
             faults.push(f);
         }

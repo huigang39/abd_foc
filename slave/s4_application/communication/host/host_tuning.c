@@ -3,38 +3,39 @@
 #include <math.h>
 #include <string.h>
 
+COLD_RAM static DriveConfig drive_config;
+
 static void apply_pdo_tuning(HostState *host_state, DriveState *drive, const DriveConfig *limits) {
     const uint32_t mask = host_state->pdo_tuning_mask;
     float staged[HOST_TUNING_SLOT_COUNT];
     for (unsigned i = 0u; i < HOST_TUNING_SLOT_COUNT; ++i)
         staged[i] = host_state->pdo_tuning_values[i];
     host_state->pdo_tuning_mask = 0u;
-    if (!mask || (mask & ~HOST_TUNING_MASK_ALL) != 0u || drive->calibrating ||
-        host_state->calibration_requested || host_state->reset_pending)
+    if (!mask || (mask & ~HOST_TUNING_MASK_ALL) != 0u || host_state->reset_pending)
         return;
 
-    DriveConfig next = drive->config;
+    drive_config = drive->config;
     if (mask & HOST_TUNING_PD_KP) {
         if (!limits->pd_enabled || !isfinite(staged[0]) || staged[0] < 0.0f || staged[0] > 1000.0f)
             return;
-        next.pd_kp = staged[0];
+        drive_config.pd_kp = staged[0];
     }
     if (mask & HOST_TUNING_PD_KD) {
         if (!limits->pd_enabled || !isfinite(staged[1]) || staged[1] < 0.0f || staged[1] > 1000.0f)
             return;
-        next.pd_kd = staged[1];
+        drive_config.pd_kd = staged[1];
     }
     if (mask & (HOST_TUNING_VELOCITY_KP | HOST_TUNING_VELOCITY_KI)) {
 #ifdef VELOCITY_CONTROLLER_H
         if (mask & HOST_TUNING_VELOCITY_KP) {
             if (!isfinite(staged[2]) || staged[2] < 0.0f || staged[2] > 1000.0f)
                 return;
-            next.velocity.kp = staged[2];
+            drive_config.velocity.kp = staged[2];
         }
         if (mask & HOST_TUNING_VELOCITY_KI) {
             if (!isfinite(staged[3]) || staged[3] < 0.0f || staged[3] > 1000.0f)
                 return;
-            next.velocity.ki = staged[3];
+            drive_config.velocity.ki = staged[3];
         }
 #else
         return;
@@ -46,7 +47,7 @@ static void apply_pdo_tuning(HostState *host_state, DriveState *drive, const Dri
         if (!(limits->supported_modes & pos_modes) || !isfinite(staged[4]) || staged[4] < 0.0f ||
             staged[4] > 1000.0f)
             return;
-        next.position.kp = staged[4];
+        drive_config.position.kp = staged[4];
     }
     if (mask & (HOST_TUNING_TORQUE_KT | HOST_TUNING_TORQUE_KS | HOST_TUNING_TORQUE_KV)) {
         if (!torque_controller_configured(&limits->torque.controller))
@@ -54,19 +55,19 @@ static void apply_pdo_tuning(HostState *host_state, DriveState *drive, const Dri
         if (mask & HOST_TUNING_TORQUE_KT) {
             if (!isfinite(staged[5]) || staged[5] < 0.0f || staged[5] > 1000.0f)
                 return;
-            next.torque.controller.kt = staged[5];
+            drive_config.torque.controller.kt = staged[5];
         }
         if (mask & HOST_TUNING_TORQUE_KS) {
             if (!isfinite(staged[6]) || staged[6] < 0.0f || staged[6] > 100.0f)
                 return;
-            next.torque.controller.ks = staged[6];
+            drive_config.torque.controller.ks = staged[6];
         }
         if (mask & HOST_TUNING_TORQUE_KV) {
             if (!isfinite(staged[7]) || staged[7] < 0.0f || staged[7] > 1000.0f)
                 return;
-            next.torque.controller.kv = staged[7];
+            drive_config.torque.controller.kv = staged[7];
         }
-        if (!torque_controller_validate(&next.torque.controller))
+        if (!torque_controller_validate(&drive_config.torque.controller))
             return;
     }
     if (mask & HOST_TUNING_TORQUE_LIMIT) {
@@ -74,11 +75,11 @@ static void apply_pdo_tuning(HostState *host_state, DriveState *drive, const Dri
               limits->torque_calibration.count != 0u) ||
             !isfinite(staged[8]) || staged[8] < 0.0f || staged[8] > 1e6f)
             return;
-        next.torque.controller.limit_nm = staged[8];
-        if (!torque_controller_validate(&next.torque.controller))
+        drive_config.torque.controller.limit_nm = staged[8];
+        if (!torque_controller_validate(&drive_config.torque.controller))
             return;
     }
-    drive->config = next;
+    drive->config = drive_config;
 }
 
 void host_tuning(HostState *host_state, DriveState *drive, const DriveConfig *limits) {
@@ -90,7 +91,7 @@ void host_tuning(HostState *host_state, DriveState *drive, const DriveConfig *li
     if (!host_state->tuning_request || host_state->tuning_request == host_state->tuning_sequence)
         return;
     const bool write = host_state->tuning_operation == 2u;
-    DriveConfig drive_config = drive->config;
+    drive_config = drive->config;
     const float *v = host_state->tuning_input;
     uint32_t status = 1u;
     for (unsigned i = 0; i < 8; i++)

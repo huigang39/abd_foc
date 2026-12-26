@@ -91,7 +91,7 @@ pub(super) fn switch_component(id: &str, key: &Value) -> Result<String, String> 
     .filter(|v| v.root.is_dir())
     .ok_or("所选版本已不可用, 保留当前组件")?;
     install_component(id, &target.root, target.version.clone())?;
-    Ok(format!("已切换{}版本", super::updates::label(id)))
+    Ok(format!("已切换 {} 版本", super::updates::label(id)))
 }
 
 fn detect(root: &Path) -> Result<(String, PathBuf), String> {
@@ -134,7 +134,8 @@ pub(super) fn install_component(
             "EtherCAT SSC".to_owned()
         }
         _ => {
-            let platform = crate::platforms::registry()
+            let reg = crate::platforms::registry();
+            let platform = reg
                 .platforms
                 .iter()
                 .find(|p| p.id == id)

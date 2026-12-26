@@ -286,7 +286,7 @@ fn binary_choice_select_filtered(
                     pal::FIELD_BORDER
                 })
                 .when(readonly, |s| s.opacity(0.65))
-                .indicator_class("inset-y-[2px] shadow-2xs")
+                .indicator_class("inset-y-[2px] shadow-xs transition-all ease-spring-[560,36]")
                 .indicator_style(move |s| s.bg(pal::primary()).rounded(px(6.0)));
 
             for (idx, opt) in opts_strip.iter().enumerate() {
@@ -338,6 +338,7 @@ fn binary_choice_select_filtered(
                         let reason = tip.unwrap_or_default();
                         s.tooltip(
                             view()
+                                .app_class(crate::ui::theme::TOOLTIP_CLASS)
                                 .px_2()
                                 .py_1()
                                 .rounded(px(5.0))
@@ -348,17 +349,20 @@ fn binary_choice_select_filtered(
                         )
                     })
                     .when(!item_disabled, |s| {
-                        s.cursor(Cursor::Pointer)
-                            .hover(|h| {
-                                h.bg(move || {
-                                    if hover() {
-                                        pal::HOVER_CLEAR
-                                    } else {
-                                        pal::HOVER_WHISPER
-                                    }
-                                })
+                        s.app_class(
+                            "transition-transform duration-150 ease-out active:scale-[0.97]",
+                        )
+                        .cursor(Cursor::Pointer)
+                        .hover(|h| {
+                            h.bg(move || {
+                                if hover() {
+                                    pal::HOVER_CLEAR
+                                } else {
+                                    pal::HOVER_WHISPER
+                                }
                             })
-                            .active(|a| a.opacity(0.78))
+                        })
+                        .active(|a| a.opacity(0.84))
                     })
                     .on_press(move || {
                         if !item_disabled && chosen_sig.get_untracked() != Some(idx) {
@@ -481,7 +485,7 @@ fn binary_choice_select_reactive_filtered(
                     }
                 })
                 .opacity(move || if ro_op() { 0.65_f32 } else { 1.0_f32 })
-                .indicator_class("inset-y-[2px] shadow-2xs")
+                .indicator_class("inset-y-[2px] shadow-xs transition-all ease-spring-[560,36]")
                 .indicator_style(move |s| s.bg(pal::primary()).rounded(px(6.0)));
 
             for (idx, opt) in opts_strip.iter().enumerate() {
@@ -523,6 +527,7 @@ fn binary_choice_select_reactive_filtered(
                 let button = tab()
                     .selected(selected)
                     .disabled(move || opt_disabled || ro_dis())
+                    .app_class("transition-transform duration-150 ease-out active:scale-[0.97]")
                     .flex()
                     .flex_row()
                     .items_center()
@@ -537,6 +542,7 @@ fn binary_choice_select_reactive_filtered(
                         let reason = tip.unwrap_or_default();
                         s.tooltip(
                             view()
+                                .app_class(crate::ui::theme::TOOLTIP_CLASS)
                                 .px_2()
                                 .py_1()
                                 .rounded(px(5.0))
@@ -655,11 +661,12 @@ pub fn dropdown_select(
     )
 }
 
-pub fn dropdown_select_plain(
+pub(crate) fn dropdown_select_plain_with_commit(
     current: &Value,
     options: &[Value],
     placeholder: &str,
     max_width: f32,
+    optimistic: bool,
     on_select: impl Fn(Value) + 'static,
 ) -> AnyElement {
     dropdown_with_options(
@@ -667,7 +674,7 @@ pub fn dropdown_select_plain(
         options,
         placeholder,
         max_width,
-        true,
+        optimistic,
         Some(false),
         on_select,
     )
@@ -793,7 +800,7 @@ fn dropdown_with_options(
         }))
         .child(
             view()
-                .app_class("transition-transform duration-150 ease-out")
+                .app_class("transition-transform ease-spring-[520,34]")
                 .rotate(move || if is_open.get() { deg(180.0) } else { deg(0.0) })
                 .child(icon_svg("chevron-down", 13.0).text_color(pal::TEXT_MUTED)),
         );
@@ -874,9 +881,7 @@ fn dropdown_with_options(
         .placement(Placement::Bottom)
         .align(Align::Start)
         .offset(px(4.0))
-        .popup_class(
-            "shadow-xl transition duration-150 ease-out starting:opacity-0 starting:scale-95",
-        )
+        .popup_class(crate::ui::theme::POPOVER_CLASS)
         .popup_style(move |s| {
             let base = s
                 .flex()
@@ -898,7 +903,7 @@ fn dropdown_with_options(
         .list_style(|s| s.max_h(px(360.0)))
         .group_style(|s| s.px(px(6.0)).pt(px(6.0)).pb(px(3.0)))
         .item_class(
-            "group transition-colors duration-100 ease-out focus:bg-[#E4F2C3] dark:focus:bg-[#27321E] selected:bg-[#EBF5D0] dark:selected:bg-[#232D1B]",
+            "group transition-colors duration-100 ease-out focus:bg-[#E6FAEA] dark:focus:bg-[#0F2B15] selected:bg-[#ECFCF0] dark:selected:bg-[#0D2412]",
         )
         .item_style(|s| {
             s.flex()
@@ -914,14 +919,7 @@ fn dropdown_with_options(
                 .text_xs()
                 .text_color(pal::TEXT_PRIMARY)
         })
-        .empty(
-            view()
-                .py_3()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(text("无匹配选项").text_xs().text_color(pal::TEXT_FAINT)),
-        )
+        .empty(empty_state_compact("search", "无匹配选项"))
         .render_group(|g: &SelectGroup| {
             text(g.title.clone())
                 .text_size(px(11.0))
@@ -1253,11 +1251,12 @@ mod tests {
             let opts = (0..10)
                 .map(|v| json!({"value": v, "label": format!("Mode {v}"), "note": "模式"}))
                 .collect::<Vec<_>>();
-            view().w(px(260.0)).child(dropdown_select_plain(
+            view().w(px(260.0)).child(dropdown_select_plain_with_commit(
                 &json!(1),
                 &opts,
                 "选择控制模式",
                 0.0,
+                false,
                 |_| {},
             ))
         }
@@ -1495,6 +1494,158 @@ mod tests {
                     if props.accessibility.role == AccessibilityRole::Combobox
             )),
             "expected dropdown fallback at 150px"
+        );
+    }
+
+    #[test]
+    fn non_optimistic_plain_dropdown_keeps_confirmed_value_on_rejected_switch() {
+        use nsh_core::{EventKind, EventPayload, NodeId, PressEvent, ViewKind};
+        use std::sync::Mutex;
+
+        static REQUESTED: Mutex<Vec<Value>> = Mutex::new(Vec::new());
+        static ACCEPT: Mutex<bool> = Mutex::new(false);
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+        struct ModeSwitchProps {}
+
+        #[component]
+        fn ModeSwitch(_props: ModeSwitchProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+            let mode = signal(json!(9));
+            let opts = vec![
+                json!({"value": 1, "label": "PP", "note": "轮廓位置"}),
+                json!({"value": 9, "label": "CSV", "note": "周期同步速度"}),
+            ];
+            view().w(px(260.0)).child(dynamic(move || {
+                let cur = mode.get();
+                let opts = opts.clone();
+                dropdown_select_plain_with_commit(
+                    &cur,
+                    &opts,
+                    "选择控制模式",
+                    0.0,
+                    false,
+                    move |v| {
+                        REQUESTED.lock().unwrap().push(v.clone());
+                        if *ACCEPT.lock().unwrap() {
+                            mode.set(v);
+                        }
+                    },
+                )
+            }))
+        }
+
+        REQUESTED.lock().unwrap().clear();
+        *ACCEPT.lock().unwrap() = false;
+
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(360.0), px(360.0)));
+        core.set_environment(nsh_core::element::Environment {
+            os: nsh_core::platform::Os::Windows,
+            idiom: nsh_core::platform::Idiom::Desktop,
+            ..Default::default()
+        });
+        core.mount_root(&Root::new::<ModeSwitch>(ModeSwitchProps::default));
+        let step = |core: &mut Core<ApproxTextEngine>| -> Vec<MountItem> {
+            let mut items = Vec::new();
+            for _ in 0..4 {
+                if let Some(batch) = core.commit() {
+                    items.extend(batch.items);
+                }
+                let mut events = Vec::new();
+                core.take_events(&mut events);
+                if events.is_empty() {
+                    break;
+                }
+                for ev in events {
+                    if let nsh_core::element::JsEvent::Event(id, kind, payload) = ev {
+                        core.component_event(id, kind, &payload);
+                    }
+                }
+            }
+            items
+        };
+        let mount_items = step(&mut core);
+        let has_text = |items: &[MountItem], wanted: &str| {
+            items.iter().any(
+                |item| matches!(item, MountItem::Text { text, .. } if text.text.as_str() == wanted),
+            )
+        };
+        assert!(has_text(&mount_items, "CSV") && has_text(&mount_items, "周期同步速度"));
+        assert!(!has_text(&mount_items, "PP"));
+        let initial_csv_id = mount_items
+            .iter()
+            .find_map(|item| match item {
+                MountItem::Text { id, text, .. } if text.text.as_str() == "CSV" => Some(*id),
+                _ => None,
+            })
+            .expect("initial CSV trigger text");
+
+        let trigger = mount_items
+            .iter()
+            .find_map(|item| match item {
+                MountItem::Create {
+                    id,
+                    kind: ViewKind::View,
+                    ..
+                } if core.listens(*id, EventKind::Press) => Some(*id),
+                _ => None,
+            })
+            .expect("dropdown trigger");
+
+        let click_pp = |core: &mut Core<ApproxTextEngine>, trigger: NodeId| -> Vec<MountItem> {
+            core.component_event(
+                trigger,
+                EventKind::Press,
+                &EventPayload::Press(PressEvent::default()),
+            );
+            let opened = step(core);
+            let mut options: Vec<(NodeId, String)> = Vec::new();
+            for item in &opened {
+                if let MountItem::ViewProps { id, props } = item
+                    && props.accessibility.role == AccessibilityRole::Option
+                    && core.listens(*id, EventKind::Press)
+                {
+                    let lbl = props
+                        .accessibility
+                        .label
+                        .as_deref()
+                        .unwrap_or_default()
+                        .to_owned();
+                    options.push((*id, lbl));
+                } else if let MountItem::AccessibilityLabel { id, label } = item
+                    && let Some(entry) = options.iter_mut().find(|(oid, _)| oid == id)
+                {
+                    entry.1 = label.as_deref().unwrap_or_default().to_owned();
+                }
+            }
+            let pp_row = options
+                .iter()
+                .find_map(|(id, lbl)| (lbl == "PP").then_some(*id))
+                .unwrap_or_else(|| panic!("PP option row not found in {options:?}"));
+            core.component_event(
+                pp_row,
+                EventKind::Press,
+                &EventPayload::Press(PressEvent::default()),
+            );
+            step(core)
+        };
+
+        let rejected_items = click_pp(&mut core, trigger);
+        assert_eq!(*REQUESTED.lock().unwrap(), vec![json!(1)]);
+        assert!(
+            !has_text(&rejected_items, "PP"),
+            "rejected switch must not render PP in trigger"
+        );
+        assert!(
+            core.measure(initial_csv_id).is_some(),
+            "rejected switch must keep initial CSV trigger text mounted"
+        );
+
+        *ACCEPT.lock().unwrap() = true;
+        let accepted_items = click_pp(&mut core, trigger);
+        assert_eq!(*REQUESTED.lock().unwrap(), vec![json!(1), json!(1)]);
+        assert!(
+            has_text(&accepted_items, "PP") && has_text(&accepted_items, "轮廓位置"),
+            "confirmed switch must update trigger to PP"
         );
     }
 }

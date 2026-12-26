@@ -20,13 +20,19 @@ impl ControlLink {
     pub fn write(&self, key: &str, value: &Value) -> Result<(), String> {
         let key = key.trim();
         if key.is_empty() || !(value.is_number() || value.is_boolean() || value.is_string()) {
-            return Err("需要有效的控件名称和标量值".into());
+            return Err(crate::tr(
+                "A valid control key and scalar value are required",
+                "需要有效的控件名称和标量值",
+            )
+            .into());
         }
         if let Some(name) = key.strip_prefix("udp:") {
-            let target = self
-                .udp_tx
-                .as_deref()
-                .ok_or("使用 udp: 通道需要指定 --udp-tx <host:port>")?;
+            let target = self.udp_tx.as_deref().ok_or_else(|| {
+                crate::tr(
+                    "Using udp: controls requires --udp-tx <host:port>",
+                    "使用 udp: 通道需要指定 --udp-tx <host:port>",
+                )
+            })?;
             return udp::send(target, name.trim(), value);
         }
         if let Some(addr) = key.strip_prefix("mem:") {
@@ -43,8 +49,9 @@ impl ControlLink {
         if let Some(target) = &self.udp_tx {
             return udp::send(target, key, value);
         }
-        Err(format!(
-            "无法写入 {key}, 请指定 --elf, --profile, --udp-tx 或直接地址"
+        Err(crate::tr_format!(
+            "Cannot write \"{key}\"; specify --elf, --profile, --udp-tx, or a direct address",
+            "无法写入 \"{key}\", 请指定 --elf, --profile, --udp-tx 或直接地址"
         ))
     }
 }

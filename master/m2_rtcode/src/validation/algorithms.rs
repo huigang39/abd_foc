@@ -27,16 +27,18 @@ fn saved(project: &Value) -> Vec<(&'static str, &Value)> {
         })
         .collect()
 }
-fn fixed_definition(child: &Value) -> Option<&'static Value> {
+fn fixed_definition(child: &Value) -> Option<Value> {
     array(&metadata()["fixedFunctions"])
         .iter()
         .find(|d| d["id"] == child["type"])
+        .cloned()
 }
 fn inputs(child: &Value) -> Vec<Value> {
     if let Some(definition) = fixed_definition(child) {
         return array(&definition["inputs"]).to_vec();
     }
-    let defaults = &metadata()["childDesigns"][text(&child["type"])]["defaults"];
+    let meta = metadata();
+    let defaults = &meta["childDesigns"][text(&child["type"])]["defaults"];
     ["source", "secondary"]
         .iter()
         .filter_map(|key| {
@@ -136,7 +138,8 @@ fn compatible(signal: &Value, child: &Value, input: &Value) -> bool {
             && signal["quantity"] == input["quantity"]
             && signal["unit"] == input["unit"];
     }
-    let spec = &metadata()["childDesigns"][text(&child["type"])];
+    let meta = metadata();
+    let spec = &meta["childDesigns"][text(&child["type"])];
     if spec.is_null() {
         return false;
     }
@@ -260,7 +263,14 @@ pub(super) fn available(project: &Value, reference: &str, visited: &mut HashSet<
                 .then_some(());
         }
         let ok = match reference {
-            "sensor.motor_angle" | "feedback.velocity" => sensor_configured(project, "motor"),
+            "sensor.motor_angle" => sensor_configured(project, "motor"),
+            "feedback.velocity" => {
+                match text(&parameters(project, "algo-current")["angleSource"]) {
+                    "encoder" => sensor_configured(project, "motor"),
+                    kind @ ("flux" | "smo") => crate::sensorless::selection(project) == kind,
+                    _ => sensor_configured(project, "motor"),
+                }
+            }
             "sensor.output_angle" => sensor_configured(project, "output"),
             "sensor.torque" => sensor_configured(project, "torque"),
             "sampling.bus_voltage" => sampling_configured(project, "bus-voltage"),
@@ -268,7 +278,7 @@ pub(super) fn available(project: &Value, reference: &str, visited: &mut HashSet<
             | "sampling.current_w" => sampling_configured(project, "phase-current"),
             "feedback.angle" => match text(&parameters(project, "algo-current")["angleSource"]) {
                 "encoder" => sensor_configured(project, "motor"),
-                "forced" => parameters(project, "algo-current")["forcedAngleRad"].is_number(),
+                kind @ ("flux" | "smo") => crate::sensorless::selection(project) == kind,
                 "observer" => writers(project)
                     .iter()
                     .filter(|w| is_angle_writer(project, w))
@@ -456,7 +466,7 @@ fn child_issue(
 fn child_issues(project: &Value) -> Vec<Value> {
     let mut issues = Vec::new();
     let all = nodes(project);
-    let mut fixed_roles = HashSet::new();
+    let mut fixed_roles: HashSet<String> = HashSet::new();
     let mut counts = HashMap::new();
     for (_, child) in &all {
         *counts.entry(text(&child["id"])).or_insert(0) += 1;
@@ -465,7 +475,7 @@ fn child_issues(project: &Value) -> Vec<Value> {
         let id = text(&child["id"]);
         if child["compiled"] == true && matches!(*module, "algo-observer" | "algo-filter") {
             if let Some(definition) = fixed_function(child) {
-                if !fixed_roles.insert(text(&definition["id"])) {
+                if !fixed_roles.insert(text(&definition["id"]).to_owned()) {
                     child_issue(
                         &mut issues,
                         &format!("algorithm-fixed-duplicate-{id}"),
@@ -556,7 +566,13 @@ fn child_issues(project: &Value) -> Vec<Value> {
                 );
                 continue;
             }
-            if let Some(role) = s["sensorRole"].as_str() {
+            if let Some(role) = s["sensorRole"].as_str()
+                && !(reference == "feedback.angle"
+                    && matches!(
+                        text(&parameters(project, "algo-current")["angleSource"]),
+                        "flux" | "smo"
+                    ))
+            {
                 let capability = match role {
                     "motor" => "encoderCapability",
                     "output" => "outputEncoderCapability",
@@ -607,7 +623,8 @@ fn child_issues(project: &Value) -> Vec<Value> {
         {
             report("weight", "主来源权重应在 0~1 之间".into());
         }
-        let kind = array(&metadata()["childTypes"][*module])
+        let meta = metadata();
+        let kind = array(&meta["childTypes"][*module])
             .iter()
             .find(|kind| kind["id"] == child["type"]);
         if let Some(kind) = kind {
@@ -667,12 +684,6 @@ fn child_issues(project: &Value) -> Vec<Value> {
                 "multipliers",
                 "至少填写一个正倍频系数; 留空的级不启用".into(),
             );
-        }
-        if child["type"] == "angle_delay"
-            && !child["parameters"]["delayUs"].is_null()
-            && child["parameters"]["delayCycles"].is_null()
-        {
-            report("legacy-delay", "旧延迟需要有效采样周期后才能换算".into());
         }
         if repeatable(child) {
             for (key, port) in output_ports(child) {

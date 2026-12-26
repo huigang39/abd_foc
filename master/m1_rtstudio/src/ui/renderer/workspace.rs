@@ -13,6 +13,16 @@ pub(super) fn render_sidebar_pages_workspace(
     framed: bool,
 ) -> AnyElement {
     let ws_id = ws_spec["id"].as_str().unwrap_or("configure").to_owned();
+    let ws_title = ws_spec["title"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&ws_id)
+        .to_owned();
+    let ws_icon = ws_spec["icon"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&ws_id)
+        .to_owned();
     let sidebar_title = ws_spec["sidebarTitle"].as_str().unwrap_or("").to_owned();
     let groups = ws_spec["groups"].as_array().cloned().unwrap_or_default();
     let pages = Rc::new(ws_spec["pages"].as_array().cloned().unwrap_or_default());
@@ -23,10 +33,6 @@ pub(super) fn render_sidebar_pages_workspace(
             .unwrap_or_default(),
     );
 
-    let c_hdr = ctx.clone();
-    let ws_hdr = ws_id.clone();
-    let pages_hdr = pages.clone();
-    let groups_hdr = groups.clone();
     let c_hdr_act = ctx.clone();
     let ws_hdr_act = ws_id.clone();
     let pages_hdr_act = pages.clone();
@@ -37,6 +43,9 @@ pub(super) fn render_sidebar_pages_workspace(
     let startup = ctx.startup;
     let loading = computed(move || startup.get() != crate::ui::cli_client::StartupStage::Ready);
     let c_page = ctx.clone();
+    let ws_sidebar = ws_id.clone();
+    let ws_sidebar_nav = ws_id.clone();
+    let ws_toggle = ws_id.clone();
     let ws_page = ws_id;
 
     view()
@@ -52,29 +61,15 @@ pub(super) fn render_sidebar_pages_workspace(
         .overflow_hidden()
         .child(
             page_header_bar()
-                .child(dynamic(move || {
-                    let active_map = c_hdr.active_pages.get();
-                    let cur_id = active_map
-                        .get(&ws_hdr)
-                        .map(String::as_str)
-                        .unwrap_or("overview");
-                    let page_spec = active_page_spec(&pages_hdr, cur_id);
-                    let nav_item = groups_hdr
-                        .iter()
-                        .filter_map(|g| g["items"].as_array())
-                        .flatten()
-                        .find(|it| it["id"].as_str() == Some(cur_id));
-                    let p_title = page_spec
-                        .and_then(|p| p["title"].as_str())
-                        .or_else(|| nav_item.and_then(|it| it["title"].as_str()))
-                        .unwrap_or(cur_id)
-                        .to_owned();
-                    let p_icon = page_spec
-                        .and_then(|p| p["icon"].as_str())
-                        .or_else(|| nav_item.and_then(|it| it["icon"].as_str()))
-                        .unwrap_or(cur_id);
-                    page_header_title(p_icon, p_title)
-                }))
+                .child(
+                    view()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(sidebar_toggle_btn(ctx, ws_toggle, "导航栏"))
+                        .child(page_header_title(&ws_icon, ws_title)),
+                )
                 .child(dynamic(move || {
                     if loading.get() {
                         return view().into_element();
@@ -114,7 +109,13 @@ pub(super) fn render_sidebar_pages_workspace(
                 .overflow_hidden()
                 .child(
                     view()
-                        .w(move || px(c_sw.responsive().sidebar_width))
+                        .w(move || {
+                            if c_sw.is_sidebar_collapsed(&ws_sidebar) {
+                                px(SIDEBAR_RAIL_WIDTH)
+                            } else {
+                                px(c_sw.responsive().sidebar_width)
+                            }
+                        })
                         .h_full()
                         .flex_shrink_0()
                         .border_r_1()
@@ -128,16 +129,20 @@ pub(super) fn render_sidebar_pages_workspace(
                                     .cloned()
                                     .unwrap_or_else(|| "overview".into())
                             });
-                            let target = c_nav.clone();
-                            let name = ws_hdr_for_nav.clone();
-                            settings_navigation(
-                                &c_nav,
-                                &sidebar_title,
-                                "page",
-                                &groups,
-                                selected,
-                                move |page| target.navigate_page(Some(&name), &page),
-                            )
+                            dynamic(move || {
+                                let collapsed = c_nav.is_sidebar_collapsed(&ws_sidebar_nav);
+                                let target = c_nav.clone();
+                                let name = ws_hdr_for_nav.clone();
+                                settings_navigation(
+                                    &c_nav,
+                                    &sidebar_title,
+                                    "page",
+                                    &groups,
+                                    selected,
+                                    collapsed,
+                                    move |page| target.navigate_page(Some(&name), &page),
+                                )
+                            })
                         }),
                 )
                 .child(
@@ -162,7 +167,17 @@ pub(super) fn render_sidebar_pages_workspace(
                                 return empty_state("overview", "当前工作区暂无可显示页面");
                             };
 
-                            render_page_contents(&c_page, page_spec)
+                            view()
+                                .key(cur_id)
+                                .app_class(crate::ui::theme::PAGE_ENTER_CLASS)
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .size_full()
+                                .min_w(px(0.0))
+                                .min_h(px(0.0))
+                                .child(render_page_contents(&c_page, page_spec))
+                                .into_element()
                         })),
                 ),
         )
@@ -170,6 +185,7 @@ pub(super) fn render_sidebar_pages_workspace(
 }
 
 fn page_loader() -> AnyElement {
+    let spin = !nsh_core::element::reduce_motion();
     view()
         .flex()
         .size_full()
@@ -178,9 +194,33 @@ fn page_loader() -> AnyElement {
         .role(AccessibilityRole::Progressbar)
         .label("正在加载")
         .child(
-            icon_svg("loader-circle", 36.0)
-                .text_color(pal::primary_border())
-                .animate_spin(),
+            view()
+                .relative()
+                .size(px(64.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    view()
+                        .pointer_events(PointerEvents::None)
+                        .absolute()
+                        .inset(px(6.0))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(pal::brand_border().opacity(0.35)),
+                )
+                .child(
+                    icon_svg("loader-circle", 64.0)
+                        .text_color(pal::primary_border())
+                        .when(spin, |s| s.animate_spin()),
+                )
+                .child(
+                    view()
+                        .when(spin, |v| v.app_class("animate-pulse"))
+                        .size(px(10.0))
+                        .rounded_full()
+                        .bg(pal::brand_ink().opacity(0.65)),
+                ),
         )
         .into_element()
 }
@@ -323,6 +363,7 @@ pub fn render_page_contents(ctx: &StudioCtx, page_spec: &Value) -> AnyElement {
             toc,
             Some(ctx.viewport_width),
             Some(ctx.guide.clone()),
+            Some(ctx.nav_collapsed),
         ))
         .into_element()
 }
@@ -439,14 +480,146 @@ fn render_nav_tab(
         .into_element()
 }
 
+fn render_nav_rail_tab(
+    c_nav: &StudioCtx,
+    guide_area: &str,
+    group_title: &str,
+    it: &Value,
+    selected: Memo<String>,
+    on_select: impl Fn(String) + Clone + 'static,
+) -> AnyElement {
+    let pid = it["id"].as_str().unwrap_or("").to_owned();
+    let title = it["title"].as_str().unwrap_or(&pid).to_owned();
+    let icon = it["icon"].as_str().unwrap_or(&pid).to_owned();
+    let err_path = it["errorPath"].as_str().map(str::to_owned);
+
+    let p_sel = pid.clone();
+    let is_selected = move || selected.get() == p_sel;
+    let is_sel_hov = is_selected.clone();
+    let is_sel_ico = is_selected.clone();
+
+    let tip_title = match it["count"].as_u64() {
+        Some(count) => format!("{title} ({count})"),
+        None => title,
+    };
+    let tip_sub = (!group_title.is_empty()).then(|| group_title.to_owned());
+
+    let select = on_select;
+    let target = format!("{guide_area}:{pid}");
+    let guide = c_nav.guide.clone();
+    let p_c = pid;
+    let c_err = c_nav.clone();
+
+    tab()
+        .selected(is_selected)
+        .app_class("transition-transform duration-150 ease-out active:scale-[0.92]")
+        .relative()
+        .flex()
+        .items_center()
+        .justify_center()
+        .w_full()
+        .h(px(36.0))
+        .rounded(px(8.0))
+        .cursor(Cursor::Pointer)
+        .hover(|h| {
+            h.bg(move || {
+                if is_sel_hov() {
+                    pal::HOVER_CLEAR
+                } else {
+                    pal::HOVER_WHISPER
+                }
+            })
+        })
+        .tooltip(sidebar_rail_tooltip(tip_title, tip_sub))
+        .when_some(guide.marker(&target), |t, marker| t.child(marker))
+        .on_press(move || {
+            select(p_c.clone());
+            guide.hit(&target);
+        })
+        .child(animated_tab_icon(&icon, 16.0, is_sel_ico))
+        .when_some(err_path, |r, ep| {
+            r.child(dynamic(move || {
+                let err_cnt = with_tracked_data(&c_err, false, false, |dc| {
+                    dc.resolve(&ep).as_u64().unwrap_or(0)
+                });
+                if err_cnt > 0 {
+                    view()
+                        .pointer_events(PointerEvents::None)
+                        .absolute()
+                        .top(px(4.5))
+                        .right(px(5.5))
+                        .size(px(6.0))
+                        .rounded_full()
+                        .bg(pal::DANGER)
+                        .into_element()
+                } else {
+                    view().into_element()
+                }
+            }))
+        })
+        .into_element()
+}
+
 pub(super) fn settings_navigation(
     c_nav: &StudioCtx,
     sidebar_title: &str,
     guide_area: &str,
     groups: &[Value],
     selected: Memo<String>,
+    collapsed: bool,
     on_select: impl Fn(String) + Clone + 'static,
 ) -> AnyElement {
+    if collapsed {
+        let mut rail_tabs = tabs()
+            .orientation(Some(Axis::Vertical))
+            .relative()
+            .flex()
+            .flex_col()
+            .items_center()
+            .w_full()
+            .p_1p5()
+            .gap_1()
+            .indicator_class(
+                "inset-x-[6px] rounded-[8px] shadow-xs transition-all ease-spring-[540,36]",
+            )
+            .indicator_style(|s| {
+                s.bg(pal::brand_soft())
+                    .border_1()
+                    .border_color(pal::brand_border())
+            });
+        let mut has_prev = false;
+        for grp in groups {
+            let g_title = grp["title"].as_str().unwrap_or("");
+            let items = grp["items"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            if items.is_empty() {
+                continue;
+            }
+            if has_prev {
+                rail_tabs = rail_tabs.child(sidebar_rail_divider());
+            }
+            has_prev = true;
+            for it in items {
+                rail_tabs = rail_tabs.child(render_nav_rail_tab(
+                    c_nav,
+                    guide_area,
+                    g_title,
+                    it,
+                    selected,
+                    on_select.clone(),
+                ));
+            }
+        }
+        return scroll()
+            .w_full()
+            .h_full()
+            .bg(pal::sidebar_bg())
+            .child(rail_tabs)
+            .into_element();
+    }
+
     let mut nav_tabs = tabs()
         .orientation(Some(Axis::Vertical))
         .relative()
@@ -455,7 +628,9 @@ pub(super) fn settings_navigation(
         .w_full()
         .p_2p5()
         .gap_1()
-        .indicator_class("inset-x-[10px] rounded-[7px] shadow-2xs")
+        .indicator_class(
+            "inset-x-[10px] rounded-[7px] shadow-xs transition-all ease-spring-[540,36]",
+        )
         .indicator_style(|s| {
             s.bg(pal::brand_soft())
                 .border_1()
@@ -533,22 +708,26 @@ pub(super) fn settings_navigation(
                         .flex()
                         .flex_row()
                         .items_center()
+                        .flex_1()
+                        .min_w(px(0.0))
                         .gap_1p5()
-                        .child(dynamic(move || {
-                            let collapsed = nav_sig_chev.get().contains(&key_chev);
-                            icon_svg(
-                                if collapsed {
-                                    "chevron-right"
-                                } else {
-                                    "chevron-down"
-                                },
-                                14.0,
-                            )
-                            .text_color(pal::TEXT_MUTED)
-                            .into_element()
-                        }))
+                        .child(
+                            view()
+                                .app_class("transition-transform ease-spring-[520,34]")
+                                .rotate(move || {
+                                    if nav_sig_chev.get().contains(&key_chev) {
+                                        deg(-90.0)
+                                    } else {
+                                        deg(0.0)
+                                    }
+                                })
+                                .flex_shrink_0()
+                                .child(icon_svg("chevron-down", 14.0).text_color(pal::TEXT_MUTED)),
+                        )
                         .child(
                             text(g_title.to_owned())
+                                .min_w(px(0.0))
+                                .truncate()
                                 .text_size(move || px(c_gf.responsive().nav_font_size + 2.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(pal::TEXT_PRIMARY),
@@ -558,6 +737,7 @@ pub(super) fn settings_navigation(
                     view()
                         .flex()
                         .flex_row()
+                        .flex_shrink_0()
                         .items_center()
                         .gap_1p5()
                         .child(dynamic(move || {

@@ -188,10 +188,14 @@ pub(super) fn offer_once(ctx: &StudioCtx) {
     {
         return;
     }
-    let path = ToolPathsConfig::config_dir().join("guide-v1.seen");
+    let path = StudioPaths::config_dir().join("guide-v1.seen");
     match claim_first_run(&path) {
         Ok(false) => return,
-        Err(err) => ctx.push_toast("warning", "无法保存新手指引偏好", err.to_string()),
+        Err(err) => ctx.push_toast(
+            "warning",
+            "无法保存新手指引偏好",
+            rt_shared::diagnostics::with_detail("未能创建本地新手指引标记文件", err.to_string()),
+        ),
         Ok(true) => {}
     }
     ctx.guide.set(Some(0));

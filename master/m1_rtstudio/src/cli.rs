@@ -1,12 +1,7 @@
 mod client;
 mod commands;
 use serde_json::{Value, json};
-use std::{
-    io::{BufRead, BufReader, Write},
-    net::TcpStream,
-    process::ExitCode,
-    time::Duration,
-};
+use std::{process::ExitCode, time::Duration};
 
 fn schema() -> Value {
     crate::ui::terminal::complete_schema(json!({
@@ -28,7 +23,7 @@ fn schema() -> Value {
             {"name":"navigate","aliases":["go"],"description":"按 ID 或中文名称跳转, 自动切换工作区","args":["<id|name> 或 [--workspace <id>] [--page <id>|--panel <id>|--preset <id>]"]},
             {"name":"page","description":"切换工程页面","args":["<id|name>"]},
             {"name":"panel","description":"打开并聚焦调试面板","args":["<id|name>"]},
-            {"name":"workspace","description":"切换工作区","args":["<configure|operate|test|shelf|assistant>"]},
+            {"name":"workspace","description":"切换工作区","args":["<configure|operate|test|database|assistant>"]},
             {"name":"preset","description":"应用工作区布局","args":["<id>"]},
             {"name":"scope","description":"控制示波器, 默认操作主面板","args":["<operation> [--panel op::scope:2]"],"subcommands":[
                 {"name":"status / new","description":"查看示波器状态或新建面板"},
@@ -37,7 +32,7 @@ fn schema() -> Value {
                 {"name":"turn motor|output single|multi","description":"切换电机轴或输出轴位置的单圈/多圈显示, 原始采样不变"},
                 {"name":"fft on|off","description":"频谱显示"},
                 {"name":"points <N>","description":"设置 FFT 点数, 64 至 16384 之间的 2 的幂"},
-                {"name":"follow / all","description":"跟随最新数据或查看全览"},
+                {"name":"free / follow / all","description":"自由缩放平移 XY 轴, 跟随最新数据或查看全览"},
                 {"name":"window <seconds>","description":"设置时间窗口, 单位为秒"},
                 {"name":"scale <mode>","description":"dual, single 或 normalized"},
                 {"name":"channels <id...>","description":"选择绘图通道, none 清空选择"},
@@ -45,11 +40,11 @@ fn schema() -> Value {
             {"name":"get","description":"读取工程字段或工作台数据路径","args":["</path|$code/...|$link/...|$scope/...|$ui/...>"]},
             {"name":"set","description":"修改当前工程字段, 默认解析 JSON, 需要永久保存时执行 project save","args":["</path> [--string] <value>"]},
             {"name":"theme","description":"切换外观","args":["light|dark|system|schedule"]},
-            {"name":"modal","description":"切换状态页, 服务设置或通知详情","args":["status|tools on|off 或 notification <id|off>"]},
+            {"name":"modal","description":"切换状态页或通知详情","args":["status on|off 或 notification <id|off>"]},
             {"name":"sdo","description":"打开 SDO 面板并搜索或切换分组","args":["search <text> 或 group <name>"]},
             {"name":"pdo","description":"打开 PDO 面板并切换分组","args":["group <name>"]},
             {"name":"action","description":"向界面发送工作台动作, 支持 batch, 返回已发送状态","args":["<JSON> 或 --file <path>"]},
-            {"name":"rpc","description":"通过工作台调用服务, 等待并返回执行结果","args":["<rtcode|rtlink|rtscope> <method> [JSON]"]},
+            {"name":"invoke","description":"通过工作台调用进程内引擎服务, 等待并返回执行结果","args":["<rtcode|rtlink|rtscope> <method> [JSON]"]},
             {"name":"schema","description":"查看命令和参数","aliases":["help","--help","-h"]}
         ],
         "globalFlags":[

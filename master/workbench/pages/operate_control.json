@@ -23,7 +23,7 @@
           },
           "activeWhenPath": "$link/disableAvailable",
           "onActiveClick": {
-            "action": "rpc",
+            "action": "invoke",
             "service": "rtlink",
             "method": "device.disable",
             "params": {}
@@ -32,7 +32,7 @@
           "activeIcon": "power-off",
           "activeTone": "danger",
           "onClick": {
-            "action": "rpc",
+            "action": "invoke",
             "service": "rtlink",
             "method": "device.enable",
             "params": {}
@@ -47,7 +47,7 @@
             "ne": true
           },
           "onClick": {
-            "action": "rpc",
+            "action": "invoke",
             "service": "rtlink",
             "method": "device.reboot",
             "params": {},
@@ -88,11 +88,11 @@
       "kind": "motion_command_panel",
       "switches": [
         {
-          "key": "sdo.420C",
+          "key": "sdo.4202",
           "fallbackKey": "tchl.3C01",
           "label": "力矩闭环",
           "testId": "motion-torque-loop",
-          "tooltip": "通过 SDO 切换力矩闭环 (0x42C0)."
+          "tooltip": "通过 SDO 切换力矩闭环 (0x4202)"
         },
         {
           "key": "sdo.3104",
@@ -100,7 +100,7 @@
           "offValue": 1,
           "label": "无感",
           "testId": "motion-sensorless",
-          "tooltip": "通过 SDO 切换电角度源为无感 (0x3128 = 无感 / 有感). 强拖启动支持 CSV/PV, 高频注入支持闭环模式."
+          "tooltip": "通过 SDO 切换电角度源为无感 (0x3104 = 无感 / 有感), 支持所有闭环模式"
         }
       ],
       "tuning": [
@@ -163,14 +163,14 @@
             4,
             10
           ],
-          "enableKey": "sdo.420C",
+          "enableKey": "sdo.4202",
           "keys": [
-            "sdo.4202",
             "sdo.4203",
-            "sdo.4204"
+            "sdo.4204",
+            "sdo.4205"
           ],
           "anchors": {
-            "sdo.4203": 0.01
+            "sdo.4204": 0.01
           }
         }
       ],

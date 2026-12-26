@@ -7,7 +7,7 @@ static void phase_window_clear(DriveState *drive_state) {
     drive_state->phase_span = 0.0f;
     drive_state->phase_samples = 0;
     drive_state->phase_elapsed_us = 0;
-    drive_state->phase_weight = 0.0;
+    drive_state->phase_weight = 0.0f;
     memset(drive_state->phase_square, 0, sizeof(drive_state->phase_square));
     memset(drive_state->phase_weighted, 0, sizeof(drive_state->phase_weighted));
     memset(drive_state->phase_sum, 0, sizeof(drive_state->phase_sum));
@@ -33,7 +33,7 @@ static void phase_check(
         drive_state->phase_have_angle = true;
         return;
     }
-    const float delta = remainderf(angle - drive_state->phase_previous_angle, TAU);
+    const float delta = angle_wrap_signed(angle - drive_state->phase_previous_angle);
     drive_state->phase_previous_angle = angle;
     if (fabsf(delta) > PI * 0.5f ||
         (fabsf(delta) > 0.0001f && drive_state->phase_direction * delta < 0.0f)) {
@@ -45,14 +45,15 @@ static void phase_check(
     drive_state->phase_span += delta;
     drive_state->phase_elapsed_us += elapsed;
     ++drive_state->phase_samples;
-    const double energy =
-        (double)phase[0] * phase[0] + (double)phase[1] * phase[1] + (double)phase[2] * phase[2];
-    const double weight = energy > PHASE_ENERGY_FLOOR ? (double)fabsf(delta) / energy : 0.0;
+    const float energy = phase[0] * phase[0] + phase[1] * phase[1] + phase[2] * phase[2];
+    const float weight = energy > PHASE_ENERGY_FLOOR ? fabsf(delta) / energy : 0.0f;
     drive_state->phase_weight += weight;
     for (unsigned i = 0; i < 3; ++i) {
-        drive_state->phase_square[i] += (double)phase[i] * phase[i];
-        drive_state->phase_weighted[i] += weight * (double)phase[i] * phase[i];
-        drive_state->phase_sum[i] += weight * (double)phase[i];
+        const float p = phase[i];
+        const float p2 = p * p;
+        drive_state->phase_square[i] += p2;
+        drive_state->phase_weighted[i] += weight * p2;
+        drive_state->phase_sum[i] += weight * p;
     }
     if (drive_state->phase_elapsed_us > PHASE_MAX_WINDOW_US) {
         phase_restart(drive_state);
@@ -62,25 +63,27 @@ static void phase_check(
         drive_state->phase_elapsed_us < PHASE_MIN_WINDOW_US ||
         drive_state->phase_samples < PHASE_MIN_SAMPLES)
         return;
-    double ac[3], rms[3], maximum = 0.0, total = 0.0;
+    float ac[3], rms[3], maximum = 0.0f, total = 0.0f;
+    const float inv_samples = 1.0f / (float)drive_state->phase_samples;
+    const float inv_weight =
+        drive_state->phase_weight > 0.0f ? (1.0f / drive_state->phase_weight) : 0.0f;
     for (unsigned i = 0; i < 3; ++i) {
-        rms[i] = drive_state->phase_square[i] / drive_state->phase_samples;
-        ac[i] = drive_state->phase_weight > 0.0
-                    ? fmax(0.0,
-                           drive_state->phase_weighted[i] - drive_state->phase_sum[i] *
-                                                                drive_state->phase_sum[i] /
-                                                                drive_state->phase_weight)
-                    : 0.0;
-        maximum = fmax(maximum, ac[i]);
+        rms[i] = drive_state->phase_square[i] * inv_samples;
+        ac[i] = drive_state->phase_weight > 0.0f
+                    ? fmaxf(0.0f,
+                            drive_state->phase_weighted[i] -
+                                drive_state->phase_sum[i] * drive_state->phase_sum[i] * inv_weight)
+                    : 0.0f;
+        maximum = fmaxf(maximum, ac[i]);
         total += drive_state->phase_weighted[i];
     }
     uint32_t candidate = 0;
-    if (total >= PHASE_COVERAGE * (double)fabsf(drive_state->phase_span))
+    if (total >= PHASE_COVERAGE * fabsf(drive_state->phase_span))
         for (unsigned i = 0; i < 3; ++i) {
             const unsigned j = (i + 1u) % 3u, k = (i + 2u) % 3u;
             if (rms[j] >= PHASE_CURRENT_RMS_SQUARED && rms[k] >= PHASE_CURRENT_RMS_SQUARED &&
                 ac[i] < PHASE_ENERGY_RATIO * maximum &&
-                rms[i] < PHASE_ENERGY_RATIO * fmin(rms[j], rms[k]))
+                rms[i] < PHASE_ENERGY_RATIO * fminf(rms[j], rms[k]))
                 candidate |= 1u << i;
         }
     if (candidate && candidate == drive_state->phase_candidate) {

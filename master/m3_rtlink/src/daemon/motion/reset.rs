@@ -234,7 +234,7 @@ impl RtlinkDaemonState {
 
     pub(in crate::daemon) fn reset_target(&mut self, params: &Value) -> Result<(), String> {
         if !self.connected {
-            return Err("尚未连接关节设备".into());
+            return Err("尚未连接设备".into());
         }
         if params["deviceSessionId"] != json!(self.device_session.as_ref().map(|s| s.id))
             || as_f64(&params["expectedMode"]) != Some(self.motion_mode() as f64)
@@ -242,6 +242,8 @@ impl RtlinkDaemonState {
             return Err("设备或模式已切换, 未修改目标".into());
         }
         if self.gravity_running()
+            || self.sysid_running()
+            || self.acoustic.running
             || self.feedback_calibrating()
             || self
                 .workflow_states
@@ -287,11 +289,11 @@ impl RtlinkDaemonState {
             let unit = self.active_motion_catalog().target(mode).0;
             self.push_log(
                 "info",
-                "control",
+                LogSource::Control,
                 format!("目标设为当前位置 {target:.6} {unit}, 速度和力矩前馈已清零"),
             );
         } else {
-            self.push_log("info", "control", "目标与前馈已归零");
+            self.push_log("info", LogSource::Control, "目标与前馈已归零");
         }
         Ok(())
     }
@@ -446,20 +448,15 @@ mod tests {
             s.waveform_running = true;
             s.excitation_shape = "sine".into();
             s.observe_motion_feedback(Instant::now(), Some(1));
-            let result = handle_rpc_request(
-                &mut s,
-                &json!({
-                    "method":"pdo.zero","params":{"expectedMode":mode}
-                }),
-            );
-            assert!(result["error"].is_null(), "{result}");
+            let result =
+                execute_state_action(&mut s, "pdo.zero", &json!({"expectedMode": mode})).unwrap();
             let expected = if mode == 72 {
                 (-260.098_f64).to_degrees()
             } else {
                 -260.098
             };
-            assert_eq!(result["result"]["rxpdoValues"]["target"], expected);
-            assert_eq!(result["result"]["motionResetRevision"], s.revision);
+            assert_eq!(result["rxpdoValues"]["target"], expected);
+            assert_eq!(result["motionResetRevision"], s.revision);
             assert!(!s.waveform_running);
             s.txpdo_values.insert("output_position_rad".into(), 1.25);
             assert_eq!(
@@ -515,12 +512,7 @@ mod tests {
             }
         }
         let mut s = fixture(8);
-        let response = handle_rpc_request(
-            &mut s,
-            &json!({"method":"pdo.write",
-            "params":{"writes":{"rxpdo.target":0.0}}}),
-        );
-        assert!(response["error"].is_null());
+        execute_state_action(&mut s, "pdo.write", &json!({"writes":{"rxpdo.target":0.0}})).unwrap();
         assert_eq!(s.rxpdo_values["target"], 0.);
     }
 
@@ -560,19 +552,17 @@ mod tests {
         let mut s = fixture(8);
         s.waveform_running = true;
         s.observe_motion_feedback(Instant::now(), None);
-        let stop = json!({"method":"waveform.toggle","params":{"running":false}});
-        assert!(handle_rpc_request(&mut s, &stop)["error"].is_null());
+        execute_state_action(&mut s, "waveform.toggle", &json!({"running": false})).unwrap();
         assert_eq!(s.rxpdo_values["target"], -260.098);
         s.txpdo_values.remove("output_position_rad");
-        let toggle = json!({"method":"device.enable"});
-        assert!(handle_rpc_request(&mut s, &toggle)["error"].is_null());
+        execute_state_action(&mut s, "device.enable", &Value::Null).unwrap();
         assert_eq!(s.rxpdo_values["controlword"], 6);
         s.txpdo_values.insert("statusword".into(), 33.);
-        assert!(handle_rpc_request(&mut s, &toggle)["error"].is_object());
+        assert!(execute_state_action(&mut s, "device.enable", &Value::Null).is_err());
         assert_eq!(s.rxpdo_values["controlword"], 6);
         s.txpdo_values.insert("output_position_rad".into(), 8.9);
         s.observe_motion_feedback(Instant::now(), None);
-        assert!(handle_rpc_request(&mut s, &toggle)["error"].is_null());
+        execute_state_action(&mut s, "device.enable", &Value::Null).unwrap();
         assert_eq!(s.rxpdo_values["target"], 8.9);
         assert_eq!(s.rxpdo_values["controlword"], 15);
     }
@@ -586,11 +576,7 @@ mod tests {
         s.midi.linked_velocity_rad_s = 1.8;
         let (eff_t, _, _) = s.compute_effective_motion_commands(39, 0.0);
         assert!(eff_t > 1.0);
-        let reply = handle_rpc_request(
-            &mut s,
-            &json!({"method":"pdo.zero","params":{"expectedMode":9}}),
-        );
-        assert!(reply["error"].is_null(), "{reply}");
+        execute_state_action(&mut s, "pdo.zero", &json!({"expectedMode": 9})).unwrap();
         assert!(s.midi.playing, "zeroing target must not stop MIDI playback");
         assert_eq!(
             s.midi.velocity_link,
@@ -641,22 +627,24 @@ mod tests {
         assert_eq!(target, 2.5);
         s.pp_setpoint = next;
 
-        let res = handle_rpc_request(
+        execute_state_action(
             &mut s,
-            &json!({"method":"pdo.write","params":{"writes":{"rxpdo.target":1.25}}}),
-        );
-        assert!(res["error"].is_null(), "{res}");
+            "pdo.write",
+            &json!({"writes":{"rxpdo.target":1.25}}),
+        )
+        .unwrap();
 
         let (cw, target, next) = s.plan_pp_command(15, 0x0027, 1, 1.25, t0);
         assert_eq!(cw, 0x003f);
         assert_eq!(target, 1.25);
         s.pp_setpoint = next;
 
-        let res = handle_rpc_request(
+        execute_state_action(
             &mut s,
-            &json!({"method":"pdo.write","params":{"writes":{"rxpdo.target":-0.75}}}),
-        );
-        assert!(res["error"].is_null(), "{res}");
+            "pdo.write",
+            &json!({"writes":{"rxpdo.target":-0.75}}),
+        )
+        .unwrap();
         let (cw, target, next) =
             s.plan_pp_command(15, 0x0027, 1, -0.75, t0 + Duration::from_millis(2));
         assert_eq!(cw, 0x003f);
@@ -691,11 +679,12 @@ mod tests {
         assert_eq!(cw, 0x000f);
         s.pp_setpoint = next;
 
-        let res = handle_rpc_request(
+        execute_state_action(
             &mut s,
-            &json!({"method":"pdo.write","params":{"writes":{"rxpdo.target":-0.75}}}),
-        );
-        assert!(res["error"].is_null(), "{res}");
+            "pdo.write",
+            &json!({"writes":{"rxpdo.target":-0.75}}),
+        )
+        .unwrap();
         let (cw, target, _) =
             s.plan_pp_command(15, 0x0027, 1, -0.75, t0 + Duration::from_millis(12));
         assert_eq!(cw, 0x003f);
@@ -707,11 +696,12 @@ mod tests {
         let mut s = fixture(8);
         let t0 = Instant::now();
         s.observe_pp_feedback(0x1027, Some(8), Some(0x000f), t0);
-        let res = handle_rpc_request(
+        execute_state_action(
             &mut s,
-            &json!({"method":"pdo.write","params":{"writes":{"rxpdo.mode":1,"rxpdo.target":0.6}}}),
-        );
-        assert!(res["error"].is_null(), "{res}");
+            "pdo.write",
+            &json!({"writes":{"rxpdo.mode":1,"rxpdo.target":0.6}}),
+        )
+        .unwrap();
 
         let (cw, _, next) = s.plan_pp_command(15, 0x1027, 1, 0.6, t0);
         assert_eq!(cw, 0x000f);
@@ -753,8 +743,7 @@ mod tests {
         s.rxpdo_values.insert("controlword".into(), json!(6));
         s.txpdo_values.insert("statusword".into(), 0x0021 as f64);
         s.observe_motion_feedback(t0, Some(1));
-        let res = handle_rpc_request(&mut s, &json!({"method":"device.enable"}));
-        assert!(res["error"].is_null(), "{res}");
+        execute_state_action(&mut s, "device.enable", &Value::Null).unwrap();
         s.txpdo_values.insert("statusword".into(), 0x0027 as f64);
         s.observe_pp_feedback(0x0027, Some(1), Some(0x000f), t0);
         let neutral = s.rxpdo_values["target"].as_f64().unwrap() as f32;

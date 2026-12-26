@@ -137,7 +137,7 @@ impl Entry {
     pub fn write(&self, data: &mut [u8], text: &str) -> Result<(), String> {
         self.check(data)?;
         let text = text.trim();
-        let invalid = || format!("{} 的数值无效({} 位)", self.name, self.bit_length);
+        let invalid = || format!("{} 的数值无效 ({} 位)", self.name, self.bit_length);
         let bytes = if self.data_type == DataType::Bytes || self.bit_length > 64 {
             let bytes = parse_hex(text)?;
             if bytes.len() != self.bit_length.div_ceil(8)

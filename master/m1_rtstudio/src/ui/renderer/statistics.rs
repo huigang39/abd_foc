@@ -1,5 +1,54 @@
 use super::*;
 
+fn extract_unit_from_label(label: &str) -> Option<&str> {
+    let trimmed = label.trim_end();
+    let rest = trimmed.strip_suffix(')')?;
+    let open = rest.rfind('(')?;
+    let unit = rest[open + 1..].trim();
+    (!unit.is_empty()).then_some(unit)
+}
+
+fn format_stats_row_cells(
+    row: &Value,
+    col_count: usize,
+    channel_defs: &[Value],
+    units: crate::ui::state::DisplayUnits,
+) -> Vec<String> {
+    let cells = row["cells"].as_array().map_or(&[][..], Vec::as_slice);
+    let id = row["id"].as_str().unwrap_or("");
+    let raw_label = cells.first().and_then(Value::as_str).unwrap_or("-");
+    let native_unit = channel_defs
+        .iter()
+        .find(|d| d["id"].as_str() == Some(id))
+        .and_then(|d| d["unit"].as_str())
+        .filter(|u| !u.is_empty())
+        .or_else(|| extract_unit_from_label(raw_label))
+        .unwrap_or("");
+    let (disp_u, scale) = units.convert_unit(native_unit);
+
+    (0..col_count)
+        .map(|i| {
+            let txt = cells.get(i).and_then(Value::as_str).unwrap_or("-");
+            if i == 0 {
+                if !native_unit.is_empty() && disp_u != native_unit {
+                    let suffix = format!(" ({native_unit})");
+                    if let Some(prefix) = txt.strip_suffix(&suffix) {
+                        return format!("{prefix} ({disp_u})");
+                    }
+                }
+                return txt.to_owned();
+            }
+            if scale != 1.0
+                && let Ok(val) = txt.trim().parse::<f64>()
+                && val.is_finite()
+            {
+                return format!("{:.4}", val * scale);
+            }
+            txt.to_owned()
+        })
+        .collect()
+}
+
 fn visible_stats<'a>(rows: &'a [Value], visible: &[String]) -> Vec<&'a Value> {
     visible
         .iter()
@@ -73,6 +122,7 @@ pub(super) fn render_stats_table_block(ctx: &StudioCtx, block: &Value) -> AnyEle
                 .overflow_hidden()
                 .child(dynamic(move || {
                     let visible = c_rows.active_scope_channels.get();
+                    let units = c_rows.display_units.get();
                     if c_rows.active_scope().is_none() {
                         return empty_state_with_hint(
                             "stats",
@@ -97,11 +147,12 @@ pub(super) fn render_stats_table_block(ctx: &StudioCtx, block: &Value) -> AnyEle
                                 "连接设备并开始采样后将实时更新",
                             );
                         }
+                        let defs = c_rows.scope_buf.borrow().channel_defs.clone();
                         scroll()
                             .flex_1()
                             .w_full()
                             .min_h(px(0.0))
-                            .child(stats_rows(&matched, col_count))
+                            .child(stats_rows(&matched, col_count, &defs, units))
                             .into_element()
                     })
                 })),
@@ -109,10 +160,15 @@ pub(super) fn render_stats_table_block(ctx: &StudioCtx, block: &Value) -> AnyEle
         .into_element()
 }
 
-fn stats_rows(rows: &[&Value], col_count: usize) -> AnyElement {
+fn stats_rows(
+    rows: &[&Value],
+    col_count: usize,
+    channel_defs: &[Value],
+    units: crate::ui::state::DisplayUnits,
+) -> AnyElement {
     let mut list = view().flex().flex_col().w_full();
     for r in rows {
-        let cells = r["cells"].as_array().map_or(&[][..], Vec::as_slice);
+        let cells = format_stats_row_cells(r, col_count, channel_defs, units);
         let mut row_v = view()
             .flex()
             .flex_row()
@@ -121,12 +177,7 @@ fn stats_rows(rows: &[&Value], col_count: usize) -> AnyElement {
             .py_1p5()
             .border_b_1()
             .border_color(pal::BORDER);
-        for i in 0..col_count {
-            let txt = cells
-                .get(i)
-                .and_then(Value::as_str)
-                .unwrap_or("-")
-                .to_owned();
+        for (i, txt) in cells.into_iter().enumerate() {
             if i == 0 {
                 row_v = row_v.child(
                     text(txt)
@@ -215,5 +266,42 @@ mod tests {
         assert!(visible_stats(&rows, &[]).is_empty());
         let visible = ["c".to_owned(), "a".to_owned(), "unknown".to_owned()];
         assert_eq!(visible_stats(&rows, &visible), vec![&rows[2], &rows[0]]);
+    }
+
+    #[test]
+    fn stats_rows_scale_position_and_velocity_channels_only() {
+        let defs = vec![
+            json!({"id": "pos", "unit": "rad"}),
+            json!({"id": "vel", "unit": "rad/s"}),
+            json!({"id": "iq", "unit": "A"}),
+        ];
+        let pos_row = json!({
+            "id": "pos",
+            "cells": ["输出轴位置 (rad)", "3.1416", "1.5708", "1.5708", "3.1416", "3.1416", "0.0000"]
+        });
+        let pos_cells =
+            format_stats_row_cells(&pos_row, 7, &defs, crate::ui::state::DisplayUnits::Deg);
+        assert_eq!(pos_cells[0], "输出轴位置 (deg)");
+        assert!((pos_cells[1].parse::<f64>().unwrap() - 180.0).abs() < 0.01);
+        assert!((pos_cells[2].parse::<f64>().unwrap() - 90.0).abs() < 0.01);
+
+        let vel_row = json!({
+            "id": "vel",
+            "cells": ["输出轴速度 (rad/s)", "6.2832", "0.0000", "6.2832", "12.5664", "6.2832", "-6.2832"]
+        });
+        let vel_cells =
+            format_stats_row_cells(&vel_row, 7, &defs, crate::ui::state::DisplayUnits::Round);
+        assert_eq!(vel_cells[0], "输出轴速度 (rpm)");
+        assert!((vel_cells[1].parse::<f64>().unwrap() - 60.0).abs() < 0.01);
+        assert!((vel_cells[6].parse::<f64>().unwrap() + 60.0).abs() < 0.01);
+
+        let iq_row = json!({
+            "id": "iq",
+            "cells": ["q 轴电流 (A)", "2.5000", "2.0000", "2.1000", "1.0000", "3.0000", "2.0000"]
+        });
+        let iq_cells =
+            format_stats_row_cells(&iq_row, 7, &defs, crate::ui::state::DisplayUnits::Deg);
+        assert_eq!(iq_cells[0], "q 轴电流 (A)");
+        assert_eq!(iq_cells[1], "2.5000");
     }
 }

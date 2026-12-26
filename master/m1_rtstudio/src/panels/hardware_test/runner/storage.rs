@@ -305,3 +305,178 @@ pub fn verify_power_cycle_sdo(
         )),
     )
 }
+
+pub(super) fn run_factory_audit(
+    orch: &SharedOrchestrator,
+    code: &Value,
+    cancel: &AtomicBool,
+) -> Result<(String, Value), String> {
+    let fast = ensure_connected(orch)?;
+    ensure_disabled(orch, cancel)?;
+    let session = fast["deviceSessionId"].as_i64().ok_or("缺少设备会话")?;
+    let full = call_sdo_retry(
+        orch,
+        "sdo.read",
+        json!({"expectedSessionId": session, "silent": true}),
+        cancel,
+    )?;
+    let entries = full["sdoEntries"]
+        .as_array()
+        .filter(|arr| !arr.is_empty())
+        .ok_or("未获取到设备 SDO 参数列表")?;
+
+    let mut writable_total = 0usize;
+    let mut dirty_keys = Vec::new();
+    for item in entries.iter().filter(|e| e["writable"] == true) {
+        writable_total += 1;
+        let key = item["id"].as_str().unwrap_or("unknown");
+        let val = sdo_entry_numeric(item);
+        let saved = item["savedValue"]
+            .as_f64()
+            .or_else(|| item["savedValue"].as_bool().map(|b| f64::from(u8::from(b))));
+        let is_dirty = item["modified"] == true
+            || match (val, saved) {
+                (Some(v), Some(s)) => !same(v, s),
+                _ => !item["savedValue"].is_null() && item["value"] != item["savedValue"],
+            };
+        if is_dirty {
+            dirty_keys.push(key.to_owned());
+        }
+    }
+    if !dirty_keys.is_empty() {
+        let preview = dirty_keys
+            .iter()
+            .take(5)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(format!(
+            "发现 {} 项可写参数尚未固化保存至 Flash ({preview})",
+            dirty_keys.len()
+        ));
+    }
+
+    if let Some(storage) = full["diagnostics"]["sample"]["storage"].as_object() {
+        for (region_name, info) in storage {
+            if info["readonly"] == true {
+                return Err(format!("Flash 分区 {region_name} 处于只读降级状态"));
+            }
+        }
+    }
+
+    let need_elec_zero = super::super::spec::project_has_motor_encoder(code);
+    let completed_mask = fast["txpdoValues"]["completed_calibrations"]
+        .as_f64()
+        .map(|v| v.round() as u32);
+    if need_elec_zero
+        && let Some(mask) = completed_mask
+        && (mask & 1) == 0
+    {
+        return Err(format!(
+            "有感机型尚未完成电角度零位校准 (completed_calibrations=0x{mask:X})"
+        ));
+    }
+
+    let detail = format!(
+        "可写 SDO {writable_total} 项已 100% 固化落盘, 分区健康{}",
+        if need_elec_zero {
+            ", 电角度零位已就绪"
+        } else {
+            ""
+        }
+    );
+    let metrics = json!({
+        "writableChecked": writable_total,
+        "dirtyCount": 0,
+        "motorEncoderRequired": need_elec_zero,
+        "completedCalibrations": completed_mask,
+    });
+    Ok((detail, metrics))
+}
+
+pub(super) fn run_partitions_crc(
+    orch: &SharedOrchestrator,
+    cancel: &AtomicBool,
+) -> Result<(String, Value), String> {
+    let fast = ensure_connected(orch)?;
+    let transport = fast["transport"].as_str().unwrap_or("unknown").to_owned();
+    ensure_disabled(orch, cancel)?;
+    let session = fast["deviceSessionId"].as_i64().ok_or("缺少设备会话")?;
+    let full = call_sdo_retry(
+        orch,
+        "sdo.read",
+        json!({"expectedSessionId": session, "silent": true}),
+        cancel,
+    )?;
+
+    if let Some(storage) = full["diagnostics"]["sample"]["storage"].as_object() {
+        for (name, info) in storage {
+            if info["readonly"] == true {
+                return Err(format!("Flash 分区 {name} 发生只读降级损坏"));
+            }
+        }
+    }
+
+    if matches!(transport.as_str(), "jlink" | "virtual") {
+        let region_labels = [(0u64, "参数区"), (1u64, "校准区"), (2u64, "故障日志区")];
+        let mut checked_regions = Vec::new();
+        let mut total_slots = 0u64;
+        for (region, label) in region_labels {
+            check_cancelled(cancel)?;
+            match call_sdo_retry(
+                orch,
+                "sdo.history",
+                json!({"session": session, "region": region}),
+                cancel,
+            ) {
+                Ok(hist) => {
+                    let invalid = hist["invalid"].as_u64().unwrap_or(0);
+                    let cap = hist["capacity"].as_u64().unwrap_or(0);
+                    let versions = hist["versions"].as_array().map_or(0, Vec::len);
+                    if invalid > 0 {
+                        return Err(format!(
+                            "{label} 检测到 {invalid} 个 CRC/结构损坏槽位: {}",
+                            hist["issues"]
+                        ));
+                    }
+                    total_slots += cap;
+                    checked_regions.push(format!("{label}({versions}/{cap}槽)"));
+                }
+                Err(err) if region > 0 && err.contains("未提供此分区") => continue,
+                Err(err) => return Err(format!("读取 {label} 记录链失败: {err}")),
+            }
+        }
+        if checked_regions.is_empty() {
+            return Err("未读取到任何有效的 Flash 分区记录链".into());
+        }
+        let detail = format!(
+            "{}, 零 CRC 损坏 ({})",
+            checked_regions.join(", "),
+            transport_label(&transport)
+        );
+        let metrics = json!({
+            "transport": transport,
+            "checkedRegions": checked_regions,
+            "totalCapacitySlots": total_slots,
+            "invalidSlots": 0,
+        });
+        Ok((detail, metrics))
+    } else {
+        let count = full["sdoEntries"].as_array().map_or(0, Vec::len);
+        if count == 0 {
+            return Err("当前总线未读到有效参数区记录".into());
+        }
+        let detail = format!(
+            "{}: 在线参数区 {count} 项校验正常, 无只读降级分区",
+            transport_label(&transport)
+        );
+        Ok((
+            detail,
+            json!({
+                "transport": transport,
+                "sdoEntries": count,
+                "invalidSlots": 0,
+            }),
+        ))
+    }
+}

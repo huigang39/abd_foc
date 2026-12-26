@@ -144,7 +144,7 @@ pub(in crate::daemon) struct DeviceSample {
 #[derive(Default)]
 pub(in crate::daemon) struct DeviceTickOutput {
     pub samples: Vec<DeviceSample>,
-    pub logs: Vec<(&'static str, &'static str, String)>,
+    pub logs: Vec<(&'static str, crate::daemon::LogSource, String)>,
     pub metadata_changed: bool,
     pub disconnected: Option<String>,
 }
@@ -291,6 +291,35 @@ pub(in crate::daemon) fn tchl_device_capabilities() -> DeviceCapabilities {
     }
 }
 
+pub(in crate::daemon) fn huayan_device_capabilities() -> DeviceCapabilities {
+    DeviceCapabilities {
+        can_pdo_read: true,
+        can_pdo_write: true,
+        can_sdo_read: true,
+        can_sdo_write: true,
+        can_sdo_save: true,
+        can_sdo_restore: false,
+        can_update_transfer: false,
+        is_external: true,
+    }
+}
+
+pub(in crate::daemon) fn yt_device_capabilities(
+    can_save: bool,
+    can_restore: bool,
+) -> DeviceCapabilities {
+    DeviceCapabilities {
+        can_pdo_read: true,
+        can_pdo_write: true,
+        can_sdo_read: true,
+        can_sdo_write: true,
+        can_sdo_save: can_save,
+        can_sdo_restore: can_restore,
+        can_update_transfer: false,
+        is_external: true,
+    }
+}
+
 pub(in crate::daemon) fn capabilities_json(desc: &DeviceDescriptor) -> Value {
     let caps = device_capabilities(desc);
     json!({
@@ -322,7 +351,7 @@ pub(in crate::daemon) fn joint_capabilities_json(caps: &DeviceCapabilities) -> V
     json!({
         "kind": "joint",
         "deviceId": "joint_module",
-        "label": "关节模组",
+        "label": "通用设备",
         "isJoint": true,
         "isExternal": caps.is_external,
         "canEnable": caps.can_pdo_write,
@@ -350,6 +379,60 @@ pub(in crate::daemon) fn tchl_capabilities_json() -> Value {
         "kind": "actuator",
         "deviceId": "tchl_ethercat",
         "label": "外部执行器 (TCHL)",
+        "isJoint": true,
+        "isExternal": true,
+        "canEnable": true,
+        "canMotion": true,
+        "canCalibrate": false,
+        "canGravity": true,
+        "canMidi": false,
+        "canPdoRead": caps.can_pdo_read,
+        "canPdoWrite": caps.can_pdo_write,
+        "canSdoRead": caps.can_sdo_read,
+        "canSdoWrite": caps.can_sdo_write,
+        "canSdoSave": caps.can_sdo_save,
+        "canSdoRestore": caps.can_sdo_restore,
+        "canStoreSdo": caps.can_sdo_save,
+        "canRestoreSdo": caps.can_sdo_restore,
+        "canUpdateTransfer": caps.can_update_transfer,
+        "supportsSdo": caps.can_sdo_read,
+        "supportsPdo": caps.can_pdo_read
+    })
+}
+
+pub(in crate::daemon) fn huayan_capabilities_json() -> Value {
+    let caps = huayan_device_capabilities();
+    json!({
+        "kind": "actuator",
+        "deviceId": "huayan_ethercat",
+        "label": "外部执行器 (华沿)",
+        "isJoint": true,
+        "isExternal": true,
+        "canEnable": true,
+        "canMotion": true,
+        "canCalibrate": false,
+        "canGravity": true,
+        "canMidi": false,
+        "canPdoRead": caps.can_pdo_read,
+        "canPdoWrite": caps.can_pdo_write,
+        "canSdoRead": caps.can_sdo_read,
+        "canSdoWrite": caps.can_sdo_write,
+        "canSdoSave": caps.can_sdo_save,
+        "canSdoRestore": caps.can_sdo_restore,
+        "canStoreSdo": caps.can_sdo_save,
+        "canRestoreSdo": caps.can_sdo_restore,
+        "canUpdateTransfer": caps.can_update_transfer,
+        "supportsSdo": caps.can_sdo_read,
+        "supportsPdo": caps.can_pdo_read
+    })
+}
+
+pub(in crate::daemon) fn yt_capabilities_json(can_save: bool, can_restore: bool) -> Value {
+    let caps = yt_device_capabilities(can_save, can_restore);
+    json!({
+        "kind": "actuator",
+        "deviceId": "yt_ethercat",
+        "label": "外部执行器 (YT)",
         "isJoint": true,
         "isExternal": true,
         "canEnable": true,

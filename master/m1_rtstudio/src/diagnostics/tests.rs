@@ -203,10 +203,12 @@ fn decorates_serial_sensor_status_and_builds_sensor_faults() {
     assert_eq!(view["buttonTone"], "warning");
     let cards = view["cards"].as_array().unwrap();
     assert!(cards.iter().any(|card| {
-        card["id"] == "warnings"
-            && card["items"]
-                .as_array()
-                .is_some_and(|items| items[0]["text"] == "通信 · 传感器响应超时")
+        card["id"] == "faults"
+            && card["title"] == "故障"
+            && card["badgeLabel"] == "警告"
+            && card["items"].as_array().is_some_and(|items| {
+                items[0]["text"] == "通信 · 传感器响应超时" && items[0]["tone"] == "warning"
+            })
     }));
 }
 
@@ -273,7 +275,7 @@ fn communication_card_renders_right_below_foc_with_status_codes_and_counters() {
     assert_eq!(cards[2]["metrics"][3]["value"], "45.7 K");
     assert_eq!(cards[2]["metrics"][3]["problem"], false);
     assert_eq!(cards[2]["metrics"][4]["label"], "调度模式");
-    assert_eq!(cards[2]["metrics"][4]["value"], "高性能 · 核 #2");
+    assert_eq!(cards[2]["metrics"][4]["value"], "性能 · 核 #2");
     assert_eq!(cards[2]["metrics"][5]["label"], "通信丢拍");
     assert_eq!(cards[2]["metrics"][5]["value"], "2");
     assert_eq!(cards[2]["metrics"][5]["problem"], true);

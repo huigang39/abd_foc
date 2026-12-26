@@ -42,16 +42,22 @@ void canfd_pdo_receive(CanFdTransport *state, const CanFdRawFrame *rx, uint32_t 
         const unsigned limit = (flags == 0u && count > 10u) ? 10u : count;
         for (unsigned i = 0; i < limit; ++i)
             command.values[i] = get_f32_le(rx->data + 8u + i * 4u);
-        if (flags == 0u) {
-            for (unsigned i = 10u; i < 15u; ++i)
-                command.values[i] = state->mailbox.values[i];
+        if (flags == 0u && (controlword & HOST_CONTROLWORD_TUNING_WRITE) == 0u) {
+            const float prev_magic = state->mailbox.values[11];
+            const bool prev_pcm = isfinite(prev_magic) && prev_magic >= SOUND_PCM_PDO_MAGIC_BASE &&
+                                  prev_magic <= SOUND_PCM_PDO_MAGIC_BASE + 7.0f;
+            if (!prev_pcm) {
+                memcpy((void *)&command.values[10],
+                       (const void *)&state->mailbox.values[10],
+                       5u * sizeof(float));
+            }
         }
     }
     publish(state, &command);
 }
 
 void canfd_sound_receive(CanFdTransport *state, const CanFdRawFrame *rx, uint32_t now_us) {
-    if (rx->length < 20u)
+    if (rx->length < 20u || !state->mailbox.request)
         return;
     state->last_master_rx_us = now_us;
     HostMailbox command = {.request = 1u,
@@ -59,8 +65,17 @@ void canfd_sound_receive(CanFdTransport *state, const CanFdRawFrame *rx, uint32_
                                state->mailbox.controlword ? state->mailbox.controlword : 6u,
                            .mode = state->mailbox.mode ? state->mailbox.mode : 10,
                            .sequence = state->mailbox.sequence + 1u};
-    for (unsigned i = 0; i < 10u; ++i)
+    for (unsigned i = 0; i < 6u; ++i)
         command.values[i] = state->mailbox.values[i];
+    if (rx->length >= 36u) {
+        float magic = 0.0f;
+        if (byte_order_read_f32_le(rx->data + 20u, &magic) && magic >= SOUND_PCM_PDO_MAGIC_BASE &&
+            magic <= SOUND_PCM_PDO_MAGIC_BASE + 7.0f) {
+            memcpy(&command.values[6], rx->data, 36u);
+            publish(state, &command);
+            return;
+        }
+    }
     for (unsigned i = 0; i < 5u; ++i)
         command.values[10u + i] = get_f32_le(rx->data + i * 4u);
     publish(state, &command);
@@ -141,7 +156,7 @@ void canfd_transport_feedback(CanFdTransport *state,
     float rx_target_echo = 0.0f;
     if (echo.mode == 1 || echo.mode == 8 || echo.mode == -128) {
         rx_target_echo = state->host.position_rad;
-    } else if (echo.mode == 3 || echo.mode == 9 || echo.mode == -126 || echo.mode == -125) {
+    } else if (echo.mode == 3 || echo.mode == 9) {
         rx_target_echo = echo.velocity_rad_s;
     } else {
         rx_target_echo = echo.iq_a;
@@ -172,7 +187,10 @@ void canfd_transport_feedback(CanFdTransport *state,
     byte_order_write_u16_le(tx + 44, (uint16_t)inv_centi);
     byte_order_write_u16_le(tx + 46, (uint16_t)mot_centi);
     put_f32_le(tx + 48, id_a);
-    const uint16_t progress = (uint16_t)(0x4000u | (fb.calibration_progress & 0x3ffu));
+    const uint16_t high_cal =
+        (uint16_t)((((state->host.completed_calibrations >> 8) & 0x0fu) << 10) |
+                   ((state->host.completed_calibrations & 0x1000u) ? 0x8000u : 0u));
+    const uint16_t progress = (uint16_t)(0x4000u | high_cal | (fb.calibration_progress & 0x3ffu));
     byte_order_write_u16_le(tx + 52, fb.error_code ? fb.error_code : progress);
     tx[54] = (uint8_t)(((fb.calibration_progress >> 16) & 0x7fu) | (fb.error_code ? 0x80u : 0u));
     tx[55] = state->tx_seq++;

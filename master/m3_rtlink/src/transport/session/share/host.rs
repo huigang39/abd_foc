@@ -1,14 +1,40 @@
 use super::*;
 
+struct ActiveLeaseChannel {
+    token: u64,
+    release_tx: SyncSender<()>,
+    resumed_rx: Receiver<()>,
+}
+
 struct HostInner {
     info: Mutex<ActiveSessionInfo>,
     supports_lease: bool,
     disconnect_requested: AtomicBool,
-    lease_jobs: Mutex<VecDeque<(TcpStream, u32)>>,
+    next_lease_token: AtomicU64,
+    lease_jobs: Mutex<VecDeque<LeaseHandle>>,
+    active_lease: Mutex<Option<ActiveLeaseChannel>>,
     memory_jobs: Mutex<VecDeque<MemoryJob>>,
     sdo_jobs: Mutex<VecDeque<SdoJob>>,
     external_writes: Mutex<VecDeque<(CallerIdentity, WriteOp)>>,
-    running: AtomicBool,
+    wake: (Mutex<u64>, Condvar),
+    stop: AtomicBool,
+}
+
+impl HostInner {
+    fn notify_activity(&self) {
+        let mut guard = self.wake.0.lock().unwrap_or_else(|e| e.into_inner());
+        *guard = guard.wrapping_add(1);
+        self.wake.1.notify_all();
+    }
+
+    fn has_pending_activity(&self) -> bool {
+        self.disconnect_requested.load(Ordering::Relaxed)
+            || self.stop.load(Ordering::Relaxed)
+            || self.lease_jobs.lock().is_ok_and(|q| !q.is_empty())
+            || self.memory_jobs.lock().is_ok_and(|q| !q.is_empty())
+            || self.sdo_jobs.lock().is_ok_and(|q| !q.is_empty())
+            || self.external_writes.lock().is_ok_and(|q| !q.is_empty())
+    }
 }
 
 pub struct SessionShareHost {
@@ -56,20 +82,15 @@ impl SessionShareHost {
         extras: SessionExtras,
         supports_lease: bool,
     ) -> Result<Self, String> {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| {
-            if crate::transport::is_zh() {
-                format!("无法绑定本地共享会话端口: {e}")
-            } else {
-                format!("Failed to bind local shared session port: {e}")
-            }
-        })?;
-        let _ = listener.set_nonblocking(true);
-        let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+        let shm_file = session_shm_file_for(&identity.key);
+        let server =
+            rt_shared::shm::ShmCommandServer::create_with_caps(&shm_file, 512, 524_288, 524_288)?;
+        let shm_path = shm_file.display().to_string();
         let info = ActiveSessionInfo {
             identity: identity.clone(),
             owner: owner.into(),
             pid: std::process::id(),
-            port,
+            shm_path,
             allow_shared_reads,
             leased_to_pid: None,
             extras,
@@ -82,43 +103,21 @@ impl SessionShareHost {
             info: Mutex::new(info),
             supports_lease,
             disconnect_requested: AtomicBool::new(false),
+            next_lease_token: AtomicU64::new(1),
             lease_jobs: Mutex::new(VecDeque::new()),
+            active_lease: Mutex::new(None),
             memory_jobs: Mutex::new(VecDeque::new()),
             sdo_jobs: Mutex::new(VecDeque::new()),
             external_writes: Mutex::new(VecDeque::new()),
-            running: AtomicBool::new(true),
+            wake: (Mutex::new(0), Condvar::new()),
+            stop: AtomicBool::new(false),
         });
-        let thread_inner = inner.clone();
-        let active_clients = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let thread_inner = Arc::clone(&inner);
         let worker = thread::spawn(move || {
-            while thread_inner.running.load(Ordering::Relaxed) {
-                match listener.accept() {
-                    Ok((stream, _)) => {
-                        if active_clients.load(Ordering::Acquire) >= 32 {
-                            drop(stream);
-                            continue;
-                        }
-                        active_clients.fetch_add(1, Ordering::AcqRel);
-                        let clients = Arc::clone(&active_clients);
-                        let _ = stream.set_nonblocking(false);
-                        let client_inner = thread_inner.clone();
-                        thread::spawn(move || {
-                            struct Guard(Arc<std::sync::atomic::AtomicUsize>);
-                            impl Drop for Guard {
-                                fn drop(&mut self) {
-                                    self.0.fetch_sub(1, Ordering::AcqRel);
-                                }
-                            }
-                            let _g = Guard(clients);
-                            handle_client(stream, &client_inner);
-                        });
-                    }
-                    Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(12));
-                    }
-                    Err(_) => break,
-                }
-            }
+            server.serve_raw(&thread_inner.stop, |raw, _| {
+                let resp = handle_request(raw, &thread_inner);
+                serde_json::to_vec(&resp).map_err(|e| e.to_string())
+            });
         });
         Ok(Self {
             inner,
@@ -169,10 +168,7 @@ impl SessionShareHost {
     }
 
     pub fn take_lease_request(&self) -> Option<LeaseHandle> {
-        let mut guard = self.inner.lease_jobs.lock().ok()?;
-        guard
-            .pop_front()
-            .map(|(stream, caller_pid)| LeaseHandle { stream, caller_pid })
+        self.inner.lease_jobs.lock().ok()?.pop_front()
     }
 
     pub fn take_external_writes(&self) -> Vec<(CallerIdentity, WriteOp)> {
@@ -180,6 +176,17 @@ impl SessionShareHost {
             return Vec::new();
         };
         guard.drain(..).collect()
+    }
+
+    pub fn wait_for_activity(&self, timeout: Duration) {
+        if self.inner.has_pending_activity() {
+            return;
+        }
+        let guard = self.inner.wake.0.lock().unwrap_or_else(|e| e.into_inner());
+        if self.inner.has_pending_activity() {
+            return;
+        }
+        let _ = self.inner.wake.1.wait_timeout(guard, timeout);
     }
 
     pub fn service_memory(
@@ -201,6 +208,23 @@ impl SessionShareHost {
                     reply,
                 } => {
                     let _ = reply.send(read_fn(address, len));
+                }
+                MemoryJob::ReadBatch { spans, reply } => {
+                    let mut out = Vec::with_capacity(spans.len());
+                    let mut err_opt = None;
+                    for sp in spans {
+                        match read_fn(sp.address, sp.len) {
+                            Ok(bytes) => out.push(bytes),
+                            Err(e) => {
+                                err_opt = Some(e);
+                                break;
+                            }
+                        }
+                    }
+                    let _ = reply.send(match err_opt {
+                        Some(e) => Err(e),
+                        None => Ok(out),
+                    });
                 }
                 MemoryJob::Write {
                     caller,
@@ -278,7 +302,8 @@ impl SessionShareHost {
 
 impl Drop for SessionShareHost {
     fn drop(&mut self) {
-        self.inner.running.store(false, Ordering::Relaxed);
+        self.inner.stop.store(true, Ordering::Release);
+        self.inner.notify_activity();
         if let Ok(bytes) = fs::read(&self.file_path)
             && let Ok(saved) = serde_json::from_slice::<ActiveSessionInfo>(&bytes)
             && saved.pid == std::process::id()
@@ -291,33 +316,19 @@ impl Drop for SessionShareHost {
     }
 }
 
-fn handle_client(mut stream: TcpStream, host: &HostInner) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
-    let Ok(cloned) = stream.try_clone() else {
-        return;
-    };
-    let mut reader = BufReader::new(cloned);
-    let mut line = String::new();
-    if rt_shared::fs_util::read_bounded_line(&mut reader, &mut line, 1024 * 1024).is_err()
-        || line.trim().is_empty()
-    {
-        return;
-    }
+fn handle_request(raw: &[u8], host: &HostInner) -> ShareResponse {
     let current_info = host
         .info
         .lock()
         .map(|g| g.clone())
         .unwrap_or_else(|e| e.into_inner().clone());
-    let stop_listener_after_reply = matches!(
-        serde_json::from_str::<ShareRequest>(line.trim()),
-        Ok(ShareRequest::Disconnect) if host.supports_lease
-    );
-    let response = match serde_json::from_str::<ShareRequest>(line.trim()) {
+    match serde_json::from_slice::<ShareRequest>(raw) {
         Ok(ShareRequest::Ping) => ShareResponse::Pong(Box::new(current_info)),
         Ok(ShareRequest::Disconnect) => {
             if host.supports_lease {
                 host.disconnect_requested.store(true, Ordering::Relaxed);
+                host.stop.store(true, Ordering::Release);
+                host.notify_activity();
                 ShareResponse::Ack
             } else {
                 ShareResponse::Error(
@@ -331,7 +342,7 @@ fn handle_client(mut stream: TcpStream, host: &HostInner) {
         }
         Ok(ShareRequest::AcquireLease { caller }) => {
             if !host.supports_lease {
-                ShareResponse::Error(if crate::transport::is_zh() {
+                return ShareResponse::Error(if crate::transport::is_zh() {
                     format!(
                         "当前连接由 {} (PID {}) 持有, 不支持独占切换",
                         current_info.owner, current_info.pid
@@ -341,13 +352,60 @@ fn handle_client(mut stream: TcpStream, host: &HostInner) {
                         "Session is currently held by {} (PID {}) and cannot yield exclusive lease",
                         current_info.owner, current_info.pid
                     )
-                })
-            } else if let Ok(mut leases) = host.lease_jobs.lock() {
-                leases.push_back((stream, caller.pid));
-                return;
-            } else {
-                ShareResponse::Error("Lease queue unavailable".into())
+                });
             }
+            if current_info.leased_to_pid.is_some() {
+                return ShareResponse::Error("Session is already leased".into());
+            }
+            let token = host.next_lease_token.fetch_add(1, Ordering::Relaxed).max(1);
+            let (ack_tx, ack_rx) = mpsc::sync_channel(1);
+            let (release_tx, release_rx) = mpsc::sync_channel(1);
+            let (resumed_tx, resumed_rx) = mpsc::sync_channel(1);
+            if let Ok(mut active) = host.active_lease.lock() {
+                *active = Some(ActiveLeaseChannel {
+                    token,
+                    release_tx,
+                    resumed_rx,
+                });
+            } else {
+                return ShareResponse::Error("Lease channel unavailable".into());
+            }
+            if let Ok(mut queue) = host.lease_jobs.lock() {
+                queue.push_back(LeaseHandle {
+                    caller_pid: caller.pid,
+                    ack_tx: Some(ack_tx),
+                    release_rx,
+                    resumed_tx: Some(resumed_tx),
+                });
+            } else {
+                return ShareResponse::Error("Lease queue unavailable".into());
+            }
+            host.notify_activity();
+            match ack_rx.recv_timeout(Duration::from_secs(5)) {
+                Ok(()) => ShareResponse::LeaseGranted { token },
+                Err(_) => {
+                    if let Ok(mut active) = host.active_lease.lock()
+                        && active.as_ref().is_some_and(|a| a.token == token)
+                    {
+                        *active = None;
+                    }
+                    ShareResponse::Error("Timed out waiting for exclusive lease".into())
+                }
+            }
+        }
+        Ok(ShareRequest::ReleaseLease { token }) => {
+            let chan_opt = host.active_lease.lock().ok().and_then(|mut guard| {
+                if guard.as_ref().is_some_and(|a| a.token == token) {
+                    guard.take()
+                } else {
+                    None
+                }
+            });
+            if let Some(chan) = chan_opt {
+                let _ = chan.release_tx.send(());
+                let _ = chan.resumed_rx.recv_timeout(Duration::from_secs(8));
+            }
+            ShareResponse::Ack
         }
         Ok(ShareRequest::ReadSdo {
             slave,
@@ -372,6 +430,7 @@ fn handle_client(mut stream: TcpStream, host: &HostInner) {
                         reply: tx,
                     });
                 }
+                host.notify_activity();
                 match rx.recv_timeout(Duration::from_secs(4)) {
                     Ok(Ok(bytes)) => ShareResponse::Sdo(bytes),
                     Ok(Err(err)) => ShareResponse::Error(err),
@@ -407,6 +466,7 @@ fn handle_client(mut stream: TcpStream, host: &HostInner) {
                         reply: tx,
                     });
                 }
+                host.notify_activity();
                 match rx.recv_timeout(Duration::from_secs(4)) {
                     Ok(Ok(bytes)) => ShareResponse::Memory(bytes),
                     Ok(Err(err)) => ShareResponse::Error(err),
@@ -420,11 +480,49 @@ fn handle_client(mut stream: TcpStream, host: &HostInner) {
                 }
             }
         }
+        Ok(ShareRequest::ReadMemoryBatch { spans }) => {
+            let total_bytes: usize = spans.iter().map(|s| s.len).sum();
+            if !current_info.allow_shared_reads {
+                ShareResponse::Error(
+                    crate::transport::tr(
+                        "Session is temporarily in exclusive mode; concurrent memory reads unavailable",
+                        "当前会话处于独占操作状态, 暂不支持共享内存读取",
+                    )
+                    .into(),
+                )
+            } else if spans.is_empty()
+                || spans.len() > 512
+                || total_bytes > SHARED_MEMORY_CHUNK_MAX * 2
+                || spans
+                    .iter()
+                    .any(|s| s.len == 0 || s.len > SHARED_MEMORY_CHUNK_MAX)
+            {
+                ShareResponse::Error("Invalid shared batch memory read spans".into())
+            } else {
+                let (tx, rx) = mpsc::sync_channel(1);
+                if let Ok(mut queue) = host.memory_jobs.lock() {
+                    queue.push_back(MemoryJob::ReadBatch { spans, reply: tx });
+                }
+                host.notify_activity();
+                match rx.recv_timeout(Duration::from_secs(4)) {
+                    Ok(Ok(chunks)) => ShareResponse::MemoryBatch(chunks),
+                    Ok(Err(err)) => ShareResponse::Error(err),
+                    Err(_) => ShareResponse::Error(
+                        crate::transport::tr(
+                            "Timed out waiting for session host to read memory batch",
+                            "等待宿主会话批量读取内存超时",
+                        )
+                        .into(),
+                    ),
+                }
+            }
+        }
         Ok(ShareRequest::Write { caller, op }) => match op {
             WriteOp::ReleaseForFlash => {
                 if let Ok(mut ext) = host.external_writes.lock() {
                     ext.push_back((caller, WriteOp::ReleaseForFlash));
                 }
+                host.notify_activity();
                 ShareResponse::Ack
             }
             WriteOp::WriteMemory { address, bytes } => {
@@ -454,6 +552,7 @@ fn handle_client(mut stream: TcpStream, host: &HostInner) {
                             reply: tx,
                         });
                     }
+                    host.notify_activity();
                     match rx.recv_timeout(Duration::from_secs(4)) {
                         Ok(Ok(())) => ShareResponse::Ack,
                         Ok(Err(err)) => ShareResponse::Error(err),
@@ -501,6 +600,7 @@ fn handle_client(mut stream: TcpStream, host: &HostInner) {
                             reply: tx,
                         });
                     }
+                    host.notify_activity();
                     match rx.recv_timeout(Duration::from_secs(4)) {
                         Ok(Ok(())) => ShareResponse::Ack,
                         Ok(Err(err)) => ShareResponse::Error(err),
@@ -516,14 +616,6 @@ fn handle_client(mut stream: TcpStream, host: &HostInner) {
             }
         },
         Err(err) => ShareResponse::Error(format!("Request parse error: {err}")),
-    };
-    if let Ok(mut encoded) = serde_json::to_string(&response) {
-        encoded.push('\n');
-        let _ = stream.write_all(encoded.as_bytes());
-        let _ = stream.flush();
-    }
-    if stop_listener_after_reply {
-        host.running.store(false, Ordering::Relaxed);
     }
 }
 

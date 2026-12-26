@@ -2,54 +2,36 @@ use super::*;
 use std::{path::Path, time::Instant};
 
 struct Session {
-    port: u16,
+    client: rt_shared::shm::ShmCommandClient,
     pid: u64,
-    control: bool,
 }
 
 impl Session {
     fn discover() -> Option<Self> {
-        let file = std::env::temp_dir().join("rtstudio/rtstudio-ui.json");
-        let doc: Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
-        if doc["tool"] != "rtstudio" {
+        let shm_path = crate::ui::cli_client::ui_shm_file();
+        let client = rt_shared::shm::ShmCommandClient::open(&shm_path).ok()?;
+        if !client.is_alive() {
             return None;
         }
-        Some(Self {
-            port: u16::try_from(doc["port"].as_u64()?).ok()?,
-            pid: doc["pid"].as_u64()?,
-            control: doc["controlVersion"] == 1,
-        })
+        let pid = u64::from(client.server_pid());
+        (pid > 0).then_some(Self { client, pid })
     }
-    fn connect(&self) -> std::io::Result<TcpStream> {
-        TcpStream::connect_timeout(
-            &([127, 0, 0, 1], self.port).into(),
-            Duration::from_millis(600),
-        )
-    }
-    fn send(&self, mut socket: TcpStream, mut cmd: Value) -> Result<Value, String> {
-        if cmd["cmd"] != "inspect" && !self.control {
-            return Err("当前工作台版本不支持命令控制, 请保存工程并重新启动新版 rtstudio".into());
-        }
+
+    fn send(&self, mut cmd: Value) -> Result<Value, String> {
         cmd["pid"] = self.pid.into();
         let timeout = if cmd["wait"] == true {
             325
-        } else if cmd["cmd"] == "project" {
+        } else if cmd["cmd"] == "project" || cmd["cmd"] == "invoke" {
             35
         } else {
             7
         };
-        socket
-            .set_read_timeout(Some(Duration::from_secs(timeout)))
-            .map_err(|e| e.to_string())?;
-        socket
-            .set_write_timeout(Some(Duration::from_secs(5)))
-            .map_err(|e| e.to_string())?;
-        writeln!(socket, "{cmd}").map_err(|e| e.to_string())?;
-        let mut line = String::new();
-        BufReader::new(socket)
-            .read_line(&mut line)
+        let payload = serde_json::to_vec(&cmd).map_err(|e| e.to_string())?;
+        let reply = self
+            .client
+            .call_raw(&payload, Duration::from_secs(timeout), None)
             .map_err(|e| format!("读取工作台响应失败, {e}"))?;
-        let result: Value = serde_json::from_str(&line).map_err(|_| "工作台未返回有效结果")?;
+        let result: Value = serde_json::from_slice(&reply).map_err(|_| "工作台未返回有效结果")?;
         if result["ok"] != true {
             return Err(result["error"]
                 .as_str()
@@ -81,17 +63,13 @@ fn start(path: Option<&str>) -> Result<Value, String> {
 
 fn wait_ready(pid: u64) -> Result<Value, String> {
     let start = Instant::now();
-    let timeout = Duration::from_secs(25);
-    let deadline = start + Duration::from_secs(300);
-    let mut until = start + timeout;
-    let mut delay = Duration::from_millis(65);
+    let until = start + Duration::from_secs(45);
     while Instant::now() < until {
-        std::thread::sleep(delay);
+        std::thread::sleep(Duration::from_millis(55));
         if let Some(session) = Session::discover()
             && pid == session.pid
-            && let Ok(socket) = session.connect()
         {
-            let result = session.send(socket, json!({"cmd":"inspect"}))?;
+            let result = session.send(json!({"cmd":"inspect"}))?;
             if result["booting"] == false {
                 if !result["projectName"].is_string() {
                     return Err(result["notifications"][0]["detail"]
@@ -100,15 +78,6 @@ fn wait_ready(pid: u64) -> Result<Value, String> {
                         .to_owned());
                 }
                 return Ok(result);
-            }
-            if matches!(
-                result["startupStage"].as_str(),
-                Some("building_tools" | "waiting_for_cargo")
-            ) {
-                until = (Instant::now() + timeout).min(deadline);
-                delay = Duration::from_millis(300);
-            } else {
-                delay = Duration::from_millis(65);
             }
         }
     }
@@ -123,34 +92,21 @@ pub(super) fn run(args: &[String]) -> Result<Value, String> {
         commands::parse(args)?
     };
     if let Some(session) = Session::discover() {
-        match session.connect() {
-            Ok(socket) => {
-                let closing = cmd["cmd"] == "quit";
-                let result = session.send(socket, cmd)?;
-                if closing {
-                    let end = Instant::now() + Duration::from_secs(10);
-                    while Session::discover().is_some_and(|s| s.pid == session.pid) {
-                        if Instant::now() >= end {
-                            return Err("工作台仍在运行, 请检查当前任务或未保存的修改".into());
-                        }
-                        std::thread::sleep(Duration::from_millis(40));
-                    }
+        let closing = cmd["cmd"] == "quit";
+        let result = session.send(cmd)?;
+        if closing {
+            let end = Instant::now() + Duration::from_secs(10);
+            while Session::discover().is_some_and(|s| s.pid == session.pid) {
+                if Instant::now() >= end {
+                    return Err("工作台仍在运行, 请检查当前任务或未保存的修改".into());
                 }
-                if starting && result["booting"] == true {
-                    return wait_ready(session.pid);
-                }
-                return Ok(result);
+                std::thread::sleep(Duration::from_millis(35));
             }
-            Err(e)
-                if !matches!(
-                    e.kind(),
-                    std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::TimedOut
-                ) =>
-            {
-                return Err(format!("连接工作台失败, {e}"));
-            }
-            _ => {}
         }
+        if starting && result["booting"] == true {
+            return wait_ready(session.pid);
+        }
+        return Ok(result);
     }
     if starting {
         return start(None);

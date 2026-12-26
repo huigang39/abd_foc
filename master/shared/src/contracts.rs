@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 pub const RTCODE_PROTOCOL_VERSION: u64 = 1;
-pub const RTLINK_PROTOCOL_VERSION: u64 = 1;
+pub const RTLINK_PROTOCOL_VERSION: u64 = 2;
 pub const RTSCOPE_PROTOCOL_VERSION: u64 = 1;
 pub const SAMPLE_BATCH_SCHEMA_VERSION: u32 = 1;
 pub const WORKBENCH_SCHEMA_VERSION: u32 = 1;
@@ -38,4 +38,62 @@ pub struct DeviceCapabilities {
     pub can_sdo_restore: bool,
     pub can_update_transfer: bool,
     pub is_external: bool,
+}
+
+pub fn classify_pdo_channel_dashed(
+    id: &str,
+    group: Option<&str>,
+    label: Option<&str>,
+) -> Option<bool> {
+    if let Some(grp) = group.map(str::trim).filter(|s| !s.is_empty()) {
+        if grp.starts_with("TxPDO") {
+            return Some(false);
+        }
+        if grp.starts_with("RxPDO") || grp.contains("下发") {
+            return Some(true);
+        }
+    }
+    if let Some(lbl) = label.map(str::trim).filter(|s| !s.is_empty()) {
+        if lbl.starts_with("Tx ") {
+            return Some(false);
+        }
+        if lbl.starts_with("Rx ") || lbl.starts_with("下发") {
+            return Some(true);
+        }
+    }
+    if id.starts_with("rx_")
+        || id.starts_with("cmd_")
+        || id.ends_with("_ref")
+        || id.contains("_ref_")
+        || matches!(
+            id,
+            "controlword"
+                | "mode"
+                | "target"
+                | "velocity_ff"
+                | "torque_ff"
+                | "cal_command"
+                | "cal_confirm"
+                | "pd_kp"
+                | "pd_kd"
+                | "velocity_kp"
+                | "velocity_ki"
+                | "position_kp"
+                | "torque_kt"
+                | "torque_ks"
+                | "torque_kv"
+                | "torque_limit"
+                | "sensor_streaming"
+        )
+    {
+        return Some(true);
+    }
+    if id.starts_with("tx_") {
+        return Some(false);
+    }
+    None
+}
+
+pub fn is_default_dashed_channel(id: &str, group: Option<&str>, label: Option<&str>) -> bool {
+    classify_pdo_channel_dashed(id, group, label).unwrap_or(false)
 }

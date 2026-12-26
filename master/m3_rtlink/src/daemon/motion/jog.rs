@@ -11,7 +11,8 @@ impl RtlinkDaemonState {
             && !rt_shared::drive_error::words_any(&self.txpdo_fault_words())
             && self.fault_reset.is_none()
             && !self.gravity_running()
-            && !self.midi.playing
+            && !self.sysid_running()
+            && !self.sound_injection_busy()
             && !self.feedback_calibrating()
             && self.running_calibration().is_none()
             && !self.waveform_running
@@ -43,10 +44,14 @@ impl RtlinkDaemonState {
                 {
                     return Err("驱动器状态不允许重新使能".into());
                 }
+                if let Some(reason) = self.sensorless_enable_block_reason(mode) {
+                    self.push_log("warn", LogSource::Control, reason);
+                    return Err(reason.into());
+                }
                 let target = self.neutral_target(mode)?;
                 self.apply_neutral_target(mode, target, false);
                 self.rxpdo_values.insert("controlword".into(), json!(15));
-                self.push_log("info", "control", "使用中性目标使能, 前馈已清零");
+                self.push_log("info", LogSource::Control, "使用中性目标使能, 前馈已清零");
             }
             "pdo.jog" => {
                 if mode != 9
@@ -71,7 +76,7 @@ impl RtlinkDaemonState {
                 self.jog_deadline = Some(Instant::now() + Duration::from_millis(ms));
                 self.push_log(
                     "info",
-                    "control",
+                    LogSource::Control,
                     format!("限时试转 {velocity} rad/s, {ms} ms 后失能"),
                 );
             }
@@ -102,7 +107,11 @@ impl RtlinkDaemonState {
         self.last_cmd_write_at = None;
         self.revision += 1;
         self.motion_reset_revision = self.revision;
-        self.push_log("info", "control", "限时试转结束, 已撤销使能并清零速度");
+        self.push_log(
+            "info",
+            LogSource::Control,
+            "限时试转结束, 已撤销使能并清零速度",
+        );
     }
 }
 
@@ -151,13 +160,9 @@ mod tests {
         s.guarded_motion("pdo.jog", &p).unwrap();
         assert_eq!(s.rxpdo_values["target"], 0.01);
         assert!(s.guarded_motion("pdo.jog", &p).is_err());
-        let conflict = handle_rpc_request(
-            &mut s,
-            &json!({
-                "method":"pdo.write","params":{"writes":{"rxpdo.target":0.5}}
-            }),
-        );
-        assert!(conflict["error"].is_object());
+        let conflict =
+            execute_state_action(&mut s, "pdo.write", &json!({"writes":{"rxpdo.target":0.5}}));
+        assert!(conflict.is_err());
         assert_eq!(s.rxpdo_values["target"], 0.01);
         s.check_jog(s.jog_deadline.unwrap());
         assert!(s.jog_deadline.is_none());

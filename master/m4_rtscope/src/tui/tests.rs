@@ -1,32 +1,14 @@
 use super::*;
 use ratatui::{Terminal, backend::TestBackend};
-#[test]
-fn time_window_and_ticks_never_negative() {
-    let (t0, t1) = clamp_time_window(-2.8, 3.0);
-    assert_eq!(t0, 0.0);
-    assert!((t1 - 3.0).abs() < 1e-9);
 
-    let (step, ticks) = compute_time_ticks(0.0, 3.0, 80);
-    assert!(step > 0.0);
-    assert!(!ticks.is_empty());
-    for tk in &ticks {
-        assert!(*tk >= 0.0);
-        let lbl = format_time_label(*tk, step);
-        assert!(!lbl.starts_with('-'));
-    }
-}
-
-#[test]
-fn tui_renders_full_headers_time_axis_canonical_status_and_rgb_colors() {
-    let hub = Arc::new(Mutex::new(HubState::history(1000, None)));
-    let _readers = crate::input::Sources {
-        demo: true,
-        ..Default::default()
-    }
-    .start(&hub)
-    .unwrap();
-    let mut app = ScopeTuiApp {
-        title: "rtscope TUI".into(),
+fn make_test_app(zh: bool, hub: Arc<Mutex<HubState>>) -> ScopeTuiApp {
+    ScopeTuiApp {
+        zh,
+        title: if zh {
+            "rtscope 终端示波器".into()
+        } else {
+            "rtscope TUI".into()
+        },
         hub,
         link: ControlLink::default(),
         pages: Vec::new(),
@@ -39,7 +21,12 @@ fn tui_renders_full_headers_time_axis_canonical_status_and_rgb_colors() {
         follow: true,
         paused: false,
         pan_end_s: None,
-        snapshot: None,
+        ring: PyramidRing::new(1000, false),
+        channels_cache: Arc::from([]),
+        synced_ingested: 0,
+        synced_revision: 0,
+        synced_clear_seq: 0,
+        frozen_snapshot: None,
         sidebar_open: true,
         side_tab: SideTab::Stats,
         controls: Vec::new(),
@@ -48,16 +35,77 @@ fn tui_renders_full_headers_time_axis_canonical_status_and_rgb_colors() {
         editing_control: false,
         edit_buf: String::new(),
         last_ingested: 1,
+        rate_base_idx: 1,
+        rate_check_at: Instant::now(),
         last_data_at: Some(Instant::now()),
         measured_hz: 200.0,
-        status_msg: "就绪".into(),
+        status_msg: if zh { "就绪".into() } else { "Ready".into() },
         status_err: false,
         should_quit: false,
         hits: ScopeUiHits::default(),
         drag_pan: None,
         drag_slider: None,
         last_click: None,
-    };
+    }
+}
+
+#[test]
+fn time_window_and_ticks_never_negative_and_use_unit_spacing() {
+    let (t0, t1) = clamp_time_window(-2.8, 3.0);
+    assert_eq!(t0, 0.0);
+    assert!((t1 - 3.0).abs() < 1e-9);
+
+    let (step, ticks) = compute_time_ticks(0.0, 3.0, 80);
+    assert!(step > 0.0);
+    assert!(!ticks.is_empty());
+    for tk in &ticks {
+        assert!(*tk >= 0.0);
+        let lbl = format_time_label(*tk, step);
+        assert!(!lbl.starts_with('-'));
+        assert!(lbl.ends_with(" s"), "expected spaced unit in {lbl}");
+    }
+}
+
+#[test]
+fn clear_buffer_resets_rate_base_index_so_measured_hz_recovers() {
+    let hub = Arc::new(Mutex::new(HubState::history(1000, Some(100.0))));
+    {
+        let mut g = hub.lock().unwrap();
+        for _ in 0..500 {
+            g.ingest_line("iq=1.5");
+        }
+    }
+    let mut app = make_test_app(false, Arc::clone(&hub));
+    app.rate_base_idx = 500;
+    app.last_ingested = 500;
+    app.clear_buffer();
+    assert_eq!(app.rate_base_idx, 0);
+    assert_eq!(app.last_ingested, 0);
+    {
+        let mut g = hub.lock().unwrap();
+        for _ in 0..80 {
+            g.ingest_line("iq=2.0");
+        }
+    }
+    app.rate_check_at = Instant::now() - Duration::from_millis(500);
+    app.refresh_measured_rate();
+    assert!(
+        app.measured_hz > 100.0,
+        "measured_hz stuck at {}",
+        app.measured_hz
+    );
+}
+
+#[test]
+fn tui_renders_full_headers_time_axis_canonical_status_and_bilingual_parity() {
+    let hub = Arc::new(Mutex::new(HubState::history(1000, None)));
+    let _readers = crate::input::Sources {
+        demo: true,
+        ..Default::default()
+    }
+    .start(&hub)
+    .unwrap();
+    let mut app = make_test_app(true, Arc::clone(&hub));
 
     for width in [88u16, 120u16] {
         let backend = TestBackend::new(width, 26);
@@ -78,6 +126,10 @@ fn tui_renders_full_headers_time_axis_canonical_status_and_rgb_colors() {
         assert!(
             screen.contains("| 在线 |"),
             "missing canonical online status:\n{screen}"
+        );
+        assert!(
+            screen.contains("3.00 s"),
+            "missing spaced 3.00 s window:\n{screen}"
         );
         assert!(
             !screen.contains("待机"),
@@ -103,10 +155,13 @@ fn tui_renders_full_headers_time_axis_canonical_status_and_rgb_colors() {
             screen.contains("有效值"),
             "rms header truncated at width {width}:\n{screen}"
         );
-        assert!(screen.contains("t(s)"), "missing time axis unit:\n{screen}");
         assert!(
-            screen.contains("0.00s") || screen.contains("0.0s"),
-            "missing 0s tick:\n{screen}"
+            screen.contains("t (s)"),
+            "missing time axis unit:\n{screen}"
+        );
+        assert!(
+            screen.contains("0.00 s") || screen.contains("0.0 s"),
+            "missing 0 s tick:\n{screen}"
         );
         assert!(screen.contains("示波器 1"), "missing page tab:\n{screen}");
         assert!(
@@ -183,6 +238,27 @@ fn tui_renders_full_headers_time_axis_canonical_status_and_rgb_colors() {
             "left overflow arrow missing at width {width}: {row1}"
         );
     }
+
+    let mut en_app = make_test_app(false, Arc::clone(&hub));
+    let backend = TestBackend::new(120, 26);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal.draw(|f| draw_scope_ui(f, &mut en_app)).unwrap();
+    let buf = terminal.backend().buffer();
+    let mut en_screen = String::new();
+    for y in 0..buf.area.height {
+        let mut x = 0u16;
+        while x < buf.area.width {
+            let sym = buf[(x, y)].symbol();
+            en_screen.push_str(sym);
+            x = x.saturating_add(cell_width(sym).max(1) as u16);
+        }
+        en_screen.push('\n');
+    }
+    assert!(en_screen.contains("| Online |"));
+    assert!(en_screen.contains("Scope 1"));
+    assert!(en_screen.contains("[+Scope]"));
+    assert!(en_screen.contains("[+Panel]"));
+    assert!(en_screen.contains("3.00 s"));
 
     assert_eq!(SERIES_COLORS[0], Color::LightRed);
     assert_eq!(SERIES_COLORS[1], Color::LightGreen);

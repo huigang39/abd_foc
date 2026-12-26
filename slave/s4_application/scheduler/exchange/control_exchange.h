@@ -5,6 +5,7 @@
 
 typedef struct {
     CurrentTransport *transport;
+    CurrentFeedbackReader direct_reader;
     CurrentReference reference;
     CurrentFeedback feedback;
     DriveMonitor monitor;
@@ -16,6 +17,7 @@ typedef struct {
 bool control_exchange_init(ControlExchange *exchange,
                            CurrentTransport *transport,
                            uint32_t feedback_timeout_us);
+void control_exchange_set_reader(ControlExchange *exchange, CurrentFeedbackReader reader);
 bool control_exchange_publish(ControlExchange *exchange,
                               const DriveSetpoint *setpoint,
                               uint32_t now_us);

@@ -111,14 +111,38 @@
             drive_state->control_timing.velocity_rad_s = velocity;
             drive_state->torque.reference_velocity_rad_s = velocity;
             drive_state->torque.motion_reference_valid = true;
+            if (cmd->sensorless && !drive_config->sensorless.startup &&
+                drive_state->sample.sensorless.stage >= 3u &&
+                !drive_state->velocity.measurement_ready) {
+                float seed = 0.0f;
+                if (actuator_current_to_effort_fast(&drive_config->torque_calibration,
+                                                    drive_state->sample.sensorless.seed_iq_a,
+                                                    &seed)) {
+                    const float lim = drive_config->velocity.velocity_limit_rad_s;
+                    const float clamped_ref = fmaxf(-lim, fminf(lim, velocity));
+                    drive_state->velocity.integral =
+                        seed - drive_config->velocity.kp *
+                                   (clamped_ref - drive_state->previous_output.velocity_rad_s);
+                    drive_state->velocity.integral_comp = 0.0f;
+                }
+            }
+            const float elec_scale = drive_config->pole_pairs * drive_config->ratio;
+            const double vel_pos_rad =
+                cmd->sensorless
+                    ? (elec_scale > 0.0f
+                           ? drive_state->sample.sensorless.position_rad / (double)elec_scale
+                           : 0.0)
+                    : (drive_config->velocity_output_axis
+                           ? drive_state->sample.output_position_rad
+                           : (drive_config->ratio > 0.0f
+                                  ? drive_state->sample.motor_position_rad /
+                                        (double)drive_config->ratio
+                                  : 0.0));
             ok = ok && velocity_controller_step_position(&drive_config->velocity,
                                              &drive_state->velocity,
                                              velocity,
                                              drive_state->previous_output.velocity_rad_s,
-                                             cmd->sensorless ? drive_state->sample.sensorless.position_rad /
-                                                 (drive_config->pole_pairs * drive_config->ratio) : drive_config->velocity_output_axis
-                                                 ? drive_state->sample.output_position_rad
-                                                 : drive_state->sample.motor_position_rad / drive_config->ratio,
+                                             vel_pos_rad,
                                              velocity_dt,
                                              drive_state->velocity_valid,
                                              &effort);

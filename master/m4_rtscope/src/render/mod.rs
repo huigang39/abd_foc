@@ -15,9 +15,9 @@ pub enum LinePattern {
 impl LinePattern {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Solid => "实线",
-            Self::Dashed => "虚线",
-            Self::Dotted => "点线",
+            Self::Solid => crate::tr("Solid", "实线"),
+            Self::Dashed => crate::tr("Dashed", "虚线"),
+            Self::Dotted => crate::tr("Dotted", "点线"),
         }
     }
 }

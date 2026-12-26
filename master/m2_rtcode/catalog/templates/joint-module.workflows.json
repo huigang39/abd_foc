@@ -193,9 +193,7 @@
     }
   },
   {
-    "capabilities": [
-      "encoderCapability"
-    ],
+    "capabilities": [],
     "timeoutPath": "/friction_identification/timeout_us",
     "procedures": [
       "friction"
@@ -204,12 +202,12 @@
       "id": "friction_id",
       "progressView": {
         "type": "steps",
-        "labels": ["预热", "静摩擦测试", "双向测量", "减速", "拟合", "待确认"],
+        "labels": ["齿槽扫描", "预热", "静摩擦测试", "双向测量", "减速", "拟合", "待确认"],
         "preloadTrials": 2,
         "levelsRadS": [0.02, 0.05, 0.10, 0.20, 0.50, 1, 2, 3.5, 5],
-        "stageMap": { "96": 0, "97": 0, "98": 0, "99": 0, "100": 0, "83": 1, "84": 1, "81": 2, "82": 2, "93": 3, "85": 4, "101": 4, "94": 5 }
+        "stageMap": { "86": 0, "87": 0, "88": 0, "89": 0, "90": 0, "96": 1, "97": 1, "98": 1, "99": 1, "100": 1, "83": 2, "84": 2, "81": 3, "82": 3, "93": 4, "85": 5, "101": 5, "94": 6 }
       },
-      "title": "摩擦辨识",
+      "title": "摩擦与齿槽辨识",
       "actionLabel": "辨识",
       "reActionLabel": "重新辨识",
       "completedLabel": "已辨识",

@@ -81,12 +81,6 @@ pub fn validate_project(project: &Value) -> Vec<Value> {
         )];
     }
     let mut issues = Vec::new();
-    if array(&project["compatibility"]["focSafety"])
-        .iter()
-        .any(|record| !array(&record["conflicts"]).is_empty())
-    {
-        issues.push(issue("safety-merge-review","warning","旧保护配置合并后待核对","旧电流环保护与电流环已有配置不一致, 已保留电流环设置; 原保护配置随项目保留, 可核对后调整","algo-current",""));
-    }
     for field in array(&metadata()["targetFields"]) {
         let key = text(&field["key"]);
         if !known(&project["target"][key]) {
@@ -142,9 +136,10 @@ pub fn validate_project(project: &Value) -> Vec<Value> {
         if !enabled(project, id) {
             continue;
         }
+        let cat = catalog();
         for dependency in array(&module["dependencies"]) {
             let dependency = text(dependency);
-            let name = array(&catalog()["modules"])
+            let name = array(&cat["modules"])
                 .iter()
                 .find(|m| m["id"] == dependency)
                 .map(|m| text(&m["title"]))
@@ -229,11 +224,12 @@ pub fn validate_project(project: &Value) -> Vec<Value> {
             }
         }
     }
+    let hw_issues = hardware::validate(project);
     issues.extend(control::validate(project));
     issues.extend(algorithms::validate(project));
-    issues.extend(contracts::validate(project));
+    issues.extend(contracts::validate_with_hardware(project, Some(&hw_issues)));
     issues.extend(deployment::validate(project));
-    issues.extend(hardware::validate(project));
+    issues.extend(hw_issues);
     issues.extend(crate::generator::schedule::validate(project));
     issues
 }

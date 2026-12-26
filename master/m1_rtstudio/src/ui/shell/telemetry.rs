@@ -96,10 +96,16 @@ async fn poll_status(ctx: StudioCtx, dock: Memo<bool>) {
             && last_summary.elapsed() >= Duration::from_millis(180);
         let orch = Arc::clone(&ctx.orch);
         let result = blocking(move || {
-            let fast = orch.try_call_nonblocking("rtlink", "device.query", json!({"view": "fast"}));
-            let need_full = fast
-                .as_ref()
-                .is_some_and(|value| value["fullRevision"].as_u64() != prev_rev);
+            let fast = orch.poll_fast_link();
+            let need_full = match &fast {
+                Some(crate::ui::cli_client::FastLinkPoll::Unchanged { full_revision }) => {
+                    Some(*full_revision) != prev_rev
+                }
+                Some(crate::ui::cli_client::FastLinkPoll::Updated(value)) => {
+                    value["fullRevision"].as_u64() != prev_rev
+                }
+                None => false,
+            };
             let full = need_full
                 .then(|| orch.try_call_nonblocking("rtlink", "device.query", json!({})))
                 .flatten();
@@ -114,7 +120,7 @@ async fn poll_status(ctx: StudioCtx, dock: Memo<bool>) {
         if let Ok((fast, full, scope)) = result {
             if let Some(full) = full {
                 ctx.apply_rtlink_payload(full, None);
-            } else if let Some(mut fast) = fast {
+            } else if let Some(crate::ui::cli_client::FastLinkPoll::Updated(mut fast)) = fast {
                 ctx.prepare_link_state(&mut fast);
                 if *ctx.link_fast.get_untracked() != fast {
                     ctx.link_fast.set(Rc::new(fast));

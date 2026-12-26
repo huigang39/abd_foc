@@ -5,6 +5,7 @@
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 static uint32_t pack_voice(uint32_t pitch, uint32_t amp6, uint32_t gen3, uint32_t role2) {
     return (pitch & 0x7fu) | ((amp6 & 0x3fu) << 7) | ((gen3 & 0x7u) << 13) | ((role2 & 0x3u) << 16);
@@ -631,6 +632,123 @@ static void test_sound_bounds_clamp_without_command_bad(void) {
     assert(fabsf(cmd.sound.amplitude_a - 4.0f) < 1e-5f);
 }
 
+static void test_pcm_over_pdo_decode_and_stop(void) {
+    sound_pcm_stream_init();
+    HostState host = {0};
+    HostMailbox box = {0};
+    host_init(&host, &box);
+    DriveConfig cfg = {
+        .supported_modes = CONTROL_MODE_ALL,
+        .sample_period_us = 50,
+        .current_divider = 1,
+        .current =
+            {
+                .kp_d = 1.0f,
+                .kp_q = 1.0f,
+                .ki = 10.0f,
+                .current_limit_a = 8.0f,
+                .resistance_ohm = 0.5f,
+                .inductance_d_h = 0.0004f,
+                .inductance_q_h = 0.0004f,
+                .flux_wb = 0.01f,
+            },
+    };
+    DriveOutput out = {.offset_ready = true, .alignment_ready = true};
+    const uint16_t seq_ctrl[4] = {0x00u, 0x06u, 0x07u, 0x0fu};
+    for (unsigned i = 0; i < 4; ++i) {
+        box.controlword = seq_ctrl[i];
+        (void)send_mailbox(&host, &box, &cfg, &out, 1000u + i * 200u);
+    }
+
+    uint8_t samples[24];
+    for (unsigned i = 0; i < 24u; ++i)
+        samples[i] = (uint8_t)(i < 4u ? 0xffu : (0x80u + (i * 5u) % 120u));
+    const uint32_t hdr = 24u | (1u << 5) | (0u << 6) | (2500u << 8) | (7u << 24);
+    uint32_t raw[6];
+    for (unsigned w = 0; w < 6u; ++w) {
+        raw[w] = (uint32_t)samples[w * 4u + 0u] | ((uint32_t)samples[w * 4u + 1u] << 8) |
+                 ((uint32_t)samples[w * 4u + 2u] << 16) | ((uint32_t)samples[w * 4u + 3u] << 24);
+    }
+    memcpy(&box.values[6], &raw[0], 4);
+    memcpy(&box.values[7], &raw[1], 4);
+    memcpy(&box.values[8], &raw[2], 4);
+    memcpy(&box.values[9], &raw[3], 4);
+    box.values[10] = 1.0f;
+    box.values[11] = SOUND_PCM_PDO_MAGIC_BASE + 2.0f;
+    memcpy(&box.values[12], &hdr, 4);
+    memcpy(&box.values[13], &raw[4], 4);
+    memcpy(&box.values[14], &raw[5], 4);
+    DriveCommand cmd = send_mailbox(&host, &box, &cfg, &out, 3000u);
+    assert(cmd.valid && !host.command_bad);
+    assert(host.sound_pcm_owned);
+    assert((sound_pcm_stream.flags & SOUND_PCM_FLAG_ACTIVE) != 0u);
+    assert((sound_pcm_stream.flags & SOUND_PCM_FLAG_SPLIT_AXIS) != 0u);
+    assert(sound_pcm_stream.generation == 7u);
+    assert(sound_pcm_stream.sample_rate_hz == 16000u);
+    assert(sound_pcm_stream.write_pos == 24u);
+    assert(fabsf(sound_pcm_stream.amplitude_a - 2.5f) < 1e-4f);
+    for (unsigned i = 0; i < 24u; ++i)
+        assert(sound_pcm_stream.data[i] == samples[i]);
+
+    cmd = send_mailbox(&host, &box, &cfg, &out, 3500u);
+    assert(cmd.valid && sound_pcm_stream.write_pos == 24u);
+
+    box.values[10] = 2.0f;
+    cmd = send_mailbox(&host, &box, &cfg, &out, 4000u);
+    assert(cmd.valid && sound_pcm_stream.write_pos == 48u);
+
+    HighFrequencyInjection hfi = {0};
+    float out_d = 0.0f, out_q = 0.0f, ff_d = 0.0f, ff_q = 0.0f;
+    float max_abs = 0.0f;
+    for (unsigned k = 0; k < 40u; ++k) {
+        sound_pcm_step_axes(
+            &hfi, 50e-6f, 8.0f, 0.0004f, 0.0004f, 24.0f, &out_d, &out_q, &ff_d, &ff_q);
+        const float mag = fabsf(out_d) + fabsf(out_q);
+        if (mag > max_abs)
+            max_abs = mag;
+    }
+    assert(max_abs > 0.01f);
+    assert(sound_pcm_stream.read_pos > 0u);
+
+    box.controlword = 0x06u;
+    cmd = send_mailbox(&host, &box, &cfg, &out, 5000u);
+    assert(cmd.valid && !cmd.enable);
+    assert(!host.sound_pcm_owned);
+    assert((sound_pcm_stream.flags & SOUND_PCM_FLAG_ACTIVE) == 0u);
+}
+
+static void test_pcm_fadeout_and_restart_generation_race(void) {
+    uint8_t samples[24];
+    for (unsigned i = 0; i < 24u; ++i)
+        samples[i] = (uint8_t)(0x85u + i * 3u);
+    sound_pcm_stream_init();
+    sound_pcm_push_pdo(16000u, SOUND_PCM_FLAG_ACTIVE, 1u, 2.0f, samples, 24u);
+    sound_pcm_push_pdo(16000u, SOUND_PCM_FLAG_ACTIVE, 1u, 2.0f, samples, 24u);
+    assert(sound_pcm_stream.write_pos == 48u);
+
+    HighFrequencyInjection hfi = {0};
+    float out_d = 0.0f, out_q = 0.0f, ff_d = 0.0f, ff_q = 0.0f;
+    for (unsigned k = 0; k < 20u; ++k)
+        sound_pcm_step_axes(
+            &hfi, 50e-6f, 8.0f, 0.0004f, 0.0004f, 24.0f, &out_d, &out_q, &ff_d, &ff_q);
+    assert(hfi.pcm.read_pos > 0u && hfi.pcm.fade_gain > 0.05f);
+
+    sound_pcm_stop_pdo();
+    sound_pcm_stream.read_pos = sound_pcm_stream.write_pos;
+    sound_pcm_step_axes(&hfi, 50e-6f, 8.0f, 0.0004f, 0.0004f, 24.0f, &out_d, &out_q, &ff_d, &ff_q);
+    assert(hfi.pcm.fade_gain > 0.0f);
+    assert(sound_pcm_stream.read_pos == 48u);
+
+    sound_pcm_push_pdo(16000u, SOUND_PCM_FLAG_ACTIVE, 1u, 2.0f, samples, 24u);
+    assert(sound_pcm_stream.write_pos == 24u && sound_pcm_stream.read_pos == 0u);
+    for (unsigned k = 0; k < 10u; ++k)
+        sound_pcm_step_axes(
+            &hfi, 50e-6f, 8.0f, 0.0004f, 0.0004f, 24.0f, &out_d, &out_q, &ff_d, &ff_q);
+    assert(sound_pcm_stream.read_pos > 0u && sound_pcm_stream.read_pos <= 24u);
+    sound_pcm_push_pdo(16000u, SOUND_PCM_FLAG_ACTIVE, 1u, 2.0f, samples, 24u);
+    assert(sound_pcm_stream.write_pos == 48u);
+}
+
 int main(void) {
     test_atomic_chord_decode();
     test_dynamic_harmonics_eq_and_tail_pool();
@@ -639,6 +757,8 @@ int main(void) {
     test_chord_without_settings_never_falls_back_to_current_limit();
     test_split_axis_midi_and_pcm_crossover();
     test_sound_bounds_clamp_without_command_bad();
+    test_pcm_over_pdo_decode_and_stop();
+    test_pcm_fadeout_and_restart_generation_race();
     puts("test_sound_injection: PASS");
     return 0;
 }

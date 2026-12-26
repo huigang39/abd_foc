@@ -1,5 +1,5 @@
 use super::*;
-use crate::ui::cli_client::ToolPathsConfig;
+use crate::ui::cli_client::StudioPaths;
 use rusqlite::{Connection, params};
 
 mod browser;
@@ -59,7 +59,7 @@ impl Archive {
 }
 
 fn database() -> rusqlite::Result<Connection> {
-    let dir = ToolPathsConfig::config_dir();
+    let dir = StudioPaths::config_dir();
     let _ = std::fs::create_dir_all(&dir);
     let db = Connection::open(dir.join("conversations.sqlite3"))?;
     init(&db)?;

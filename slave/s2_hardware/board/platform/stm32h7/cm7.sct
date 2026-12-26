@@ -8,5 +8,6 @@ LR_FLASH 0x08000000 0x00100000 {
   RW_MAILBOX 0x38000100 UNINIT 0x100 { *(.bss.host_mailbox) }
   RW_SDO_MAILBOX 0x38000800 UNINIT 0x200 { *(.bss.sdo_mailbox) }
   RW_ITCM 0x00000100 0xFF00 { *(.ramfunc) }
+  RW_AXI_SRAM 0x24000000 0x00080000 { *(.bss.cold_ram) }
   RW_RAM 0x20000000 0x1FFC0 { .ANY (+RW +ZI) }
 }

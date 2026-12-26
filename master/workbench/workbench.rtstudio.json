@@ -65,10 +65,10 @@
       "file": "pages/configure_app_state.json"
     },
     {
-      "id": "app-control",
+      "id": "algo-control",
       "workspace": "configure",
       "title": "控制环",
-      "file": "pages/configure_app_control.json"
+      "file": "pages/configure_algo_control.json"
     },
     {
       "id": "app-communication",
@@ -77,10 +77,10 @@
       "file": "pages/configure_app_communication.json"
     },
     {
-      "id": "app-calibration",
+      "id": "algo-calibration",
       "workspace": "configure",
       "title": "校准",
-      "file": "pages/configure_app_calibration.json"
+      "file": "pages/configure_algo_calibration.json"
     },
     {
       "id": "app-fault",
@@ -125,6 +125,12 @@
       "file": "pages/operate_gravity.json"
     },
     {
+      "id": "op::sysid",
+      "workspace": "operate",
+      "title": "系统辨识",
+      "file": "pages/operate_sysid.json"
+    },
+    {
       "id": "op::sound",
       "workspace": "operate",
       "title": "电机发声",
@@ -161,10 +167,10 @@
       "file": "pages/test.json"
     },
     {
-      "id": "shelf",
-      "workspace": "shelf",
+      "id": "database",
+      "workspace": "database",
       "title": "数据库",
-      "file": "pages/shelf.json"
+      "file": "pages/database.json"
     },
     {
       "id": "assistant",
@@ -221,7 +227,7 @@
       "target": "toc:电机参数",
       "title": "用目录快速定位",
       "action": "点击右侧\"电机参数\"",
-      "hint": "目录会把页面滚到对应卡片. 核对极对数, 额定电流和峰值电流.",
+      "hint": "目录会把页面滚到对应卡片. 核对极对数, 额定相电流和峰值相电流.",
       "icon": "actuator",
       "page": "actuator"
     },
@@ -342,7 +348,7 @@
           {
             "label": "重新检查",
             "onClick": {
-              "action": "rpc",
+              "action": "invoke",
               "service": "rtcode",
               "method": "project.mutate",
               "params": {
@@ -354,7 +360,7 @@
           {
             "label": "导出配置备份",
             "onClick": {
-              "action": "rpc",
+              "action": "invoke",
               "service": "rtcode",
               "method": "project.mutate",
               "params": {
@@ -447,19 +453,14 @@
             }
           },
           {
-            "separator": true
+            "separator": true,
+            "developerOnly": true
           },
           {
             "label": "组件管理...",
             "developerOnly": true,
             "onClick": {
               "action": "open_components"
-            }
-          },
-          {
-            "label": "服务设置...",
-            "onClick": {
-              "action": "open_tools_modal"
             }
           }
         ]
@@ -511,7 +512,7 @@
         }
       ],
       "onChange": {
-        "action": "rpc",
+        "action": "invoke",
         "service": "rtlink",
         "method": "device.configure",
         "params": {
@@ -524,7 +525,7 @@
       "connectLabel": "连接设备",
       "disconnectLabel": "断开设备",
       "onClick": {
-        "action": "rpc",
+        "action": "invoke",
         "service": "rtlink",
         "method": "device.toggle",
         "params": {}
@@ -577,7 +578,7 @@
             "eq": false
           },
           "onClick": {
-            "action": "rpc",
+            "action": "invoke",
             "service": "rtlink",
             "method": "update.transfer",
             "params": {},
@@ -630,10 +631,10 @@
               "errorPath": "$code/validation/pageCounts/algo-current"
             },
             {
-              "id": "app-control",
+              "id": "algo-control",
               "title": "控制环",
-              "icon": "app-control",
-              "errorPath": "$code/validation/pageCounts/app-control"
+              "icon": "algo-control",
+              "errorPath": "$code/validation/pageCounts/algo-control"
             },
             {
               "id": "algo-modulation",
@@ -660,10 +661,10 @@
               "errorPath": "$code/validation/pageCounts/algo-filter"
             },
             {
-              "id": "app-calibration",
+              "id": "algo-calibration",
               "title": "校准",
-              "icon": "app-calibration",
-              "errorPath": "$code/validation/pageCounts/app-calibration"
+              "icon": "algo-calibration",
+              "errorPath": "$code/validation/pageCounts/algo-calibration"
             }
           ]
         },
@@ -739,16 +740,16 @@
           "file": "pages/configure_app_state.json"
         },
         {
-          "id": "app-control",
-          "file": "pages/configure_app_control.json"
+          "id": "algo-control",
+          "file": "pages/configure_algo_control.json"
         },
         {
           "id": "app-communication",
           "file": "pages/configure_app_communication.json"
         },
         {
-          "id": "app-calibration",
-          "file": "pages/configure_app_calibration.json"
+          "id": "algo-calibration",
+          "file": "pages/configure_algo_calibration.json"
         },
         {
           "id": "app-fault",
@@ -803,6 +804,7 @@
               "panels": [
                 "op::scope",
                 "op::sdo",
+                "op::sysid",
                 "op::gravity",
                 "op::sound",
                 "op::variables"
@@ -854,6 +856,7 @@
                     "kind": "tabs",
                     "panels": [
                       "op::sdo",
+                      "op::sysid",
                       "op::gravity",
                       "op::sound",
                       "op::variables"
@@ -898,6 +901,10 @@
           "file": "pages/operate_gravity.json"
         },
         {
+          "id": "op::sysid",
+          "file": "pages/operate_sysid.json"
+        },
+        {
           "id": "op::sound",
           "file": "pages/operate_sound.json"
         },
@@ -933,12 +940,12 @@
       }
     },
     {
-      "id": "shelf",
+      "id": "database",
       "title": "数据库",
       "icon": "database",
       "kind": "single_page",
       "block": {
-        "file": "pages/shelf.json"
+        "file": "pages/database.json"
       }
     },
     {

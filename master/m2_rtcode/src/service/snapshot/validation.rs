@@ -51,7 +51,7 @@ impl ProjectService {
                     Section::Overview | Section::Scope => "overview",
                     Section::Target | Section::Power => "board",
                     Section::Motor | Section::Feedback => "actuator",
-                    Section::Control => "app-control",
+                    Section::Control => "algo-control",
                     Section::Fault => "app-fault",
                     Section::Communication => "app-communication",
                     Section::Build | Section::Debug => "build",

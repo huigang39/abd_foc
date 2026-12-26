@@ -51,14 +51,6 @@ pub(super) fn draw_ui(f: &mut Frame, app: &mut AppState) {
         format!("共享 J-Link {} ({})", s.identity.device, s.owner)
     } else if let Some(s) = &app.shared_ethercat {
         format!("共享 EtherCAT #{} ({})", app.slave, s.owner)
-    } else if app.jlink.is_some() {
-        format!(
-            "J-Link {} ({})",
-            app.device.as_deref().unwrap_or("-"),
-            app.probe
-                .map(|p| p.to_string())
-                .unwrap_or_else(|| "auto".into())
-        )
     } else if app.master.is_some() {
         format!(
             "EtherCAT {} #{}",

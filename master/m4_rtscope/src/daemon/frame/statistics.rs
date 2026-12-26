@@ -4,6 +4,8 @@ impl RtscopeDaemonState {
     pub(super) fn statistics(
         &self,
         range: std::ops::Range<usize>,
+        t_start: f64,
+        t_span: f64,
         metadata: &[ResolvedChannelMeta],
         summary_only: bool,
     ) -> (Vec<Value>, Value) {
@@ -13,34 +15,8 @@ impl RtscopeDaemonState {
             if summary_only && meta.hidden {
                 continue;
             }
-            let mut count = 0usize;
-            let mut sum = 0.0_f64;
-            let mut squares = 0.0_f64;
-            let mut min = f64::INFINITY;
-            let mut max = f64::NEG_INFINITY;
-            let mut latest = 0.0_f64;
-            for (_, ys) in self.samples.col_slices(col, range.clone()) {
-                for &v in ys {
-                    if v.is_finite() {
-                        if count == 0 {
-                            min = v;
-                            max = v;
-                        } else {
-                            if v < min {
-                                min = v;
-                            }
-                            if v > max {
-                                max = v;
-                            }
-                        }
-                        latest = v;
-                        count += 1;
-                        sum += v;
-                        squares += v * v;
-                    }
-                }
-            }
-            if count == 0 {
+            let stats = self.samples.column_stats(col, range.clone());
+            if stats.count == 0 {
                 if !summary_only && !meta.hidden {
                     sparklines.insert(
                         meta.id.clone(),
@@ -49,9 +25,14 @@ impl RtscopeDaemonState {
                 }
                 continue;
             }
-            let mean = sum / count as f64;
+            let mean = stats.mean().unwrap_or(0.0);
+            let latest = stats.latest.unwrap_or(0.0);
+            let min = stats.min;
+            let max = stats.max;
             if !summary_only && !meta.hidden {
-                let values = self.samples.iter_col_finite(col, range.clone());
+                let points = self
+                    .samples
+                    .envelope(col, range.clone(), t_start, t_span, 44);
                 sparklines.insert(
                     meta.id.clone(),
                     json!({
@@ -59,12 +40,12 @@ impl RtscopeDaemonState {
                         "colorIndex": col,
                         "mean": mean, "latest": latest,
                         "min": min, "max": max,
-                        "points": decimation::envelope(values, count, 44)
+                        "points": points
                     }),
                 );
             }
             if !meta.hidden {
-                let rms = (squares / count as f64).sqrt();
+                let rms = stats.rms().unwrap_or(0.0);
                 let label = if meta.unit.is_empty() {
                     meta.label.clone()
                 } else {

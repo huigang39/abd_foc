@@ -76,7 +76,7 @@ fn normalize_time(values: &[f64], scale: Option<f64>, dt: f64) -> Option<Vec<f64
         if !v.is_finite() {
             continue;
         }
-        if scale == Some(1e-6) && last - v > 2_147_483_648. {
+        if scale.is_some() && last - v > 2_147_483_648. {
             offset += 4_294_967_296.;
         }
         let time = (v - origin + offset) * scale.unwrap_or(1.);
@@ -100,7 +100,11 @@ fn normalize_time(values: &[f64], scale: Option<f64>, dt: f64) -> Option<Vec<f64
 fn missing_timestamps_respect_rate_and_counter_wrap() {
     let t = normalize_time(&[1., f64::NAN, 2., f64::NAN], None, 0.25).unwrap();
     assert_eq!(t, [1., 1.5, 2., 2.25]);
-    let ticks = normalize_time(&[4_294_967_291., 5.], Some(1e-6), 1.).unwrap();
-    assert!((ticks[1] - 1e-5).abs() < 1e-12);
+    let ticks_us = normalize_time(&[4_294_967_291., 5.], Some(1e-6), 1.).unwrap();
+    assert!((ticks_us[1] - 1e-5).abs() < 1e-12);
+    let ticks_ns = normalize_time(&[4_294_967_291., 5.], Some(1e-9), 1.).unwrap();
+    assert!((ticks_ns[1] - 1e-8).abs() < 1e-15);
+    let ticks_ms = normalize_time(&[4_294_967_291., 5.], Some(1e-3), 1.).unwrap();
+    assert!((ticks_ms[1] - 1e-2).abs() < 1e-9);
     assert!(normalize_time(&[2., f64::NAN, 1.], None, 1.).is_none());
 }

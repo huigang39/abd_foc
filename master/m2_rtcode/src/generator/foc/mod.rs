@@ -33,7 +33,7 @@ pub fn locate(workspace: &Path, assets: &Path) -> PathBuf {
     configured
 }
 pub fn library_identity(root: &Path) -> Result<Value, String> {
-    Ok(Library::open(root)?.identity)
+    Ok(Library::open(root)?.identity.clone())
 }
 pub fn module_source(root: &Path, id: &str) -> Result<Value, String> {
     let library = Library::open(root)?;
@@ -180,7 +180,7 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     errors.extend(array(&capabilities["issues"]).to_vec());
     let velocity = capabilities["velocity"]["required"] == true;
     let control = velocity
-        || array(&params("app-control")["controlLoops"])
+        || array(&params("algo-control")["controlLoops"])
             .iter()
             .any(|mode| mode == "torque")
         || array(&params("app-state")["cia402Modes"])
@@ -190,12 +190,16 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         "app-scheduler",
         "algo-current",
         "algo-modulation",
-        "app-calibration",
+        "algo-calibration",
         "app-fault",
         "app-state",
     ]
     .into_iter()
-    .chain(if control { vec!["app-control"] } else { vec![] })
+    .chain(if control {
+        vec!["algo-control"]
+    } else {
+        vec![]
+    })
     .collect();
     let assigned: BTreeSet<_> = control_modules
         .iter()
@@ -234,7 +238,7 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             "execution.assignments",
             crate::terminal::tr(
                 "Assign every control module to the same core.",
-                "请明确FOC 整个控制链的同一内核归属, 不能混用未分配与已分配模块",
+                "请明确 FOC 整个控制链的同一内核归属, 不能混用未分配与已分配模块",
             ),
         ));
     }
@@ -581,30 +585,40 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         false,
         &mut errors,
     );
-    let calibration_current = number(
-        &params("app-calibration")["electricalZeroCurrentA"],
-        "app-calibration.electricalZeroCurrentA",
-        0.0,
-        f32::MAX as f64,
-        true,
-        &mut errors,
-    );
-    if calibration_current > limit {
-        errors.push(problem(
-            "app-calibration.electricalZeroCurrentA",
-            crate::terminal::tr(
-                "Calibration current exceeds the motor, driver or ADC limit.",
-                "校准电流不能超过当前电机, 驱动器与 ADC 测量范围的共同边界",
-            ),
-        ));
-    }
+    let calibration_current =
+        if crate::deployment::calibration_faults::procedure_enabled(project, "electrical_zero") {
+            let current = number(
+                &params("algo-calibration")["electricalZeroCurrentA"],
+                "algo-calibration.electricalZeroCurrentA",
+                0.0,
+                f32::MAX as f64,
+                true,
+                &mut errors,
+            );
+            if current > limit {
+                errors.push(problem(
+                    "algo-calibration.electricalZeroCurrentA",
+                    crate::terminal::tr(
+                        "Calibration current exceeds the motor, driver or ADC limit.",
+                        "校准电流不能超过当前电机, 驱动器与 ADC 测量范围的共同边界",
+                    ),
+                ));
+            }
+            current
+        } else {
+            params("algo-calibration")["electricalZeroCurrentA"]
+                .as_f64()
+                .filter(|v| v.is_finite() && *v > 0.0 && *v <= limit)
+                .unwrap_or_else(|| 1.0f64.min(limit))
+        };
     let source = text(&params("algo-current")["angleSource"]);
-    if !matches!(source, "forced" | "encoder") {
+    let sensorless_source = matches!(source, "flux" | "smo");
+    if !matches!(source, "encoder" | "flux" | "smo") {
         errors.push(problem(
             "algo-current.angleSource",
             crate::terminal::tr(
-                "Select forced or encoder commutation.",
-                "请选择明确的强拖或编码器换相角度; 滑模, 磁链与其他角度观测器尚未接入最小 FOC",
+                "Select encoder or sensorless commutation.",
+                "请选择有感或无感电角度源",
             ),
         ));
     }
@@ -616,6 +630,15 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             crate::terminal::tr(
                 "Configure and enable the motor encoder for encoder commutation.",
                 "编码器换相需要已配置并运行的电机机械角编码器输入",
+            ),
+        ));
+    }
+    if sensorless_source && crate::sensorless::selection(project) != source {
+        errors.push(problem(
+            "algo-current.angleSource",
+            crate::terminal::tr(
+                "Enable the selected sensorless observer.",
+                "无感换相需要启用对应的磁链或滑模观测器",
             ),
         ));
     }
@@ -666,7 +689,7 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     } else {
         0u32
     };
-    let mut config = json!({"current":{"kp_d":kp_d,"kp_q":kp_q,"ki":ki,"current_limit_a":limit,"feedforward":feedforward,"resistance_ohm":resistance,"inductance_d_h":ld,"inductance_q_h":lq,"flux_wb":flux},"modulation":{"duty_min":duty_min,"duty_max":max_duty,"method":modulation_method},"adc_current_scale_a":scales,"adc_offset_tolerance":tolerance,"offset_samples":offset_samples,"sample_period_us":sample_period,"current_divider":divider,"bus_min_v":bus_min,"bus_max_v":bus_max,"pole_pairs":pole_pairs,"ratio":ratio,"calibration_current_a":calibration_current,"bus_protection_enabled":boolean(&fault_parameters["busVoltageProtectionEnabled"],"app-fault.busVoltageProtectionEnabled",&mut errors),"phase_current_protection_enabled":boolean(&fault_parameters["phaseCurrentProtectionEnabled"],"app-fault.phaseCurrentProtectionEnabled",&mut errors),"angle_source":if source=="encoder"{1}else{0}});
+    let mut config = json!({"current":{"kp_d":kp_d,"kp_q":kp_q,"ki":ki,"current_limit_a":limit,"feedforward":feedforward,"resistance_ohm":resistance,"inductance_d_h":ld,"inductance_q_h":lq,"flux_wb":flux},"modulation":{"duty_min":duty_min,"duty_max":max_duty,"method":modulation_method},"adc_current_scale_a":scales,"adc_offset_tolerance":tolerance,"offset_samples":offset_samples,"sample_period_us":sample_period,"current_divider":divider,"bus_min_v":bus_min,"bus_max_v":bus_max,"pole_pairs":pole_pairs,"ratio":ratio,"calibration_current_a":calibration_current,"bus_protection_enabled":boolean(&fault_parameters["busVoltageProtectionEnabled"],"app-fault.busVoltageProtectionEnabled",&mut errors),"phase_current_protection_enabled":boolean(&fault_parameters["phaseCurrentProtectionEnabled"],"app-fault.phaseCurrentProtectionEnabled",&mut errors),"angle_source":if source=="encoder"{1}else{2}});
     let deadtime_ns = params("hw-peripherals")["deadtimeNs"]
         .as_f64()
         .unwrap_or(0.0);
@@ -762,14 +785,20 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         }
     }
     if !distributed
-        && crate::platforms::for_project(project)
-            .is_some_and(|p| p.backend == crate::platforms::Backend::Stm32h7)
+        && crate::platforms::for_project(project).is_some_and(|p| {
+            matches!(
+                p.backend,
+                crate::platforms::Backend::Stm32h7 | crate::platforms::Backend::Hpm5e
+            )
+        })
     {
+        let backend = crate::platforms::for_project(project).unwrap().backend;
         let adapter = crate::generator::foc_board::inspect(project);
-        if adapter["parameters"]["terminal_voltage_scale"]
-            .as_f64()
-            .unwrap_or(0.0)
-            > 0.0
+        if backend == crate::platforms::Backend::Stm32h7
+            && adapter["parameters"]["terminal_voltage_scale"]
+                .as_f64()
+                .unwrap_or(0.0)
+                > 0.0
         {
             config["terminal_rc_s"] = json!(0.0009524);
         }
@@ -790,16 +819,16 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
                 config[field] = driver[key].clone();
             }
         }
-        if crate::generator::gate_driver::is_drv8353(project) {
+        if backend == crate::platforms::Backend::Stm32h7
+            && crate::generator::gate_driver::is_drv8353(project)
+        {
             config["board_gain_fixed"] = json!(true);
         }
-        if adapter["parameters"]["temperature_models"][1]
-            .as_u64()
-            .unwrap_or(0)
-            > 0
-        {
-            config["motor_ntc_model"] = adapter["parameters"]["temperature_models"][1].clone();
-        }
+        config["motor_ntc_model"] = json!(
+            adapter["parameters"]["temperature_models"][1]
+                .as_u64()
+                .unwrap_or(0) as u32
+        );
         if params("hw-drivers")["encoderCapability"] == "present"
             && adapter["encoderBaud"].as_u64().unwrap_or(0) > 0
         {
@@ -821,7 +850,89 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
                 config["torque_sensor_model"] = sensor["sensor"]["model"].clone();
             }
         }
-        if crate::neo_pins::supported(project) {
+        if backend == crate::platforms::Backend::Hpm5e && crate::neo_pins::is_yita(project) {
+            config["board_hardware_profile"] = json!(1u32);
+            let ap = &adapter["parameters"];
+            let mut pwm_pins = [0u32; 6];
+            for i in 0..6usize {
+                if let (Some(port), Some(pin)) =
+                    (ap["pwm_ports"][i].as_u64(), ap["pwm_pins"][i].as_u64())
+                    && port > 0
+                {
+                    pwm_pins[i] = ((port as u32) << 5) | (pin as u32);
+                }
+            }
+            if pwm_pins[0] > 0 {
+                config["board_pwm_timer"] = json!(0u32);
+                config["board_pwm_pins"] = json!(pwm_pins);
+            }
+            let mut adc_pins = [0u32; 6];
+            for i in 0..6usize {
+                if let (Some(ch), Some(port), Some(pin)) = (
+                    ap["adc_channels"][i].as_u64(),
+                    ap["adc_ports"][i].as_u64(),
+                    ap["adc_pins"][i].as_u64(),
+                ) && port > 0
+                {
+                    adc_pins[i] = crate::neo_pins::encode_hpm_adc(ch as u8, port as u8, pin as u8);
+                }
+            }
+            config["board_adc_pins"] = json!(adc_pins);
+            let drv_p = params("hw-drivers");
+            if let Some(gate_pin) = drv_p["gateDriverEnablePin"]
+                .as_str()
+                .and_then(crate::neo_pins::encode_hpm_pin)
+            {
+                config["gate_driver_configurable"] = json!(true);
+                config["gate_driver_model"] = json!(0u32);
+                config["gate_driver_enable_pin"] = json!(gate_pin);
+                config["gate_driver_enable_level"] =
+                    json!(if drv_p["gateDriverEnableLevel"] == "high" {
+                        1u32
+                    } else {
+                        0u32
+                    });
+            }
+            let resources_list = array(&params("hw-peripherals")["resources"]);
+            let enc_res_id = drv_p["motorEncoderResource"].as_str().unwrap_or("");
+            if drv_p["encoderCapability"] == "present"
+                && let Some(uart) = resources_list
+                    .iter()
+                    .find(|r| {
+                        r["kind"] == "uart"
+                            && !enc_res_id.is_empty()
+                            && r["id"].as_str() == Some(enc_res_id)
+                            && matches!(r["instance"].as_str(), Some("UART0" | "UART4"))
+                    })
+                    .or_else(|| {
+                        resources_list.iter().find(|r| {
+                            r["kind"] == "uart"
+                                && matches!(r["instance"].as_str(), Some("UART0" | "UART4"))
+                        })
+                    })
+                && let (Some(tx), Some(rx), Some(de)) = (
+                    uart["pins"]["TX"]
+                        .as_str()
+                        .and_then(crate::neo_pins::encode_hpm_pin),
+                    uart["pins"]["RX"]
+                        .as_str()
+                        .and_then(crate::neo_pins::encode_hpm_pin),
+                    uart["pins"]["DE"]
+                        .as_str()
+                        .and_then(crate::neo_pins::encode_hpm_pin),
+                )
+            {
+                let inst = if uart["instance"] == "UART4" {
+                    4u32
+                } else {
+                    0u32
+                };
+                config["encoder_uart_instance"] = json!(inst);
+                config["encoder_uart_tx"] = json!(tx);
+                config["encoder_uart_rx"] = json!(rx);
+                config["encoder_uart_de"] = json!(de);
+            }
+        } else if crate::neo_pins::supported(project) {
             let ap = &adapter["parameters"];
             let mut pwm_pins = [0u32; 6];
             for i in 0..6usize {
@@ -932,18 +1043,28 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             }
         }
     }
+    config["motor_inertia_kg_m2"] = json!(
+        motor["inertiaKgM2"]
+            .as_f64()
+            .filter(|n| n.is_finite() && *n >= 0.0)
+            .unwrap_or(0.0)
+    );
+    config["rated_output_torque_nm"] = json!(
+        actuator["reducer"]["ratedOutputTorqueNm"]
+            .as_f64()
+            .filter(|n| n.is_finite() && *n >= 0.0)
+            .unwrap_or(0.0)
+    );
+    config["max_output_torque_nm"] = json!(
+        actuator["reducer"]["maxOutputTorqueNm"]
+            .as_f64()
+            .filter(|n| n.is_finite() && *n >= 0.0)
+            .unwrap_or(0.0)
+    );
     for (field, value) in [
         ("actuator_rated_current_a", &motor["ratedCurrentA"]),
         ("motor_rated_velocity_rpm", &motor["ratedVelocityRpm"]),
         ("motor_max_velocity_rpm", &motor["maxVelocityRpm"]),
-        (
-            "rated_output_torque_nm",
-            &actuator["reducer"]["ratedOutputTorqueNm"],
-        ),
-        (
-            "max_output_torque_nm",
-            &actuator["reducer"]["maxOutputTorqueNm"],
-        ),
     ] {
         if value.is_number() {
             config[field] = value.clone();
@@ -957,19 +1078,19 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     }
     config["board_peak_current_a"] = json!(driver_limit);
     config["torque"] = crate::generator::foc_torque_control::configuration(project, &mut errors);
+    let has_output_encoder = project["instances"]["hw-drivers"]["enabled"] == true
+        && project["instances"]["hw-drivers"]["runtimeEnabled"] != false
+        && params("hw-drivers")["outputEncoderCapability"] == "present";
     config["output_zero_enabled"] = json!(
-        project["instances"]["app-sdo"]["enabled"] == true
+        has_output_encoder
+            && project["instances"]["app-sdo"]["enabled"] == true
             && project["instances"]["app-sdo"]["runtimeEnabled"] != false
             && array(&params("app-sdo")["zeroing"])
                 .iter()
                 .any(|value| value == "output_zero")
     );
     config["position_offset_rad"] = json!(0.0);
-    config["position_output_axis"] = json!(
-        project["instances"]["hw-drivers"]["enabled"] == true
-            && project["instances"]["hw-drivers"]["runtimeEnabled"] != false
-            && params("hw-drivers")["outputEncoderCapability"] == "present"
-    );
+    config["position_output_axis"] = json!(has_output_encoder);
     config["torque_calibration"] = json!({
         "count":torque_curve.len(),
         "current_a":if torque_curve.is_empty(){vec![0.0]}else{torque_curve.iter().map(|p|p.current_a).collect()},
@@ -980,15 +1101,15 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         "current_a":if stall_curve.is_empty(){vec![0.0]}else{stall_curve.iter().map(|p|p.current_a).collect()},
         "duration_s":if stall_curve.is_empty(){vec![0.0]}else{stall_curve.iter().map(|p|p.duration_s).collect()}
     });
-    let pd = array(&params("app-control")["controlLoops"])
+    let pd = array(&params("algo-control")["controlLoops"])
         .iter()
         .any(|p| p == "pd");
     config["pd_enabled"] = json!(pd);
     for key in ["pdKp", "pdKd"] {
         config[if key == "pdKp" { "pd_kp" } else { "pd_kd" }] = json!(if pd {
             number(
-                &params("app-control")[key],
-                &format!("app-control.{key}"),
+                &params("algo-control")[key],
+                &format!("algo-control.{key}"),
                 0.0,
                 f32::MAX as f64,
                 false,
@@ -1045,6 +1166,14 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     fault_mask &= !sensorless_bit;
     if crate::deployment::calibration_faults::sensorless_ready(project, &calibration_policies) {
         fault_mask |= sensorless_bit;
+    } else if sensorless_source {
+        errors.push(problem(
+            "design.faults",
+            crate::terminal::tr(
+                "Enable required sensorless control faults for sensorless commutation.",
+                "无感换相需要启用对应的无感控制故障项",
+            ),
+        ));
     }
     if calibration_policies.iter().any(|&flags| flags != 0) {
         config["calibration_fault_policy"] = json!(&calibration_policies[..]);
@@ -1257,7 +1386,7 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     let current_period = f64::from(sample_period) * f64::from(divider);
 
     if velocity {
-        let motion = params("app-control");
+        let motion = params("algo-control");
         let outer = match crate::schedule::background_frequency_hz(project, "control") {
             Ok(hz) => hz,
             Err(error) => {
@@ -1277,29 +1406,8 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
                 ),
             ));
         }
-        let output_axis = capabilities["velocity"]["axis"] == "output";
-        let timeout_key = if output_axis {
-            "outputEncoderTimeoutUs"
-        } else {
-            "motorEncoderTimeoutUs"
-        };
-        let sensor_timeout = number(
-            &params("hw-drivers")[timeout_key],
-            &format!("hw-drivers.{timeout_key}"),
-            0.0,
-            2147483647.0,
-            true,
-            &mut errors,
-        );
-        if sensor_timeout < current_period {
-            errors.push(problem(
-                &format!("hw-drivers.{timeout_key}"),
-                crate::terminal::tr(
-                    "Encoder validity must cover at least one current loop sample period.",
-                    "编码器有效期必须覆盖至少一次电流环采样间隔",
-                ),
-            ));
-        }
+        let sensorless_velocity = capabilities["velocity"]["axis"] == "sensorless";
+        let output_axis = !sensorless_velocity && capabilities["velocity"]["axis"] == "output";
         let velocity_limit = match crate::model::max_output_velocity_rad_s(project) {
             Ok(limit) => number(
                 &json!(limit),
@@ -1325,23 +1433,50 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         } else {
             f64::INFINITY
         };
+        let (sensor_timeout, counts) = if sensorless_velocity {
+            (1000.0_f64.max(current_period), 131072.0)
+        } else {
+            let timeout_key = if output_axis {
+                "outputEncoderTimeoutUs"
+            } else {
+                "motorEncoderTimeoutUs"
+            };
+            let sensor_timeout = number(
+                &params("hw-drivers")[timeout_key],
+                &format!("hw-drivers.{timeout_key}"),
+                0.0,
+                2147483647.0,
+                true,
+                &mut errors,
+            );
+            if sensor_timeout < current_period {
+                errors.push(problem(
+                    &format!("hw-drivers.{timeout_key}"),
+                    crate::terminal::tr(
+                        "Encoder validity must cover at least one current loop sample period.",
+                        "编码器有效期必须覆盖至少一次电流环采样间隔",
+                    ),
+                ));
+            }
+            let counts_key = if output_axis {
+                "outputEncoderCountsPerRev"
+            } else {
+                "motorEncoderCountsPerRev"
+            };
+            let counts = params("hw-drivers")[counts_key].as_f64().unwrap_or(0.0);
+            if !counts.is_finite() || counts < 1.0 {
+                errors.push(problem(
+                    &format!("hw-drivers.{counts_key}"),
+                    crate::terminal::tr(
+                        "Specify valid encoder counts per revolution for velocity feedback.",
+                        "速度反馈需要有效的编码器每圈计数",
+                    ),
+                ));
+            }
+            (sensor_timeout, counts)
+        };
         let max_sample_interval = ((sensor_timeout + control_window_us) * 1e-6).min(phase_window_s);
         let max_sample_age = (sensor_timeout * 1e-6).min(phase_window_s);
-        let counts_key = if output_axis {
-            "outputEncoderCountsPerRev"
-        } else {
-            "motorEncoderCountsPerRev"
-        };
-        let counts = params("hw-drivers")[counts_key].as_f64().unwrap_or(0.0);
-        if !counts.is_finite() || counts < 1.0 {
-            errors.push(problem(
-                &format!("hw-drivers.{counts_key}"),
-                crate::terminal::tr(
-                    "Specify valid encoder counts per revolution for velocity feedback.",
-                    "速度反馈需要有效的编码器每圈计数",
-                ),
-            ));
-        }
         let resolution = if counts >= 1.0 {
             std::f64::consts::TAU / counts
         } else {
@@ -1364,7 +1499,7 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             gains.push(if velocity_loop {
                 number(
                     &motion[key],
-                    &format!("app-control.{key}"),
+                    &format!("algo-control.{key}"),
                     0.0,
                     f32::MAX as f64,
                     false,
@@ -1401,6 +1536,15 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             Value::Null
         }
     };
+    if sensorless_source && config["sensorless"]["source"].as_u64().unwrap_or(0) == 0 {
+        errors.push(problem(
+            "algo-current.angleSource",
+            crate::terminal::tr(
+                "Enable the selected sensorless observer.",
+                "无感换相需要启用对应的磁链或滑模观测器",
+            ),
+        ));
+    }
     config["current"]["angle_delay_cycles"] = json!(0.0);
     for (module, key) in [
         ("algo-filter", "children"),
@@ -1423,7 +1567,7 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
                         | "temperature_low_pass"
                 ) | (
                     "algo-compensator",
-                    "friction" | "torque_harmonic" | "vibration_damping"
+                    "cogging" | "friction" | "torque_harmonic" | "vibration_damping"
                 )
             ) {
                 continue;
@@ -1552,8 +1696,7 @@ pub(crate) fn c_value_at(value: &Value, key: &str, depth: usize) -> Result<Strin
             if key == "angle_source" {
                 return Ok(match value as i32 {
                     2 => "ANGLE_SENSORLESS",
-                    1 => "ANGLE_ENCODER",
-                    _ => "ANGLE_FORCED",
+                    _ => "ANGLE_ENCODER",
                 }
                 .into());
             }
@@ -1571,6 +1714,7 @@ pub(crate) fn c_value_at(value: &Value, key: &str, depth: usize) -> Result<Strin
                     | "target_time_us"
                     | "smoothing_us"
                     | "model"
+                    | "domain"
                     | "baud"
                     | "board_ntc_model"
                     | "torque_fresh_us"
@@ -1598,6 +1742,7 @@ pub(crate) fn c_value_at(value: &Value, key: &str, depth: usize) -> Result<Strin
                     | "control_interval_limit_us"
                     | "control_budget_us"
                     | "foc_budget_us"
+                    | "foc_max_overruns"
                     | "sample_period_us"
                     | "fault_word_bits"
                     | "calibration_fault_policy"
@@ -1640,6 +1785,7 @@ pub(crate) fn c_value_at(value: &Value, key: &str, depth: usize) -> Result<Strin
                     | "oscillation_cycles"
                     | "oscillation_window_us"
                     | "method"
+                    | "board_hardware_profile"
                     | "board_pwm_hz"
                     | "board_deadtime_ns"
                     | "board_adc_bits"
@@ -1765,7 +1911,7 @@ fn layered_neo_only_sizes_the_default_armclang_sdo_module() {
         "build": {"compiler":"armclang","optimization":"O2","lto":false}
     });
     assert_eq!(module_optimization(&project, "app-sdo"), "Oz");
-    for module in ["algo-current", "app-control", "app-calibration"] {
+    for module in ["algo-current", "algo-control", "algo-calibration"] {
         assert_eq!(module_optimization(&project, module), "O2");
     }
     for (path, value) in [
@@ -1803,23 +1949,47 @@ pub fn write_project(
     root: &Path,
     project: &Value,
 ) -> Result<Vec<Value>, String> {
+    write_project_with_inspection(library_root, root, project, None)
+}
+
+pub(crate) fn write_project_with_inspection(
+    library_root: &Path,
+    root: &Path,
+    project: &Value,
+    inspection: Option<&Value>,
+) -> Result<Vec<Value>, String> {
     let library = Library::open(library_root)?;
     check_library_version(&library)?;
-    let values = configuration(project).map_err(|errors| {
-        errors
-            .iter()
-            .map(|error| text(&error["message"]))
-            .collect::<Vec<_>>()
-            .join("\n")
-    })?;
+    let values = if let Some(params) = inspection
+        .and_then(|r| r.get("parameters"))
+        .filter(|v| v.is_object())
+    {
+        params.clone()
+    } else {
+        configuration(project).map_err(|errors| {
+            errors
+                .iter()
+                .map(|error| text(&error["message"]))
+                .collect::<Vec<_>>()
+                .join("\n")
+        })?
+    };
     let clang_format = std::fs::read_to_string(library_root.join(".clang-format"))
         .unwrap_or_else(|_| include_str!("../../../../../slave/.clang-format").to_owned());
     write(&root.join("firmware/.clang-format"), &clang_format)?;
     let velocity = values["velocityEnabled"] == true;
 
-    let adapter = crate::generator::foc_board::inspect(project);
+    let adapter = if let Some(adp) = inspection
+        .and_then(|r| r.get("adapter"))
+        .filter(|v| v.is_object())
+    {
+        adp.clone()
+    } else {
+        crate::generator::foc_board::inspect(project)
+    };
     let board_ready = adapter["ready"] == true;
-    let platform = crate::platforms::for_project(project);
+    let platform_arc = crate::platforms::for_project(project);
+    let platform = platform_arc.as_deref();
     let deployment = crate::generator::core_deployment::CoreDeployment::for_project(project)?;
     let board_core = deployment.as_ref().map_or_else(
         || platform.map_or("", |p| p.control_core.as_str()),
@@ -1890,7 +2060,7 @@ pub fn write_project(
         crate::config::catalog::external_device("encoder", text(&drivers["motorEncoderModel"]));
     let encoder_vendor = match text(&drivers["motorEncoderVendor"]) {
         _ if drivers["encoderCapability"] != "present" => "encoder-none",
-        _ if custom_enc.is_some() => text(&custom_enc.unwrap()["id"]),
+        _ if custom_enc.is_some() => text(&custom_enc.as_deref().unwrap()["id"]),
         "gongwang" | "gw" => "gw",
         "jingang" | "jg" => "jg",
         _ => "encoder-none",
@@ -1906,7 +2076,7 @@ pub fn write_project(
     };
     let encoder_model_slot: u32 = if drivers["encoderCapability"] != "present" {
         0
-    } else if let Some(dev) = custom_enc {
+    } else if let Some(ref dev) = custom_enc {
         dev["wireId"].as_u64().unwrap_or(1) as u32
     } else {
         match encoder_vendor {
@@ -1921,7 +2091,7 @@ pub fn write_project(
     let torque_model = text(&drivers["torqueSensorModel"]).to_ascii_lowercase();
     let torque_vendor = if drivers["torqueCapability"] != "present" {
         "torque-none"
-    } else if let Some(device) = custom_torque {
+    } else if let Some(ref device) = custom_torque {
         text(&device["id"])
     } else if torque_model.contains("kw") {
         "kw"
@@ -1958,7 +2128,7 @@ pub fn write_project(
         let path = root.join("firmware/s2_hardware/board/config/rt_extensions.h");
         write(
             &path,
-            rt_shared::model::extensions::header(extensions, project)?,
+            rt_shared::model::extensions::header(&extensions, project)?,
         )?;
         files.push(json!({"moduleId":"app-sdo","title":"扩展配置","layer":"application","kind":"h","path":path,"primary":false}));
     }
@@ -1975,6 +2145,11 @@ pub fn write_project(
             "flux-observer" => components.flux_observer,
             "sliding-mode-observer" => components.sliding_mode_observer,
             "sensorless-calibration" => components.sensorless_calibration,
+            "nonlinear-calibration" => values["config"]["encoder_calibration_enabled"] == true,
+            "friction-calibration" => values["config"]["friction_identification_enabled"] == true,
+            "torque-ripple-calibration" => {
+                values["config"]["torque_ripple_identification_enabled"] == true
+            }
             "velocity" => velocity,
             "ethercat" => {
                 board_ready && ethercat && platform.is_some_and(|p| p.supports("ethercat"))
@@ -1989,6 +2164,16 @@ pub fn write_project(
                     && platform.is_some_and(|p| p.source_feature == feature)
                     && !((cm4_external || shared_memory || ethercat && communication_core == "cm4")
                         && text(&file["path"]).ends_with("/park.c"))
+            }
+        })
+        .filter(|file| {
+            let path = text(&file["path"]);
+            if path.starts_with("s2_hardware/board/platform/stm32h7/") {
+                platform.is_some_and(|p| p.backend == crate::platforms::Backend::Stm32h7)
+            } else if path.starts_with("s2_hardware/board/platform/hpm5e/") {
+                platform.is_some_and(|p| p.backend == crate::platforms::Backend::Hpm5e)
+            } else {
+                true
             }
         })
         .filter(|file| match text(&file["vendor"]) {
@@ -2015,7 +2200,7 @@ pub fn write_project(
             rendered
         }
         .into_bytes();
-        if board_ready
+        let stripped_notices = if board_ready
             && matches!(kind, "ld" | "sct")
             && !platform.is_some_and(|p| p.backend == crate::platforms::Backend::Generic)
         {
@@ -2041,17 +2226,17 @@ pub fn write_project(
                     .replace("0x38000100", &format!("0x{host:08X}"))
                     .replace("0x38000800", &format!("0x{params:08X}"));
             }
-            write(
+            crate::generator::write_with_notices(
                 &output,
                 if project["build"]["lto"] == true && kind == "sct" {
                     crate::generator::flash::arm_lto_linker(&linker)
                 } else {
                     linker
                 },
-            )?;
+            )?
         } else {
-            write(&output, content)?;
-        }
+            crate::generator::write_with_notices(&output, content)?
+        };
         let id = text(&file["moduleId"]);
         if let Some(parent) = Path::new(relative).parent() {
             include_dirs.insert(format!(
@@ -2068,8 +2253,12 @@ pub fn write_project(
         let assignment = project["execution"]["assignments"][execution_id]
             .as_str()
             .unwrap_or(text(&project["execution"]["assignments"]["app-scheduler"]));
-        let core = if deployment.is_some() {
-            assignment
+        let core = if let Some(plan) = &deployment {
+            if matches!(execution_id, "algo-control" | "algo-calibration") {
+                crate::generator::core_deployment::CoreDeployment::name(plan.application)
+            } else {
+                assignment
+            }
         } else if single_core {
             board_core
         } else if file["feature"] == "ethercat" && file["core"] == "cm4" {
@@ -2092,8 +2281,10 @@ pub fn write_project(
             execution_cores = plan.file_cores(file, assignment).into_iter().collect();
         }
         let mut generated = json!({"moduleId":id,"pageId":page.map(|p|p.id),"title":page.map_or("公共接口", |p|p.title()),"layer":file["layer"],"core":core,"executionCores":execution_cores,"kind":kind,"path":output,"primary":true,"libraryVersion":library.identity["version"]});
-        if let Some(notices) = file.get("notices") {
-            generated["notices"] = notices.clone();
+        let mut combined_notices = array(&file["notices"]).to_vec();
+        combined_notices.extend(stripped_notices.into_iter().map(Value::String));
+        if !combined_notices.is_empty() {
+            generated["notices"] = Value::Array(combined_notices);
         }
         files.push(generated);
         if kind == "c" {
@@ -2317,6 +2508,7 @@ pub fn write_project(
         }
         for vendor in encoder_vendors.iter().filter(|v| **v != "encoder-none") {
             let slot = custom_enc
+                .as_ref()
                 .map(|d| d["wireId"].to_string())
                 .unwrap_or_else(|| format!("ENCODER_MODEL_{}", vendor.to_ascii_uppercase()));
             driver_table.push_str(&format!("    [{slot}] = &encoder_driver_{vendor},\n"));
@@ -2330,6 +2522,7 @@ pub fn write_project(
         driver_table.push_str("const TorqueSensorDriver *const torque_sensor_drivers[] = {\n    [TORQUE_SENSOR_NONE] = 0,\n");
         for vendor in torque_vendors.iter().filter(|v| **v != "torque-none") {
             let slot = custom_torque
+                .as_ref()
                 .map(|d| d["wireId"].to_string())
                 .unwrap_or_else(|| format!("TORQUE_SENSOR_{}", vendor.to_ascii_uppercase()));
             driver_table.push_str(&format!("    [{slot}] = &torque_sensor_driver_{vendor},\n"));
@@ -2381,7 +2574,6 @@ pub fn write_project(
         &root.join("build/reports/source-composition.json"),
         &components.report(),
     )?;
-    crate::generator::source::render::finish(&mut files)?;
     crate::generator::configuration_map::write_report(
         root,
         project,
@@ -2392,7 +2584,24 @@ pub fn write_project(
     Ok(files)
 }
 pub fn generate(library_root: &Path, output: &Path, project: &Value) -> Result<Value, String> {
-    let report = inspect(library_root, project);
+    generate_with_inspection(library_root, output, project, None, true)
+}
+
+pub(crate) fn generate_with_inspection(
+    library_root: &Path,
+    output: &Path,
+    project: &Value,
+    precomputed: Option<&Value>,
+    write_manifest: bool,
+) -> Result<Value, String> {
+    let owned_report;
+    let report = match precomputed {
+        Some(r) => r,
+        None => {
+            owned_report = inspect(library_root, project);
+            &owned_report
+        }
+    };
     if report["sourceReady"] != true {
         return Err(array(&report["sourceIssues"])
             .iter()
@@ -2400,11 +2609,50 @@ pub fn generate(library_root: &Path, output: &Path, project: &Value) -> Result<V
             .collect::<Vec<_>>()
             .join("\n"));
     }
-    let id = uuid::Uuid::new_v4().to_string();
     let root = output;
-    let files = write_project(library_root, root, project)?;
-    let manifest = json!({"id":id,"root":root,"status":"generated","template":TARGET,"profile":project["name"],"mcu":project["target"]["mcu"],"projectFingerprint":crate::model::configuration_fingerprint(project),"codeLibrary":report["codeLibrary"],"artifactKind":"module-library","firmwareReady":false,"generatedFiles":files,"memoryPolicy":report["adapter"]["memoryPolicy"],"artifacts":[],"applied":report["applied"],"unsupported":report["unsupported"],"notes":report["notes"],"createdAt":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true)});
+    let files = write_project_with_inspection(library_root, root, project, Some(report))?;
+    let fingerprint = crate::model::configuration_fingerprint(project);
+    let manifest_path = root.join("build/reports/manifest.json");
+    let existing_manifest = std::fs::read(&manifest_path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+    let (id, created_at) = existing_manifest
+        .as_ref()
+        .filter(|prev| {
+            prev["projectFingerprint"].as_str() == Some(fingerprint.as_str())
+                && prev["codeLibrary"] == report["codeLibrary"]
+                && prev["profile"] == project["name"]
+                && prev["mcu"] == project["target"]["mcu"]
+                && prev["memoryPolicy"] == report["adapter"]["memoryPolicy"]
+                && prev["generatedFiles"].as_array().map(Vec::len) == Some(files.len())
+                && prev["generatedFiles"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .zip(files.iter())
+                    .all(|(old_f, new_f)| {
+                        old_f["path"] == new_f["path"]
+                            && old_f["moduleId"] == new_f["moduleId"]
+                            && old_f["core"] == new_f["core"]
+                            && old_f["executionCores"] == new_f["executionCores"]
+                    })
+        })
+        .and_then(|prev| {
+            Some((
+                prev["id"].as_str()?.to_owned(),
+                prev["createdAt"].as_str()?.to_owned(),
+            ))
+        })
+        .unwrap_or_else(|| {
+            (
+                uuid::Uuid::new_v4().to_string(),
+                chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            )
+        });
+    let manifest = json!({"id":id,"root":root,"status":"generated","template":TARGET,"profile":project["name"],"mcu":project["target"]["mcu"],"projectFingerprint":fingerprint,"codeLibrary":report["codeLibrary"],"artifactKind":"module-library","firmwareReady":false,"generatedFiles":files,"memoryPolicy":report["adapter"]["memoryPolicy"],"artifacts":[],"applied":report["applied"],"unsupported":report["unsupported"],"notes":report["notes"],"createdAt":created_at});
     write_json(&root.join("build/reports/project.json"), project)?;
-    write_json(&root.join("build/reports/manifest.json"), &manifest)?;
-    Ok(json!({"id":id,"root":root,"manifest":manifest}))
+    if write_manifest || !manifest_path.is_file() {
+        write_json(&manifest_path, &manifest)?;
+    }
+    Ok(json!({"id":manifest["id"],"root":root,"manifest":manifest}))
 }

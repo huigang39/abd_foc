@@ -143,6 +143,7 @@ pub(super) fn render_env_checks_grid_block(ctx: &StudioCtx, block: &Value) -> An
 
 fn component_check(checked: bool, enabled: bool, toggle: impl Fn() + 'static) -> AnyElement {
     let control = view()
+        .app_class("transition-all duration-150 ease-out active:scale-90")
         .w(px(17.))
         .h(px(17.))
         .flex_shrink_0()
@@ -162,10 +163,19 @@ fn component_check(checked: bool, enabled: bool, toggle: impl Fn() + 'static) ->
             pal::POPOVER_BG
         })
         .when(checked, |v| {
-            v.child(icon_svg("check", 13.).text_color(pal::primary_fg()))
+            v.child(
+                view()
+                    .app_class(
+                        "transition-transform ease-spring-[560,32] starting:scale-75 flex items-center justify-center",
+                    )
+                    .child(icon_svg("check", 13.).text_color(pal::primary_fg())),
+            )
         });
     if enabled {
-        control.on_press(toggle).into_element()
+        control
+            .cursor(Cursor::Pointer)
+            .on_press(toggle)
+            .into_element()
     } else {
         control.opacity(0.35).into_element()
     }
@@ -234,6 +244,8 @@ pub(super) fn render_component_updates(ctx: &StudioCtx, block: &Value) -> AnyEle
             let status = if jobs.running.is_empty() { String::new() } else {
                 format!("安装中 {}  ·  排队 {}", jobs.running.len(), jobs.queued.len())
             };
+            let batch_btn_w =
+                estimate_action_btn_width(&["安装所选 (99)", "加入队列 (99)"], true, false);
             let mut list = view().flex().flex_col().w_full().gap_2()
                 .child(view().flex().flex_row().items_center().gap_2().px_3()
                     .child(component_check(checked, !selectable.is_empty(), move || {
@@ -243,9 +255,9 @@ pub(super) fn render_component_updates(ctx: &StudioCtx, block: &Value) -> AnyEle
                             }
                         });
                     }))
-                    .child(text("全选").text_sm().text_color(pal::TEXT_SECONDARY))
-                    .child(text(status).flex_1().text_xs().text_color(pal::TEXT_MUTED))
-                    .child(action_btn(format!("{install} ({})", batch.len()), Some("download"), BtnTone::Primary, batch.is_empty(),
+                    .child(text("全选").flex_shrink_0().text_sm().text_color(pal::TEXT_SECONDARY))
+                    .child(text(status).flex_1().min_w(px(0.0)).whitespace_nowrap().truncate().text_xs().text_color(pal::TEXT_MUTED))
+                    .child(action_btn_fixed(batch_btn_w, format!("{install} ({})", batch.len()), Some("download"), BtnTone::Primary, batch.is_empty(),
                         move || {
                             selection.set(Default::default());
                             apply.install_components(batch.clone());
@@ -459,10 +471,22 @@ pub(super) fn render_kpi_grid_block(ctx: &StudioCtx, block: &Value) -> AnyElemen
     let items = block["items"].as_array().cloned().unwrap_or_default();
     let min_w = block["minItemWidth"].as_f64().unwrap_or(128.0) as f32;
     let conn_path = block["connectedPath"].as_str().map(str::to_owned);
-    let track_fast = conn_path.is_some()
-        || items
-            .iter()
-            .any(|it| it["valuePath"].as_str().is_some_and(path_needs_fast_link));
+    let track_fast = conn_path.as_deref().is_some_and(path_needs_fast_link)
+        || items.iter().any(|it| {
+            ["valuePath", "subValuePath", "unitPath", "captionPath"]
+                .iter()
+                .any(|k| it[*k].as_str().is_some_and(path_needs_fast_link))
+                || [
+                    "formula",
+                    "subFormula",
+                    "value",
+                    "subValue",
+                    "unit",
+                    "caption",
+                ]
+                .iter()
+                .any(|k| it[*k].as_str().is_some_and(template_needs_fast_link))
+        });
 
     let c = ctx.clone();
     dynamic(move || {
@@ -586,12 +610,14 @@ pub(super) fn render_kpi_grid_block(ctx: &StudioCtx, block: &Value) -> AnyElemen
                             .bg(pal::card_bg())
                             .border_1()
                             .border_color(pal::BORDER)
-                            .child(
-                                text(lbl.to_owned())
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(pal::TEXT_SECONDARY),
-                            )
+                            .when(!lbl.is_empty(), |card| {
+                                card.child(
+                                    text(lbl.to_owned())
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(pal::TEXT_SECONDARY),
+                                )
+                            })
                             .child(mk_line(prefix, val_str))
                             .child(mk_line(sub_prefix, sub_val_str)),
                     );

@@ -363,16 +363,20 @@ impl Master {
         }
         Ok(layout)
     }
-    pub fn map(&mut self) -> Result<(), String> {
+    pub fn unmap(&mut self) -> Result<(), String> {
         if self.running {
             return Err("请先停止周期通信".into());
         }
         if self.mapped {
             if unsafe { native::ethercat_unmap() } == 0 {
-                return Err("无法重建 PDO 映射, 请重新扫描".into());
+                return Err(detail("无法重建 PDO 映射, 请重新扫描"));
             }
             self.mapped = false;
         }
+        Ok(())
+    }
+    pub fn map(&mut self) -> Result<(), String> {
+        self.unmap()?;
         self.expected_wkc = unsafe { native::ethercat_map() };
         if self.expected_wkc <= 0 {
             return Err(detail("无法建立 PDO 映射"));

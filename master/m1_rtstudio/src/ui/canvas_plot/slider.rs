@@ -15,19 +15,28 @@ pub fn paint_value_slider_canvas(
 ) -> Painter {
     let w = width.max(60.0);
     let h = height;
-    let sp = span.abs().max(1e-6);
-    let (origin_frac, frac) = if let Some((lo, hi)) = vis_bounds {
-        let range = (hi - lo).abs().max(1e-6);
-        let f = ((val - lo) / range).clamp(0.0, 1.0) as f32;
-        let orig = if lo <= 0.0 && hi >= 0.0 {
-            ((-lo) / range).clamp(0.0, 1.0) as f32
-        } else {
-            0.0
-        };
-        (orig, f)
+    let safe_val = if val.is_finite() { val } else { 0.0 };
+    let sp = if span.is_finite() {
+        span.abs().max(1e-6)
     } else {
-        (0.5_f32, (((val + sp) / (2.0 * sp)).clamp(0.0, 1.0)) as f32)
+        1.0
     };
+    let (origin_frac, frac) =
+        if let Some((lo, hi)) = vis_bounds.filter(|(lo, hi)| lo.is_finite() && hi.is_finite()) {
+            let range = (hi - lo).abs().max(1e-6);
+            let f = ((safe_val - lo) / range).clamp(0.0, 1.0) as f32;
+            let orig = if lo <= 0.0 && hi >= 0.0 {
+                ((-lo) / range).clamp(0.0, 1.0) as f32
+            } else {
+                0.0
+            };
+            (orig, f)
+        } else {
+            (
+                0.5_f32,
+                (((safe_val + sp) / (2.0 * sp)).clamp(0.0, 1.0)) as f32,
+            )
+        };
 
     let bg = if is_dark {
         [51, 53, 59]
@@ -35,11 +44,7 @@ pub fn paint_value_slider_canvas(
         [243, 244, 247]
     };
     let border = if dragging {
-        if is_dark {
-            [158, 201, 68]
-        } else {
-            [140, 186, 34]
-        }
+        if is_dark { [0, 184, 40] } else { [0, 158, 32] }
     } else if hovered {
         if is_dark {
             [76, 80, 90]
@@ -51,11 +56,7 @@ pub fn paint_value_slider_canvas(
     } else {
         [202, 203, 205]
     };
-    let primary = if is_dark {
-        [196, 236, 106]
-    } else {
-        [140, 192, 29]
-    };
+    let primary = if is_dark { [0, 220, 48] } else { [0, 180, 36] };
     let tick_c = if is_dark {
         [92, 96, 106]
     } else {
@@ -84,16 +85,18 @@ pub fn paint_value_slider_canvas(
         let x0 = (w * origin_frac.min(frac)).clamp(1.0, w - 1.0);
         let x1 = (w * origin_frac.max(frac)).clamp(1.0, w - 1.0);
         let fill_alpha = if dragging {
-            0.28
+            0.30
         } else if hovered {
-            0.22
+            0.23
         } else {
-            0.16
+            0.17
         };
         if x1 > x0 + 0.5 {
             p = p
                 .fill_style(rgba_c(primary[0], primary[1], primary[2], fill_alpha))
-                .fill_rect(x0, 1.0, x1 - x0, h - 2.0);
+                .begin_path()
+                .round_rect(rect_bounds(x0, 1.0, x1 - x0, h - 2.0), px(5.5))
+                .fill();
         }
     }
 
@@ -105,18 +108,30 @@ pub fn paint_value_slider_canvas(
     }
 
     if (frac - origin_frac).abs() > 0.0015 || dragging {
-        let cx = (w * frac).clamp(2.0, w - 2.0);
+        let cx = (w * frac).clamp(2.5, w - 2.5);
         let bar_alpha = if dragging {
-            0.95
+            0.98
         } else if hovered {
-            0.74
+            0.80
         } else {
-            0.50
+            0.55
         };
+        if dragging || hovered {
+            p = p
+                .fill_style(rgba_c(
+                    primary[0],
+                    primary[1],
+                    primary[2],
+                    if dragging { 0.28 } else { 0.18 },
+                ))
+                .begin_path()
+                .round_rect(rect_bounds(cx - 3.0, 2.0, 6.0, (h - 4.0).max(6.0)), px(3.0))
+                .fill();
+        }
         p = p
             .fill_style(rgba_c(primary[0], primary[1], primary[2], bar_alpha))
             .begin_path()
-            .round_rect(rect_bounds(cx - 1.0, 2.5, 2.0, (h - 5.0).max(6.0)), px(1.0))
+            .round_rect(rect_bounds(cx - 1.2, 2.5, 2.4, (h - 5.0).max(6.0)), px(1.2))
             .fill();
     }
 

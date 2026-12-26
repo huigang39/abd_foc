@@ -47,7 +47,7 @@ pub fn schema() -> Value {
             },
             {
                 "name": "generate",
-                "args": ["--project <file>", "[--output <dir>]", "[--drivers <file>]", "[--set <path=json>...]"],
+                "args": ["--project <file>", "[--output <dir>]", "[--set <path=json>...]"],
                 "description": tr("Generate standalone C firmware sources and device profiles", "生成独立 C 固件源码树与配套运行描述包")
             },
             {
@@ -66,9 +66,9 @@ pub fn schema() -> Value {
                 "description": tr("Generate bootloader sources for the target MCU", "生成目标芯片 Bootloader 固件源码树")
             },
             {
-                "name": "serve",
-                "args": ["[--project <file>]", "[--port <port>]", "[--stdio]"],
-                "description": tr("Start the RTStudio JSON-RPC configuration service", "启动供 rtstudio 调用的 JSON-RPC 2.0 工程配置守护服务")
+                "name": "shm-worker",
+                "args": ["--shm <path>", "[--project <file>]"],
+                "description": tr("Start a shared-memory command worker for automation", "启动基于共享内存信箱的工程配置服务辅助工作进程")
             },
             {
                 "name": "bundle",
@@ -79,16 +79,6 @@ pub fn schema() -> Value {
                 "name": "module-source",
                 "args": ["--module <module-id>"],
                 "description": tr("List source files for a configuration module", "查看指定固件模块的源码文件组成")
-            },
-            {
-                "name": "driver-source",
-                "args": ["--descriptor <file>"],
-                "description": tr("Generate C code from a device driver descriptor", "根据自定义驱动描述符生成 C 解析源码")
-            },
-            {
-                "name": "driver-register",
-                "args": ["--input <file>", "--document <file>"],
-                "description": tr("Validate a custom driver registration package", "校验自定义外设驱动注册包")
             },
             {
                 "name": "review-candidates",

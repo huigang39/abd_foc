@@ -66,7 +66,6 @@ pub fn num_input_box(
     let disp_unit_sig = signal(init_unit);
     let scale_sig = signal(init_scale);
     let range_tip = format_range_bounds(min, exclusive_min, max);
-    let cb_blur = on_commit.clone();
     let cb_sub = on_commit;
 
     let mut box_row = view()
@@ -104,8 +103,7 @@ pub fn num_input_box(
             ),
         );
     } else {
-        let cu_sub = canonical_unit.clone();
-        let cu_blur = canonical_unit;
+        let cu_sub = canonical_unit;
         let cd_esc = Rc::clone(&committed_draft);
         let cd_sub = Rc::clone(&committed_draft);
         let cd_blur = committed_draft;
@@ -121,12 +119,10 @@ pub fn num_input_box(
             let key = mount_key.get();
             edited.set(false);
             let cu_sub = cu_sub.clone();
-            let cu_blur = cu_blur.clone();
             let cd_esc = Rc::clone(&cd_esc);
             let cd_sub = Rc::clone(&cd_sub);
             let cd_blur = Rc::clone(&cd_blur);
             let cb_sub = cb_sub.clone();
-            let cb_blur = cb_blur.clone();
             let edited_chg = Rc::clone(&edited);
             let edited_esc = Rc::clone(&edited);
             let edited_sub = Rc::clone(&edited);
@@ -179,30 +175,9 @@ pub fn num_input_box(
                     }
                 })
                 .on_blur(move || {
-                    let was_edited = edited_blur.replace(false);
-                    let cur = draft.get_untracked();
-                    if cur.trim() == cd_blur.borrow().as_str() {
-                        if was_edited {
-                            mount_key.set(next_input_mount_key());
-                        }
-                        return;
-                    }
-                    if let Some(raw_parsed) =
-                        parse_si_input(&cur, scale_sig.get_untracked(), &cu_blur)
-                        && let Some(parsed) = clamp_num_bounds(raw_parsed, min, exclusive_min, max)
-                    {
-                        let (next_txt, next_u, next_sc) = format_si_scaled(Some(parsed), &cu_blur);
-                        *cd_blur.borrow_mut() = next_txt.clone();
-                        draft.set(next_txt);
-                        disp_unit_sig.set(next_u);
-                        scale_sig.set(next_sc);
-                        mount_key.set(next_input_mount_key());
-                        cb_blur(parsed);
-                    } else {
+                    if edited_blur.replace(false) {
                         draft.set(cd_blur.borrow().clone());
-                        if was_edited {
-                            mount_key.set(next_input_mount_key());
-                        }
+                        mount_key.set(next_input_mount_key());
                     }
                 })
                 .into_element()
@@ -229,8 +204,7 @@ pub fn text_input_box(
     let ph = placeholder.to_owned();
     let draft = signal(initial.clone());
     let committed_draft = Rc::new(RefCell::new(initial.clone()));
-    let cb_sub = on_commit.clone();
-    let cb_blur = on_commit;
+    let cb_sub = on_commit;
 
     let mut box_row = view()
         .app_class("transition-colors duration-150 ease-out")
@@ -272,11 +246,12 @@ pub fn text_input_box(
         box_row = box_row.child(dynamic(move || {
             let key = mount_key.get();
             edited.set(false);
+            let cd_esc = Rc::clone(&committed_draft);
             let cd_sub = Rc::clone(&committed_draft);
             let cd_blur = Rc::clone(&committed_draft);
             let cb_sub = cb_sub.clone();
-            let cb_blur = cb_blur.clone();
             let edited_chg = Rc::clone(&edited);
+            let edited_esc = Rc::clone(&edited);
             let edited_sub = Rc::clone(&edited);
             let edited_blur = Rc::clone(&edited);
             crate::ui::widgets::editable_input(draft, nsh_core::element::element_ref())
@@ -290,6 +265,14 @@ pub fn text_input_box(
                     edited_chg.set(true);
                     draft.set(s.to_owned());
                 })
+                .on_key_press(move |key_name: &str| {
+                    if key_name == "Escape" {
+                        draft.set(cd_esc.borrow().clone());
+                        if edited_esc.replace(false) {
+                            mount_key.set(next_input_mount_key());
+                        }
+                    }
+                })
                 .on_submit(move |s: &str| {
                     let was_edited = edited_sub.replace(false);
                     let next = s.to_owned();
@@ -302,13 +285,8 @@ pub fn text_input_box(
                     }
                 })
                 .on_blur(move || {
-                    let was_edited = edited_blur.replace(false);
-                    let next = draft.get_untracked();
-                    if *cd_blur.borrow() != next {
-                        *cd_blur.borrow_mut() = next.clone();
-                        mount_key.set(next_input_mount_key());
-                        cb_blur(next);
-                    } else if was_edited {
+                    if edited_blur.replace(false) {
+                        draft.set(cd_blur.borrow().clone());
                         mount_key.set(next_input_mount_key());
                     }
                 })
@@ -512,5 +490,117 @@ mod tests {
             item,
             MountItem::InputValue { id, text, .. } if *id == new_id && text == "2"
         )));
+    }
+
+    #[test]
+    fn inputs_commit_only_on_enter_and_revert_on_blur() {
+        thread_local! {
+            static NUM_COMMITS: RefCell<Vec<f64>> = const { RefCell::new(Vec::new()) };
+            static TXT_COMMITS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+        }
+        NUM_COMMITS.with(|c| c.borrow_mut().clear());
+        TXT_COMMITS.with(|c| c.borrow_mut().clear());
+
+        #[component]
+        fn TrackedFields(_props: FieldsProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+            view()
+                .child(text_input_box("alpha", "", false, |s| {
+                    TXT_COMMITS.with(|c| c.borrow_mut().push(s));
+                }))
+                .child(num_input_box(
+                    Some(10.0),
+                    "Hz",
+                    Some(0.0),
+                    false,
+                    Some(100.0),
+                    false,
+                    |n| {
+                        NUM_COMMITS.with(|c| c.borrow_mut().push(n));
+                    },
+                ))
+        }
+
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(600.), px(300.)));
+        core.mount_root(&Root::new::<TrackedFields>(FieldsProps::default));
+        let mounted = core.commit().unwrap();
+        let ids: Vec<_> = mounted
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                MountItem::Create {
+                    id,
+                    kind: ViewKind::Input,
+                    ..
+                } => Some(*id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ids.len(), 2);
+
+        core.component_event(
+            ids[0],
+            EventKind::ChangeText,
+            &EventPayload::Text {
+                text: "beta".to_owned(),
+                count: 1,
+            },
+        );
+        core.commit();
+        core.component_event(ids[0], EventKind::Blur, &EventPayload::None);
+        let txt_blur = core.commit().expect("remount reverted text input");
+        assert!(TXT_COMMITS.with(|c| c.borrow().is_empty()));
+        assert!(txt_blur.items.iter().any(|item| matches!(
+            item,
+            MountItem::InputValue { text, .. } if text == "alpha"
+        )));
+
+        core.component_event(
+            ids[1],
+            EventKind::ChangeText,
+            &EventPayload::Text {
+                text: "55".to_owned(),
+                count: 1,
+            },
+        );
+        core.commit();
+        core.component_event(ids[1], EventKind::Blur, &EventPayload::None);
+        let num_blur = core.commit().expect("remount reverted num input");
+        assert!(NUM_COMMITS.with(|c| c.borrow().is_empty()));
+        let new_num_id = num_blur
+            .items
+            .iter()
+            .find_map(|item| match item {
+                MountItem::Create {
+                    id,
+                    kind: ViewKind::Input,
+                    ..
+                } => Some(*id),
+                _ => None,
+            })
+            .unwrap();
+        assert!(num_blur.items.iter().any(|item| matches!(
+            item,
+            MountItem::InputValue { id, text, .. } if *id == new_num_id && text == "10"
+        )));
+
+        core.component_event(
+            new_num_id,
+            EventKind::ChangeText,
+            &EventPayload::Text {
+                text: "42".to_owned(),
+                count: 1,
+            },
+        );
+        core.commit();
+        core.component_event(
+            new_num_id,
+            EventKind::SubmitEditing,
+            &EventPayload::Text {
+                text: "42".to_owned(),
+                count: 1,
+            },
+        );
+        core.commit();
+        assert_eq!(NUM_COMMITS.with(|c| c.borrow().clone()), vec![42.0]);
     }
 }

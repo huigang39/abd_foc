@@ -19,6 +19,7 @@ void velocity_controller_reset(VelocityControllerState *state) {
     if (state == NULL)
         return;
     state->integral = 0.0f;
+    state->integral_comp = 0.0f;
     state->previous_measurement_rad_s = 0.0f;
     state->measurement_ready = false;
     state->have_gains = false;
@@ -57,49 +58,66 @@ static bool step(const VelocityControllerConfig *config,
         return false;
     }
 
-    const float error = clamp(reference_rad_s, config->velocity_limit_rad_s) - measured_rad_s;
+    const float clamped_ref = clamp(reference_rad_s, config->velocity_limit_rad_s);
+    const float error = clamped_ref - measured_rad_s;
     const float proportional = config->kp * error;
     float derivative = 0.0f;
     if (state->measurement_ready && config->kd > 0.0f) {
         derivative = -config->kd * ((measured_rad_s - state->previous_measurement_rad_s) / dt_s);
     }
-    const double increment =
-        config->ki * (position_feedback && state->position_ready
-                          ? (double)clamp(reference_rad_s, config->velocity_limit_rad_s) * dt_s -
-                                (measured_position_rad - state->previous_position_rad)
-                          : (double)error * dt_s);
+    const float delta_pos =
+        position_feedback && state->position_ready
+            ? clamped_ref * dt_s - (float)(measured_position_rad - state->previous_position_rad)
+            : error * dt_s;
+    const float increment = config->ki * delta_pos;
     if (state->have_gains) {
         const float slope = state->measurement_ready
                                 ? (measured_rad_s - state->previous_measurement_rad_s) / dt_s
                                 : 0.0f;
-        state->integral +=
+        const float gain_adj =
             (state->previous_kp - config->kp) * error - (state->previous_kd - config->kd) * slope;
+        const float y = gain_adj - state->integral_comp;
+        const volatile float t = state->integral + y;
+        const float next = t;
+        const volatile float diff = next - state->integral;
+        state->integral_comp = diff - y;
+        state->integral = next;
     }
     state->previous_kp = config->kp;
     state->previous_kd = config->kd;
     state->have_gains = true;
-    const double previous_integral =
-        fmax(-config->output_limit, fmin(config->output_limit, state->integral));
-    const double accumulated = previous_integral + increment;
-    const double candidate_integral =
-        fmax(-config->output_limit, fmin(config->output_limit, accumulated));
-    const double candidate_output = proportional + derivative + candidate_integral;
+    const float previous_integral =
+        fmaxf(-config->output_limit, fminf(config->output_limit, state->integral));
+    const float previous_comp =
+        (previous_integral == state->integral) ? state->integral_comp : 0.0f;
+    const float inc_y = increment - previous_comp;
+    const volatile float acc_t = previous_integral + inc_y;
+    const float accumulated = acc_t;
+    const volatile float acc_diff = accumulated - previous_integral;
+    const float candidate_comp = acc_diff - inc_y;
+    const float candidate_integral =
+        fmaxf(-config->output_limit, fminf(config->output_limit, accumulated));
+    const float candidate_output = proportional + derivative + candidate_integral;
     if (!isfinite(error) || !isfinite(proportional) || !isfinite(derivative) ||
         !isfinite(increment) || !isfinite(accumulated) || !isfinite(candidate_output)) {
         velocity_controller_reset(state);
         return false;
     }
 
-    const bool pushes_high = candidate_output > config->output_limit && increment > 0.0;
-    const bool pushes_low = candidate_output < -config->output_limit && increment < 0.0;
-    const double integral = pushes_high || pushes_low ? previous_integral : candidate_integral;
-    const float command = (float)(proportional + derivative + integral);
+    const bool pushes_high = candidate_output > config->output_limit && increment > 0.0f;
+    const bool pushes_low = candidate_output < -config->output_limit && increment < 0.0f;
+    const float integral = pushes_high || pushes_low ? previous_integral : candidate_integral;
+    const float next_comp = pushes_high || pushes_low
+                                ? previous_comp
+                                : (candidate_integral == accumulated ? candidate_comp : 0.0f);
+    const float command = proportional + derivative + integral;
     if (!isfinite(command)) {
         velocity_controller_reset(state);
         return false;
     }
 
     state->integral = integral;
+    state->integral_comp = next_comp;
     state->previous_measurement_rad_s = measured_rad_s;
     state->measurement_ready = true;
     state->previous_position_rad = measured_position_rad;

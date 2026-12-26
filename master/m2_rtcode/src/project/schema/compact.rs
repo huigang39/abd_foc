@@ -400,8 +400,11 @@ pub fn compact_project(raw_internal: &Value) -> Value {
     let mut firmware = json!({
         "modules": Value::Object(fw_modules),
         "memory": {
-            "placementMode": internal["memory"]["placementMode"].as_str().unwrap_or("unified"),
-            "placements": compact_regions(mcu_def, &internal["memory"]["placements"])
+            "placementMode": match internal["memory"]["placementMode"].as_str() {
+                Some("layers") => "layers",
+                _ => "firmware",
+            },
+            "placements": compact_regions(&mcu_def, &internal["memory"]["placements"])
         },
         "schedule": compact_schedule,
         "faultRules": custom_faults,
@@ -418,7 +421,7 @@ pub fn compact_project(raw_internal: &Value) -> Value {
     if internal["memory"]["placementMode"] != "layers" && internal["memory"]["firmware"].is_object()
     {
         firmware["memory"]["coreImages"] =
-            compact_regions(mcu_def, &internal["memory"]["firmware"]);
+            compact_regions(&mcu_def, &internal["memory"]["firmware"]);
     }
     if internal["design"]["faultWord"].is_object() {
         let slots = crate::deployment::fault_codes::fault_word_slots(&internal);

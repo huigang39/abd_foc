@@ -177,7 +177,7 @@ fn ui_command(action: &str, target: &str, value: &str) -> Result<Value, String> 
                 cmd["panel"] = target.into();
             }
             match op {
-                "status" | "follow" | "all" | "pause" | "resume" => {}
+                "status" | "free" | "follow" | "all" | "pause" | "resume" => {}
                 "add_channel" => cmd["channel"] = value.into(),
                 "fft" | "labels" => {
                     cmd["value"] = match value {
@@ -285,7 +285,9 @@ fn history_query(
         .as_str()
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)
-        .or_else(|| crate::panels::shelf::store::resolve_records_db_from_code_state(&code_snapshot))
+        .or_else(|| {
+            crate::panels::database::store::resolve_records_db_from_code_state(&code_snapshot)
+        })
         .ok_or("请先打开工程")?;
     let model = link_full["deviceModel"]
         .as_str()
@@ -298,31 +300,17 @@ fn history_query(
                 .map(str::to_owned)
         })
         .ok_or("未确定当前设备型号")?;
-    let bin = ctx.orch.discovered().rtlink_bin.ok_or("未找到 RTLink")?;
     let plot = args["action"] == "plot";
     let owner = ctx.clone();
     ctx.spawn_task(async move {
         let result = blocking(move || -> Result<Value, String> {
-            let mut cmd = std::process::Command::new(bin);
-            hidden(&mut cmd);
-            let output = cmd
-                .arg("history")
-                .arg("--db")
-                .arg(db_path)
-                .arg("--model")
-                .arg(model)
-                .arg("--query")
-                .arg(query)
-                .arg("--compact")
-                .output()
-                .map_err(|_| "无法启动 RTLink")?;
+            let data = rtlink::daemon::recording_history(&db_path, &model, &query)
+                .map_err(|e| e.chars().take(240).collect::<String>())?;
             let limit = if plot { 40 * 1024 * 1024 } else { 48 * 1024 };
-            if output.stdout.len() > limit {
+            if data.to_string().len() > limit {
                 return Err("结果过大, 请缩小查询范围".into());
             }
-            let data: Value = serde_json::from_slice(&output.stdout)
-                .map_err(|_| "历史查询不可用, 请检查 RTLink 版本")?;
-            if !output.status.success() || data["ok"] == false {
+            if data["ok"] == false {
                 return Err(data["error"]
                     .as_str()
                     .unwrap_or("查询失败")

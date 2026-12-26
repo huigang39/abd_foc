@@ -1,4 +1,17 @@
 use super::*;
+use std::time::Instant;
+
+fn notification_badge_tone(items: &[ToastItem]) -> &'static str {
+    let mut has_warning = false;
+    for item in items.iter().filter(|item| !item.resolved) {
+        match item.tone.as_str() {
+            "danger" | "error" => return "danger",
+            "warning" | "warn" => has_warning = true,
+            _ => {}
+        }
+    }
+    if has_warning { "warning" } else { "primary" }
+}
 
 pub(super) fn render_right_toolbar_strip(
     ctx: &StudioCtx,
@@ -506,6 +519,16 @@ pub(super) fn render_right_toolbar_strip(
                 .cloned()
             {
                 let c_btn = c_conn.clone();
+                let connect_lbl = cb_spec["connectLabel"].as_str().unwrap_or("连接").to_owned();
+                let disconnect_lbl = cb_spec["disconnectLabel"]
+                    .as_str()
+                    .unwrap_or("断开")
+                    .to_owned();
+                let btn_w = estimate_action_btn_width(
+                    &[&connect_lbl, &disconnect_lbl, "正在连接...", "正在断开..."],
+                    true,
+                    false,
+                );
                 row = row.child(dynamic(move || {
                     let connected = is_connected_memo.get();
                     let busy = c_btn.connection_pending.get();
@@ -516,13 +539,14 @@ pub(super) fn render_right_toolbar_strip(
                             "正在连接..."
                         }
                     } else if connected {
-                        cb_spec["disconnectLabel"].as_str().unwrap_or("断开")
+                        disconnect_lbl.as_str()
                     } else {
-                        cb_spec["connectLabel"].as_str().unwrap_or("连接")
+                        connect_lbl.as_str()
                     };
                     let on_clk = cb_spec["onClick"].clone();
                     let c_tg = c_btn.clone();
-                    action_btn(
+                    action_btn_fixed(
+                        btn_w,
                         lbl,
                         Some(if busy {
                             "loader-circle"
@@ -616,7 +640,7 @@ pub(super) fn render_right_toolbar_strip(
                                     .child(
                                         view()
                                             .app_class(
-                                                "transition-transform duration-150 ease-out",
+                                                "transition-transform ease-spring-[520,34]",
                                             )
                                             .rotate(move || {
                                                 if open_sig.get() {
@@ -696,6 +720,7 @@ pub(super) fn render_right_toolbar_strip(
         .child({
             let unread_for_open = c_notif.unread_count;
             let unread_sig = c_notif.unread_count;
+            let notif_list_sig = c_notif.notifications;
             popover()
                 .open(move || notif_pop.get())
                 .placement(Placement::Bottom)
@@ -725,6 +750,21 @@ pub(super) fn render_right_toolbar_strip(
                         .child(icon_svg("bell", 14.5).text_color(pal::TEXT_SECONDARY))
                         .child(dynamic(move || {
                             let unread = unread_sig.get();
+                            let severity =
+                                notif_list_sig.with(|items| notification_badge_tone(items));
+                            let (bg_c, border_c, fg_c) = match severity {
+                                "danger" => (
+                                    pal::DANGER,
+                                    pal::DANGER,
+                                    AdaptiveColor::rgb(0xFFFFFF, 0xFFFFFF),
+                                ),
+                                "warning" => (
+                                    pal::WARNING,
+                                    pal::WARNING,
+                                    AdaptiveColor::rgb(0x1C1400, 0x1C1400),
+                                ),
+                                _ => (pal::primary(), pal::primary_border(), pal::primary_fg()),
+                            };
                             if unread > 0 {
                                 let badge_txt = if unread > 9 {
                                     "9+".to_owned()
@@ -733,6 +773,9 @@ pub(super) fn render_right_toolbar_strip(
                                 };
                                 view()
                                     .pointer_events(PointerEvents::None)
+                                    .app_class(
+                                        "transition-transform ease-spring-[580,30] starting:scale-75 shadow-2xs",
+                                    )
                                     .absolute()
                                     .top(px(1.0))
                                     .right(px(1.0))
@@ -743,24 +786,43 @@ pub(super) fn render_right_toolbar_strip(
                                     .items_center()
                                     .justify_center()
                                     .rounded_full()
-                                    .bg(pal::primary())
+                                    .bg(bg_c)
                                     .border_1()
-                                    .border_color(pal::primary_border())
+                                    .border_color(border_c)
                                     .child(
                                         text(badge_txt)
                                             .app_class("tabular-nums")
                                             .text_size(px(9.5))
                                             .font_weight(FontWeight::BOLD)
-                                            .text_color(pal::primary_fg()),
+                                            .text_color(fg_c),
                                     )
+                                    .into_element()
+                            } else if matches!(severity, "danger" | "warning") {
+                                view()
+                                    .pointer_events(PointerEvents::None)
+                                    .when(
+                                        severity == "danger" && !nsh_core::element::reduce_motion(),
+                                        |v| v.app_class("animate-pulse"),
+                                    )
+                                    .absolute()
+                                    .top(px(3.5))
+                                    .right(px(3.5))
+                                    .size(px(7.0))
+                                    .rounded_full()
+                                    .bg(bg_c)
                                     .into_element()
                             } else {
                                 view().into_element()
                             }
                         })),
                 )
-                .child(dynamic(move || {
+                .child({
+                    let copied_id: Signal<Option<u64>> = signal(None);
+                    let last_click: Rc<RefCell<Option<(u64, Instant)>>> =
+                        Rc::new(RefCell::new(None));
+                    dynamic(move || {
                     let list = c_notif.notifications.get();
+                    let copied_now = copied_id.get();
                     let count = list.len();
                     let c_clr = c_notif.clone();
 
@@ -850,20 +912,49 @@ pub(super) fn render_right_toolbar_strip(
                             .into_element()
                     } else {
                         let mut rows = view().flex().flex_col().w_full();
-                        for (idx, n) in list.iter().take(20).enumerate() {
-                            let (ic_name, ic_col) = toast_kind_icon_and_color(&n.tone);
+                        for (idx, n) in list.iter().enumerate() {
+                            let (ic_name, raw_col) = toast_kind_icon_and_color(&n.tone);
+                            let ic_col = if n.resolved { pal::TEXT_MUTED } else { raw_col };
+                            let is_resolved = n.resolved;
                             let nid = n.id;
+                            let is_copied = copied_now == Some(nid);
                             let c_rm = c_notif.clone();
                             let age = n.age_label();
+                            let n_copy = n.clone();
+                            let click_ref = Rc::clone(&last_click);
 
                             rows = rows.child(
                                 view()
+                                    .app_class("transition-colors duration-150 ease-out")
                                     .flex()
                                     .flex_row()
                                     .items_start()
                                     .gap_2p5()
                                     .px_3p5()
                                     .py_2p5()
+                                    .cursor(Cursor::Pointer)
+                                    .on_press(move |e: &PressEvent| {
+                                        let now = Instant::now();
+                                        let double = {
+                                            let prev = click_ref.borrow();
+                                            let same = prev.as_ref().is_none_or(|(i, _)| *i == nid);
+                                            (e.clicks >= 2 && same)
+                                                || prev.as_ref().is_some_and(|(i, at)| {
+                                                    *i == nid
+                                                        && now.duration_since(*at)
+                                                            <= Duration::from_millis(400)
+                                                })
+                                        };
+                                        if double {
+                                            *click_ref.borrow_mut() = None;
+                                            super::notifications::copy_notification_item(
+                                                &n_copy, copied_id,
+                                            );
+                                        } else {
+                                            *click_ref.borrow_mut() = Some((nid, now));
+                                        }
+                                    })
+                                    .when(is_resolved, |r| r.opacity(0.75))
                                     .when(idx > 0, |r| r.border_t_1().border_color(pal::BORDER))
                                     .hover(|h| h.bg(pal::card_subtle()))
                                     .child(
@@ -883,7 +974,7 @@ pub(super) fn render_right_toolbar_strip(
                                                 view()
                                                     .flex()
                                                     .flex_row()
-                                                    .items_baseline()
+                                                    .items_center()
                                                     .justify_between()
                                                     .gap_2()
                                                     .child(
@@ -893,14 +984,35 @@ pub(super) fn render_right_toolbar_strip(
                                                             .truncate()
                                                             .text_size(px(13.0))
                                                             .font_weight(FontWeight::SEMIBOLD)
-                                                            .text_color(pal::TEXT_PRIMARY),
+                                                            .text_color(if is_resolved {
+                                                                pal::TEXT_SECONDARY
+                                                            } else {
+                                                                pal::TEXT_PRIMARY
+                                                            }),
                                                     )
+                                                    .when(is_resolved, |hdr| {
+                                                        hdr.child(crate::ui::widgets::status_badge(
+                                                            "已解决",
+                                                            "neutral",
+                                                        ))
+                                                    })
                                                     .child(
-                                                        text(age)
-                                                            .app_class("tabular-nums")
-                                                            .text_size(px(11.0))
-                                                            .flex_shrink_0()
-                                                            .text_color(pal::TEXT_FAINT),
+                                                        text(if is_copied {
+                                                            "已复制".to_owned()
+                                                        } else {
+                                                            age
+                                                        })
+                                                        .app_class("tabular-nums")
+                                                        .text_size(px(11.0))
+                                                        .when(is_copied, |t| {
+                                                            t.font_weight(FontWeight::SEMIBOLD)
+                                                        })
+                                                        .flex_shrink_0()
+                                                        .text_color(if is_copied {
+                                                            pal::SUCCESS
+                                                        } else {
+                                                            pal::TEXT_FAINT
+                                                        }),
                                                     ),
                                             )
                                             .when(!n.detail.is_empty(), |v| {
@@ -953,11 +1065,12 @@ pub(super) fn render_right_toolbar_strip(
                         .bg(pal::POPOVER_BG)
                         .border_1()
                         .border_color(pal::control_border())
-                        .app_class("shadow-lg")
+                        .app_class(crate::ui::theme::POPOVER_CLASS)
                         .child(header)
                         .child(body)
                         .into_element()
-                }))
+                    })
+                })
         })
         .into_element()
 }
@@ -970,7 +1083,7 @@ fn topbar_tooltip(label: &str) -> AnyElement {
         .bg(pal::POPOVER_BG)
         .border_1()
         .border_color(pal::control_border())
-        .app_class("shadow-md")
+        .app_class(crate::ui::theme::TOOLTIP_CLASS)
         .child(
             text(label.to_owned())
                 .text_xs()
@@ -1028,29 +1141,29 @@ fn render_capture_buttons(ctx: &StudioCtx) -> AnyElement {
                     button()
                         .accessibility_label("停止录屏")
                         .selected(true)
-                        .app_class("transition duration-150 ease-out active:scale-95")
+                        .app_class("transition duration-150 ease-out active:scale-90")
                         .flex()
-                        .flex_row()
                         .items_center()
                         .justify_center()
-                        .gap_1p5()
-                        .h(px(28.0))
-                        .px_2()
+                        .size(px(28.0))
                         .rounded(px(7.0))
                         .bg(pal::DANGER_SOFT)
                         .border_1()
                         .border_color(pal::DANGER_BORDER)
                         .cursor(Cursor::Pointer)
                         .hover(|h| h.bg(pal::DANGER_SOFT))
-                        .tooltip(topbar_tooltip("点击停止录屏并保存"))
+                        .tooltip(topbar_tooltip(&format!(
+                            "正在录屏 {elapsed} · 点击停止并保存"
+                        )))
                         .on_press(move || capture::toggle_recording(&c_toggle))
-                        .child(view().size(px(7.0)).rounded_full().bg(pal::DANGER))
                         .child(
-                            text(elapsed)
-                                .app_class("tabular-nums")
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(pal::DANGER),
+                            view()
+                                .when(!nsh_core::element::reduce_motion(), |v| {
+                                    v.app_class("animate-pulse")
+                                })
+                                .size(px(9.0))
+                                .rounded(px(2.0))
+                                .bg(pal::DANGER),
                         )
                         .into_element()
                 }
@@ -1080,4 +1193,309 @@ fn render_capture_buttons(ctx: &StudioCtx) -> AnyElement {
             }
         }))
         .into_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nsh_core::{
+        ApproxTextEngine, Core, EventKind, EventPayload, MountItem, NodeId, PressEvent,
+        element::Root,
+    };
+
+    type ToolbarStepFn = Box<dyn FnOnce(&StudioCtx)>;
+    thread_local! {
+        static TOOLBAR_STEP: std::cell::RefCell<Option<ToolbarStepFn>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct ToolbarStabilityProps {}
+
+    #[component]
+    fn ToolbarStabilityFixture(
+        _props: ToolbarStabilityProps,
+        _cx: Scope<NoEvent>,
+    ) -> impl IntoElement {
+        let workbench = json!({
+            "aliases": {},
+            "topbar": {
+                "transport": {
+                    "valuePath": "$link/transport",
+                    "options": [
+                        {"value": "jlink", "label": "J-Link"},
+                        {"value": "ethercat", "label": "EtherCAT"},
+                        {"value": "canfd", "label": "CAN-FD"},
+                        {"value": "serial", "label": "Serial"}
+                    ],
+                    "onChange": {}
+                },
+                "connectButton": {
+                    "connectedPath": "$link/connected",
+                    "connectLabel": "连接设备",
+                    "disconnectLabel": "断开设备",
+                    "onClick": {}
+                },
+                "settingsButton": {
+                    "label": "连接设置",
+                    "icon": "settings"
+                }
+            },
+            "workspaces": []
+        });
+        let ctx = StudioCtx::new_headless(workbench, false);
+        ctx.link_fast
+            .set(Rc::new(json!({"transport": "jlink", "connected": false})));
+        let compact = signal(false);
+        let c_driver = ctx.clone();
+        view()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_end()
+            .w_full()
+            .h(px(46.0))
+            .px_3()
+            .child(view().test_id("topbar-driver").on_press(move || {
+                if let Some(f) = TOOLBAR_STEP.with(|slot| slot.borrow_mut().take()) {
+                    f(&c_driver);
+                }
+            }))
+            .child(render_right_toolbar_strip(&ctx, compact))
+    }
+
+    #[test]
+    fn connection_toolbar_buttons_stay_pinned_across_connect_and_recording_states() {
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(1400.0), px(80.0)));
+        core.mount_root(&Root::new::<ToolbarStabilityFixture>(
+            ToolbarStabilityProps::default,
+        ));
+        let mut items = core.commit().expect("initial toolbar mount").items;
+        let driver = items
+            .iter()
+            .find_map(|item| match item {
+                MountItem::ViewProps { id, props }
+                    if props.test_id.as_deref() == Some("topbar-driver") =>
+                {
+                    Some(*id)
+                }
+                _ => None,
+            })
+            .expect("driver node");
+
+        let find_text_pos =
+            |core: &Core<ApproxTextEngine>, items: &[MountItem], needle: &str| -> (f32, f32) {
+                let id = items
+                    .iter()
+                    .rev()
+                    .find_map(|item| match item {
+                        MountItem::Text { id, text, .. }
+                            if text.text.as_str() == needle && core.measure(*id).is_some() =>
+                        {
+                            Some(*id)
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("missing text {needle:?}"));
+                let b = core.measure(id).unwrap();
+                (b.page.x.0, b.page.y.0)
+            };
+
+        let find_button_box = |core: &Core<ApproxTextEngine>,
+                               items: &[MountItem],
+                               needle: &str|
+         -> (f32, f32, f32, f32) {
+            let text_id = items
+                .iter()
+                .rev()
+                .find_map(|item| match item {
+                    MountItem::Text { id, text, .. }
+                        if text.text.as_str() == needle && core.measure(*id).is_some() =>
+                    {
+                        Some(*id)
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("missing button text {needle:?}"));
+            let mut cur = text_id;
+            for _ in 0..2 {
+                cur = items
+                    .iter()
+                    .rev()
+                    .find_map(|item| match item {
+                        MountItem::Insert {
+                            parent: p, child, ..
+                        } if *child == cur => Some(*p),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("missing button ancestor for {needle:?}"));
+            }
+            let b = core.measure(cur).unwrap();
+            (
+                b.page.x.0,
+                b.page.y.0,
+                b.frame.size.width.0,
+                b.frame.size.height.0,
+            )
+        };
+
+        let run_step = |core: &mut Core<ApproxTextEngine>,
+                        driver: NodeId,
+                        items: &mut Vec<MountItem>,
+                        f: ToolbarStepFn| {
+            TOOLBAR_STEP.with(|slot| *slot.borrow_mut() = Some(f));
+            assert!(core.component_event(
+                driver,
+                EventKind::Press,
+                &EventPayload::Press(PressEvent::default()),
+            ));
+            if let Some(batch) = core.commit() {
+                items.extend(batch.items);
+            }
+        };
+
+        let snapshot = |core: &Core<ApproxTextEngine>, items: &[MountItem], conn_label: &str| {
+            (
+                find_text_pos(core, items, "J-Link"),
+                find_text_pos(core, items, "EtherCAT"),
+                find_text_pos(core, items, "CAN-FD"),
+                find_text_pos(core, items, "Serial"),
+                find_button_box(core, items, conn_label),
+                find_text_pos(core, items, "连接设置"),
+            )
+        };
+
+        let assert_pinned = |phase: &str,
+                             base: (
+            (f32, f32),
+            (f32, f32),
+            (f32, f32),
+            (f32, f32),
+            (f32, f32, f32, f32),
+            (f32, f32),
+        ),
+                             cur: (
+            (f32, f32),
+            (f32, f32),
+            (f32, f32),
+            (f32, f32),
+            (f32, f32, f32, f32),
+            (f32, f32),
+        )| {
+            let eq2 =
+                |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() < 0.5 && (a.1 - b.1).abs() < 0.5;
+            let eq4 = |a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)| {
+                (a.0 - b.0).abs() < 0.5
+                    && (a.1 - b.1).abs() < 0.5
+                    && (a.2 - b.2).abs() < 0.5
+                    && (a.3 - b.3).abs() < 0.5
+            };
+            assert!(
+                eq2(base.0, cur.0)
+                    && eq2(base.1, cur.1)
+                    && eq2(base.2, cur.2)
+                    && eq2(base.3, cur.3)
+                    && eq4(base.4, cur.4)
+                    && eq2(base.5, cur.5),
+                "{phase}: toolbar shifted from {base:?} to {cur:?}"
+            );
+        };
+
+        let base = snapshot(&core, &items, "连接设备");
+
+        run_step(
+            &mut core,
+            driver,
+            &mut items,
+            Box::new(|ctx| {
+                ctx.connection_pending.set(true);
+            }),
+        );
+        assert_pinned("connecting", base, snapshot(&core, &items, "正在连接..."));
+
+        run_step(
+            &mut core,
+            driver,
+            &mut items,
+            Box::new(|ctx| {
+                ctx.link_fast
+                    .set(Rc::new(json!({"transport": "jlink", "connected": true})));
+                ctx.connection_pending.set(false);
+            }),
+        );
+        assert_pinned("connected", base, snapshot(&core, &items, "断开设备"));
+
+        run_step(
+            &mut core,
+            driver,
+            &mut items,
+            Box::new(|ctx| {
+                ctx.connection_pending.set(true);
+            }),
+        );
+        assert_pinned(
+            "disconnecting",
+            base,
+            snapshot(&core, &items, "正在断开..."),
+        );
+
+        run_step(
+            &mut core,
+            driver,
+            &mut items,
+            Box::new(|ctx| {
+                ctx.connection_pending.set(false);
+                ctx.screen_recording
+                    .set(capture::ScreenRecordingPhase::Recording {
+                        started_at: std::time::Instant::now(),
+                        elapsed_secs: 75,
+                        path: std::path::PathBuf::from("capture.mp4"),
+                    });
+            }),
+        );
+        assert_pinned("recording", base, snapshot(&core, &items, "断开设备"));
+
+        run_step(
+            &mut core,
+            driver,
+            &mut items,
+            Box::new(|ctx| {
+                ctx.screen_recording
+                    .set(capture::ScreenRecordingPhase::Saving);
+            }),
+        );
+        assert_pinned(
+            "saving_recording",
+            base,
+            snapshot(&core, &items, "断开设备"),
+        );
+    }
+
+    #[test]
+    fn notification_badge_tone_prioritizes_error_then_warning_then_primary() {
+        let mk = |id: u64, tone: &str| ToastItem {
+            id,
+            key: None,
+            tone: tone.into(),
+            resolved: false,
+            title: String::new(),
+            detail: String::new(),
+            progress: None,
+            created_at: std::time::Instant::now(),
+        };
+        assert_eq!(notification_badge_tone(&[]), "primary");
+        assert_eq!(
+            notification_badge_tone(&[mk(1, "info"), mk(2, "success")]),
+            "primary"
+        );
+        assert_eq!(
+            notification_badge_tone(&[mk(1, "info"), mk(2, "warning")]),
+            "warning"
+        );
+        assert_eq!(
+            notification_badge_tone(&[mk(1, "warning"), mk(2, "danger")]),
+            "danger"
+        );
+        assert_eq!(notification_badge_tone(&[mk(1, "error")]), "danger");
+    }
 }

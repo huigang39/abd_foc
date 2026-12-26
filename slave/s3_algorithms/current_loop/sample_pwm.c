@@ -1,14 +1,5 @@
 #include "sample_pwm.h"
 
-PwmFrame pwm_frame_from_output(const DriveOutput *output) {
-    if (!output)
-        return (PwmFrame){0};
-    return (PwmFrame){.duty = {output->duty[0], output->duty[1], output->duty[2]},
-                      .gate_enable = output->gate_enabled,
-                      .short_circuit = output->short_circuit,
-                      .faults = output->faults};
-}
-
 bool sample_read(const SamplePwmIo *io, SampleFrame *frame) {
     if (!io || !io->read || !frame)
         return false;

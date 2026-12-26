@@ -148,7 +148,8 @@ pub mod core_policy {
             if let Some(hz) = fixed_tick(mcu) {
                 config.insert("systemTickHz".into(), json!(hz));
             }
-            let policy = crate::platforms::for_mcu(mcu).map(|p| &p.memory_policy);
+            let platform = crate::platforms::for_mcu(mcu);
+            let policy = platform.as_ref().map(|p| &p.memory_policy);
             for key in ["instructionCache", "dataCache"] {
                 config.insert(
                     key.into(),

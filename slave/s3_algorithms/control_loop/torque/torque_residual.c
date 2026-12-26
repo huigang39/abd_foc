@@ -1,4 +1,5 @@
 #include "torque_residual.h"
+#include "angle_math.h"
 #include <math.h>
 
 bool torque_residual_validate(const TorqueResidualConfig *c, float step_rad, float gap_nm) {
@@ -10,9 +11,7 @@ bool torque_residual_validate(const TorqueResidualConfig *c, float step_rad, flo
 }
 
 static float wrapped_delta(float angle, float ref) {
-    const float tau = 6.28318530717958647692f;
-    const float d = angle - ref;
-    return fabsf(d) > .5f * tau ? remainderf(d, tau) : d;
+    return angle_wrap_signed(angle - ref);
 }
 
 static float clamp_fraction(float x) {

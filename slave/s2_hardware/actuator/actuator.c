@@ -2,6 +2,17 @@
 #include <math.h>
 #include <stddef.h>
 
+#if defined(CORE_CM7) && !defined(COLD_ITCM_UNIT)
+#define ACTUATOR_FAST_FUNC __attribute__((section(".ramfunc")))
+#elif defined(__HPM5E3Y__) && !defined(COLD_ITCM_UNIT)
+#define ACTUATOR_FAST_FUNC __attribute__((section(".fast")))
+#elif defined(__ARM_ARCH_8M_MAIN__) && !defined(__APPLE__) && !defined(__linux__) &&               \
+    !defined(_WIN32)
+#define ACTUATOR_FAST_FUNC __attribute__((section(".cy_ramfunc")))
+#else
+#define ACTUATOR_FAST_FUNC
+#endif
+
 bool actuator_torque_validate(const TorqueCalibration *calibration) {
     if (calibration == NULL || calibration->count > ACTUATOR_TORQUE_POINTS)
         return false;
@@ -53,13 +64,14 @@ float actuator_stall_duration_s(const StallCurve *curve, float current_abs_a) {
     return curve->duration_s[curve->count - 1u];
 }
 
-static float interpolate_branch(const float *x, const float *y, uint32_t count, float value) {
-    const bool positive = value > 0;
+ACTUATOR_FAST_FUNC static float
+interpolate_branch(const float *x, const float *y, uint32_t count, float value) {
+    const bool positive = value > 0.0f;
     const uint32_t end = positive ? count - 1u : 0u;
     if (fabsf(value) >= fabsf(x[end]))
         return y[end];
 
-    uint32_t lower = 0, upper = count;
+    uint32_t lower = 0u, upper = count;
     while (lower < upper) {
         const uint32_t mid = lower + (upper - lower) / 2u;
         if (x[mid] < value)
@@ -70,34 +82,41 @@ static float interpolate_branch(const float *x, const float *y, uint32_t count, 
     if (lower < count && x[lower] == value)
         return y[lower];
     const uint32_t outer = positive ? lower : lower - 1u;
-    double inner_x = 0, inner_y = 0;
-    if ((positive && lower && x[lower - 1u] > 0) || (!positive && lower < count && x[lower] < 0)) {
+    float inner_x = 0.0f, inner_y = 0.0f;
+    if ((positive && lower && x[lower - 1u] > 0.0f) ||
+        (!positive && lower < count && x[lower] < 0.0f)) {
         const uint32_t inner = positive ? lower - 1u : lower;
         inner_x = x[inner];
         inner_y = y[inner];
     }
-    const double weight = ((double)value - inner_x) / (x[outer] - inner_x);
-    return (float)((1.0 - weight) * inner_y + weight * y[outer]);
+    const float span = x[outer] - inner_x;
+    if (span == 0.0f)
+        return NAN;
+    const float weight = (value - inner_x) / span;
+    return inner_y + weight * (y[outer] - inner_y);
 }
 
-static float interpolate(const float *x, const float *y, uint32_t count, float value) {
-    if (value == 0)
-        return 0;
-    if (count == 1u || (count == 2u && (x[0] == 0 || x[1] == 0))) {
-        const uint32_t single = x[0] == 0 ? 1u : 0u;
-        return (float)((double)value * y[single] / x[single]);
+ACTUATOR_FAST_FUNC static float
+interpolate(const float *x, const float *y, uint32_t count, float value) {
+    if (value == 0.0f)
+        return 0.0f;
+    if (count == 1u || (count == 2u && (x[0] == 0.0f || x[1] == 0.0f))) {
+        const uint32_t single = x[0] == 0.0f ? 1u : 0u;
+        if (x[single] == 0.0f)
+            return NAN;
+        return value * (y[single] / x[single]);
     }
-    const bool mirror = (value < 0 && x[0] >= 0) || (value > 0 && x[count - 1u] <= 0);
+    const bool mirror = (value < 0.0f && x[0] >= 0.0f) || (value > 0.0f && x[count - 1u] <= 0.0f);
     return mirror ? -interpolate_branch(x, y, count, -value)
                   : interpolate_branch(x, y, count, value);
 }
 
-bool actuator_effort_limits(const TorqueCalibration *calibration,
-                            float limit,
-                            float *low,
-                            float *high) {
-    if (!low || !high || !actuator_torque_validate(calibration) || !isfinite(limit) ||
-        limit <= 0.0f)
+ACTUATOR_FAST_FUNC bool actuator_effort_limits_fast(const TorqueCalibration *calibration,
+                                                    float limit,
+                                                    float *low,
+                                                    float *high) {
+    if (!low || !high || !calibration || calibration->count > ACTUATOR_TORQUE_POINTS ||
+        !isfinite(limit) || limit <= 0.0f)
         return false;
     *low = calibration->count
                ? interpolate(
@@ -107,7 +126,35 @@ bool actuator_effort_limits(const TorqueCalibration *calibration,
         calibration->count
             ? interpolate(calibration->current_a, calibration->torque_nm, calibration->count, limit)
             : limit;
-    return isfinite(*low) && isfinite(*high) && *low < 0 && *high > 0;
+    return isfinite(*low) && isfinite(*high) && *low < 0.0f && *high > 0.0f;
+}
+
+bool actuator_effort_limits(const TorqueCalibration *calibration,
+                            float limit,
+                            float *low,
+                            float *high) {
+    return actuator_torque_validate(calibration) &&
+           actuator_effort_limits_fast(calibration, limit, low, high);
+}
+
+ACTUATOR_FAST_FUNC bool actuator_effort_to_current_fast(const TorqueCalibration *calibration,
+                                                        float effort,
+                                                        float limit,
+                                                        float *iq) {
+    if (iq)
+        *iq = 0.0f;
+    if (!iq || !calibration || calibration->count > ACTUATOR_TORQUE_POINTS || !isfinite(effort) ||
+        !isfinite(limit) || limit <= 0.0f)
+        return false;
+    const float current =
+        calibration->count
+            ? interpolate(
+                  calibration->torque_nm, calibration->current_a, calibration->count, effort)
+            : effort;
+    if (!isfinite(current))
+        return false;
+    *iq = fmaxf(-limit, fminf(limit, current));
+    return true;
 }
 
 bool actuator_effort_to_current(const TorqueCalibration *calibration,
@@ -116,22 +163,15 @@ bool actuator_effort_to_current(const TorqueCalibration *calibration,
                                 float *iq) {
     if (iq)
         *iq = 0.0f;
-    if (!iq || !actuator_torque_validate(calibration) || !isfinite(effort) || !isfinite(limit) ||
-        limit <= 0.0f)
-        return false;
-    const float current =
-        calibration->count
-            ? interpolate(
-                  calibration->torque_nm, calibration->current_a, calibration->count, effort)
-            : effort;
-    *iq = fmaxf(-limit, fminf(limit, current));
-    return true;
+    return actuator_torque_validate(calibration) &&
+           actuator_effort_to_current_fast(calibration, effort, limit, iq);
 }
 
-bool actuator_current_to_effort(const TorqueCalibration *calibration,
-                                float current,
-                                float *effort) {
-    if (!effort || !actuator_torque_validate(calibration) || !isfinite(current))
+ACTUATOR_FAST_FUNC bool actuator_current_to_effort_fast(const TorqueCalibration *calibration,
+                                                        float current,
+                                                        float *effort) {
+    if (!effort || !calibration || calibration->count > ACTUATOR_TORQUE_POINTS ||
+        !isfinite(current))
         return false;
     *effort = calibration->count
                   ? interpolate(
@@ -140,18 +180,17 @@ bool actuator_current_to_effort(const TorqueCalibration *calibration,
     return isfinite(*effort);
 }
 
-float actuator_mechanical_angle(float angle_rad, float direction) {
-    if (!isfinite(angle_rad))
-        return 0.0f;
-    const float tau = 6.28318530717958647692f;
-    const float angle = fmodf(angle_rad * direction, tau);
-    return angle < 0.0f ? angle + tau : angle;
+bool actuator_current_to_effort(const TorqueCalibration *calibration,
+                                float current,
+                                float *effort) {
+    return actuator_torque_validate(calibration) &&
+           actuator_current_to_effort_fast(calibration, current, effort);
 }
 
-float actuator_electrical_angle(float motor_angle_rad,
-                                float direction,
-                                float pole_pairs,
-                                float electrical_offset_rad) {
+ACTUATOR_FAST_FUNC float actuator_electrical_angle(float motor_angle_rad,
+                                                   float direction,
+                                                   float pole_pairs,
+                                                   float electrical_offset_rad) {
     static const float tau = 6.28318530717958647692f;
     static const float inverse_tau = 1.0f / 6.28318530717958647692f;
     static const float tau_high = 6.28125f;

@@ -8,18 +8,44 @@ use std::{
     collections::{BTreeSet, HashMap},
     fs,
     path::{Path, PathBuf},
-    sync::{OnceLock, RwLock},
+    sync::{
+        Arc, OnceLock, RwLock,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 mod bundled {
     include!(concat!(env!("OUT_DIR"), "/hardware.rs"));
 }
 
-static CATALOG: RwLock<Option<&'static Value>> = RwLock::new(None);
-static MODULE_INDEX: RwLock<Option<&'static HashMap<String, &'static Value>>> = RwLock::new(None);
-static EMPTY_TEMPLATE: RwLock<Option<(PathBuf, Value)>> = RwLock::new(None);
+struct CatalogCache {
+    doc: Arc<Value>,
+    modules: HashMap<String, Arc<Value>>,
+    fields: HashMap<(String, String), Arc<Value>>,
+    mcus: Vec<(String, Arc<Value>)>,
+    children: HashMap<(String, String), Arc<Value>>,
+    extensions: Arc<[Value]>,
+    serialized_bytes: OnceLock<Arc<[u8]>>,
+    null: Arc<Value>,
+}
+
+static CATALOG: RwLock<Option<Arc<CatalogCache>>> = RwLock::new(None);
+static EMPTY_TEMPLATE: RwLock<Option<(PathBuf, &'static str, Arc<Value>)>> = RwLock::new(None);
 
 static CLI_DIRECTORY: OnceLock<PathBuf> = OnceLock::new();
+static EXPLICIT_CLI_ROOT: AtomicBool = AtomicBool::new(false);
+static DISK_RELOAD: AtomicBool = AtomicBool::new(false);
+
+fn prefer_embedded() -> bool {
+    !DISK_RELOAD.load(Ordering::Acquire)
+        && !EXPLICIT_CLI_ROOT.load(Ordering::Acquire)
+        && std::env::var_os("RTCODE_CATALOG_DIR")
+            .filter(|p| !p.is_empty())
+            .is_none()
+        && std::env::var_os("RTCODE_PLATFORMS_DIR")
+            .filter(|p| !p.is_empty())
+            .is_none()
+}
 
 pub(crate) fn set_cli_root(root: &Path) {
     let candidate = root.join("master/m2_rtcode/catalog");
@@ -28,6 +54,7 @@ pub(crate) fn set_cli_root(root: &Path) {
     } else {
         root.join("catalog")
     };
+    EXPLICIT_CLI_ROOT.store(true, Ordering::Release);
     let _ = CLI_DIRECTORY.set(dir);
 }
 
@@ -64,6 +91,9 @@ pub(crate) fn shared_directory() -> PathBuf {
 }
 
 fn document(path: &str, embedded: &str) -> Value {
+    if prefer_embedded() {
+        return serde_json::from_str(embedded).expect("bundled catalog document");
+    }
     fs::read(directory().join(path))
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
@@ -71,6 +101,12 @@ fn document(path: &str, embedded: &str) -> Value {
 }
 
 fn entries<T: DeserializeOwned>(folder: &Path, embedded: &[&str]) -> Vec<T> {
+    if prefer_embedded() && !embedded.is_empty() && folder.starts_with(directory()) {
+        return embedded
+            .iter()
+            .map(|s| serde_json::from_str(s).expect("bundled catalog entry"))
+            .collect();
+    }
     read_entries(folder, embedded, |message| eprintln!("{message}"))
 }
 
@@ -110,6 +146,12 @@ fn read_entries<T: DeserializeOwned>(
 }
 
 pub(super) fn base_platforms(errors: &mut Vec<String>) -> Vec<Platform> {
+    if prefer_embedded() {
+        return bundled::PLATFORMS
+            .iter()
+            .map(|s| serde_json::from_str(s).expect("bundled catalog entry"))
+            .collect();
+    }
     read_entries(
         &shared_directory().join("platforms"),
         bundled::PLATFORMS,
@@ -136,21 +178,23 @@ pub(super) fn base_boards() -> Vec<Value> {
 
 pub(crate) fn load_empty_template() -> Value {
     let dir = directory();
-    if let Some((cached_dir, cached)) = EMPTY_TEMPLATE
+    let locale = crate::i18n::locale();
+    if let Some((cached_dir, cached_locale, cached)) = EMPTY_TEMPLATE
         .read()
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
         && *cached_dir == dir
+        && *cached_locale == locale
     {
-        return cached.clone();
+        return (**cached).clone();
     }
-    let fresh = localized(document(
+    let fresh = Arc::new(localized(document(
         "templates/empty-project.json",
         include_str!("../../catalog/templates/empty-project.json"),
-    ));
-    let mut guard = EMPTY_TEMPLATE.write().unwrap_or_else(|e| e.into_inner());
-    *guard = Some((dir, fresh.clone()));
-    fresh
+    )));
+    *EMPTY_TEMPLATE.write().unwrap_or_else(|e| e.into_inner()) =
+        Some((dir, locale, Arc::clone(&fresh)));
+    (*fresh).clone()
 }
 
 fn load_schema_document() -> Value {
@@ -200,7 +244,12 @@ fn load_schema_document() -> Value {
     catalog["boardPresets"] = json!(board_presets);
     catalog["actuatorPresets"] = json!(presets("actuators", bundled::ACTUATORS));
     let mut errors = Vec::new();
-    let docs: Vec<Value> = read_entries(&directory().join("extensions"), &[], |e| errors.push(e));
+    let ext_dir = directory().join("extensions");
+    let docs: Vec<Value> = if ext_dir.is_dir() {
+        read_entries(&ext_dir, &[], |e| errors.push(e))
+    } else {
+        Vec::new()
+    };
     if let Err(e) = rt_shared::model::extensions::validate(&docs, items(&catalog["devices"])) {
         errors.push(e);
     }
@@ -215,12 +264,72 @@ fn load_schema_document() -> Value {
     catalog
 }
 
-pub fn extensions() -> &'static [Value] {
-    items(&catalog()["extensions"])
+impl CatalogCache {
+    fn build() -> Arc<Self> {
+        let doc = load_schema_document();
+        let mut modules = HashMap::new();
+        let mut fields = HashMap::new();
+        for m in items(&doc["modules"]) {
+            if let Some(id) = m["id"].as_str() {
+                modules.insert(id.to_owned(), Arc::new(m.clone()));
+                for f in items(&m["params"]) {
+                    if let Some(key) = f["key"].as_str() {
+                        fields.insert((id.to_owned(), key.to_owned()), Arc::new(f.clone()));
+                    }
+                }
+            }
+        }
+        let mcus = items(&doc["mcus"])
+            .iter()
+            .filter_map(|m| {
+                let prefix = m["prefix"].as_str()?.to_owned();
+                Some((prefix, Arc::new(m.clone())))
+            })
+            .collect();
+        let mut children = HashMap::new();
+        if let Some(map) = doc["children"].as_object() {
+            for (mod_id, list) in map {
+                for child in items(list) {
+                    if let Some(cid) = child["id"].as_str() {
+                        children.insert((mod_id.clone(), cid.to_owned()), Arc::new(child.clone()));
+                    }
+                }
+            }
+        }
+        let extensions: Arc<[Value]> = items(&doc["extensions"]).to_vec().into();
+        Arc::new(Self {
+            doc: Arc::new(doc),
+            modules,
+            fields,
+            mcus,
+            children,
+            extensions,
+            serialized_bytes: OnceLock::new(),
+            null: Arc::new(Value::Null),
+        })
+    }
 }
 
-pub fn external_device(category: &str, model: &str) -> Option<&'static Value> {
-    extensions()
+fn cache() -> Arc<CatalogCache> {
+    if let Some(cached) = CATALOG
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .cloned()
+    {
+        return cached;
+    }
+    let mut guard = CATALOG.write().unwrap_or_else(|e| e.into_inner());
+    Arc::clone(guard.get_or_insert_with(CatalogCache::build))
+}
+
+pub fn extensions() -> Arc<[Value]> {
+    Arc::clone(&cache().extensions)
+}
+
+pub fn external_device(category: &str, model: &str) -> Option<Arc<Value>> {
+    cache()
+        .extensions
         .iter()
         .filter_map(|d| d.get("device"))
         .find(|d| {
@@ -229,46 +338,67 @@ pub fn external_device(category: &str, model: &str) -> Option<&'static Value> {
                     || d["id"] == model
                     || items(&d["aliases"]).iter().any(|a| a == model))
         })
+        .map(|d| Arc::new(d.clone()))
 }
 
-fn build_module_index(doc: &'static Value) -> &'static HashMap<String, &'static Value> {
-    let mut map = HashMap::new();
-    for m in items(&doc["modules"]) {
-        if let Some(id) = m["id"].as_str() {
-            map.insert(id.to_owned(), m);
-        }
-    }
-    Box::leak(Box::new(map))
+pub fn catalog() -> Arc<Value> {
+    Arc::clone(&cache().doc)
 }
 
-pub fn catalog() -> &'static Value {
-    if let Some(cached) = *CATALOG.read().unwrap_or_else(|e| e.into_inner()) {
-        return cached;
-    }
-    let mut guard = CATALOG.write().unwrap_or_else(|e| e.into_inner());
-    let doc = *guard.get_or_insert_with(|| Box::leak(Box::new(load_schema_document())));
-    *MODULE_INDEX.write().unwrap_or_else(|e| e.into_inner()) = Some(build_module_index(doc));
-    doc
+pub(crate) fn catalog_bytes() -> Arc<[u8]> {
+    let c = cache();
+    Arc::clone(c.serialized_bytes.get_or_init(|| {
+        serde_json::to_vec(&*c.doc)
+            .unwrap_or_default()
+            .into_boxed_slice()
+            .into()
+    }))
 }
 
-pub(crate) fn module_by_id(id: &str) -> &'static Value {
-    let _ = catalog();
-    if let Some(index) = *MODULE_INDEX.read().unwrap_or_else(|e| e.into_inner()) {
-        return index.get(id).copied().unwrap_or(&Value::Null);
-    }
-    &Value::Null
+pub(crate) fn module_by_id(id: &str) -> Arc<Value> {
+    let c = cache();
+    c.modules
+        .get(id)
+        .cloned()
+        .unwrap_or_else(|| Arc::clone(&c.null))
 }
 
-pub fn schema() -> &'static Value {
+pub(crate) fn field_by_key(module_id: &str, key: &str) -> Arc<Value> {
+    let c = cache();
+    c.fields
+        .get(&(module_id.to_owned(), key.to_owned()))
+        .cloned()
+        .unwrap_or_else(|| Arc::clone(&c.null))
+}
+
+pub(crate) fn mcu_by_prefix(mcu: &str) -> Arc<Value> {
+    let c = cache();
+    let upper = mcu.to_uppercase();
+    c.mcus
+        .iter()
+        .find(|(prefix, _)| upper.starts_with(prefix.as_str()))
+        .map(|(_, val)| Arc::clone(val))
+        .unwrap_or_else(|| Arc::clone(&c.null))
+}
+
+pub(crate) fn child_by_id(module_id: &str, kind: &str) -> Arc<Value> {
+    let c = cache();
+    c.children
+        .get(&(module_id.to_owned(), kind.to_owned()))
+        .cloned()
+        .unwrap_or_else(|| Arc::clone(&c.null))
+}
+
+pub fn schema() -> Arc<Value> {
     catalog()
 }
 
 pub fn reload_workspace_schemas() {
+    DISK_RELOAD.store(true, Ordering::Release);
     crate::platforms::reload();
     *EMPTY_TEMPLATE.write().unwrap_or_else(|e| e.into_inner()) = None;
-    let next: &'static Value = Box::leak(Box::new(load_schema_document()));
+    let next = CatalogCache::build();
     *CATALOG.write().unwrap_or_else(|e| e.into_inner()) = Some(next);
-    *MODULE_INDEX.write().unwrap_or_else(|e| e.into_inner()) = Some(build_module_index(next));
 }
 
 #[cfg(test)]

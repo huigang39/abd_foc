@@ -74,6 +74,26 @@ pub(crate) fn path_needs_fast_link(path: &str) -> bool {
     FAST_FIELDS.contains(&key) || crate::ui::extension::current().fast_fields.contains(&key)
 }
 
+pub(crate) fn template_needs_fast_link(template: &str) -> bool {
+    if !template.contains("{{") {
+        return path_needs_fast_link(template.trim());
+    }
+    let mut rest = template;
+    while let Some(start) = rest.find("{{") {
+        let after = &rest[start + 2..];
+        let Some(end) = after.find("}}") else {
+            break;
+        };
+        let token = after[..end].trim();
+        let path_part = token.split_once(':').map_or(token, |(p, _)| p.trim());
+        if path_needs_fast_link(path_part) {
+            return true;
+        }
+        rest = &after[end + 2..];
+    }
+    false
+}
+
 pub(super) fn fast_patch(state: &Value) -> Value {
     if state.get("sdoEntries").is_none() {
         return state.clone();

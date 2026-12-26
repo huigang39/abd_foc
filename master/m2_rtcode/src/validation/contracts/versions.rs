@@ -40,11 +40,9 @@ pub(super) fn check_shape(project: &Value) -> Result<(), String> {
         if layer == "hw" {
             keys.extend(["target", "memoryLayout"]);
         }
-        if layer == "algo" {
-            keys.push("compatibility");
-        }
         super::super::shape::exact(snapshot, &keys, "层快照")?;
-        let modules = array(&catalog()["modules"])
+        let cat = catalog();
+        let modules = array(&cat["modules"])
             .iter()
             .filter(|m| m["layer"] == layer)
             .collect::<Vec<_>>();
@@ -166,13 +164,6 @@ fn matches(project: &Value, release: &Value) -> bool {
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     if Value::Object(current) != snapshot["provenance"] {
-        return false;
-    }
-    if layer == "algo"
-        && snapshot
-            .get("compatibility")
-            .is_some_and(|v| *v != project["compatibility"])
-    {
         return false;
     }
     true

@@ -100,11 +100,6 @@ PLATFORM_RAMFUNC void uart_service(uint8_t instance, uint32_t now_us) {
     platform_irq_restore(key);
 }
 
-IoStatus uart_status(uint8_t instance) {
-    const UartPort *port = uart_port_get(instance);
-    return port && port->ready ? port->transfer.status : IO_ERROR;
-}
-
 PLATFORM_RAMFUNC uint32_t uart_errors(uint8_t instance) {
     const UartPort *port = uart_port_get(instance);
     return port && port->ready ? port->errors : UART_ERROR_TRANSMIT;

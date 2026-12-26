@@ -24,12 +24,23 @@ static void variable_monitor_poll(uint32_t core, uint32_t now) {
     if (!variable_monitor_read_request(shared, &request, &received_us))
         return;
     VariableMonitorSample sample;
-    const uint32_t interrupt_state = platform_irq_save();
-    const bool ready = variable_monitor_step(
-        &state, &request, core, build, now, received_us, platform_monitor_read, &sample);
-    platform_irq_restore(interrupt_state);
-    if (ready)
-        variable_monitor_publish(&shared->cores[core], &sample);
+    bool need_capture = false;
+    if (!variable_monitor_prepare(&state,
+                                  &request,
+                                  core,
+                                  build,
+                                  now,
+                                  received_us,
+                                  platform_monitor_validate,
+                                  &sample,
+                                  &need_capture))
+        return;
+    if (need_capture) {
+        const uint32_t interrupt_state = platform_irq_save();
+        variable_monitor_capture(&state, platform_monitor_copy_unchecked, &sample);
+        platform_irq_restore(interrupt_state);
+    }
+    variable_monitor_publish(&shared->cores[core], &sample);
 }
 
 #endif

@@ -12,9 +12,6 @@ use std::{
     sync::Mutex,
 };
 
-#[cfg(windows)]
-static ZLG_INIT_LOCK: Mutex<()> = Mutex::new(());
-
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CanFdFieldEntry {
@@ -392,7 +389,9 @@ pub fn parse_adapter_id(adapter_id: &str) -> (u32, u32, u32) {
 mod win_zlg {
     use super::*;
 
-    const LOAD_WITH_ALTERED_SEARCH_PATH: u32 = 0x0000_0008;
+    const LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR: u32 = 0x0000_0100;
+    const LOAD_LIBRARY_SEARCH_DEFAULT_DIRS: u32 = 0x0000_1000;
+    const ZLG_LOAD_FLAGS: u32 = LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS;
     const CAN_EFF_FLAG: u32 = 0x8000_0000;
     const CAN_INVALID_FLAGS: u32 = 0x6000_0000;
     const TX_ECHO_FLAG: u8 = 0x20;
@@ -402,6 +401,7 @@ mod win_zlg {
     const RX_FD_DATA_SIZE: usize = 80;
 
     unsafe extern "system" {
+        fn AddDllDirectory(new_directory: *const u16) -> *mut c_void;
         fn LoadLibraryExW(
             lp_lib_file_name: *const u16,
             h_file: *mut c_void,
@@ -418,7 +418,7 @@ mod win_zlg {
     type ReleasePropertyFn = unsafe extern "system" fn(*mut ZlgIProperty) -> u32;
     type TransmitFdFn = unsafe extern "system" fn(*mut c_void, *const u8, u32) -> u32;
     type ReceiveFdFn = unsafe extern "system" fn(*mut c_void, *mut u8, u32, i32) -> u32;
-    type SetValueFn = unsafe extern "C" fn(*const c_char, *const c_char) -> i32;
+    type SetValueFn = unsafe extern "system" fn(*const c_char, *const c_char) -> i32;
 
     #[repr(C)]
     struct ZlgIProperty {
@@ -429,7 +429,6 @@ mod win_zlg {
 
     #[derive(Clone, Copy)]
     struct ZlgApi {
-        lib_dir: &'static Path,
         open_device: OpenDeviceFn,
         close_device: DeviceCallFn,
         get_device_inf: GetDeviceInfFn,
@@ -446,7 +445,25 @@ mod win_zlg {
     unsafe impl Send for ZlgApi {}
     unsafe impl Sync for ZlgApi {}
 
+    #[derive(Clone)]
+    struct SharedZlgDevice {
+        handle: usize,
+        ref_count: usize,
+        model: String,
+        serial: String,
+        channel_count: u32,
+    }
+
+    struct ZlgDeviceRegistry {
+        open_devices: BTreeMap<(u32, u32), SharedZlgDevice>,
+        cached_adapters: Vec<CanFdAdapterInfo>,
+    }
+
     static LOADED_ZLG_API: std::sync::OnceLock<Result<ZlgApi, String>> = std::sync::OnceLock::new();
+    static ZLG_REGISTRY: Mutex<ZlgDeviceRegistry> = Mutex::new(ZlgDeviceRegistry {
+        open_devices: BTreeMap::new(),
+        cached_adapters: Vec::new(),
+    });
 
     fn to_wide_null(p: &Path) -> Vec<u16> {
         use std::os::windows::ffi::OsStrExt;
@@ -477,42 +494,40 @@ mod win_zlg {
                     .trim_start_matches(r"\\?\")
                     .to_owned();
                 let clean_path = PathBuf::from(clean_str);
-                let dir_box = clean_path
+                let lib_dir = clean_path
                     .parent()
-                    .ok_or_else(|| "zlgcan.dll 目录无效".to_owned())?
-                    .to_path_buf()
-                    .into_boxed_path();
-                let lib_dir: &'static Path = Box::leak(dir_box);
+                    .ok_or_else(|| "zlgcan.dll 目录无效".to_owned())?;
+
+                unsafe {
+                    let w_dir = to_wide_null(lib_dir);
+                    let _ = AddDllDirectory(w_dir.as_ptr());
+                    let kernel_dir = lib_dir.join("kerneldlls");
+                    if kernel_dir.is_dir() {
+                        let w_kdir = to_wide_null(&kernel_dir);
+                        let _ = AddDllDirectory(w_kdir.as_ptr());
+                    }
+                }
 
                 for rt in ["msvcr120.dll", "msvcp120.dll"] {
                     let rt_path = lib_dir.join(rt);
                     if rt_path.is_file() {
                         let w = to_wide_null(&rt_path);
                         unsafe {
-                            let _ = LoadLibraryExW(
-                                w.as_ptr(),
-                                std::ptr::null_mut(),
-                                LOAD_WITH_ALTERED_SEARCH_PATH,
-                            );
+                            let _ =
+                                LoadLibraryExW(w.as_ptr(), std::ptr::null_mut(), ZLG_LOAD_FLAGS);
                         }
                     }
                 }
 
                 let w_dll = to_wide_null(&clean_path);
-                let module = unsafe {
-                    LoadLibraryExW(
-                        w_dll.as_ptr(),
-                        std::ptr::null_mut(),
-                        LOAD_WITH_ALTERED_SEARCH_PATH,
-                    )
-                };
+                let module =
+                    unsafe { LoadLibraryExW(w_dll.as_ptr(), std::ptr::null_mut(), ZLG_LOAD_FLAGS) };
                 if module.is_null() {
                     return Err(format!("加载 {} 失败", clean_path.display()));
                 }
 
                 unsafe {
                     Ok(ZlgApi {
-                        lib_dir,
                         open_device: load_proc(module, "ZCAN_OpenDevice")?,
                         close_device: load_proc(module, "ZCAN_CloseDevice")?,
                         get_device_inf: load_proc(module, "ZCAN_GetDeviceInf")?,
@@ -530,22 +545,92 @@ mod win_zlg {
             .clone()
     }
 
-    fn with_sdk_cwd<T>(lib_dir: &Path, f: impl FnOnce() -> T) -> T {
-        struct Restore(Option<PathBuf>);
-        impl Drop for Restore {
-            fn drop(&mut self) {
-                if let Some(p) = &self.0 {
-                    let _ = std::env::set_current_dir(p);
+    fn default_model_and_channels(dev_type: u32) -> (&'static str, u32) {
+        match dev_type {
+            41 => ("USBCANFD-200U", 2),
+            43 => ("USBCANFD-MINI", 1),
+            76 => ("USBCANFD-400U", 4),
+            59 => ("USBCANFD-800U", 8),
+            _ => ("USBCANFD-100U", 1),
+        }
+    }
+
+    fn match_hw_model(hw_type: &str) -> Option<(u32, &'static str)> {
+        let hw_upper = hw_type.to_ascii_uppercase();
+        if hw_upper.contains("100U") {
+            Some((42, "USBCANFD-100U"))
+        } else if hw_upper.contains("200U") {
+            Some((41, "USBCANFD-200U"))
+        } else if hw_upper.contains("MINI") {
+            Some((43, "USBCANFD-MINI"))
+        } else if hw_upper.contains("400U") {
+            Some((76, "USBCANFD-400U"))
+        } else if hw_upper.contains("800U") {
+            Some((59, "USBCANFD-800U"))
+        } else {
+            None
+        }
+    }
+
+    unsafe fn read_device_metadata(
+        api: &ZlgApi,
+        dev: *mut c_void,
+        default_channels: u32,
+    ) -> (String, String, u32) {
+        let mut info = [0u8; 160];
+        let mut serial = String::new();
+        let mut hw_type = String::new();
+        let mut can_num = default_channels;
+        if unsafe { (api.get_device_inf)(dev, info.as_mut_ptr()) } == 1 {
+            if info[10] >= 1 && info[10] <= 8 {
+                can_num = u32::from(info[10]);
+            }
+            let raw_sn = &info[11..31];
+            let sn_end = raw_sn.iter().position(|&b| b == 0).unwrap_or(raw_sn.len());
+            serial = String::from_utf8_lossy(&raw_sn[..sn_end]).trim().to_owned();
+            let raw_hw = &info[31..71];
+            let hw_end = raw_hw.iter().position(|&b| b == 0).unwrap_or(raw_hw.len());
+            hw_type = String::from_utf8_lossy(&raw_hw[..hw_end]).trim().to_owned();
+        }
+        (serial, hw_type, can_num)
+    }
+
+    fn merge_open_devices_into_adapters(reg: &ZlgDeviceRegistry) -> Vec<CanFdAdapterInfo> {
+        let mut out = reg.cached_adapters.clone();
+        for (&(dev_type, dev_idx), shared) in &reg.open_devices {
+            for ch in 0..shared.channel_count.max(1) {
+                let id = format!("zlg:{dev_type}:{dev_idx}:{ch}");
+                if !out.iter().any(|a| a.id == id) {
+                    out.push(CanFdAdapterInfo {
+                        id,
+                        device_type: dev_type,
+                        device_index: dev_idx,
+                        channel_index: ch,
+                        model: shared.model.clone(),
+                        serial: shared.serial.clone(),
+                        label: format!("{} · CAN{ch}", shared.model),
+                    });
                 }
             }
         }
-        let _guard = ZLG_INIT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let _restore = Restore(std::env::current_dir().ok());
-        let _ = std::env::set_current_dir(lib_dir);
-        f()
+        out
+    }
+
+    pub fn has_open_channels() -> bool {
+        let reg = ZLG_REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
+        !reg.open_devices.is_empty()
+    }
+
+    pub fn cached_or_active_adapters() -> Vec<CanFdAdapterInfo> {
+        let reg = ZLG_REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
+        merge_open_devices_into_adapters(&reg)
     }
 
     pub fn discover_zlg_adapters() -> Vec<CanFdAdapterInfo> {
+        let mut reg = ZLG_REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
+        if !reg.open_devices.is_empty() {
+            return merge_open_devices_into_adapters(&reg);
+        }
         let Ok(api) = get_api() else {
             return Vec::new();
         };
@@ -559,46 +644,18 @@ mod win_zlg {
             (59u32, "USBCANFD-800U", 8u32),
         ] {
             for dev_idx in 0..2u32 {
-                with_sdk_cwd(api.lib_dir, || unsafe {
+                unsafe {
                     let dev = (api.open_device)(dev_type, dev_idx, 0);
                     if !dev.is_null() {
-                        let mut info = [0u8; 160];
-                        let mut serial = String::new();
-                        let mut hw_type = String::new();
-                        let mut can_num = default_channels;
-                        if (api.get_device_inf)(dev, info.as_mut_ptr()) == 1 {
-                            if info[10] >= 1 && info[10] <= 8 {
-                                can_num = u32::from(info[10]);
-                            }
-                            let raw_sn = &info[11..31];
-                            let sn_end =
-                                raw_sn.iter().position(|&b| b == 0).unwrap_or(raw_sn.len());
-                            serial = String::from_utf8_lossy(&raw_sn[..sn_end]).trim().to_owned();
-                            let raw_hw = &info[31..71];
-                            let hw_end =
-                                raw_hw.iter().position(|&b| b == 0).unwrap_or(raw_hw.len());
-                            hw_type = String::from_utf8_lossy(&raw_hw[..hw_end]).trim().to_owned();
-                        }
+                        let (serial, hw_type, can_num) =
+                            read_device_metadata(&api, dev, default_channels);
                         let _ = (api.close_device)(dev);
 
-                        let hw_upper = hw_type.to_ascii_uppercase();
-                        let matched_type = if hw_upper.contains("100U") {
-                            Some((42u32, "USBCANFD-100U"))
-                        } else if hw_upper.contains("200U") {
-                            Some((41u32, "USBCANFD-200U"))
-                        } else if hw_upper.contains("MINI") {
-                            Some((43u32, "USBCANFD-MINI"))
-                        } else if hw_upper.contains("400U") {
-                            Some((76u32, "USBCANFD-400U"))
-                        } else if hw_upper.contains("800U") {
-                            Some((59u32, "USBCANFD-800U"))
-                        } else {
-                            None
-                        };
+                        let matched_type = match_hw_model(&hw_type);
                         if let Some((true_dt, _)) = matched_type
                             && true_dt != dev_type
                         {
-                            return;
+                            continue;
                         }
                         let dedup_key = if !serial.is_empty() {
                             serial.clone()
@@ -606,7 +663,7 @@ mod win_zlg {
                             format!("{dev_type}:{dev_idx}")
                         };
                         if !seen_serials.insert(dedup_key) {
-                            return;
+                            continue;
                         }
                         let disp_model = matched_type.map(|(_, m)| m).unwrap_or(model_name);
                         for ch in 0..can_num {
@@ -621,9 +678,10 @@ mod win_zlg {
                             });
                         }
                     }
-                });
+                }
             }
         }
+        reg.cached_adapters.clone_from(&found);
         found
     }
 
@@ -648,25 +706,58 @@ mod win_zlg {
         ) -> Result<Self, String> {
             let api = get_api()?;
             let (dev_type, dev_idx, ch_idx) = parse_adapter_id(adapter_id);
-            let model_name = match dev_type {
-                41 => "USBCANFD-200U",
-                43 => "USBCANFD-MINI",
-                76 => "USBCANFD-400U",
-                59 => "USBCANFD-800U",
-                _ => "USBCANFD-100U",
-            };
+            let (fallback_model, default_channels) = default_model_and_channels(dev_type);
+            let mut reg = ZLG_REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
 
-            with_sdk_cwd(api.lib_dir, || unsafe {
-                let dev = (api.open_device)(dev_type, dev_idx, 0);
-                if dev.is_null() {
-                    return Err(format!(
-                        "无法打开 {model_name} (通道 CAN{ch_idx}), 请检查 USB 连接并关闭占用设备的其他软件 (如 ZCANPRO)"
-                    ));
-                }
+            unsafe {
+                let (dev, disp_model, serial) = if let Some(shared) =
+                    reg.open_devices.get_mut(&(dev_type, dev_idx))
+                {
+                    shared.ref_count += 1;
+                    (
+                        shared.handle as *mut c_void,
+                        shared.model.clone(),
+                        shared.serial.clone(),
+                    )
+                } else {
+                    let opened = (api.open_device)(dev_type, dev_idx, 0);
+                    if opened.is_null() {
+                        return Err(format!(
+                            "无法打开 {fallback_model} (通道 CAN{ch_idx}), 请检查 USB 连接并关闭占用设备的其他软件 (如 ZCANPRO)"
+                        ));
+                    }
+                    let (sn, hw_type, can_num) =
+                        read_device_metadata(&api, opened, default_channels);
+                    let model = match_hw_model(&hw_type)
+                        .map(|(_, m)| m)
+                        .unwrap_or(fallback_model)
+                        .to_owned();
+                    reg.open_devices.insert(
+                        (dev_type, dev_idx),
+                        SharedZlgDevice {
+                            handle: opened as usize,
+                            ref_count: 1,
+                            model: model.clone(),
+                            serial: sn.clone(),
+                            channel_count: can_num,
+                        },
+                    );
+                    (opened, model, sn)
+                };
+
+                let release_on_err = |reg: &mut ZlgDeviceRegistry| {
+                    if let Some(shared) = reg.open_devices.get_mut(&(dev_type, dev_idx)) {
+                        shared.ref_count = shared.ref_count.saturating_sub(1);
+                        if shared.ref_count == 0 {
+                            reg.open_devices.remove(&(dev_type, dev_idx));
+                            let _ = (api.close_device)(dev);
+                        }
+                    }
+                };
 
                 let prop = (api.get_property)(dev);
                 if prop.is_null() {
-                    let _ = (api.close_device)(dev);
+                    release_on_err(&mut reg);
                     return Err("ZLG SDK 未能获取 GetIProperty 属性接口".into());
                 }
 
@@ -722,18 +813,12 @@ mod win_zlg {
                 let channel = match cfg_res {
                     Ok(ch) => ch,
                     Err(e) => {
-                        let _ = (api.close_device)(dev);
+                        release_on_err(&mut reg);
                         return Err(e);
                     }
                 };
 
-                let mut info_buf = [0u8; 160];
-                let mut serial = String::new();
-                if (api.get_device_inf)(dev, info_buf.as_mut_ptr()) == 1 {
-                    let raw_sn = &info_buf[11..31];
-                    let end = raw_sn.iter().position(|&b| b == 0).unwrap_or(raw_sn.len());
-                    serial = String::from_utf8_lossy(&raw_sn[..end]).trim().to_owned();
-                }
+                reg.cached_adapters = merge_open_devices_into_adapters(&reg);
 
                 Ok(Self {
                     api,
@@ -744,15 +829,15 @@ mod win_zlg {
                         device_type: dev_type,
                         device_index: dev_idx,
                         channel_index: ch_idx,
-                        model: model_name.to_owned(),
+                        model: disp_model.clone(),
                         serial,
-                        label: format!("{model_name} · CAN{ch_idx}"),
+                        label: format!("{disp_model} · CAN{ch_idx}"),
                     },
                     nominal_bps,
                     data_bps,
                     rx_buf: vec![0u8; RX_FD_DATA_SIZE * 64],
                 })
-            })
+            }
         }
 
         pub fn clear_buffer(&self) {
@@ -1012,13 +1097,28 @@ mod win_zlg {
 
     impl Drop for ZlgCanFdChannel {
         fn drop(&mut self) {
+            let mut reg = ZLG_REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
             unsafe {
                 if !self.channel.is_null() {
                     let _ = (self.api.reset_can)(self.channel);
                     self.channel = std::ptr::null_mut();
                 }
                 if !self.device.is_null() {
-                    let _ = (self.api.close_device)(self.device);
+                    let key = (self.info.device_type, self.info.device_index);
+                    let should_close = if let Some(shared) = reg.open_devices.get_mut(&key) {
+                        shared.ref_count = shared.ref_count.saturating_sub(1);
+                        if shared.ref_count == 0 {
+                            reg.open_devices.remove(&key);
+                            true
+                        } else {
+                            false
+                        }
+                    } else {
+                        true
+                    };
+                    if should_close {
+                        let _ = (self.api.close_device)(self.device);
+                    }
                     self.device = std::ptr::null_mut();
                 }
             }
@@ -1112,6 +1212,28 @@ impl ZlgCanFdChannel {
 
     pub fn send_software_reboot(&self, _node_id: u8, _sdo_req_base: u16) -> Result<(), String> {
         Err("CAN-FD 驱动当前仅支持 Windows x64".into())
+    }
+}
+
+pub fn has_open_channels() -> bool {
+    #[cfg(windows)]
+    {
+        win_zlg::has_open_channels()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+pub fn cached_or_active_adapters() -> Vec<CanFdAdapterInfo> {
+    #[cfg(windows)]
+    {
+        win_zlg::cached_or_active_adapters()
+    }
+    #[cfg(not(windows))]
+    {
+        Vec::new()
     }
 }
 

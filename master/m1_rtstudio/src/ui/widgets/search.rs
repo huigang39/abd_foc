@@ -1,9 +1,8 @@
 use super::*;
 
 pub(crate) const SEARCH_ITEM_CLASS: &str =
-    "group transition-colors duration-100 ease-out focus:bg-[#E4F2C3] dark:focus:bg-[#27321E]";
-pub(crate) const SEARCH_POPUP_CLASS: &str =
-    "shadow-xl transition duration-150 ease-out starting:opacity-0 starting:scale-95";
+    "group transition-colors duration-100 ease-out focus:bg-[#E6FAEA] dark:focus:bg-[#0F2B15]";
+pub(crate) const SEARCH_POPUP_CLASS: &str = crate::ui::theme::POPOVER_CLASS;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CommandSearchEntry {
@@ -81,7 +80,7 @@ fn search_trigger(
         .rounded(px(8.0))
         .cursor(Cursor::Text)
         .bg(pal::field_bg())
-        .border(move || px(if open.get() { 1.5 } else { 1.0 }))
+        .border_1()
         .border_color(move || {
             if open.get() {
                 pal::brand_ink()
@@ -243,14 +242,7 @@ pub(super) fn search_menu_sized(
                 .text_xs()
                 .text_color(pal::TEXT_PRIMARY)
         })
-        .empty(
-            view()
-                .py_4()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(text("无匹配项").text_xs().text_color(pal::TEXT_FAINT)),
-        )
+        .empty(empty_state_compact("search", "无匹配项"))
         .render_group(|g: &CommandGroup| {
             text(g.heading.clone())
                 .text_size(px(11.0))

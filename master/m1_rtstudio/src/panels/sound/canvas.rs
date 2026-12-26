@@ -10,7 +10,7 @@ pub const MIDI_RULER_H: f32 = 22.0;
 
 pub fn piano_roll_pitch_bounds(min_pitch: u8, max_pitch: u8) -> (u8, u8) {
     let lo_p = min_pitch.saturating_sub(2).max(21);
-    let hi_p = (max_pitch + 2).min(108).max(lo_p + 12);
+    let hi_p = max_pitch.saturating_add(2).min(108).max(lo_p + 12);
     (lo_p, hi_p)
 }
 
@@ -34,7 +34,7 @@ pub fn paint_midi_piano_roll_canvas(
     view_start_s: f64,
     view_span_s: f64,
     playing: bool,
-    midi_recording: bool,
+    _midi_recording: bool,
     selected_idx: Option<usize>,
     clip_range: Option<(f64, f64)>,
     is_dark: bool,
@@ -76,15 +76,11 @@ pub fn paint_midi_piano_roll_canvas(
     } else {
         [61, 99, 209]
     };
-    let note_active = if is_dark {
-        [196, 236, 106]
-    } else {
-        [132, 184, 24]
-    };
+    let note_active = if is_dark { [0, 220, 48] } else { [0, 180, 36] };
     let head_col = if is_dark {
-        [255, 107, 112]
+        [255, 36, 36]
     } else {
-        [212, 58, 74]
+        [230, 16, 16]
     };
 
     let (lo_p, hi_p) = piano_roll_pitch_bounds(min_pitch, max_pitch);
@@ -156,7 +152,15 @@ pub fn paint_midi_piano_roll_canvas(
             .fill();
         if pitch.is_multiple_of(12) && row_h >= 6.5 {
             let oct = (i32::from(pitch) / 12) - 1;
-            let lbl_c = if sounding { [19, 22, 12] } else { [46, 52, 62] };
+            let lbl_c = if sounding {
+                if is_dark {
+                    [6, 27, 13]
+                } else {
+                    [255, 255, 255]
+                }
+            } else {
+                [46, 52, 62]
+            };
             p = p
                 .font("600 9.5px ui-monospace, 'SF Mono', Consolas, monospace")
                 .fill_style(rgb_c(lbl_c[0], lbl_c[1], lbl_c[2]))
@@ -210,7 +214,7 @@ pub fn paint_midi_piano_roll_canvas(
                 .fill_style(rgb_c(text_mut[0], text_mut[1], text_mut[2]))
                 .text_align(CanvasTextAlign::Left)
                 .text_baseline(CanvasTextBaseline::Middle)
-                .fill_text(&format!("{tick_s:.1}s"), tx + 3.0, grid_y * 0.5);
+                .fill_text(&format!("{tick_s:.1} s"), tx + 3.0, grid_y * 0.5);
         }
         tick_s += step_s;
     }
@@ -233,11 +237,7 @@ pub fn paint_midi_piano_roll_canvas(
         && c1 > start_s
         && c0 < end_s
     {
-        let clip_col = if is_dark {
-            [196, 236, 106]
-        } else {
-            [132, 184, 24]
-        };
+        let clip_col = if is_dark { [0, 220, 48] } else { [0, 180, 36] };
         let cx0 = (grid_x + (((c0 - start_s) / span_s) as f32) * grid_w).max(grid_x);
         let cx1 = (grid_x + (((c1 - start_s) / span_s) as f32) * grid_w).min(w);
         if cx1 > cx0 {
@@ -277,11 +277,11 @@ pub fn paint_midi_piano_roll_canvas(
                     .fill();
             }
             if cx1 - cx0 >= 76.0 {
-                let lbl = format!("{c0:.1}s–{c1:.1}s ({:.1}s)", c1 - c0);
+                let lbl = format!("{c0:.1} s - {c1:.1} s ({:.1} s)", c1 - c0);
                 let ink = if is_dark {
-                    [230, 245, 195]
+                    [196, 246, 214]
                 } else {
-                    [34, 54, 10]
+                    [12, 66, 30]
                 };
                 p = p
                     .font("600 9.5px ui-monospace, 'SF Mono', Consolas, monospace")
@@ -291,20 +291,6 @@ pub fn paint_midi_piano_roll_canvas(
                     .fill_text(&lbl, (cx0 + cx1) * 0.5, grid_y * 0.5);
             }
         }
-    }
-
-    if notes.is_empty() && live_recording_notes.is_empty() {
-        let hint = if midi_recording {
-            "正在录谱 - 直接按键或点击下方琴键录制音符"
-        } else {
-            "暂无乐谱 - 双击网格添加音符, 或点击下方 录谱 录制演奏"
-        };
-        p = p
-            .font(&crate::ui::theme::pal::canvas_font_ui(500, 12.0))
-            .text_align(CanvasTextAlign::Center)
-            .text_baseline(CanvasTextBaseline::Middle)
-            .fill_style(rgb_c(text_mut[0], text_mut[1], text_mut[2]))
-            .fill_text(hint, grid_x + grid_w * 0.5, grid_y + grid_h * 0.5);
     }
 
     for (note_idx, &(pitch, ns, nd, vel)) in notes.iter().enumerate() {
@@ -324,14 +310,29 @@ pub fn paint_midi_piano_roll_canvas(
             note_active
         } else if selected {
             if is_dark {
-                [172, 224, 92]
+                [46, 200, 96]
             } else {
-                [96, 152, 22]
+                [17, 128, 57]
             }
         } else {
             note_fill
         };
         let radius = (nh * 0.28).min(3.5);
+        if active_now {
+            p = p
+                .fill_style(rgba_c(
+                    col[0],
+                    col[1],
+                    col[2],
+                    if is_dark { 0.28 } else { 0.20 },
+                ))
+                .begin_path()
+                .round_rect(
+                    rect_bounds((x0 - 2.0).max(grid_x), ny - 1.8, nw + 4.0, nh + 3.6),
+                    px(radius + 1.5),
+                )
+                .fill();
+        }
         p = p
             .fill_style(rgba_c(
                 col[0],
@@ -342,6 +343,11 @@ pub fn paint_midi_piano_roll_canvas(
             .begin_path()
             .round_rect(rect_bounds(x0, ny, nw, nh), px(radius))
             .fill();
+        if nh >= 5.0 && nw >= 4.0 {
+            p = p
+                .fill_style(rgba_c(255, 255, 255, if active_now { 0.36 } else { 0.18 }))
+                .fill_rect(x0 + 1.0, ny + 0.6, (nw - 2.0).max(1.0), 1.1);
+        }
         if selected {
             let rim = if is_dark {
                 [255, 255, 255]
@@ -369,7 +375,9 @@ pub fn paint_midi_piano_roll_canvas(
             .min(12.)
             .floor();
         if size >= 7. {
-            let ink = if is_dark || active_now || alpha < 0.69 {
+            let ink = if active_now {
+                if is_dark { [6, 27, 13] } else { [255; 3] }
+            } else if is_dark || alpha < 0.69 {
                 [14, 25, 44]
             } else {
                 [255; 3]
@@ -393,16 +401,35 @@ pub fn paint_midi_piano_roll_canvas(
         let idx = usize::from(hi_p - pitch);
         let ny = grid_y + (idx as f32) * row_h + 0.8;
         let nh = (row_h - 1.6).max(2.0);
+        let rec_r = (nh * 0.28).min(3.5);
         p = p
-            .fill_style(rgba_c(head_col[0], head_col[1], head_col[2], 0.92))
+            .fill_style(rgba_c(head_col[0], head_col[1], head_col[2], 0.24))
             .begin_path()
-            .round_rect(rect_bounds(x0, ny, nw, nh), px((nh * 0.28).min(3.5)))
+            .round_rect(
+                rect_bounds((x0 - 1.8).max(grid_x), ny - 1.5, nw + 3.6, nh + 3.0),
+                px(rec_r + 1.2),
+            )
+            .fill()
+            .fill_style(rgba_c(head_col[0], head_col[1], head_col[2], 0.94))
+            .begin_path()
+            .round_rect(rect_bounds(x0, ny, nw, nh), px(rec_r))
             .fill();
     }
 
     if cursor_s >= start_s && cursor_s <= end_s {
         let cx = grid_x + (((cursor_s - start_s) / span_s) as f32) * grid_w;
         p = p
+            .stroke_style(rgba_c(
+                head_col[0],
+                head_col[1],
+                head_col[2],
+                if playing { 0.20 } else { 0.12 },
+            ))
+            .line_width(7.0)
+            .begin_path()
+            .move_to(cx, grid_y)
+            .line_to(cx, h)
+            .stroke()
             .stroke_style(rgb_c(head_col[0], head_col[1], head_col[2]))
             .line_width(1.6)
             .begin_path()
@@ -411,9 +438,9 @@ pub fn paint_midi_piano_roll_canvas(
             .stroke()
             .fill_style(rgb_c(head_col[0], head_col[1], head_col[2]))
             .begin_path()
-            .move_to(cx - 4.5, 0.0)
-            .line_to(cx + 4.5, 0.0)
-            .line_to(cx, 7.0)
+            .move_to(cx - 5.0, 0.0)
+            .line_to(cx + 5.0, 0.0)
+            .line_to(cx, 7.5)
             .close_path()
             .fill();
     }
@@ -458,15 +485,11 @@ pub fn paint_midi_overview_bar(
     } else {
         [36, 44, 58]
     };
-    let clip_c = if is_dark {
-        [196, 236, 106]
-    } else {
-        [132, 184, 24]
-    };
+    let clip_c = if is_dark { [0, 220, 48] } else { [0, 180, 36] };
     let head_c = if is_dark {
-        [255, 107, 112]
+        [255, 36, 36]
     } else {
-        [212, 58, 74]
+        [230, 16, 16]
     };
 
     let mut p = Painter::new()
@@ -582,15 +605,11 @@ pub fn paint_audio_waveform_canvas(
     } else {
         [126, 152, 214]
     };
-    let bar_played = if is_dark {
-        [186, 232, 92]
-    } else {
-        [132, 184, 24]
-    };
+    let bar_played = if is_dark { [0, 220, 48] } else { [0, 180, 36] };
     let head_col = if is_dark {
-        [255, 107, 112]
+        [255, 36, 36]
     } else {
-        [212, 58, 74]
+        [230, 16, 16]
     };
 
     let mut p = Painter::new()
@@ -643,7 +662,7 @@ pub fn paint_audio_waveform_canvas(
             .line_to(x, h)
             .stroke();
         let label = if tick_step < 1.0 {
-            format!("{t:.1}s")
+            format!("{t:.1} s")
         } else {
             let total = t.round() as u64;
             format!("{}:{:02}", total / 60, total % 60)
@@ -719,6 +738,24 @@ pub fn paint_audio_waveform_canvas(
             if x1 <= x0 {
                 continue;
             }
+            if has_rms {
+                let pk_half = ((f32::from(pk) / 255.0) * max_half).max(half);
+                if pk_half > half + 0.8 {
+                    p = p
+                        .fill_style(rgba_c(
+                            col[0],
+                            col[1],
+                            col[2],
+                            if played { 0.28 } else { 0.20 },
+                        ))
+                        .begin_path()
+                        .round_rect(
+                            rect_bounds(x0, mid_y - pk_half, x1 - x0, pk_half * 2.0),
+                            radius,
+                        )
+                        .fill();
+                }
+            }
             p = p
                 .fill_style(rgba_c(col[0], col[1], col[2], alpha))
                 .begin_path()
@@ -730,6 +767,17 @@ pub fn paint_audio_waveform_canvas(
     if cursor_s >= start - 1e-4 && cursor_s <= end + 1e-4 {
         let clamped_x = head_x.clamp(track_x, track_x + track_w);
         p = p
+            .stroke_style(rgba_c(
+                head_col[0],
+                head_col[1],
+                head_col[2],
+                if playing { 0.20 } else { 0.12 },
+            ))
+            .line_width(7.0)
+            .begin_path()
+            .move_to(clamped_x, MIDI_RULER_H)
+            .line_to(clamped_x, h)
+            .stroke()
             .stroke_style(rgb_c(head_col[0], head_col[1], head_col[2]))
             .line_width(1.8)
             .begin_path()
@@ -782,9 +830,9 @@ pub fn paint_audio_overview_bar(
         [76, 88, 108]
     };
     let head_c = if is_dark {
-        [255, 107, 112]
+        [255, 36, 36]
     } else {
-        [212, 58, 74]
+        [230, 16, 16]
     };
 
     let mut p = Painter::new()
@@ -876,11 +924,7 @@ pub fn paint_audio_spectrum_canvas(
     } else {
         [104, 110, 120]
     };
-    let low_col = if is_dark {
-        [176, 232, 92]
-    } else {
-        [132, 184, 24]
-    };
+    let low_col = if is_dark { [0, 220, 48] } else { [0, 180, 36] };
     let high_col = if is_dark {
         [96, 178, 255]
     } else {
@@ -936,17 +980,39 @@ pub fn paint_audio_spectrum_canvas(
         let mag = bands[i].clamp(0.0, 1.0);
         let bh = (mag * plot_h).max(if mag > 0.01 { 2.0 } else { 0.0 });
         if bh >= 1.5 {
+            if mag > 0.08 {
+                p = p
+                    .fill_style(rgba_c(r, g, b, if is_dark { 0.20 } else { 0.13 }))
+                    .begin_path()
+                    .round_rect(
+                        rect_bounds(
+                            x0 - 1.4,
+                            (base_y - bh - 1.2).max(pad_t),
+                            bar_w + 2.8,
+                            bh + 1.2,
+                        ),
+                        px((bar_w * 0.34).min(4.5)),
+                    )
+                    .fill();
+            }
             p = p
-                .fill_style(rgba_c(r, g, b, 0.88))
+                .fill_style(rgba_c(r, g, b, 0.86))
                 .begin_path()
                 .round_rect(rect_bounds(x0, base_y - bh, bar_w, bh), radius)
                 .fill();
+            if bh >= 4.0 {
+                p = p
+                    .fill_style(rgb_c(r, g, b))
+                    .fill_rect(x0, base_y - bh, bar_w, 2.0);
+            }
         }
         let pk = peaks[i].clamp(0.0, 1.0);
         if pk > 0.025 {
             let py = (base_y - pk * plot_h).clamp(pad_t, base_y - 2.0);
             p = p
-                .fill_style(rgba_c(peak_col[0], peak_col[1], peak_col[2], 0.78))
+                .fill_style(rgba_c(r, g, b, 0.24))
+                .fill_rect(x0 - 0.8, py - 0.8, bar_w + 1.6, 3.6)
+                .fill_style(rgba_c(peak_col[0], peak_col[1], peak_col[2], 0.88))
                 .fill_rect(x0, py, bar_w, 2.0);
         }
     }

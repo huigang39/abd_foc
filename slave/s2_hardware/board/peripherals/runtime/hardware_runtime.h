@@ -6,11 +6,12 @@
 #include "hardware_transport.h"
 
 typedef struct {
-    uint32_t control_budget_us, reference_timeout_us, foc_budget_us;
+    uint32_t control_budget_us, reference_timeout_us, foc_budget_us, foc_max_overruns;
     uint32_t fault_warning_mask, fault_brake_mask;
     uint32_t encoder_model, encoder_baud, torque_baud, torque_model, motor_ntc_model;
     uint32_t board_ntc_model, motor_fresh_timeout_us, output_fresh_timeout_us;
     uint32_t checksum_failure_us, torque_fresh_us, torque_checksum_us;
+    uint32_t board_hardware_profile;
     uint32_t pwm_hz, deadtime_ns, adc_bits, adc_trigger_divider;
     uint32_t pwm_timer, board_pwm_pins[6];
     uint32_t encoder_query_us, encoder_tx_us, encoder_single_us, encoder_both_us;
@@ -38,6 +39,9 @@ bool hardware_runtime_init(CurrentTransport *current,
                            void *context);
 bool hardware_runtime_start(void);
 bool hardware_runtime_set_current_executor(CurrentExecutor execute);
+bool hardware_runtime_set_current_direct(CurrentDirectStep step, const DriveSample *sample);
+bool hardware_runtime_enable_direct_feedback(void);
+bool hardware_runtime_read_feedback(CurrentFeedback *feedback, uint32_t *sequence);
 void hardware_runtime_stop(void);
 void hardware_runtime_poll(void);
 void hardware_runtime_communication_poll(void);

@@ -41,7 +41,7 @@ fn scope(args: &[&str]) -> Result<Value, String> {
     let mut cmd =
         json!({"cmd":"scope","panel":panel,"op":args.first().copied().unwrap_or("status")});
     match args {
-        [] | ["status" | "pause" | "resume" | "follow" | "all" | "clear" | "new"] => {}
+        [] | ["status" | "pause" | "resume" | "free" | "follow" | "all" | "clear" | "new"] => {}
         [
             "turn",
             axis @ ("motor" | "output"),
@@ -164,7 +164,7 @@ pub(super) fn parse(raw: &[String]) -> Result<Value, String> {
         ["theme", mode @ ("light" | "dark" | "system" | "schedule")] => {
             Ok(json!({"cmd":"action","spec":{"action":"set_appearance","mode":mode}}))
         }
-        ["modal", kind @ ("tools" | "status"), v] => Ok(json!({"cmd":"modal",(*kind):on_off(v)?})),
+        ["modal", "status", v] => Ok(json!({"cmd":"modal","status":on_off(v)?})),
         ["modal", "notification", id] => {
             let id = if *id == "off" {
                 0
@@ -176,16 +176,18 @@ pub(super) fn parse(raw: &[String]) -> Result<Value, String> {
         ["sdo", "search", q] => Ok(json!({"cmd":"modal","sdoSearch":q})),
         ["sdo", "group", g] => Ok(json!({"cmd":"modal","sdoGroup":g})),
         ["pdo", "group", g] => Ok(json!({"cmd":"modal","pdoGroup":g})),
-        ["rpc", service, method] | ["rpc", service, method, _] => {
+        ["invoke", service, method] | ["invoke", service, method, _] => {
             let params = if let Some(s) = args.get(3) {
                 json_input(s)?
             } else {
                 json!({})
             };
             if !params.is_object() {
-                return Err("RPC 参数需要 JSON 对象".into());
+                return Err("调用参数需要 JSON 对象".into());
             }
-            Ok(json!({"cmd":"rpc","service":service,"method":method,"params":params,"wait":true}))
+            Ok(
+                json!({"cmd":"invoke","service":service,"method":method,"params":params,"wait":true}),
+            )
         }
         ["action", spec] | ["action", "--file", spec] => {
             let input = if args.len() == 3 {
@@ -277,7 +279,7 @@ mod tests {
             &["scope", "fft", "invalid"],
             &["scope", "window", "NaN"],
             &["action", "{}"],
-            &["rpc", "rtlink", "device.query", "false"],
+            &["invoke", "rtlink", "device.query", "false"],
         ] {
             assert!(cmd(args).is_err(), "{args:?}");
         }

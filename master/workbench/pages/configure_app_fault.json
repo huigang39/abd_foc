@@ -15,7 +15,7 @@
           "valuePath": "$code/selectedFaultKinds",
           "optionsPath": "$code/availableOptions/faults",
           "onChange": {
-            "action": "rpc",
+            "action": "invoke",
             "service": "rtcode",
             "method": "project.mutate",
             "params": {
@@ -93,7 +93,7 @@
                 }
               ],
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -110,7 +110,7 @@
               "control": "select",
               "rowOptionsKey": "recoveryOptions",
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -128,7 +128,7 @@
       "kind": "card",
       "title": "故障字 0 · 执行器",
       "tocGroup": "故障字",
-      "tocTitle": "字0 · 执行器",
+      "tocTitle": "字 0 · 执行器",
       "headerActions": [
         {
           "label": "恢复默认排列",
@@ -138,7 +138,7 @@
             "eq": true
           },
           "onClick": {
-            "action": "rpc",
+            "action": "invoke",
             "service": "rtcode",
             "method": "project.mutate",
             "params": {
@@ -167,7 +167,7 @@
               "control": "select",
               "rowOptionsKey": "wordOptions",
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -184,7 +184,7 @@
               "control": "select",
               "rowOptionsKey": "bitOptions",
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -236,7 +236,7 @@
       "kind": "card",
       "title": "故障字 1 · 驱动板",
       "tocGroup": "故障字",
-      "tocTitle": "字1 · 驱动板",
+      "tocTitle": "字 1 · 驱动板",
       "headerActions": [
         {
           "label": "恢复默认排列",
@@ -246,7 +246,7 @@
             "eq": true
           },
           "onClick": {
-            "action": "rpc",
+            "action": "invoke",
             "service": "rtcode",
             "method": "project.mutate",
             "params": {
@@ -275,7 +275,7 @@
               "control": "select",
               "rowOptionsKey": "wordOptions",
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -292,7 +292,7 @@
               "control": "select",
               "rowOptionsKey": "bitOptions",
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -344,7 +344,7 @@
       "kind": "card",
       "title": "故障字 2 · 软件",
       "tocGroup": "故障字",
-      "tocTitle": "字2 · 软件",
+      "tocTitle": "字 2 · 软件",
       "headerActions": [
         {
           "label": "恢复默认排列",
@@ -354,7 +354,7 @@
             "eq": true
           },
           "onClick": {
-            "action": "rpc",
+            "action": "invoke",
             "service": "rtcode",
             "method": "project.mutate",
             "params": {
@@ -383,7 +383,7 @@
               "control": "select",
               "rowOptionsKey": "wordOptions",
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -400,7 +400,7 @@
               "control": "select",
               "rowOptionsKey": "bitOptions",
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -452,7 +452,7 @@
       "kind": "card",
       "title": "故障字 3 · 校准 · 编码器",
       "tocGroup": "故障字",
-      "tocTitle": "字3 · 校准 · 编码器",
+      "tocTitle": "字 3 · 校准 · 编码器",
       "headerActions": [
         {
           "label": "恢复默认排列",
@@ -462,7 +462,7 @@
             "eq": true
           },
           "onClick": {
-            "action": "rpc",
+            "action": "invoke",
             "service": "rtcode",
             "method": "project.mutate",
             "params": {
@@ -491,7 +491,7 @@
               "control": "select",
               "rowOptionsKey": "wordOptions",
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -508,7 +508,7 @@
               "control": "select",
               "rowOptionsKey": "bitOptions",
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -560,7 +560,7 @@
       "kind": "card",
       "title": "故障字 4 · 校准 · 力矩传感器",
       "tocGroup": "故障字",
-      "tocTitle": "字4 · 校准 · 力矩传感器",
+      "tocTitle": "字 4 · 校准 · 力矩传感器",
       "headerActions": [
         {
           "label": "恢复默认排列",
@@ -570,7 +570,7 @@
             "eq": true
           },
           "onClick": {
-            "action": "rpc",
+            "action": "invoke",
             "service": "rtcode",
             "method": "project.mutate",
             "params": {
@@ -599,7 +599,7 @@
               "control": "select",
               "rowOptionsKey": "wordOptions",
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -616,7 +616,7 @@
               "control": "select",
               "rowOptionsKey": "bitOptions",
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -666,9 +666,9 @@
     },
     {
       "kind": "card",
-      "title": "故障字 5 · 校准 · 摩擦",
+      "title": "故障字 5 · 校准 · 摩擦与齿槽",
       "tocGroup": "故障字",
-      "tocTitle": "字5 · 校准 · 摩擦",
+      "tocTitle": "字 5 · 校准 · 摩擦与齿槽",
       "headerActions": [
         {
           "label": "恢复默认排列",
@@ -678,7 +678,7 @@
             "eq": true
           },
           "onClick": {
-            "action": "rpc",
+            "action": "invoke",
             "service": "rtcode",
             "method": "project.mutate",
             "params": {
@@ -707,7 +707,7 @@
               "control": "select",
               "rowOptionsKey": "wordOptions",
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -724,7 +724,7 @@
               "control": "select",
               "rowOptionsKey": "bitOptions",
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {

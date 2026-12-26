@@ -39,7 +39,7 @@
               "valuePath": "$code/projectName",
               "optionsPath": "$code/presets/workspaceProjects",
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -55,7 +55,7 @@
               "label": "工程名称",
               "valuePath": "$code/projectName",
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {

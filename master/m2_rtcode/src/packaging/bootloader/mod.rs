@@ -212,12 +212,16 @@ pub fn package(
         images,
     };
     let package = crate::bootloader::pack(manifest, &bytes)?;
-    if configuration
+    if let Some(region) = configuration
         .package
         .iter()
-        .any(|region| package.bytes.len() > region.bytes as usize)
+        .find(|region| package.bytes.len() > region.bytes as usize)
     {
-        return Err("完整升级包超过升级存储分区; 原固件未被修改".into());
+        return Err(format!(
+            "完整升级包超过升级存储分区 ({} / {} B); 原固件未被修改",
+            package.bytes.len(),
+            region.bytes
+        ));
     }
     Ok(package)
 }

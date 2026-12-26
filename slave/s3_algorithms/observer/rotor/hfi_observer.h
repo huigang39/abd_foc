@@ -1,6 +1,7 @@
 #ifndef HFI_OBSERVER_H
 #define HFI_OBSERVER_H
 
+#include <math.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -27,6 +28,7 @@ static inline bool hfi_observer_config_equal(const HfiObserverConfig *a,
 
 typedef struct {
     float v_d, cos_a, sin_a, psi_d;
+    float fund_va, fund_vb;
     uint16_t seg_id;
     uint8_t axis, flags;
 } HfiInjectionRecord;
@@ -34,8 +36,12 @@ typedef struct {
 typedef struct {
     float angle_rad, velocity_rad_s, velocity_filtered_rad_s, error_filtered, phase_error_power;
     float y_sigma, y_delta, y_d_track, demod_yq;
+    float y_d_dc, y_stat_c, y_stat_s;
+    float inv_y_sigma, inv_yd_eff, sal_ratio;
     float sum_yd_num, sum_yq_num, sum_v2_den;
     float noise_var, amp_gain;
+    float amp_sample_dt, amp_weight, amp_abs_err_filt;
+    uint32_t amp_demod_edges;
     float probe_dd_num[3], probe_qd_num[3], probe_den[3];
     float probe_y_dd, probe_y_qd, probe_qq_num, probe_dq_num, probe_q_den;
     uint32_t demod_us, demod_edges, probe_us;
@@ -44,8 +50,12 @@ typedef struct {
     uint32_t prng;
     uint8_t stage, error, delay_samples, probe_phase;
     bool initialized, configuration_valid, acquired, probe_done;
+    bool defer_update, amp_update_pending, amp_qualified, amp_boost_urgent;
     float seg_voltage_v, seg_cos, seg_sin, seg_psi_d;
-    int8_t seg_sign;
+    float cont_psi_alpha, cont_psi_beta;
+    float cached_inv_dt;
+    uint32_t cached_elapsed_us;
+    int8_t seg_sign, cont_sign;
     uint16_t seg_id, seg_half_samples, seg_slots, seg_slot, seg_sub;
     uint8_t seg_axis;
     float hist_alpha[HFI_HISTORY_SIZE], hist_beta[HFI_HISTORY_SIZE];
@@ -58,7 +68,7 @@ typedef struct {
 typedef struct {
     float angle_rad, velocity_rad_s, alpha_v, beta_v, bias_a, signal_a;
     float fundamental_alpha_a, fundamental_beta_a;
-    bool valid;
+    bool valid, axis_valid;
     uint8_t stage, error;
 } HfiObserverOutput;
 
@@ -128,6 +138,18 @@ static inline void hfi_observer_fundamental(const HfiObserverState *state,
                                             float *fund_beta) {
     hfi_observer_subtract_carrier(
         state, state ? state->seg_half_samples : 0u, 0u, alpha_a, beta_a, fund_alpha, fund_beta);
+}
+
+static inline void hfi_observer_record_fundamental_voltage(HfiObserverState *state,
+                                                           float fund_alpha_v,
+                                                           float fund_beta_v) {
+    if (!state || !state->inj_count || !isfinite(fund_alpha_v) || !isfinite(fund_beta_v))
+        return;
+    HfiInjectionRecord *rec =
+        &state->inj_hist[(uint16_t)((state->inj_head - 1u) & (HFI_INJ_HISTORY_SIZE - 1u))];
+    rec->fund_va = fund_alpha_v;
+    rec->fund_vb = fund_beta_v;
+    rec->flags |= 16u;
 }
 
 #endif

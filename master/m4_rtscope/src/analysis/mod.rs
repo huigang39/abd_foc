@@ -1,8 +1,9 @@
-pub(crate) mod expr;
+pub mod expr;
 pub(crate) mod metrics;
-pub(crate) mod moments;
 
 use std::f64::consts::TAU;
+
+const STACK_FFT_CAP: usize = 512;
 
 #[derive(Clone, Debug, Default)]
 pub struct Spectrum {
@@ -26,17 +27,27 @@ pub fn spectrum(samples: &[f64], rate_hz: f64) -> Option<Spectrum> {
         return None;
     }
     let mean = sum / count as f64;
-    let mut re = vec![0.; size];
-    let mut im = vec![0.; size];
+
+    let mut stack_re = [0.0_f64; STACK_FFT_CAP];
+    let mut stack_im = [0.0_f64; STACK_FFT_CAP];
+    let mut heap_buf: Vec<f64>;
+    let (re, im): (&mut [f64], &mut [f64]) = if size <= STACK_FFT_CAP {
+        (&mut stack_re[..size], &mut stack_im[..size])
+    } else {
+        heap_buf = vec![0.0_f64; size * 2];
+        heap_buf.split_at_mut(size)
+    };
+
     let mut window_sum = 0.;
+    let denom = (samples.len() - 1) as f64;
     for (i, &value) in samples.iter().enumerate() {
         if value.is_finite() {
-            let weight = 0.5 * (1. - (TAU * i as f64 / (samples.len() - 1) as f64).cos());
+            let weight = 0.5 * (1. - (TAU * i as f64 / denom).cos());
             re[i] = (value - mean) * weight;
             window_sum += weight;
         }
     }
-    crate::spectrum_math::transform(&mut re, &mut im);
+    crate::spectrum_math::transform(re, im);
     let bins = size / 2;
     let mut freqs = Vec::with_capacity(bins);
     let mut mags = Vec::with_capacity(bins);
@@ -45,13 +56,14 @@ pub fn spectrum(samples: &[f64], rate_hz: f64) -> Option<Spectrum> {
     } else {
         0.0
     };
+    let bin_hz = rate_hz / size as f64;
     for k in 0..bins {
         let magnitude = if k == 0 {
             mean.abs()
         } else {
             re[k].hypot(im[k]) * scale
         };
-        freqs.push(k as f64 * rate_hz / size as f64);
+        freqs.push(k as f64 * bin_hz);
         mags.push(magnitude);
     }
     Some(Spectrum { freqs, mags })

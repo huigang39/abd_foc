@@ -434,12 +434,16 @@ pub fn inspect(project: &Value) -> Value {
     let encoder_wired = ["encoderCapability", "outputEncoderCapability"]
         .iter()
         .any(|key| sensors[&key[..]] == "present");
-    let baud = uart
-        .first()
-        .and_then(|r| r["settings"]["bitrate"].as_u64())
-        .unwrap_or(0);
-    if encoder_wired
-        && (uart.len() != 1
+    let baud = if encoder_wired {
+        uart.first()
+            .and_then(|r| r["settings"]["bitrate"].as_u64())
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    let mut encoder = json!({});
+    if encoder_wired {
+        if uart.len() != 1
             || uart[0]["kind"] != "uart"
             || !["TX", "RX", "DE"]
                 .iter()
@@ -452,120 +456,229 @@ pub fn inspect(project: &Value) -> Value {
             || baud > 6250000
             || !100000000u64.is_multiple_of(baud.max(1))
             || project["instances"]["hw-drivers"]["parameters"]["motorEncoderBitrate"].as_u64()
-                != Some(baud))
-    {
-        issues.push(issue(
-            "hw-peripherals.resources.USART2",
-            "编码器接口须为 USART2 有效 TX/RX/DE 引脚, RS-485 8N1, 波特率须与驱动参数一致且整除 100 MHz",
-        ));
-    }
-    let bits_key_for = |prefix: &str| -> String {
-        if prefix == "motorEncoder" {
-            "encoderBits".into()
-        } else {
-            format!("{prefix}Bits")
+                != Some(baud)
+        {
+            issues.push(issue(
+                "hw-peripherals.resources.USART2",
+                "编码器接口须为 USART2 有效 TX/RX/DE 引脚, RS-485 8N1, 波特率须与驱动参数一致且整除 100 MHz",
+            ));
         }
-    };
-    let mut binding_wrong: Vec<String> = Vec::new();
-    for (capability, prefix) in [
-        ("encoder", "motorEncoder"),
-        ("outputEncoder", "outputEncoder"),
-    ] {
-        let cap_key = format!("{capability}Capability");
-        if sensors[&cap_key] != "present" {
-            binding_wrong.push(cap_key);
-        }
-        for (key, expected) in [
-            (&format!("{prefix}Interface"), json!("uart")),
-            (
-                &format!("{prefix}Resource"),
-                json!(uart.first().map(|r| text(&r["id"])).unwrap_or("")),
-            ),
-            (&format!("{prefix}AngleDomain"), json!("mechanical")),
+        let bits_key_for = |prefix: &str| -> String {
+            if prefix == "motorEncoder" {
+                "encoderBits".into()
+            } else {
+                format!("{prefix}Bits")
+            }
+        };
+        let mut binding_wrong: Vec<String> = Vec::new();
+        for (capability, prefix) in [
+            ("encoder", "motorEncoder"),
+            ("outputEncoder", "outputEncoder"),
         ] {
-            if sensors[key] != expected {
-                binding_wrong.push(key.clone());
+            let cap_key = format!("{capability}Capability");
+            if sensors[&cap_key] != "present" {
+                binding_wrong.push(cap_key);
+            }
+            for (key, expected) in [
+                (&format!("{prefix}Interface"), json!("uart")),
+                (
+                    &format!("{prefix}Resource"),
+                    json!(uart.first().map(|r| text(&r["id"])).unwrap_or("")),
+                ),
+                (&format!("{prefix}AngleDomain"), json!("mechanical")),
+            ] {
+                if sensors[key] != expected {
+                    binding_wrong.push(key.clone());
+                }
             }
         }
-    }
-    if !binding_wrong.is_empty() {
-        issues.push(issue(
-            "hw-drivers.outputEncoderBinding",
-            format!(
-                "编码器接线与 NEO 板不符({}). 删除编码器后重新添加即可自动修复",
-                binding_wrong.join(",")
-            ),
-        ));
-    }
-    let mut commands: Vec<Value> = Vec::new();
-    let mut rates = Vec::new();
-    let mut timeouts = Vec::new();
-    let mut counts = Vec::new();
-    let mut missing_config = false;
-    for prefix in ["motorEncoder", "outputEncoder"] {
-        let list = array(&sensors[format!("{prefix}Commands")]);
-        if list.len() != 1 {
-            missing_config = true;
-            commands.push(Value::Null);
-            rates.push(0.0);
-            timeouts.push(0);
-            counts.push(0);
-            continue;
-        }
-        commands.push(list.first().cloned().unwrap_or(Value::Null));
-        let hz = sensors[format!("{prefix}RateHz")].as_f64().unwrap_or(0.0);
-        rates.push(hz);
-        let timeout = sensors[format!("{prefix}TimeoutUs")].as_u64().unwrap_or(0);
-        timeouts.push(timeout);
-        if !(1.0..=40000.0).contains(&hz)
-            || (1e6 / hz).fract() != 0.0
-            || timeout == 0
-            || timeout >= 0x80000000
-        {
-            let side = if prefix == "motorEncoder" {
-                "电机"
-            } else {
-                "输出"
-            };
+        if !binding_wrong.is_empty() {
             issues.push(issue(
-                &format!("hw-drivers.{prefix}EncoderRateHz"),
+                "hw-drivers.outputEncoderBinding",
                 format!(
-                    "{side}编码器速率无效: 需要 1..40000 Hz 且对应整数微秒周期, 数据有效期 1..2^31-1 微秒"
+                    "编码器接线与 NEO 板不符({}). 删除编码器后重新添加即可自动修复",
+                    binding_wrong.join(",")
                 ),
             ));
         }
-        let resolution = sensors[bits_key_for(prefix)].as_u64().unwrap_or(0);
-        let count = sensors[format!("{prefix}CountsPerRev")]
-            .as_u64()
-            .unwrap_or_else(|| {
-                if (1..=24).contains(&resolution) {
-                    1u64 << resolution
+        let mut commands: Vec<Value> = Vec::new();
+        let mut rates = Vec::new();
+        let mut timeouts = Vec::new();
+        let mut counts = Vec::new();
+        let mut missing_config = false;
+        for prefix in ["motorEncoder", "outputEncoder"] {
+            let list = array(&sensors[format!("{prefix}Commands")]);
+            if list.len() != 1 {
+                missing_config = true;
+                commands.push(Value::Null);
+                rates.push(0.0);
+                timeouts.push(0);
+                counts.push(0);
+                continue;
+            }
+            commands.push(list.first().cloned().unwrap_or(Value::Null));
+            let hz = sensors[format!("{prefix}RateHz")].as_f64().unwrap_or(0.0);
+            rates.push(hz);
+            let timeout = sensors[format!("{prefix}TimeoutUs")].as_u64().unwrap_or(0);
+            timeouts.push(timeout);
+            if !(1.0..=40000.0).contains(&hz)
+                || (1e6 / hz).fract() != 0.0
+                || timeout == 0
+                || timeout >= 0x80000000
+            {
+                let side = if prefix == "motorEncoder" {
+                    "电机"
                 } else {
-                    0
-                }
-            });
-        counts.push(count);
-        if !(2..=(1 << 24)).contains(&count) {
-            let side = if prefix == "motorEncoder" {
-                "电机"
-            } else {
-                "输出"
-            };
-            issues.push(issue(
-                &format!("hw-drivers.{}", bits_key_for(prefix)),
-                format!(
-                    "{side}编码器每圈计数无效: 需为 2..2^24, 请在编码器设置中填写每转计数或位数"
-                ),
-            ));
+                    "输出"
+                };
+                issues.push(issue(
+                    &format!("hw-drivers.{prefix}EncoderRateHz"),
+                    format!(
+                        "{side}编码器速率无效: 需要 1..40000 Hz 且对应整数微秒周期, 数据有效期 1..2^31-1 微秒"
+                    ),
+                ));
+            }
+            let resolution = sensors[bits_key_for(prefix)].as_u64().unwrap_or(0);
+            let count = sensors[format!("{prefix}CountsPerRev")]
+                .as_u64()
+                .unwrap_or_else(|| {
+                    if (1..=24).contains(&resolution) {
+                        1u64 << resolution
+                    } else {
+                        0
+                    }
+                });
+            counts.push(count);
+            if !(2..=(1 << 24)).contains(&count) {
+                let side = if prefix == "motorEncoder" {
+                    "电机"
+                } else {
+                    "输出"
+                };
+                issues.push(issue(
+                    &format!("hw-drivers.{}", bits_key_for(prefix)),
+                    format!(
+                        "{side}编码器每圈计数无效: 需为 2..2^24, 请在编码器设置中填写每转计数或位数"
+                    ),
+                ));
+            }
         }
-    }
-    if !encoder_wired {
-    } else if missing_config {
-        issues.push(issue(
-            "hw-drivers.outputEncoderCommands",
-            "编码器协议参数未配置. 删除编码器后重新添加即可自动修复",
-        ));
-    } else {
+        if missing_config {
+            issues.push(issue(
+                "hw-drivers.outputEncoderCommands",
+                "编码器协议参数未配置. 删除编码器后重新添加即可自动修复",
+            ));
+        } else {
+            let motor = &commands[0];
+            let output = &commands[1];
+            let one_byte = |value: &Value| {
+                let parts: Vec<_> = text(value).split_whitespace().collect();
+                if parts.len() == 1 && parts[0].len() == 2 {
+                    u8::from_str_radix(parts[0], 16).ok()
+                } else {
+                    None
+                }
+            };
+            let mut frame_wrong: Vec<String> = Vec::new();
+            for (index, command) in commands.iter().enumerate() {
+                let side = if index == 0 { "电机" } else { "输出" };
+                for (key, expected) in [
+                    ("purpose", json!("data")),
+                    ("mode", json!("request_response")),
+                    ("frameBytes", json!(9)),
+                    ("dataType", json!("unsigned")),
+                    ("dataBits", json!(24)),
+                    ("byteOrder", json!("little")),
+                    ("checksum", json!("xor8")),
+                    ("checksumStart", json!(0)),
+                    ("footerHex", json!("")),
+                    ("dataOffset", json!(if index == 0 { 1 } else { 4 })),
+                ] {
+                    if command[key] != expected {
+                        frame_wrong.push(format!("{side}侧 {key}"));
+                    }
+                }
+                if command["valueScale"].as_f64().is_none_or(|scale| {
+                    let narrowed = scale as f32;
+                    !narrowed.is_finite() || narrowed <= 0.0
+                }) {
+                    frame_wrong.push(format!("{side}侧 valueScale(角度换算比例)"));
+                }
+                if command["valueOffset"]
+                    .as_f64()
+                    .is_none_or(|offset| !offset.is_finite())
+                {
+                    frame_wrong.push(format!("{side}侧 valueOffset"));
+                }
+            }
+            if !frame_wrong.is_empty() {
+                issues.push(issue(
+                    "hw-drivers.outputEncoderCommands",
+                    format!(
+                        "编码器帧格式与弓望协议不符({}). 删除编码器后重新添加即可自动修复",
+                        frame_wrong.join(",")
+                    ),
+                ));
+            }
+            if one_byte(&motor["requestHex"]).is_none()
+                || one_byte(&motor["headerHex"]).is_none()
+                || rates[0] != rates[1]
+            {
+                issues.push(issue(
+                    "hw-drivers.motorEncoderCommands",
+                    "共享编码器帧需要相同的请求周期, 以及明确的单字节请求和帧头",
+                ));
+            }
+            let mut shared_wrong: Vec<String> = Vec::new();
+            for key in [
+                "requestHex",
+                "headerHex",
+                "frameBytes",
+                "startupDelayUs",
+                "statusOffset",
+                "statusMask",
+                "statusExpected",
+                "checksumStart",
+            ] {
+                if motor[key] != output[key] {
+                    shared_wrong.push(key.to_owned());
+                }
+            }
+            if !shared_wrong.is_empty() {
+                issues.push(issue(
+                    "hw-drivers.outputEncoderCommands",
+                    format!(
+                        "双编码器共享一帧: 输出命令的 {} 需与电机命令一致",
+                        shared_wrong.join(",")
+                    ),
+                ));
+            }
+            let mut status_wrong = false;
+            for key in ["statusOffset", "statusMask", "statusExpected"] {
+                if motor[key].as_u64().is_none_or(|n| n > 255) {
+                    status_wrong = true;
+                }
+            }
+            if status_wrong
+                || motor["statusOffset"].as_u64().is_none_or(|n| n >= 8)
+                || motor["startupDelayUs"]
+                    .as_u64()
+                    .is_none_or(|n| n >= 0x80000000)
+            {
+                issues.push(issue(
+                    "hw-drivers.motorEncoderCommands",
+                    "编码器状态检查字段或启动延时不有效: 状态字段需为字节值, 偏移需小于 8",
+                ));
+            }
+            if sensors["motorEncoderDirection"] != "calibration"
+                || sensors["outputEncoderDirection"] != "positive"
+            {
+                issues.push(issue(
+                    "hw-drivers.motorEncoderDirection",
+                    "电机方向需由本次校准确定, 输出编码器方向需为正向",
+                ));
+            }
+        }
         let motor = &commands[0];
         let output = &commands[1];
         let one_byte = |value: &Value| {
@@ -576,116 +689,8 @@ pub fn inspect(project: &Value) -> Value {
                 None
             }
         };
-        let mut frame_wrong: Vec<String> = Vec::new();
-        for (index, command) in commands.iter().enumerate() {
-            let side = if index == 0 { "电机" } else { "输出" };
-            for (key, expected) in [
-                ("purpose", json!("data")),
-                ("mode", json!("request_response")),
-                ("frameBytes", json!(9)),
-                ("dataType", json!("unsigned")),
-                ("dataBits", json!(24)),
-                ("byteOrder", json!("little")),
-                ("checksum", json!("xor8")),
-                ("checksumStart", json!(0)),
-                ("footerHex", json!("")),
-                ("dataOffset", json!(if index == 0 { 1 } else { 4 })),
-            ] {
-                if command[key] != expected {
-                    frame_wrong.push(format!("{side}侧 {key}"));
-                }
-            }
-            if command["valueScale"].as_f64().is_none_or(|scale| {
-                let narrowed = scale as f32;
-                !narrowed.is_finite() || narrowed <= 0.0
-            }) {
-                frame_wrong.push(format!("{side}侧 valueScale(角度换算比例)"));
-            }
-            if command["valueOffset"]
-                .as_f64()
-                .is_none_or(|offset| !offset.is_finite())
-            {
-                frame_wrong.push(format!("{side}侧 valueOffset"));
-            }
-        }
-        if !frame_wrong.is_empty() {
-            issues.push(issue(
-                "hw-drivers.outputEncoderCommands",
-                format!(
-                    "编码器帧格式与弓望协议不符({}). 删除编码器后重新添加即可自动修复",
-                    frame_wrong.join(",")
-                ),
-            ));
-        }
-        if one_byte(&motor["requestHex"]).is_none()
-            || one_byte(&motor["headerHex"]).is_none()
-            || rates[0] != rates[1]
-        {
-            issues.push(issue(
-                "hw-drivers.motorEncoderCommands",
-                "共享编码器帧需要相同的请求周期, 以及明确的单字节请求和帧头",
-            ));
-        }
-        let mut shared_wrong: Vec<String> = Vec::new();
-        for key in [
-            "requestHex",
-            "headerHex",
-            "frameBytes",
-            "startupDelayUs",
-            "statusOffset",
-            "statusMask",
-            "statusExpected",
-            "checksumStart",
-        ] {
-            if motor[key] != output[key] {
-                shared_wrong.push(key.to_owned());
-            }
-        }
-        if !shared_wrong.is_empty() {
-            issues.push(issue(
-                "hw-drivers.outputEncoderCommands",
-                format!(
-                    "双编码器共享一帧: 输出命令的 {} 需与电机命令一致",
-                    shared_wrong.join(",")
-                ),
-            ));
-        }
-        let mut status_wrong = false;
-        for key in ["statusOffset", "statusMask", "statusExpected"] {
-            if motor[key].as_u64().is_none_or(|n| n > 255) {
-                status_wrong = true;
-            }
-        }
-        if status_wrong
-            || motor["statusOffset"].as_u64().is_none_or(|n| n >= 8)
-            || motor["startupDelayUs"]
-                .as_u64()
-                .is_none_or(|n| n >= 0x80000000)
-        {
-            issues.push(issue(
-                "hw-drivers.motorEncoderCommands",
-                "编码器状态检查字段或启动延时不有效: 状态字段需为字节值, 偏移需小于 8",
-            ));
-        }
-        if sensors["motorEncoderDirection"] != "calibration"
-            || sensors["outputEncoderDirection"] != "positive"
-        {
-            issues.push(issue(
-                "hw-drivers.motorEncoderDirection",
-                "电机方向需由本次校准确定, 输出编码器方向需为正向",
-            ));
-        }
+        encoder = json!({"request_byte":one_byte(&motor["requestHex"]),"header_byte":one_byte(&motor["headerHex"]),"frame_bytes":9,"motor_offset":1,"output_offset":4,"status_offset":motor["statusOffset"],"status_mask":motor["statusMask"],"status_expected":motor["statusExpected"],"checksum_start":0,"motor_counts_per_rev":counts[0],"output_counts_per_rev":counts[1],"motor_scale_rad":motor["valueScale"],"output_scale_rad":output["valueScale"],"motor_offset_rad":motor["valueOffset"],"output_offset_rad":output["valueOffset"],"request_period_us":if rates[0]>0.0{(1e6/rates[0])as u64}else{0},"response_timeout_us":timeouts.iter().max(),"motor_fresh_timeout_us":timeouts[0],"output_fresh_timeout_us":timeouts[1],"startup_delay_us":motor["startupDelayUs"]});
     }
-    let motor = &commands[0];
-    let output = &commands[1];
-    let one_byte = |value: &Value| {
-        let parts: Vec<_> = text(value).split_whitespace().collect();
-        if parts.len() == 1 && parts[0].len() == 2 {
-            u8::from_str_radix(parts[0], 16).ok()
-        } else {
-            None
-        }
-    };
     let flash = match crate::generator::flash::resolve(project) {
         Ok(layout) => layout,
         Err(message) => {
@@ -693,7 +698,6 @@ pub fn inspect(project: &Value) -> Value {
             Value::Null
         }
     };
-    let encoder = json!({"request_byte":one_byte(&motor["requestHex"]),"header_byte":one_byte(&motor["headerHex"]),"frame_bytes":9,"motor_offset":1,"output_offset":4,"status_offset":motor["statusOffset"],"status_mask":motor["statusMask"],"status_expected":motor["statusExpected"],"checksum_start":0,"motor_counts_per_rev":counts[0],"output_counts_per_rev":counts[1],"motor_scale_rad":motor["valueScale"],"output_scale_rad":output["valueScale"],"motor_offset_rad":motor["valueOffset"],"output_offset_rad":output["valueOffset"],"request_period_us":if rates[0]>0.0{(1e6/rates[0])as u64}else{0},"response_timeout_us":timeouts.iter().max(),"motor_fresh_timeout_us":timeouts[0],"output_fresh_timeout_us":timeouts[1],"startup_delay_us":motor["startupDelayUs"]});
 
     let motor_ntc_model =
         match text(&crate::model::active_equipment(project, "actuators")["motor"]["ntcModel"]) {

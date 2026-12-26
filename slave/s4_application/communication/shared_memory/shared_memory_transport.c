@@ -17,6 +17,153 @@ static void put_half(SharedMemoryTransport *state, unsigned offset, float value)
     *(volatile uint16_t *)(state->memory + offset) = float16_encode(value);
 }
 
+static uint16_t half_word(const SharedMemoryTransport *state, unsigned offset) {
+    return *(const volatile uint16_t *)(state->memory + offset);
+}
+
+static void put_half_raw(SharedMemoryTransport *state, unsigned offset, uint16_t value) {
+    *(volatile uint16_t *)(state->memory + offset) = value;
+}
+
+static void
+encode_config_tuning(const DriveConfig *config, uint16_t pd_out[2], uint32_t loop_out[6]) {
+    pd_out[0] = float16_encode(config->pd_kp);
+    pd_out[1] = float16_encode(config->pd_kd);
+    for (unsigned i = 0u; i < 6u; ++i)
+        loop_out[i] = 0u;
+    float vel_kp = 0.0f, vel_ki = 0.0f;
+#ifdef VELOCITY_CONTROLLER_H
+    vel_kp = config->velocity.kp;
+    vel_ki = config->velocity.ki;
+#endif
+    const unsigned base = config->torque_calibration.count ? 0u : 3u;
+    memcpy(&loop_out[base + 0u], &config->position.kp, sizeof(uint32_t));
+    memcpy(&loop_out[base + 1u], &vel_kp, sizeof(uint32_t));
+    memcpy(&loop_out[base + 2u], &vel_ki, sizeof(uint32_t));
+}
+
+static void write_tuning_memory(SharedMemoryTransport *state,
+                                const uint16_t pd_raw[2],
+                                const uint32_t loop_raw[6],
+                                bool force_all) {
+    for (unsigned i = 0u; i < 2u; ++i) {
+        const unsigned off = 0x1400u + 2u * i;
+        if (force_all || half_word(state, off) != pd_raw[i])
+            put_half_raw(state, off, pd_raw[i]);
+    }
+    for (unsigned i = 0u; i < 6u; ++i) {
+        const unsigned off = 0x1404u + 4u * i;
+        if (force_all || word(state, off) != loop_raw[i])
+            put(state, off, loop_raw[i]);
+    }
+}
+
+static void seed_tuning(SharedMemoryTransport *state, const DriveConfig *config) {
+    uint16_t cfg_pd[2];
+    uint32_t cfg_loop[6];
+    encode_config_tuning(config, cfg_pd, cfg_loop);
+    write_tuning_memory(state, cfg_pd, cfg_loop, true);
+    memcpy(state->tuning_pd_raw, cfg_pd, sizeof(cfg_pd));
+    memcpy(state->config_pd_raw, cfg_pd, sizeof(cfg_pd));
+    memcpy(state->tuning_loop_raw, cfg_loop, sizeof(cfg_loop));
+    memcpy(state->config_loop_raw, cfg_loop, sizeof(cfg_loop));
+    state->tuning_seeded = true;
+    state->tuning_preop_dirty = false;
+    state->tuning_writeback_pending = false;
+}
+
+static void poll_tuning(SharedMemoryTransport *state, const DriveConfig *config) {
+    if (!state->tuning_seeded)
+        seed_tuning(state, config);
+    if (!state->host.owner || state->host.timed_out || state->host.command_bad)
+        return;
+    uint16_t raw_pd[2];
+    uint32_t raw_loop[6];
+    for (unsigned i = 0u; i < 2u; ++i)
+        raw_pd[i] = half_word(state, 0x1400u + 2u * i);
+    for (unsigned i = 0u; i < 6u; ++i)
+        raw_loop[i] = word(state, 0x1404u + 4u * i);
+    uint32_t mask = 0u;
+    float values[HOST_TUNING_SLOT_COUNT] = {0};
+    bool any_changed = false;
+    for (unsigned i = 0u; i < 2u; ++i) {
+        if (raw_pd[i] != state->tuning_pd_raw[i]) {
+            state->tuning_pd_raw[i] = raw_pd[i];
+            any_changed = true;
+            const float val = float16_decode(raw_pd[i]);
+            if (isfinite(val)) {
+                mask |= host_tuning_slot_bit(i);
+                values[i] = val;
+            }
+        }
+    }
+    const unsigned active_base = config->torque_calibration.count ? 0u : 3u;
+    for (unsigned i = 0u; i < 6u; ++i) {
+        if (raw_loop[i] != state->tuning_loop_raw[i]) {
+            state->tuning_loop_raw[i] = raw_loop[i];
+            any_changed = true;
+            if (i >= active_base && i < active_base + 3u) {
+                float val = 0.0f;
+                memcpy(&val, &raw_loop[i], sizeof(val));
+                if (isfinite(val)) {
+                    const unsigned rel = i - active_base;
+                    const unsigned slot = rel == 0u ? 4u : (rel == 1u ? 2u : 3u);
+                    mask |= host_tuning_slot_bit(slot);
+                    values[slot] = val;
+                }
+            }
+        }
+    }
+    if (mask != 0u)
+        (void)host_stage_pdo_tuning(&state->host, mask, values);
+    if (any_changed) {
+        state->tuning_writeback_pending = true;
+        state->tuning_preop_dirty = false;
+    }
+}
+
+static void sync_tuning_feedback(SharedMemoryTransport *state, const DriveConfig *config) {
+    if (!state->tuning_seeded) {
+        seed_tuning(state, config);
+        return;
+    }
+    uint16_t cfg_pd[2];
+    uint32_t cfg_loop[6];
+    encode_config_tuning(config, cfg_pd, cfg_loop);
+    const bool config_changed = memcmp(cfg_pd, state->config_pd_raw, sizeof(cfg_pd)) != 0 ||
+                                memcmp(cfg_loop, state->config_loop_raw, sizeof(cfg_loop)) != 0;
+    if (config_changed || (state->tuning_writeback_pending && !state->host.pdo_tuning_mask)) {
+        write_tuning_memory(state, cfg_pd, cfg_loop, false);
+        memcpy(state->config_pd_raw, cfg_pd, sizeof(cfg_pd));
+        memcpy(state->tuning_pd_raw, cfg_pd, sizeof(cfg_pd));
+        memcpy(state->config_loop_raw, cfg_loop, sizeof(cfg_loop));
+        memcpy(state->tuning_loop_raw, cfg_loop, sizeof(cfg_loop));
+        state->tuning_writeback_pending = false;
+        return;
+    }
+    if (!state->sequence && !state->host.owner) {
+        bool mem_all_zero = true;
+        bool mem_differs = false;
+        for (unsigned i = 0u; i < 2u; ++i) {
+            const uint16_t cur = half_word(state, 0x1400u + 2u * i);
+            mem_all_zero &= cur == 0u;
+            mem_differs |= cur != state->tuning_pd_raw[i];
+        }
+        for (unsigned i = 0u; i < 6u; ++i) {
+            const uint32_t cur = word(state, 0x1404u + 4u * i);
+            mem_all_zero &= cur == 0u;
+            mem_differs |= cur != state->tuning_loop_raw[i];
+        }
+        bool cfg_any_nonzero = (cfg_pd[0] | cfg_pd[1]) != 0u;
+        for (unsigned i = 0u; i < 6u; ++i)
+            cfg_any_nonzero |= cfg_loop[i] != 0u;
+        if (mem_all_zero && cfg_any_nonzero && !state->tuning_preop_dirty)
+            write_tuning_memory(state, cfg_pd, cfg_loop, true);
+        else if (mem_differs && !mem_all_zero)
+            state->tuning_preop_dirty = true;
+    }
+}
+
 static void put_float(SharedMemoryTransport *state, unsigned offset, float value) {
     uint32_t bits;
     memcpy(&bits, &value, sizeof(bits));
@@ -38,11 +185,12 @@ static bool calibration_command(uint8_t command) {
 void shared_memory_transport_init(SharedMemoryTransport *state, SharedMemoryPort port) {
     *state = (SharedMemoryTransport){.memory = port.memory};
     host_init(&state->host, &state->mailbox);
+    volatile uint8_t *mem = state->memory;
     put(state, od(0x6040), 0);
     put(state, od(0x6041), 0x40);
     put(state, od(0x607a), 0);
     put(state, od(0x60ff), 0);
-    state->memory[0x1080] = 0;
+    mem[0x1080] = 0;
     put(state, 0x1040, SHARED_MEMORY_PROTOCOL);
     for (unsigned i = 0; i < 3; ++i)
         put(state, 0x4c00u + 4u * i, port.uid[i]);
@@ -50,7 +198,7 @@ void shared_memory_transport_init(SharedMemoryTransport *state, SharedMemoryPort
     put(state, 0x4c0cu, uid_sum);
     put(state, 0x4d00u, port.version);
     for (unsigned i = 0; i < sizeof(port.description); ++i) {
-        state->memory[0x4d04u + i] = port.description[i];
+        mem[0x4d04u + i] = (uint8_t)port.description[i];
         if (!port.description[i])
             break;
     }
@@ -68,6 +216,7 @@ void shared_memory_transport_receive(SharedMemoryTransport *state,
         state->host.enable_requested = false;
         state->host.calibration_requested = false;
     }
+    poll_tuning(state, config);
     const uint32_t sequence = word(state, od(0x60ff));
     const uint32_t expected = word(state, od(0x607a));
     if (!sequence || (sequence == state->sequence && expected == state->checksum))
@@ -78,14 +227,15 @@ void shared_memory_transport_receive(SharedMemoryTransport *state,
     memcpy(payload, &sequence, 4);
     memcpy(payload + 4, &controlword, 2);
     payload[6] = (uint8_t)mode;
+    const volatile uint8_t *mem = state->memory;
     for (unsigned i = 0; i < 16; ++i)
-        payload[7 + i] = state->memory[0x1010 + i];
-    const uint8_t special = state->memory[0x1080];
+        payload[7 + i] = mem[0x1010 + i];
+    const uint8_t special = mem[0x1080];
     payload[23] = special;
     atomic_thread_fence(memory_order_seq_cst);
     if (expected != checksum_crc32(payload, sizeof(payload)) ||
         sequence != word(state, od(0x60ff)) || expected != word(state, od(0x607a)) ||
-        special != state->memory[0x1080])
+        special != mem[0x1080])
         return;
     state->sequence = sequence;
     state->checksum = expected;
@@ -145,6 +295,7 @@ void shared_memory_transport_feedback(SharedMemoryTransport *state,
                                       const DriveConfig *config,
                                       const DriveOutput *output) {
     host_feedback(&state->host, &state->mailbox, frame, config, output);
+    sync_tuning_feedback(state, config);
     const HostFeedback *feedback = &state->mailbox.feedback;
     if (!state->host.owner || state->host.timed_out || state->host.command_bad)
         state->combined_stage = 0;

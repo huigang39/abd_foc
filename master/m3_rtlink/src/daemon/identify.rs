@@ -70,7 +70,12 @@ pub(super) fn decode_ethercat_uid(data: &[u8]) -> Option<String> {
 }
 
 pub(super) fn normalize_tchl_serial(raw: &str) -> Option<String> {
-    let trimmed = raw.trim_matches(|c: char| c == '\0' || c.is_whitespace());
+    let cleaned: String = raw
+        .chars()
+        .take_while(|&c| c != '\0')
+        .filter(|&c| c != '\u{FFFD}')
+        .collect();
+    let trimmed = cleaned.trim();
     if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
         return None;
     }
@@ -80,6 +85,20 @@ pub(super) fn normalize_tchl_serial(raw: &str) -> Option<String> {
         .collect();
     while sanitized.ends_with('.') {
         sanitized.pop();
+    }
+    while let Some(rest) = sanitized
+        .strip_prefix("TCHL-")
+        .or_else(|| sanitized.strip_prefix("tchl-"))
+        .or_else(|| sanitized.strip_prefix("TCHL_"))
+        .or_else(|| sanitized.strip_prefix("tchl_"))
+        .or_else(|| sanitized.strip_prefix("TCHL"))
+        .or_else(|| sanitized.strip_prefix("tchl"))
+    {
+        let rest = rest.trim_start_matches(['-', '_', ' ']);
+        if rest.is_empty() {
+            break;
+        }
+        sanitized = rest.to_owned();
     }
     if sanitized.is_empty() {
         return None;
@@ -321,8 +340,16 @@ impl RtlinkDaemonState {
         }
         if slave_info.vendor == ethercat_tchl::TCHL_VENDOR_ID {
             let raw = master.sdo_read(slave, TCHL_SERIAL_INDEX, 0).ok()?;
-            let text = String::from_utf8_lossy(&raw);
+            let text = ethercat_tchl::decode_coe_string(&raw)?;
             return normalize_tchl_serial(&text);
+        }
+        if ethercat_huayan::is_huayan_slave_info(slave_info) {
+            return ethercat_huayan::probe_huayan_uid(master, slave, slave_info);
+        }
+        if ethercat_yt::is_yt_slave_info(slave_info)
+            && !ethercat_yt::is_abdfoc_magic_present(master, slave)
+        {
+            return ethercat_yt::probe_yt_uid(master, slave, slave_info);
         }
         let raw = master.sdo_read(slave, ETHERCAT_UID_INDEX, 0).ok()?;
         decode_ethercat_uid(&raw)
@@ -386,12 +413,13 @@ impl RtlinkDaemonState {
         if let Some(lbl) = &self.active_device_label {
             self.push_log(
                 "info",
-                "connect",
+                LogSource::Connect,
                 format!("已识别芯片 UID {uid} · 编号标记 {lbl}"),
             );
         } else {
-            self.push_log("info", "connect", format!("已识别芯片 UID {uid}"));
+            self.push_log("info", LogSource::Connect, format!("已识别芯片 UID {uid}"));
         }
+        self.sync_active_acoustic_profile();
     }
 
     pub(super) fn identify_device(&mut self) -> Value {
@@ -587,7 +615,16 @@ mod tests {
             normalize_tchl_serial(" SN:42/A. \0\0"),
             Some("TCHL-SN_42_A".to_owned())
         );
+        assert_eq!(
+            normalize_tchl_serial("TCHL26F02277\u{FFFD}\0"),
+            Some("TCHL-26F02277".to_owned())
+        );
+        assert_eq!(
+            normalize_tchl_serial("TCHL-TCHL26F02277\u{FFFD}"),
+            Some("TCHL-26F02277".to_owned())
+        );
         assert_eq!(normalize_tchl_serial(" \0 "), None);
+        assert_eq!(normalize_tchl_serial("\u{FFFD}\u{FFFD}"), None);
     }
 
     #[test]
@@ -663,70 +700,58 @@ mod tests {
         state.profile = profile;
         state.transport = "virtual".into();
 
-        let id1 = handle_rpc_request(&mut state, &json!({"id": 1, "method": "device.identify"}));
-        let uid1 = id1["result"]["mcuUid"].as_str().unwrap().to_owned();
-        assert_eq!(id1["result"]["unitSn"], uid1);
-        assert!(id1["result"]["label"].is_null());
-        assert_eq!(id1["result"]["known"], false);
+        let id1 = execute_state_action(&mut state, "device.identify", &Value::Null).unwrap();
+        let uid1 = id1["mcuUid"].as_str().unwrap().to_owned();
+        assert_eq!(id1["unitSn"], uid1);
+        assert!(id1["label"].is_null());
+        assert_eq!(id1["known"], false);
 
-        let conn1 = handle_rpc_request(
+        let conn1 = execute_state_action(
             &mut state,
-            &json!({
-                "id": 2,
-                "method": "device.connect",
-                "params": {"deviceSn": uid1, "deviceLabel": null, "useUid": true}
-            }),
-        );
-        assert_eq!(conn1["result"]["connected"], true);
-        assert_eq!(conn1["result"]["state"]["deviceSn"], uid1);
-        assert_eq!(conn1["result"]["state"]["mcuUid"], uid1);
-        assert!(conn1["result"]["state"]["deviceLabel"].is_null());
-        let _ = handle_rpc_request(&mut state, &json!({"id": 3, "method": "device.disconnect"}));
+            "device.connect",
+            &json!({"deviceSn": uid1, "deviceLabel": null, "useUid": true}),
+        )
+        .unwrap();
+        assert_eq!(conn1["connected"], true);
+        assert_eq!(conn1["state"]["deviceSn"], uid1);
+        assert_eq!(conn1["state"]["mcuUid"], uid1);
+        assert!(conn1["state"]["deviceLabel"].is_null());
+        let _ = execute_state_action(&mut state, "device.disconnect", &Value::Null);
 
-        let id2 = handle_rpc_request(&mut state, &json!({"id": 4, "method": "device.identify"}));
-        assert_eq!(id2["result"]["known"], true);
-        assert_eq!(id2["result"]["unitSn"], uid1);
-        assert!(id2["result"]["label"].is_null());
+        let id2 = execute_state_action(&mut state, "device.identify", &Value::Null).unwrap();
+        assert_eq!(id2["known"], true);
+        assert_eq!(id2["unitSn"], uid1);
+        assert!(id2["label"].is_null());
 
-        let conn2 = handle_rpc_request(
+        let conn2 = execute_state_action(
             &mut state,
-            &json!({
-                "id": 5,
-                "method": "device.connect",
-                "params": {"deviceSn": uid1, "deviceLabel": "4", "useUid": true}
-            }),
-        );
-        assert_eq!(conn2["result"]["state"]["deviceSn"], uid1);
-        assert_eq!(conn2["result"]["state"]["deviceLabel"], "4");
-        let _ = handle_rpc_request(&mut state, &json!({"id": 6, "method": "device.disconnect"}));
+            "device.connect",
+            &json!({"deviceSn": uid1, "deviceLabel": "4", "useUid": true}),
+        )
+        .unwrap();
+        assert_eq!(conn2["state"]["deviceSn"], uid1);
+        assert_eq!(conn2["state"]["deviceLabel"], "4");
+        let _ = execute_state_action(&mut state, "device.disconnect", &Value::Null);
 
-        let id3 = handle_rpc_request(&mut state, &json!({"id": 7, "method": "device.identify"}));
-        assert_eq!(id3["result"]["label"], "4");
-        assert_eq!(id3["result"]["unitSn"], uid1);
+        let id3 = execute_state_action(&mut state, "device.identify", &Value::Null).unwrap();
+        assert_eq!(id3["label"], "4");
+        assert_eq!(id3["unitSn"], uid1);
 
         let uid2 = "AABBCCDDEEFF001122334455";
-        let _ = handle_rpc_request(
+        let _ = execute_state_action(&mut state, "test.virtual_config", &json!({"mcuUid": uid2}));
+        let conn3 = execute_state_action(
             &mut state,
-            &json!({"id": 8, "method": "test.virtual_config", "params": {"mcuUid": uid2}}),
-        );
-        let conn3 = handle_rpc_request(
-            &mut state,
-            &json!({
-                "id": 9,
-                "method": "device.connect",
-                "params": {"deviceSn": uid1, "deviceLabel": "5", "useUid": true}
-            }),
-        );
-        assert_eq!(conn3["result"]["state"]["deviceSn"], uid2);
-        assert_eq!(conn3["result"]["state"]["mcuUid"], uid2);
-        assert_eq!(conn3["result"]["state"]["deviceLabel"], "5");
-        let _ = handle_rpc_request(
-            &mut state,
-            &json!({"id": 10, "method": "device.disconnect"}),
-        );
+            "device.connect",
+            &json!({"deviceSn": uid1, "deviceLabel": "5", "useUid": true}),
+        )
+        .unwrap();
+        assert_eq!(conn3["state"]["deviceSn"], uid2);
+        assert_eq!(conn3["state"]["mcuUid"], uid2);
+        assert_eq!(conn3["state"]["deviceLabel"], "5");
+        let _ = execute_state_action(&mut state, "device.disconnect", &Value::Null);
 
-        let id4 = handle_rpc_request(&mut state, &json!({"id": 11, "method": "device.identify"}));
-        assert_eq!(id4["result"]["unitSn"], uid2);
-        assert_eq!(id4["result"]["label"], "5");
+        let id4 = execute_state_action(&mut state, "device.identify", &Value::Null).unwrap();
+        assert_eq!(id4["unitSn"], uid2);
+        assert_eq!(id4["label"], "5");
     }
 }

@@ -20,6 +20,7 @@ BootReason application_runtime_boot_reason(void);
 uint32_t application_runtime_image_version(void);
 const struct DriveConfig *application_runtime_config(void);
 void application_runtime_poll(void);
+bool application_runtime_set_feedback_reader(CurrentFeedbackReader reader);
 void application_runtime_resume(void);
 void application_runtime_refresh_clock(void);
 void application_runtime_maintenance(void);

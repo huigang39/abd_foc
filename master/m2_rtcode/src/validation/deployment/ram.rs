@@ -55,7 +55,9 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
     };
     let mut issues = Vec::new();
     let target = text(&project["target"]["mcu"]).trim().to_ascii_uppercase();
-    let cores: HashSet<_> = mcu(project)
+    let family = mcu(project);
+    let cores: HashSet<_> = family
+        .as_ref()
         .map(|m| array(&m["cores"]))
         .unwrap_or(&[])
         .iter()

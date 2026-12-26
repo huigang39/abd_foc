@@ -1,10 +1,8 @@
 use crate::ui::{
-    canvas_plot::{
-        CurvePattern, ScopeCurve, ScopePlot, paint_oscilloscope_canvas, paint_scope_plot,
-    },
+    canvas_plot::{CurvePattern, ScopeCurve, ScopePlot, paint_scope_plot},
     shell::render_workbench,
     spectrum_math::{FFT_SIZES, WindowFft},
-    state::{PositionView, ScopeSampleBuffer, StudioCtx},
+    state::{MAX_CLIENT_SCOPE_ROWS, PositionView, ScopeSampleBuffer, StudioCtx},
 };
 use nsh_core::{
     ApproxTextEngine, Core, EventKind, EventPayload, MountItem, NodeId, PressEvent, element::Root,
@@ -106,8 +104,8 @@ fn scope_buffer_320k_rows_16_channels_nan_rollover_and_fft_budget() {
     let mut buf = ScopeSampleBuffer::default();
     let channels: Vec<String> = (0..16).map(|i| format!("ch_{i}")).collect();
     let stride = channels.len() + 1;
-    let total_rows = 320_000usize;
     let batch_rows = 8_000usize;
+    let total_rows = MAX_CLIENT_SCOPE_ROWS + batch_rows * 2;
 
     let start_ingest = Instant::now();
     let mut seq = 0u64;
@@ -148,14 +146,15 @@ fn scope_buffer_320k_rows_16_channels_nan_rollover_and_fft_budget() {
         };
         assert!(buf.ingest_delta(&delta));
     }
-    assert_eq!(buf.rows.len(), 300_000);
+    assert_eq!(buf.len(), MAX_CLIENT_SCOPE_ROWS);
+    assert!(buf.has_archive());
     assert!(
         start_ingest.elapsed().as_secs_f64() < 15.0,
-        "320k-row ingestion took {:?}",
+        "ingestion took {:?}",
         start_ingest.elapsed()
     );
 
-    let last_t = buf.rows.back().unwrap()[0];
+    let last_t = buf.back_time().unwrap();
     let epoch_before = buf.epoch;
     let mut jitter_row = vec![last_t - 0.05];
     jitter_row.extend(std::iter::repeat_n(1.0, channels.len()));
@@ -165,14 +164,14 @@ fn scope_buffer_320k_rows_16_channels_nan_rollover_and_fft_budget() {
         "rows": [jitter_row]
     })));
     assert_eq!(buf.epoch, epoch_before);
-    assert_eq!(buf.rows.len(), 300_000);
+    assert_eq!(buf.len(), MAX_CLIENT_SCOPE_ROWS);
 
     for &n_fft in &[FFT_SIZES[0], 2048, *FFT_SIZES.last().unwrap()] {
         let fft_started = Instant::now();
         let mut fft =
-            WindowFft::new(0..buf.rows.len(), n_fft, |i| buf.rows[i][0]).expect("valid FFT window");
+            WindowFft::new(0..buf.len(), n_fft, |i| buf.time_at(i)).expect("valid FFT window");
         let (mean, pts) = fft
-            .spectrum(|i| Some(buf.rows[i][3]))
+            .spectrum(|i| buf.raw_value_at(i, 3))
             .expect("finite channel spectrum");
         assert!(mean.is_finite() && !pts.is_empty());
         assert!(
@@ -182,7 +181,12 @@ fn scope_buffer_320k_rows_16_channels_nan_rollover_and_fft_budget() {
         );
     }
 
-    let pts = buf.sparkline("ch_0", 240, PositionView::default());
+    let pts = buf.sparkline(
+        "ch_0",
+        240,
+        PositionView::default(),
+        crate::ui::state::DisplayUnits::default(),
+    );
     assert!(!pts.is_empty() && pts.len() <= 960);
 
     let plot = ScopePlot {
@@ -229,13 +233,6 @@ fn scope_buffer_320k_rows_16_channels_nan_rollover_and_fft_budget() {
             assert!(!drawing.finish().ops.is_empty());
         }
     }
-    let chart = json!({
-        "xMin": 0.0,
-        "xMax": 5.0,
-        "series": [{"id": "s", "label": "S", "color": "#EF4444", "points": [[0.0, 0.0], [2.5, 1.0], [5.0, -1.0]]}]
-    });
-    let (osc, readout) = paint_oscilloscope_canvas(&chart, 640.0, 320.0, true, Some(320.0));
-    assert!(!osc.finish().ops.is_empty() && readout.is_some());
 
     let mut reset_row = vec![0.0];
     reset_row.extend(std::iter::repeat_n(2.0, channels.len()));
@@ -245,7 +242,7 @@ fn scope_buffer_320k_rows_16_channels_nan_rollover_and_fft_budget() {
         "rows": [reset_row]
     })));
     assert_eq!(buf.epoch, epoch_before + 1);
-    assert_eq!(buf.rows.len(), 1);
+    assert_eq!(buf.len(), 1);
 }
 
 #[test]
@@ -429,7 +426,6 @@ fn sdo_500_pdo_64_log_1000_telemetry_and_extreme_viewport_sweep() {
             ctx.sdo_search.set(search.into());
             ctx.sdo_group.set(group.into());
             ctx.pdo_group.set(pdo_group.into());
-            ctx.show_tools_modal.set(idx == 2);
             ctx.show_exit_modal.set(idx == 4);
             ctx.scope_gen.set((idx + 1) as u64);
             ctx.pdo_gen.set((idx + 1) as u64);
@@ -437,7 +433,6 @@ fn sdo_500_pdo_64_log_1000_telemetry_and_extreme_viewport_sweep() {
         assert!(core.measure(driver).is_some());
     }
     run_step(&mut core, driver, |ctx| {
-        ctx.show_tools_modal.set(false);
         ctx.show_exit_modal.set(false);
         set_color_scheme(Appearance::Light);
     });

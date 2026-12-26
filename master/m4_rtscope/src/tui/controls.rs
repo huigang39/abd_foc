@@ -11,16 +11,21 @@ impl ScopeTuiApp {
         match self.link.write(&key, &new_val) {
             Ok(_) => {
                 self.controls[idx]["value"] = new_val.clone();
-                self.set_status(
-                    format!(
-                        "已写入 {label} = {new_val} ({} ms)",
-                        started.elapsed().as_millis()
-                    ),
-                    false,
-                );
+                let ms = started.elapsed().as_millis();
+                let msg = if self.zh {
+                    format!("已写入 {label} = {new_val} ({ms} ms)")
+                } else {
+                    format!("Wrote {label} = {new_val} ({ms} ms)")
+                };
+                self.set_status(msg, false);
             }
             Err(err) => {
-                self.set_status(format!("写入失败 ({label}): {err}"), true);
+                let msg = if self.zh {
+                    format!("写入失败 ({label}): {err}")
+                } else {
+                    format!("Write failed ({label}): {err}")
+                };
+                self.set_status(msg, true);
             }
         }
     }
@@ -130,7 +135,11 @@ impl ScopeTuiApp {
         match self.link.fetch_controls() {
             Ok(arr) => {
                 if arr.is_empty() {
-                    self.set_status("当前未配置 --profile 或 Profile 参数为空", true);
+                    let msg = self.tr(
+                        "No --profile configured or profile has no writable parameters",
+                        "当前未配置 --profile 或 Profile 参数为空",
+                    );
+                    self.set_status(msg, true);
                     return;
                 }
                 let mut added = 0usize;
@@ -149,15 +158,22 @@ impl ScopeTuiApp {
                 }
                 self.side_tab = SideTab::Control;
                 self.sidebar_open = true;
-                self.set_status(
-                    format!(
-                        "已同步 Profile 参数 (新增 {added} 个控件, 共 {} 个)",
-                        self.controls.len()
-                    ),
-                    false,
-                );
+                let total = self.controls.len();
+                let msg = if self.zh {
+                    format!("已同步 Profile 参数 (新增 {added} 个控件, 共 {total} 个)")
+                } else {
+                    format!("Synced profile parameters (added {added} controls, {total} total)")
+                };
+                self.set_status(msg, false);
             }
-            Err(e) => self.set_status(format!("同步参数失败: {e}"), true),
+            Err(e) => {
+                let msg = if self.zh {
+                    format!("同步参数失败: {e}")
+                } else {
+                    format!("Failed to sync parameters: {e}")
+                };
+                self.set_status(msg, true);
+            }
         }
     }
 }

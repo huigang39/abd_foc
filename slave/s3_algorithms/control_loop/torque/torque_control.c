@@ -10,6 +10,7 @@ bool torque_control_validate(const TorqueControlConfig *config) {
     if (!config || !torque_controller_validate(&config->controller) ||
         !torque_filter_validate(&config->filter) || !torque_dob_validate(&config->dob) ||
         !torque_harmonic_validate(&config->harmonic) || !friction_validate(&config->friction) ||
+        !cogging_validate(&config->cogging) ||
         !vibration_damping_validate(&config->vibration_damping) ||
         !torque_residual_validate(
             &config->residual, config->zero.output_step_rad, config->zero.pair_gap_nm) ||
@@ -32,6 +33,7 @@ void torque_control_reset_output(TorqueControlState *state) {
     state->controller.filtered_reference_nm = 0;
     state->controller.limited = false;
     state->friction = (FrictionState){0};
+    state->cogging_output_a = 0.0f;
     state->compensation_nm = 0;
     state->damping_nm = 0;
     state->report_harmonics = (ReportHarmonics){0};
@@ -143,13 +145,14 @@ static void update_disturbance(DriveState *drive, TorqueMotion motion) {
     const bool limited =
         state->controller.limited ||
         fabsf(drive->sample.output.iq_a) >= 0.99f * drive->config.current.current_limit_a;
-    const float net_iq_a = drive->sample.output.iq_a - state->friction.output_a;
+    const float net_iq_a =
+        drive->sample.output.iq_a - state->friction.output_a - state->cogging_output_a;
     const bool converted =
-        actuator_effort_limits(&drive->config.torque_calibration,
-                               drive->config.current.current_limit_a,
-                               &minimum,
-                               &maximum) &&
-        actuator_current_to_effort(&drive->config.torque_calibration, net_iq_a, &actual);
+        actuator_effort_limits_fast(&drive->config.torque_calibration,
+                                    drive->config.current.current_limit_a,
+                                    &minimum,
+                                    &maximum) &&
+        actuator_current_to_effort_fast(&drive->config.torque_calibration, net_iq_a, &actual);
     if (!converted)
         state->feedback_error = TORQUE_FEEDBACK_CONVERSION;
     else if (!algorithm_dob_step(&config->dob,
@@ -176,7 +179,8 @@ void torque_control_sample(DriveState *drive, float dt) {
           (FAULT_NUMERIC | FAULT_TIMING)))
         state->fault_reason = 0;
     if (!config->sensor_enabled && !drive->config.friction_configured &&
-        !drive->config.friction_identification_enabled && config->friction.gain == 0)
+        !drive->config.friction_identification_enabled && config->friction.gain == 0 &&
+        !drive->config.cogging_configured && config->cogging.gain == 0)
         return;
     const TorqueMotion motion = torque_motion_track(drive, dt);
     if (!config->sensor_enabled)
@@ -247,19 +251,47 @@ bool torque_control_effort(DriveState *drive, float effort, float dt, float *cur
         else
             model.gain = 0;
     }
+    const float inv_ratio = drive_config->ratio > 0.0f ? (1.0f / drive_config->ratio) : 0.0f;
     if (!algorithm_friction_step(&model,
                                  &state->friction,
-                                 state->motor_velocity / drive_config->ratio,
+                                 state->motor_velocity * inv_ratio,
                                  state->reference_velocity_rad_s,
                                  state->motion_reference_valid,
                                  dt,
                                  &friction_a))
         return false;
+    float cogging_a = 0.0f;
+    uint8_t cogging_domain = COGGING_DOMAIN_NONE;
+    float cogging_phase = 0.0f;
+    if (drive->command.sensorless) {
+        if (drive->sample.sensorless.valid) {
+            cogging_domain = COGGING_DOMAIN_ELECTRICAL;
+            cogging_phase = drive->sample.sensorless.angle_rad +
+                            0.5f * drive->sample.sensorless.velocity_rad_s * dt;
+        }
+    } else if (drive->aligned && drive->sample.frame.motor_valid &&
+               isfinite(drive->sample.frame.motor_angle_rad)) {
+        if (config->cogging.domain == COGGING_DOMAIN_ELECTRICAL) {
+            cogging_domain = COGGING_DOMAIN_ELECTRICAL;
+            cogging_phase = actuator_electrical_angle(drive->sample.frame.motor_angle_rad,
+                                                      drive->encoder_direction,
+                                                      drive_config->pole_pairs,
+                                                      drive->electrical_offset_rad) +
+                            0.5f * state->motor_velocity * drive_config->pole_pairs * dt;
+        } else {
+            cogging_domain = COGGING_DOMAIN_MECHANICAL;
+            cogging_phase = drive->sample.frame.motor_angle_rad * drive->encoder_direction +
+                            0.5f * state->motor_velocity * dt;
+        }
+    }
+    if (!cogging_step(&config->cogging, cogging_phase, cogging_domain, &cogging_a))
+        return false;
+    state->cogging_output_a = cogging_a;
     float minimum = 0, maximum = 0;
-    if (!actuator_effort_limits(&drive_config->torque_calibration,
-                                drive_config->current.current_limit_a,
-                                &minimum,
-                                &maximum))
+    if (!actuator_effort_limits_fast(&drive_config->torque_calibration,
+                                     drive_config->current.current_limit_a,
+                                     &minimum,
+                                     &maximum))
         return false;
     float eff_min = minimum, eff_max = maximum;
     if (config->controller.limit_nm > 0.0f) {
@@ -273,8 +305,7 @@ bool torque_control_effort(DriveState *drive, float effort, float dt, float *cur
         if (!torque_controller_step(&config->controller,
                                     &state->controller,
                                     effort,
-                                    state->motor_velocity / drive_config->ratio -
-                                        state->output_velocity,
+                                    state->motor_velocity * inv_ratio - state->output_velocity,
                                     state->compensation_nm,
                                     minimum,
                                     maximum,
@@ -330,13 +361,13 @@ bool torque_control_effort(DriveState *drive, float effort, float dt, float *cur
     state->last_requested_nm = clamped_requested;
     state->last_effort_valid = true;
     float base_iq_a = 0;
-    if (!actuator_effort_to_current(&drive_config->torque_calibration,
-                                    effort,
-                                    drive_config->current.current_limit_a,
-                                    &base_iq_a))
+    if (!actuator_effort_to_current_fast(&drive_config->torque_calibration,
+                                         effort,
+                                         drive_config->current.current_limit_a,
+                                         &base_iq_a))
         return false;
     const float limit_a = drive_config->current.current_limit_a;
-    const float requested_a = base_iq_a + friction_a;
+    const float requested_a = base_iq_a + friction_a + cogging_a;
     if (!isfinite(requested_a))
         return false;
     *current_a = fmaxf(-limit_a, fminf(limit_a, requested_a));

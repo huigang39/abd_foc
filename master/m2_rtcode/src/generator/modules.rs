@@ -108,27 +108,27 @@ pub fn motion_loops(parameters: &Value) -> Vec<String> {
 }
 pub fn motion_current_limit(project: &Value) -> Result<f64, String> {
     Ok(
-        positive(&actuator(project)["motor"]["maxCurrentA"], "电机峰值电流")?.min(positive(
+        positive(&actuator(project)["motor"]["maxCurrentA"], "电机峰值相电流")?.min(positive(
             &crate::model::active_equipment(project, "drivers")["maxCurrentA"],
             "驱动器峰值相电流",
         )?),
     )
 }
 pub fn motion_supported_modes(project: &Value) -> Vec<Value> {
-    let loops = motion_loops(&project["instances"]["app-control"]["parameters"]);
+    let loops = motion_loops(&project["instances"]["algo-control"]["parameters"]);
     let mut modes = vec![json!("current")];
     for spec in array(&catalog()["motionLoops"]) {
         if loops.iter().any(|id| id == text(&spec["id"])) {
             modes.push(spec["mode"].clone());
         }
     }
-    if super::enabled(project, "app-calibration") {
+    if super::enabled(project, "algo-calibration") {
         modes.push(json!("calibration"));
     }
     modes
 }
 fn motion(project: &Value) -> Result<Value, String> {
-    let p = &project["instances"]["app-control"]["parameters"];
+    let p = &project["instances"]["algo-control"]["parameters"];
     let loops = motion_loops(p);
     let has = |key: &str| loops.iter().any(|item| item == key);
     let modes = motion_supported_modes(project);
@@ -280,7 +280,7 @@ pub fn values(project: &Value, id: &str) -> Result<Value, String> {
             }
             json!({"task_count":periods.len(),"period_us":periods})
         }
-        "app-control" => motion(project)?,
+        "algo-control" => motion(project)?,
         "app-communication" => {
             let buses = array(&p["buses"]);
             if buses.len() != 1 {
@@ -305,9 +305,13 @@ pub fn values(project: &Value, id: &str) -> Result<Value, String> {
             }
             json!({"timeout_us":positive(&p["timeoutMs"],"命令超时")?*1000.0})
         }
-        "app-calibration" => {
+        "algo-calibration" => {
             let procedures = array(&p["procedures"]);
-            if !procedures.contains(&json!("electrical_zero"))
+            let has_encoder = project["instances"]["hw-drivers"]["parameters"]["encoderCapability"]
+                .as_str()
+                == Some("present");
+            if procedures.is_empty()
+                || (has_encoder && !procedures.contains(&json!("electrical_zero")))
                 || procedures.iter().any(|procedure| {
                     !matches!(
                         text(procedure),
@@ -332,13 +336,20 @@ pub fn values(project: &Value, id: &str) -> Result<Value, String> {
                     return Err("所选观测器校准尚未接入固件生成; 不会改用强拖".into());
                 }
             }
-            let current = positive(&p["electricalZeroCurrentA"], "电角度零位强拖电流")?;
+            let maximum = motion_current_limit(project)?;
+            let current = if procedures.contains(&json!("electrical_zero")) {
+                positive(&p["electricalZeroCurrentA"], "电角度零位强拖电流")?
+            } else {
+                p["electricalZeroCurrentA"]
+                    .as_f64()
+                    .filter(|v| v.is_finite() && *v > 0.0 && *v <= maximum)
+                    .unwrap_or_else(|| 1.0f64.min(maximum))
+            };
             let nonlinear = if procedures.contains(&json!("motor_encoder_nonlinear")) {
                 positive(&p["nonlinearCurrentA"], "非线性校准强拖电流")?
             } else {
                 0.0
             };
-            let maximum = motion_current_limit(project)?;
             if current > maximum || nonlinear > maximum {
                 return Err("每项强拖电流不能超过控制电流上限或快速保护阈值".into());
             }

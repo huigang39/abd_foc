@@ -1,11 +1,7 @@
 use super::*;
 
-pub(super) fn update_value(values: &mut BTreeMap<String, f64>, key: &str, value: f64) {
-    if let Some(slot) = values.get_mut(key) {
-        *slot = value;
-    } else {
-        values.insert(key.to_owned(), value);
-    }
+pub(super) fn update_value(values: &mut telemetry::batch::TrackedValueMap, key: &str, value: f64) {
+    values.set_or_insert(key, value);
 }
 
 pub(super) fn feedback_error(buf: &[u8; 256]) -> u16 {
@@ -19,6 +15,10 @@ pub(super) enum Link<'a> {
 }
 
 impl Link<'_> {
+    pub(super) fn is_hardware(&self) -> bool {
+        matches!(self, Self::Direct(_) | Self::Shared(_))
+    }
+
     pub(super) fn read(&self, addr: u32, out: &mut [u8]) -> Result<(), String> {
         match self {
             Self::Direct(link) => link.read(addr, out),
@@ -90,16 +90,17 @@ pub(super) fn command_refresh_interval(spec: &MailboxProtocolSpec) -> Duration {
 }
 
 pub(super) const PROTOCOL_VERSION: u32 = 1;
+pub(super) const DEFAULT_MAGIC: u32 = 0x4A4C_4E4B;
 
 pub(super) fn expected_magic(spec: &MailboxProtocolSpec) -> u32 {
     spec.magic
         .as_deref()
         .and_then(|s| parse_hex_or_u32(s, "magic").ok())
-        .unwrap_or(0x4A4C_4E4B)
+        .unwrap_or(DEFAULT_MAGIC)
 }
 
 pub(super) fn word(buf: &[u8; 256], offset: usize) -> u32 {
-    u32::from_le_bytes(buf[offset..offset + 4].try_into().unwrap())
+    u32::from_le_bytes(buf[offset..offset + 4].try_into().unwrap_or([0; 4]))
 }
 
 pub(super) fn valid_feedback(buf: &[u8; 256]) -> bool {
@@ -107,8 +108,19 @@ pub(super) fn valid_feedback(buf: &[u8; 256]) -> bool {
         && word(buf, 120) == RtlinkDaemonState::seqlock_crc(&[&buf[104..120], &buf[124..]])
 }
 
-fn owned_by(buf: &[u8; 256], session: u32) -> bool {
+pub(super) fn valid_seqlock_snapshot(buf: &[u8; 256], magic: u32) -> bool {
+    word(buf, 0) == magic
+        && word(buf, 4) == PROTOCOL_VERSION
+        && word(buf, 8) == 256
+        && valid_feedback(buf)
+}
+
+pub(super) fn owned_by(buf: &[u8; 256], session: u32) -> bool {
     word(buf, 224) == 0x3144_4D43 && word(buf, 232) == session && word(buf, 236) & 2 != 0
+}
+
+pub(super) fn has_foreign_owner(buf: &[u8; 256], session: u32) -> bool {
+    word(buf, 236) & 2 != 0 && !owned_by(buf, session)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -181,6 +193,11 @@ impl RtlinkDaemonState {
                     self.mbox_request_refreshed_at = None;
                     self.last_mbox_statusword = word(&buf, 124) as u16;
                     self.last_mbox_accepted_commit = word(&buf, 112);
+                    let fb_mode = buf[126] as i8;
+                    if matches!(fb_mode, 1 | 3 | 4 | 6 | 8 | 9 | 10 | -128 | -124) {
+                        self.rxpdo_values
+                            .insert("mode".into(), json!(i64::from(fb_mode)));
+                    }
                     self.record_mbox_comm_state(&spec, &buf);
                     self.record_host_capabilities(&buf);
                     return Ok(());
@@ -204,7 +221,7 @@ impl RtlinkDaemonState {
         boot: u32,
         read: impl Fn(u32, &mut [u8]) -> Result<(), String>,
         write: impl Fn(u32, &[u8]) -> Result<(), String>,
-        progress: &dyn Fn(&str),
+        progress: &dyn Fn(&crate::jlink::flash::FlashProgressEvent),
     ) -> Result<(), String> {
         let spec = self
             .profile
@@ -273,8 +290,8 @@ impl RtlinkDaemonState {
         self.last_mbox_feedback = None;
         self.mbox_storage_busy = false;
         if let Err(reason) = self.claim_mailbox(read, write) {
-            let message = format!("已检测到 J-Link 调试器, 但连接关节失败: {reason}");
-            self.push_log("warn", "connect", &message);
+            let message = format!("已检测到 J-Link 调试器, 但连接设备失败: {reason}");
+            self.push_log("warn", LogSource::Connect, &message);
             return Err(message);
         }
         self.last_hw_error_at = None;
@@ -332,6 +349,49 @@ impl RtlinkDaemonState {
         request: Request,
         now_s: f64,
     ) -> Result<(), String> {
+        self.write_seqlock_mailbox_command_inner(
+            write,
+            mbox_base,
+            spec,
+            mbox_snapshot,
+            request,
+            now_s,
+            false,
+        )
+    }
+
+    pub(super) fn write_seqlock_mailbox_command_link(
+        &mut self,
+        jl: &Link<'_>,
+        mbox_base: u32,
+        spec: &MailboxProtocolSpec,
+        mbox_snapshot: &[u8; 256],
+        request: Request,
+        now_s: f64,
+    ) -> Result<(), String> {
+        let pre_commit = jl.is_hardware();
+        self.write_seqlock_mailbox_command_inner(
+            |addr, data| jl.write(addr, data),
+            mbox_base,
+            spec,
+            mbox_snapshot,
+            request,
+            now_s,
+            pre_commit,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn write_seqlock_mailbox_command_inner(
+        &mut self,
+        write: impl Fn(u32, &[u8]) -> Result<(), String>,
+        mbox_base: u32,
+        spec: &MailboxProtocolSpec,
+        mbox_snapshot: &[u8; 256],
+        request: Request,
+        now_s: f64,
+        odd_pre_commit: bool,
+    ) -> Result<(), String> {
         let expected_magic = expected_magic(spec);
         let session_id = spec.session_id();
         let lease_us = spec.effective_lease_us();
@@ -347,13 +407,19 @@ impl RtlinkDaemonState {
         }
         self.mbox_commit = (self.mbox_commit & !1).wrapping_add(2).max(2);
         let cur_statusword = word(mbox_snapshot, 124) as u16;
-        let desired_mode = self
-            .rxpdo_values
-            .get("mode")
-            .and_then(as_f64)
-            .map(|v| v.round() as i64)
-            .unwrap_or(9)
-            .clamp(-128, 127) as i8;
+        let fb_mode = mbox_snapshot[126] as i8;
+        let desired_mode = if request == Request::Claim
+            && matches!(fb_mode, 1 | 3 | 4 | 6 | 8 | 9 | 10 | -128 | -124)
+        {
+            fb_mode
+        } else {
+            self.rxpdo_values
+                .get("mode")
+                .and_then(as_f64)
+                .map(|v| v.round() as i64)
+                .unwrap_or(9)
+                .clamp(-128, 127) as i8
+        };
 
         let awaiting_reset_cw = self
             .fault_reset
@@ -363,6 +429,11 @@ impl RtlinkDaemonState {
             self.compute_effective_motion_commands(cur_statusword, now_s)
         } else {
             (0.0, 0.0, 0.0)
+        };
+        let eff_id = if request == Request::Command && awaiting_reset_cw.is_none() {
+            self.sysid_id_command(now_s) as f32
+        } else {
+            0.0f32
         };
         let (request_code, eff_ctrl, eff_flags, resend_reset_echo, pp_target_override, next_pp) =
             if request == Request::Release {
@@ -415,18 +486,14 @@ impl RtlinkDaemonState {
                 eff_t as f32
             };
             let vel_ff = eff_v as f32;
-            let trq_ff = if matches!(desired_mode, -126 | -125) {
-                0.0f32
-            } else {
-                eff_q as f32
-            };
+            let trq_ff = eff_q as f32;
 
             let routed_off = spec
                 .target_routing
                 .iter()
                 .find(|r| r.modes.contains(&i64::from(desired_mode)))
                 .map(|r| r.offset)
-                .unwrap_or(44);
+                .unwrap_or(if desired_mode == -124 { 48 } else { 44 });
             if routed_off >= 40 && routed_off + 4 <= 100 && eff_target.is_finite() {
                 req_buf[routed_off..routed_off + 4].copy_from_slice(&eff_target.to_le_bytes());
             }
@@ -435,6 +502,9 @@ impl RtlinkDaemonState {
             }
             if routed_off != 48 && trq_ff.is_finite() {
                 req_buf[48..52].copy_from_slice(&trq_ff.to_le_bytes());
+            }
+            if desired_mode == 10 && eff_id.is_finite() && eff_id != 0.0 {
+                req_buf[52..56].copy_from_slice(&eff_id.to_le_bytes());
             }
             if send_tuning {
                 for (i, &val) in self.pending_tuning_values.iter().enumerate() {
@@ -460,6 +530,10 @@ impl RtlinkDaemonState {
         let crc = Self::seqlock_crc(&[&req_buf[12..28], &req_buf[32..100]]);
         req_buf[28..32].copy_from_slice(&crc.to_le_bytes());
 
+        if odd_pre_commit {
+            let odd = self.mbox_commit.wrapping_sub(1);
+            write(mbox_base + 12, &odd.to_le_bytes())?;
+        }
         write(mbox_base + 16, &req_buf[16..100])?;
         write(mbox_base + 12, &req_buf[12..16])?;
         if request == Request::Command {
@@ -512,6 +586,10 @@ impl RtlinkDaemonState {
             };
             let family = if s.vendor == ethercat_tchl::TCHL_VENDOR_ID {
                 "tchl"
+            } else if ethercat_huayan::is_huayan_slave_info(s) {
+                "huayan"
+            } else if ethercat_yt::is_yt_slave_info(s) {
+                "yt"
             } else if s.vendor == ethercat_pdo::FSANEO_VENDOR_ID
                 && s.product == ethercat_pdo::FSANEO_PRODUCT_CODE
             {
@@ -527,6 +605,24 @@ impl RtlinkDaemonState {
                     )
                 } else {
                     format!("TCHL · 0x{:04X}:0x{:04X}", s.vendor, s.product)
+                }
+            } else if family == "huayan" {
+                if s.alias != 0 {
+                    format!(
+                        "华沿 · 别名 {} · 0x{:04X}:0x{:04X}",
+                        s.alias, s.vendor, s.product
+                    )
+                } else {
+                    format!("华沿 · 0x{:04X}:0x{:04X}", s.vendor, s.product)
+                }
+            } else if family == "yt" {
+                if s.alias != 0 {
+                    format!(
+                        "YT · 别名 {} · 0x{:04X}:0x{:04X}",
+                        s.alias, s.vendor, s.product
+                    )
+                } else {
+                    format!("YT · 0x{:04X}:0x{:04X}", s.vendor, s.product)
                 }
             } else if s.alias != 0 {
                 format!("别名 {} · 0x{:04X}:0x{:04X}", s.alias, s.vendor, s.product)
@@ -567,7 +663,7 @@ impl RtlinkDaemonState {
                 self.scanned_slaves = list;
                 self.push_log(
                     "info",
-                    "ethercat",
+                    LogSource::Connect,
                     format!("已在网卡 {nic} 扫描到 {count} 台 EtherCAT 从站"),
                 );
                 Ok(count)
@@ -575,7 +671,11 @@ impl RtlinkDaemonState {
             Err(e) => {
                 self.scanned_slaves.clear();
                 self.ethercat_slave = 0;
-                self.push_log("warn", "ethercat", format!("扫描 EtherCAT 从站失败: {e}"));
+                self.push_log(
+                    "warn",
+                    LogSource::Connect,
+                    format!("扫描 EtherCAT 从站失败: {e}"),
+                );
                 Err(e)
             }
         }
@@ -617,6 +717,7 @@ impl RtlinkDaemonState {
             .clamp(-128, 127) as i8;
         let now_s = self.started.elapsed().as_secs_f64();
         let (eff_t, eff_v, eff_q) = self.compute_effective_motion_commands(cur_statusword, now_s);
+        let eff_id = self.sysid_id_command(now_s);
         let want_cw = self.desired_controlword();
         let stepped_cw = step_cia402_enable(want_cw, cur_statusword, &spec.enable_sequence);
         let (pp_cw, pp_target) =
@@ -631,8 +732,9 @@ impl RtlinkDaemonState {
         sig_t.to_bits().hash(&mut h);
         eff_v.to_bits().hash(&mut h);
         eff_q.to_bits().hash(&mut h);
+        eff_id.to_bits().hash(&mut h);
         if (cur_statusword & 0x0004) != 0
-            && (self.waveform_running || self.excitation_shape != "none")
+            && (self.waveform_running || self.sysid_sweeping() || self.excitation_shape != "none")
             && !(desired_mode == 1 && self.pp_setpoint.phase != motion::PpPhase::Idle)
         {
             self.started.elapsed().as_micros().hash(&mut h);
@@ -799,7 +901,7 @@ impl RtlinkDaemonState {
         let Some(mbox_base) = self.profile.mailbox_base_address() else {
             return;
         };
-        let Some(spec) = self.profile.connection.mailbox.clone() else {
+        let Some(spec) = self.cached_mailbox_spec() else {
             return;
         };
         let jl = Link::Direct(link);
@@ -810,9 +912,13 @@ impl RtlinkDaemonState {
         {
             return;
         }
-        if !self
-            .apply_swd_change_feedback(&spec, mbox_base, &buf, |addr, data| jl.write(addr, data))
-            && valid_feedback(&buf)
+        if !self.apply_swd_change_feedback_inner(
+            &spec,
+            mbox_base,
+            &buf,
+            |addr, data| jl.write(addr, data),
+            jl.is_hardware(),
+        ) && valid_feedback(&buf)
             && word(&buf, 236) & 2 == 0
             && self.can_auto_reclaim_idle()
         {
@@ -833,12 +939,24 @@ impl RtlinkDaemonState {
             && self.rxpdo_values.get("controlword").and_then(as_f64) != Some(15.0)
     }
 
+    #[cfg(test)]
     fn apply_swd_change_feedback(
         &mut self,
         spec: &MailboxProtocolSpec,
         mbox_base: u32,
         buf: &[u8; 256],
         write: impl Fn(u32, &[u8]) -> Result<(), String>,
+    ) -> bool {
+        self.apply_swd_change_feedback_inner(spec, mbox_base, buf, write, false)
+    }
+
+    fn apply_swd_change_feedback_inner(
+        &mut self,
+        spec: &MailboxProtocolSpec,
+        mbox_base: u32,
+        buf: &[u8; 256],
+        write: impl Fn(u32, &[u8]) -> Result<(), String>,
+        odd_pre_commit: bool,
     ) -> bool {
         let Some((previous, _)) = self.last_mbox_feedback else {
             return false;
@@ -864,7 +982,15 @@ impl RtlinkDaemonState {
         if !awaiting_reset_echo {
             let now_s = self.started.elapsed().as_secs_f64();
             if self
-                .write_seqlock_mailbox_command(write, mbox_base, spec, buf, Request::Command, now_s)
+                .write_seqlock_mailbox_command_inner(
+                    write,
+                    mbox_base,
+                    spec,
+                    buf,
+                    Request::Command,
+                    now_s,
+                    odd_pre_commit,
+                )
                 .is_ok()
             {
                 self.last_cmd_write_at = Some(Instant::now());
@@ -883,10 +1009,10 @@ impl RtlinkDaemonState {
         let Some(mbox_base) = self.profile.mailbox_base_address() else {
             return Ok(false);
         };
-        let Some(spec) = self.profile.connection.mailbox.clone() else {
+        let Some(spec) = self.cached_mailbox_spec() else {
             return Ok(false);
         };
-        if !self.mbox_header_valid {
+        if !self.mbox_header_valid || self.keepalive_paused() {
             return Ok(false);
         }
         let interval = spec.command_refresh_interval();
@@ -900,8 +1026,8 @@ impl RtlinkDaemonState {
         buf[..12].copy_from_slice(&self.mbox_header);
         buf[124..126].copy_from_slice(&self.last_mbox_statusword.to_le_bytes());
         let cmd_sig = self.desired_command_signature(self.last_mbox_statusword, &spec);
-        self.write_seqlock_mailbox_command(
-            |addr, data| jl.write(addr, data),
+        self.write_seqlock_mailbox_command_link(
+            jl,
             mbox_base,
             &spec,
             &buf,
@@ -924,7 +1050,7 @@ impl RtlinkDaemonState {
             .is_none_or(|t| t.elapsed() >= Duration::from_millis(1500));
         if should_log {
             self.last_session_loss_log_at = Some(Instant::now());
-            self.push_log(level, "jlink", message);
+            self.push_log(level, LogSource::Connect, message);
         }
     }
 
@@ -1040,6 +1166,8 @@ impl RtlinkDaemonState {
         emit_scope_sample: bool,
         err: String,
     ) -> Result<bool, String> {
+        let was_active_before = !self.can_auto_reclaim_idle();
+        let last_cmd_write_before = self.last_cmd_write_at;
         let header_ok = word(buf, 0) == expected_magic(spec)
             && word(buf, 4) == PROTOCOL_VERSION
             && word(buf, 8) == 256
@@ -1050,7 +1178,7 @@ impl RtlinkDaemonState {
         let foreign_owner =
             header_ok && (word(buf, 236) & 2) != 0 && !owned_by(buf, spec.session_id());
         if foreign_owner {
-            if !self.can_auto_reclaim_idle() {
+            if was_active_before || !self.can_auto_reclaim_idle() {
                 self.revoke_active_session_on_timeout();
             }
             self.log_session_recovery(
@@ -1065,7 +1193,7 @@ impl RtlinkDaemonState {
         }
 
         let lost_owner = header_ok && (word(buf, 236) & 2) == 0;
-        let was_active = !self.can_auto_reclaim_idle();
+        let was_active = was_active_before || !self.can_auto_reclaim_idle();
         if was_active {
             self.revoke_active_session_on_timeout();
         }
@@ -1087,8 +1215,8 @@ impl RtlinkDaemonState {
                 _ => "会话失效",
             };
             let accepted = word(buf, 112);
-            let age_text = self
-                .last_cmd_write_at
+            let age_text = last_cmd_write_before
+                .or(self.last_cmd_write_at)
                 .map(|t| format!("{} ms", t.elapsed().as_millis()))
                 .unwrap_or_else(|| "-".into());
             let (level, msg) = if was_active {
@@ -1123,6 +1251,7 @@ impl RtlinkDaemonState {
         }
 
         if lost_owner
+            && !self.keepalive_paused()
             && self
                 .claim_mailbox(
                     |addr, out| jl.read(addr, out),
@@ -1161,7 +1290,7 @@ impl RtlinkDaemonState {
         let Some(mbox_base) = self.profile.mailbox_base_address() else {
             return Ok(());
         };
-        let Some(spec) = self.profile.connection.mailbox.clone() else {
+        let Some(spec) = self.cached_mailbox_spec() else {
             return Ok(());
         };
         let mut buf = [0u8; 256];
@@ -1211,10 +1340,13 @@ impl RtlinkDaemonState {
             && self
                 .last_cmd_write_at
                 .is_some_and(|t| t.elapsed() >= Duration::from_millis(12));
-        if self.command_due(&spec, cmd_sig, Instant::now()) || audio_keepalive_due || unacked_retry
+        if !self.keepalive_paused()
+            && (self.command_due(&spec, cmd_sig, Instant::now())
+                || audio_keepalive_due
+                || unacked_retry)
         {
-            self.write_seqlock_mailbox_command(
-                |addr, data| jl.write(addr, data),
+            self.write_seqlock_mailbox_command_link(
+                jl,
                 mbox_base,
                 &spec,
                 &buf,
@@ -1241,8 +1373,8 @@ impl RtlinkDaemonState {
                     .last_cmd_write_at
                     .is_none_or(|t| t.elapsed() >= refresh_interval.min(Duration::from_millis(15)))
                 {
-                    self.write_seqlock_mailbox_command(
-                        |addr, data| jl.write(addr, data),
+                    self.write_seqlock_mailbox_command_link(
+                        jl,
                         mbox_base,
                         &spec,
                         &buf,
@@ -1270,7 +1402,7 @@ impl RtlinkDaemonState {
             match audio_res {
                 Ok(true) => {
                     if let Some(err) = self.audio.last_error.clone() {
-                        self.push_log("warn", "audio", err);
+                        self.push_log("warn", LogSource::Sound, err);
                     }
                     self.revision += 1;
                 }
@@ -1278,7 +1410,7 @@ impl RtlinkDaemonState {
                 Err(e) => {
                     self.audio.stop();
                     self.audio.last_error = Some(format!("音频推流通信失败: {e}"));
-                    self.push_log("warn", "audio", format!("音频推流通信失败: {e}"));
+                    self.push_log("warn", LogSource::Sound, format!("音频推流通信失败: {e}"));
                     self.revision += 1;
                 }
             }
@@ -1286,9 +1418,10 @@ impl RtlinkDaemonState {
         let audio_heavy_tick =
             audio_streaming && audio_started.elapsed() >= Duration::from_millis(4);
 
-        if self
-            .last_cmd_write_at
-            .is_some_and(|t| t.elapsed() >= refresh_interval)
+        if !self.keepalive_paused()
+            && self
+                .last_cmd_write_at
+                .is_some_and(|t| t.elapsed() >= refresh_interval)
         {
             self.write_seqlock_mailbox_command(
                 |addr, data| jl.write(addr, data),
@@ -1307,12 +1440,16 @@ impl RtlinkDaemonState {
         if (self.sdo.running() || self.sdo.has_pending_probe())
             && let Some(base) = sdo::address(&self.profile)
         {
+            let prev_gen = self.sdo.generation;
             self.sdo.tick(
                 base,
                 spec.session_id(),
                 |addr, out| jl.read(addr, out),
                 |addr, data| jl.write(addr, data),
             );
+            if self.sdo.generation != prev_gen {
+                self.sync_tuning_pdo_from_sdo();
+            }
             ran_aux_io = true;
         } else if !audio_heavy_tick
             && self.last_diag_poll_at.is_none_or(|t| {
@@ -1947,36 +2084,6 @@ mod tests {
     }
 
     #[test]
-    fn open_loop_modes_zero_torque_feedforward_in_mailbox() {
-        let mut s = RtlinkDaemonState::initialize(None, None);
-        s.connected = true;
-        s.rxpdo_values.insert("controlword".into(), json!(15));
-        s.rxpdo_values.insert("target".into(), json!(1.5));
-        s.rxpdo_values.insert("torque_ff".into(), json!(0.8));
-        let mut spec = MailboxProtocolSpec::default();
-        spec.protocol = "seqlock-v1".into();
-        let frame = feedback(2, 4, spec.session_id());
-        for mode in [-126i8, -125i8] {
-            s.rxpdo_values.insert("mode".into(), json!(mode));
-            let buf = std::cell::RefCell::new([0u8; 100]);
-            s.write_seqlock_mailbox_command(
-                |off, data| {
-                    buf.borrow_mut()[off as usize..off as usize + data.len()].copy_from_slice(data);
-                    Ok(())
-                },
-                0,
-                &spec,
-                &frame,
-                Request::Command,
-                0.0,
-            )
-            .unwrap();
-            let trq = f32::from_le_bytes(buf.borrow()[48..52].try_into().unwrap());
-            assert_eq!(trq, 0.0);
-        }
-    }
-
-    #[test]
     fn seqlock_mailbox_latches_active_sound_frame_and_clears_after_stop_pulse() {
         let mut s = RtlinkDaemonState::initialize(None, None);
         s.connected = true;
@@ -2089,6 +2196,7 @@ mod tests {
         s.rxpdo_values.insert("controlword".into(), json!(15));
         s.rxpdo_values.insert("target".into(), json!(1.5));
         s.txpdo_values.insert("statusword".into(), 0x27 as f64);
+        s.last_cmd_write_at = Some(Instant::now() - Duration::from_millis(120));
         let mut spec = MailboxProtocolSpec::default();
         spec.protocol = "seqlock-v1".into();
         s.profile.connection.mailbox = Some(spec.clone());
@@ -2142,7 +2250,14 @@ mod tests {
         assert_eq!(s.rxpdo_values["controlword"], 6);
         assert_eq!(s.rxpdo_values["target"], 0.0);
         assert_eq!(s.txpdo_values["error_code"], 0x0304 as f64);
-        assert!(s.logs.iter().any(|l| l.message.contains("指令超时")));
+        let timeout_log = s
+            .logs
+            .iter()
+            .find(|l| l.message.contains("指令超时或无效"))
+            .expect("active timeout must log error with elapsed age");
+        assert_eq!(timeout_log.level, "error");
+        assert!(!timeout_log.message.contains("间隔 -"));
+        assert!(timeout_log.message.contains(" ms)"));
         let comm_before = s.communication_snapshot();
         assert_eq!(comm_before["statusCode"], 4);
         assert_eq!(comm_before["timeoutCount"], 1);
@@ -2189,5 +2304,59 @@ mod tests {
         assert_eq!(comm_inline["owned"], true);
         assert_eq!(comm_inline["reclaiming"], false);
         let _ = &mut reclaimed;
+    }
+
+    #[test]
+    fn claim_mailbox_adopts_device_feedback_mode_when_rxpdo_mode_is_unsupported() {
+        let profile = crate::project_profiles::yita_dir().join("YITA_100P.rtlink.json");
+        let mut s = RtlinkDaemonState::initialize(Some(&profile), None);
+        let spec = s.profile.connection.mailbox.clone().unwrap();
+        let base = s.profile.mailbox_base_address().unwrap();
+        let params = sdo::address(&s.profile).unwrap();
+        s.rxpdo_values.insert("mode".into(), json!(-99));
+
+        let mut initial = feedback(2, 10, 0);
+        initial[126] = 3u8;
+        let crc = RtlinkDaemonState::seqlock_crc(&[&initial[104..120], &initial[124..]]);
+        initial[120..124].copy_from_slice(&crc.to_le_bytes());
+        let mem = std::cell::RefCell::new(initial);
+        let dev_session = spec.session_id();
+
+        s.begin_jlink_session(
+            |addr, out| {
+                if addr == params {
+                    for (chunk, w) in
+                        out.as_chunks_mut::<4>()
+                            .0
+                            .iter_mut()
+                            .zip([0x3152_4150u32, 1, 2, 512, 0])
+                    {
+                        chunk.copy_from_slice(&w.to_le_bytes());
+                    }
+                } else {
+                    let off = (addr - base) as usize;
+                    out.copy_from_slice(&mem.borrow()[off..off + out.len()]);
+                }
+                Ok(())
+            },
+            |addr, data| {
+                let off = (addr - base) as usize;
+                let mut b = mem.borrow_mut();
+                b[off..off + data.len()].copy_from_slice(data);
+                if off == 12 {
+                    let mode = b[34] as i8;
+                    assert_eq!(mode, 3);
+                    let commit = u32::from_le_bytes(b[12..16].try_into().unwrap());
+                    let mut claimed = feedback(4, commit, dev_session);
+                    claimed[126] = 3u8;
+                    let c = RtlinkDaemonState::seqlock_crc(&[&claimed[104..120], &claimed[124..]]);
+                    claimed[120..124].copy_from_slice(&c.to_le_bytes());
+                    *b = claimed;
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(s.rxpdo_values["mode"], 3);
     }
 }

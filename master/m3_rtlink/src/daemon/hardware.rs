@@ -6,7 +6,7 @@ impl RtlinkDaemonState {
         self.pp_setpoint.reset();
         self.reset_motion_session();
         self.rxpdo_values.insert("controlword".into(), json!(6));
-        for key in ["target", "velocity_ff", "torque_ff"] {
+        for key in ["target", "velocity_ff", "torque_ff", "id_target"] {
             self.rxpdo_values.insert(key.into(), json!(0.0));
         }
         self.waveform_running = false;
@@ -14,9 +14,90 @@ impl RtlinkDaemonState {
         self.midi.stop();
         self.midi.live_all_off();
         self.midi.stop_pulse_pending = false;
+        self.band.stop();
         self.audio.stop();
+        self.stop_acoustic_cal(false);
         self.pending_sound_frame = None;
         self.sound_frame_dirty = false;
+    }
+
+    pub(in crate::daemon) fn sound_injection_busy(&self) -> bool {
+        (self.midi.playing && !self.midi.paused)
+            || self.midi.is_live_active()
+            || (self.band.playing && !self.band.paused)
+            || self.acoustic.running
+            || (self.audio.playing && !self.audio.paused)
+            || self.audio.mic_active
+            || self.audio.is_kb_active()
+            || self.audio.is_band_active()
+            || self.audio.is_sweep_active()
+            || self.ensemble.is_connected()
+    }
+
+    pub(in crate::daemon) fn auto_enable_drive_safely(&mut self) -> Result<(), String> {
+        if self.sysid_running()
+            || self.gravity_running()
+            || self.feedback_calibrating()
+            || self.running_calibration().is_some()
+        {
+            return Err("请先停止正在执行的控制或校准流程".into());
+        }
+        if self.is_drive_enabled() {
+            return Ok(());
+        }
+        let sw = self.txpdo_values.get("statusword").copied().unwrap_or(0.0) as u16;
+        if (sw & 0x0008) != 0 || rt_shared::drive_error::words_any(&self.txpdo_fault_words()) {
+            return Err("驱动器处于故障状态, 请先清除故障后再使能".into());
+        }
+        let mode = self.motion_mode();
+        let pos_mode = self.active_motion_catalog().position_target(mode);
+        let mut writes = serde_json::Map::new();
+        if pos_mode {
+            let target = match self.neutral_target(mode) {
+                Ok(t) => t,
+                Err(_)
+                    if self.transport == "virtual"
+                        && self.virtual_device.is_none()
+                        && !self.txpdo_values.contains_key("output_position_rad") =>
+                {
+                    0.0
+                }
+                Err(e) => return Err(e),
+            };
+            writes.insert("rxpdo.target".into(), json!(target));
+        } else {
+            writes.insert("rxpdo.target".into(), json!(0.0));
+        }
+        writes.insert("rxpdo.velocity_ff".into(), json!(0.0));
+        writes.insert("rxpdo.torque_ff".into(), json!(0.0));
+        self.waveform_running = false;
+        self.excitation_shape = "none".into();
+        writes.insert("rxpdo.controlword".into(), json!(15));
+        self.apply_declarative_writes(&writes);
+        self.pp_setpoint.clear_pending();
+        if pos_mode {
+            self.motion_reset_revision = self.revision.wrapping_add(1);
+        }
+        Ok(())
+    }
+
+    pub(in crate::daemon) fn auto_disable_drive_if_pending(&mut self) {
+        let cw_pending = self
+            .rxpdo_values
+            .get("controlword")
+            .and_then(as_f64)
+            .is_some_and(|v| matches!(v.round() as i64, 7 | 15));
+        if self.is_drive_enabled() || cw_pending {
+            let mut writes = serde_json::Map::new();
+            if let Ok(target) = self.neutral_target(self.motion_mode()) {
+                writes.insert("rxpdo.target".into(), json!(target));
+            }
+            writes.insert("rxpdo.velocity_ff".into(), json!(0.0));
+            writes.insert("rxpdo.torque_ff".into(), json!(0.0));
+            writes.insert("rxpdo.controlword".into(), json!(6));
+            self.apply_declarative_writes(&writes);
+            self.pp_setpoint.clear_pending();
+        }
     }
 
     pub(super) fn revoke_faulted_enable(&mut self, statusword: u16) {
@@ -29,7 +110,7 @@ impl RtlinkDaemonState {
         self.last_cmd_write_at = None;
         self.push_log(
             "warn",
-            "control",
+            LogSource::Control,
             "设备故障, 已撤销使能请求并清零目标和前馈",
         );
         self.revision += 1;
@@ -52,13 +133,23 @@ impl RtlinkDaemonState {
         self.last_diag_poll_at = None;
         self.ethercat_fsaneo_cal_flags = None;
         self.reboot_requested = false;
+        self.reboot_cooldown_until = None;
+        self.keepalive_paused_until = None;
+    }
+
+    pub(in crate::daemon) fn keepalive_paused(&self) -> bool {
+        self.keepalive_paused_until
+            .is_some_and(|until| Instant::now() < until)
     }
 
     pub(super) fn end_link(&mut self) {
+        self.bench.release_all(&self.virtual_device);
         self.connected = false;
         self.active_mcu_uid = None;
         self.active_device_label = None;
+        self.band.stop();
         self.audio.on_disconnect();
+        self.stop_acoustic_cal(false);
         self.host_capabilities = None;
         self.host_features = None;
         self.reset_link_commands();
@@ -102,6 +193,12 @@ impl RtlinkDaemonState {
         if let Some(mut tchl) = self.tchl_active.take() {
             tchl.sdo.fail_all("连接已断开");
         }
+        if let Some(mut huayan) = self.huayan_active.take() {
+            huayan.sdo.fail_all("连接已断开");
+        }
+        if let Some(mut yt) = self.yt_active.take() {
+            yt.sdo.fail_all("连接已断开");
+        }
         if let Some(mut dev) = self.external_device.take() {
             dev.close();
         }
@@ -122,7 +219,7 @@ impl RtlinkDaemonState {
     fn lost_jlink(&mut self, error: String) {
         self.end_link();
         self.shared_jlink = None;
-        self.push_log("error", "jlink", format!("连接已断开: {error}"));
+        self.push_log("error", LogSource::Connect, format!("连接已断开: {error}"));
         self.finish_records();
         self.revision += 1;
     }
@@ -147,18 +244,22 @@ impl RtlinkDaemonState {
         }
         if let Some(err) = disconnected {
             self.end_link();
-            self.push_log("error", "serial", format!("串口连接已断开: {err}"));
+            self.push_log(
+                "error",
+                LogSource::Connect,
+                format!("串口连接已断开: {err}"),
+            );
             self.finish_records();
             self.revision += 1;
             return;
         }
         if output.samples.is_empty() {
-            self.txpdo_values = latest_tx;
-            self.rxpdo_actual_values = latest_rx;
+            self.txpdo_values.replace_map(latest_tx);
+            self.rxpdo_actual_values.replace_map(latest_rx);
         } else {
             for sample in output.samples {
-                self.txpdo_values = sample.txpdo;
-                self.rxpdo_actual_values = sample.rxpdo_actual;
+                self.txpdo_values.replace_map(sample.txpdo);
+                self.rxpdo_actual_values.replace_map(sample.rxpdo_actual);
                 self.record_hardware_sample();
                 self.queue_scope_sample(sample.time_s);
             }
@@ -177,10 +278,17 @@ impl RtlinkDaemonState {
         self.expire_fault_reset(Instant::now());
         self.check_jog(Instant::now());
         self.check_gravity_timeout(Instant::now());
+        self.check_sysid_timeout(Instant::now());
         self.sdo.expire();
+        if let Some(until) = self.reboot_cooldown_until {
+            if Instant::now() < until {
+                return;
+            }
+            self.reboot_cooldown_until = None;
+        }
         if (!self.connected || self.transport != "canfd") && live_canfd.is_some() {
+            let spec = self.cached_canfd_spec();
             if let Some(ch) = live_canfd.as_ref() {
-                let spec = self.profile.connection.canfd.clone().unwrap_or_default();
                 let brs = self.canfd_data_bps > self.canfd_nominal_bps;
                 if self.mbox_release_requested {
                     let mut rel = [0u8; 24];
@@ -212,7 +320,7 @@ impl RtlinkDaemonState {
             self.sdo.reset();
             self.pending_flag_pulses.clear();
             self.pending_ctrl_pulses.clear();
-            let spec = self.profile.connection.canfd.clone().unwrap_or_default();
+            let spec = self.cached_canfd_spec();
             let mut reboot_ok = false;
             if let Some(ch) = live_canfd.as_ref() {
                 reboot_ok = ch
@@ -231,16 +339,17 @@ impl RtlinkDaemonState {
                     .is_ok();
             }
             self.canfd_last_hw_us = None;
+            self.last_scope_t_s = 0.0;
             self.started = Instant::now();
             self.pending_scope_rows.clear();
             self.send_to_rtscope("scope.configure", json!({"action": "clear"}));
             if reboot_ok {
-                self.push_log("info", "canfd", "已通过 CAN-FD 重启目标设备");
+                self.push_log("info", LogSource::Connect, "已通过 CAN-FD 重启目标设备");
             } else {
-                self.push_log("warn", "canfd", "发送 CAN-FD 重启命令失败");
+                self.push_log("warn", LogSource::Connect, "发送 CAN-FD 重启命令失败");
             }
             self.revision += 1;
-            thread::sleep(Duration::from_millis(120));
+            self.reboot_cooldown_until = Some(Instant::now() + Duration::from_millis(120));
             return;
         }
 
@@ -263,12 +372,13 @@ impl RtlinkDaemonState {
             if let Some(dev) = self.virtual_device.clone() {
                 dev.reboot();
             }
+            self.last_scope_t_s = 0.0;
             self.started = Instant::now();
             self.pending_scope_rows.clear();
             self.send_to_rtscope("scope.configure", json!({"action": "clear"}));
             self.push_log(
                 "info",
-                "virtual",
+                LogSource::Connect,
                 "已重启虚拟执行器 (已从模拟 Flash 恢复持久参数)",
             );
             self.revision += 1;
@@ -339,7 +449,7 @@ impl RtlinkDaemonState {
                 && self.has_seqlock_mailbox()
                 && let (Some(mbox_base), Some(spec)) = (
                     self.profile.mailbox_base_address(),
-                    self.profile.connection.mailbox.clone(),
+                    self.cached_mailbox_spec(),
                 )
             {
                 let mut snap = [0u8; 256];
@@ -370,7 +480,7 @@ impl RtlinkDaemonState {
                 && self.has_seqlock_mailbox()
                 && let (Some(mbox_base), Some(spec)) = (
                     self.profile.mailbox_base_address(),
-                    self.profile.connection.mailbox.clone(),
+                    self.cached_mailbox_spec(),
                 )
             {
                 let mut snap = [0u8; 256];
@@ -452,16 +562,21 @@ impl RtlinkDaemonState {
                 }
             }
             *live_jlink = None;
+            self.last_scope_t_s = 0.0;
             self.started = Instant::now();
             self.pending_scope_rows.clear();
             self.send_to_rtscope("scope.configure", json!({"action": "clear"}));
             if reset_ok {
-                self.push_log("info", "jlink", "已重启目标设备");
+                self.push_log("info", LogSource::Connect, "已重启目标设备");
             } else {
-                self.push_log("warn", "jlink", "尝试重启目标设备失败, 请检查调试器连接");
+                self.push_log(
+                    "warn",
+                    LogSource::Connect,
+                    "尝试重启目标设备失败, 请检查调试器连接",
+                );
             }
             self.revision += 1;
-            thread::sleep(Duration::from_millis(120));
+            self.reboot_cooldown_until = Some(Instant::now() + Duration::from_millis(120));
             return;
         }
 
@@ -492,7 +607,7 @@ impl RtlinkDaemonState {
                                 if self.last_hw_error_at.is_some() {
                                     self.push_log(
                                         "info",
-                                        "jlink",
+                                        LogSource::Connect,
                                         format!(
                                             "实时内存通道已建立 (S/N {serial} @ {actual_spd} kHz)"
                                         ),
@@ -582,7 +697,7 @@ impl RtlinkDaemonState {
                             self.last_session_loss_log_at = Some(Instant::now());
                             self.push_log(
                                 "warn",
-                                "jlink",
+                                LogSource::Connect,
                                 format!("J-Link 通信波动 ({e}), 已保持连接并尝试自动恢复"),
                             );
                         }

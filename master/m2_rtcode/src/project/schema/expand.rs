@@ -43,14 +43,6 @@ pub fn expand_project(v3: &Value) -> Value {
         "board": board_model
     });
 
-    let mut compat = Map::new();
-    if let Some(c_obj) = firmware["compatibility"].as_object() {
-        for (k, v) in c_obj {
-            compat.insert(k.clone(), v.clone());
-        }
-    }
-    out["compatibility"] = Value::Object(compat);
-
     let power = &board["power"];
     let mut hw_plat_params = out["instances"]["hw-platform"]["parameters"]
         .as_object()
@@ -170,13 +162,15 @@ pub fn expand_project(v3: &Value) -> Value {
                     merged_params.insert(pk.clone(), pv.clone());
                 }
             }
-            let cleaned = filter_schema_module_params(mod_id, &merged_params);
+            let cleaned = crate::configuration::localized(Value::Object(
+                filter_schema_module_params(mod_id, &merged_params),
+            ));
             insts.insert(
                 mod_id.clone(),
                 json!({
                     "enabled": enabled,
                     "runtimeEnabled": rt_enabled,
-                    "parameters": Value::Object(cleaned)
+                    "parameters": cleaned
                 }),
             );
         }
@@ -192,18 +186,19 @@ pub fn expand_project(v3: &Value) -> Value {
         l_obj.insert("board".into(), json!(board_model));
     }
 
-    let placement_mode = firmware["memory"]["placementMode"]
-        .as_str()
-        .unwrap_or("unified");
+    let placement_mode = match firmware["memory"]["placementMode"].as_str() {
+        Some("layers") => "layers",
+        _ => "firmware",
+    };
     out["memory"] = json!({
         "layout": layout.clone(),
         "placementMode": placement_mode,
-        "placements": expand_regions(mcu_def, &firmware["memory"]["placements"])
+        "placements": expand_regions(&mcu_def, &firmware["memory"]["placements"])
     });
 
     if placement_mode != "layers" {
         if let Some(images) = firmware["memory"].get("coreImages") {
-            out["memory"]["firmware"] = expand_regions(mcu_def, images);
+            out["memory"]["firmware"] = expand_regions(&mcu_def, images);
         } else if mcu_def["memory"]["firmware"].is_object() {
             out["memory"]["firmware"] = mcu_def["memory"]["firmware"].clone();
         }

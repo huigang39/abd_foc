@@ -32,6 +32,8 @@ use ratatui::{
         canvas::{Canvas, Line as CanvasLine},
     },
 };
+use rt_shared::sample_pyramid::PyramidRing;
+use rt_shared::terminal::format::display_width as cell_width;
 use screen::draw_scope_ui;
 use serde_json::{Value, json};
 use sidebar::draw_sidebar;
@@ -42,7 +44,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-type Snapshot = (Arc<[String]>, Arc<[Vec<f64>]>);
+type Snapshot = (Arc<[String]>, PyramidRing);
 
 const SERIES_COLORS: &[Color] = &[
     Color::LightRed,
@@ -54,8 +56,6 @@ const SERIES_COLORS: &[Color] = &[
     Color::Yellow,
     Color::Green,
 ];
-
-use rt_shared::terminal::format::display_width as cell_width;
 
 struct ScopePanel {
     title: String,
@@ -120,6 +120,7 @@ struct ChannelStats {
 }
 
 struct ScopeTuiApp {
+    zh: bool,
     title: String,
     hub: Arc<Mutex<HubState>>,
     link: ControlLink,
@@ -133,7 +134,12 @@ struct ScopeTuiApp {
     follow: bool,
     paused: bool,
     pan_end_s: Option<f64>,
-    snapshot: Option<(u64, Snapshot)>,
+    ring: PyramidRing,
+    channels_cache: Arc<[String]>,
+    synced_ingested: u64,
+    synced_revision: u64,
+    synced_clear_seq: u64,
+    frozen_snapshot: Option<Snapshot>,
     sidebar_open: bool,
     side_tab: SideTab,
     controls: Vec<Value>,
@@ -142,6 +148,8 @@ struct ScopeTuiApp {
     editing_control: bool,
     edit_buf: String,
     last_ingested: u64,
+    rate_base_idx: u64,
+    rate_check_at: Instant,
     last_data_at: Option<Instant>,
     measured_hz: f64,
     status_msg: String,
@@ -169,13 +177,14 @@ fn fmt_val(v: f64) -> String {
 }
 
 pub(crate) fn run_tui(config: LiveConfig, input: Option<PathBuf>) -> Result<Value, String> {
-    let hub = Arc::new(Mutex::new(HubState::history(
-        config.max_points,
-        config.rate_hz,
-    )));
+    let zh = crate::is_zh();
+    let max_pts = config.max_points.max(100);
+    let hub = Arc::new(Mutex::new(HubState::history(max_pts, config.rate_hz)));
 
     if let Some(input_path) = &input {
-        let mut guard = hub.lock().map_err(|_| "采样缓冲区不可用")?;
+        let mut guard = hub.lock().map_err(|_| {
+            crate::tr("Sample buffer lock poisoned", "采样缓冲区状态锁已损坏").to_owned()
+        })?;
         guard.load_file(input_path)?;
     }
     let static_ingested = if input.is_some()
@@ -192,7 +201,11 @@ pub(crate) fn run_tui(config: LiveConfig, input: Option<PathBuf>) -> Result<Valu
     let _readers = config.sources.start(&hub)?;
     let init_panels: Vec<ScopePanel> = if config.panels.is_empty() {
         vec![ScopePanel {
-            title: "子示波器 1".into(),
+            title: if zh {
+                "子示波器 1".into()
+            } else {
+                "Panel 1".into()
+            },
             channels: Vec::new(),
             hidden: HashSet::new(),
         }]
@@ -202,7 +215,11 @@ pub(crate) fn run_tui(config: LiveConfig, input: Option<PathBuf>) -> Result<Valu
             .iter()
             .enumerate()
             .map(|(i, chs)| ScopePanel {
-                title: format!("子示波器 {}", i + 1),
+                title: if zh {
+                    format!("子示波器 {}", i + 1)
+                } else {
+                    format!("Panel {}", i + 1)
+                },
                 channels: chs.clone(),
                 hidden: HashSet::new(),
             })
@@ -211,7 +228,11 @@ pub(crate) fn run_tui(config: LiveConfig, input: Option<PathBuf>) -> Result<Valu
     let has_explicit_panels = !config.panels.is_empty();
     let next_panel_seq = init_panels.len() + 1;
     let init_page = ScopePage {
-        name: "示波器 1".into(),
+        name: if zh {
+            "示波器 1".into()
+        } else {
+            "Scope 1".into()
+        },
         panels: init_panels,
         active_panel: 0,
         next_panel_seq,
@@ -219,6 +240,7 @@ pub(crate) fn run_tui(config: LiveConfig, input: Option<PathBuf>) -> Result<Valu
     let has_controls = !config.controls.is_empty();
 
     let mut app = ScopeTuiApp {
+        zh,
         title: config.title,
         hub: Arc::clone(&hub),
         link: config.link,
@@ -232,7 +254,12 @@ pub(crate) fn run_tui(config: LiveConfig, input: Option<PathBuf>) -> Result<Valu
         follow: true,
         paused: false,
         pan_end_s: None,
-        snapshot: None,
+        ring: PyramidRing::new(max_pts, false),
+        channels_cache: Arc::from([]),
+        synced_ingested: 0,
+        synced_revision: 0,
+        synced_clear_seq: 0,
+        frozen_snapshot: None,
         sidebar_open: true,
         side_tab: if has_controls {
             SideTab::Control
@@ -245,13 +272,15 @@ pub(crate) fn run_tui(config: LiveConfig, input: Option<PathBuf>) -> Result<Valu
         editing_control: false,
         edit_buf: String::new(),
         last_ingested: static_ingested,
+        rate_base_idx: static_ingested,
+        rate_check_at: Instant::now(),
         last_data_at: if config.sources.demo {
             Some(Instant::now())
         } else {
             None
         },
         measured_hz: if config.sources.demo { 200.0 } else { 0.0 },
-        status_msg: "就绪".into(),
+        status_msg: if zh { "就绪".into() } else { "Ready".into() },
         status_err: false,
         should_quit: false,
         hits: ScopeUiHits::default(),
@@ -265,47 +294,59 @@ pub(crate) fn run_tui(config: LiveConfig, input: Option<PathBuf>) -> Result<Valu
 
     let (_guard, mut terminal) = TerminalGuard::enter()?;
     let mut help = Help::default();
-    let mut rate_check_at = Instant::now();
-    let mut rate_base_idx = static_ingested;
 
     loop {
         if app.should_quit {
             break;
         }
-        if let Ok(guard) = app.hub.lock() {
-            if guard.total_ingested > app.last_ingested {
-                app.last_ingested = guard.total_ingested;
-                app.last_data_at = Some(Instant::now());
-            }
-            let dt = rate_check_at.elapsed().as_secs_f64();
-            if dt >= 0.4 {
-                let delta = guard.total_ingested.saturating_sub(rate_base_idx);
-                app.measured_hz = delta as f64 / dt;
-                rate_base_idx = guard.total_ingested;
-                rate_check_at = Instant::now();
-            }
-        }
+        app.refresh_measured_rate();
 
         terminal
             .draw(|f| {
+                let shortcuts: [(&str, &str); 9] = [
+                    (
+                        "Space",
+                        app.tr(
+                            "Pause waveform or toggle selected switch",
+                            "暂停波形或切换选中的控制开关",
+                        ),
+                    ),
+                    (
+                        "+ / - / f",
+                        app.tr("Zoom time window or follow latest", "缩放时间窗或恢复跟随"),
+                    ),
+                    (
+                        "s / Tab",
+                        app.tr(
+                            "Toggle sidebar or switch Stats / Controls",
+                            "显示侧栏或切换统计与控制",
+                        ),
+                    ),
+                    (
+                        "t / w",
+                        app.tr("New or close scope page", "新建或关闭示波器页"),
+                    ),
+                    (", / .", app.tr("Switch scope pages", "切换示波器页")),
+                    ("n / x", app.tr("Add or close sub-panel", "新增或关闭子窗")),
+                    (
+                        "[ / ]",
+                        app.tr("Select prev / next sub-panel", "选中前后子窗"),
+                    ),
+                    (
+                        "Enter",
+                        app.tr("Edit selected control value", "编辑选中的控制值"),
+                    ),
+                    ("c", app.tr("Clear buffer", "清空数据")),
+                ];
                 draw_scope_ui(f, &mut app);
-                help.draw(
-                    f,
-                    "rtscope",
-                    &[
-                        ("Space", "暂停波形或切换选中的控制开关"),
-                        ("+ / - / f", "缩放时间窗或恢复跟随"),
-                        ("s / Tab", "显示侧栏或切换统计与控制"),
-                        ("t / w", "新建或关闭示波器页"),
-                        (", / .", "切换示波器页"),
-                        ("n / x", "新增或关闭子窗"),
-                        ("[ / ]", "选中前后子窗"),
-                        ("Enter", "编辑选中的控制值"),
-                        ("c", "清空数据"),
-                    ],
-                );
+                help.draw(f, "rtscope", &shortcuts);
             })
-            .map_err(|e| format!("绘制终端波形失败: {e}"))?;
+            .map_err(|e| {
+                crate::tr_format!(
+                    "Failed to render terminal waveform UI: {e}",
+                    "绘制终端波形失败: {e}"
+                )
+            })?;
 
         if !event::poll(Duration::from_millis(33)).map_err(|e| e.to_string())? {
             continue;
@@ -318,7 +359,6 @@ pub(crate) fn run_tui(config: LiveConfig, input: Option<PathBuf>) -> Result<Valu
                 handle_scope_mouse(&mut app, mouse);
                 continue;
             }
-
             Event::Key(key) => handle_key(&mut app, key, &mut help),
             _ => {}
         }

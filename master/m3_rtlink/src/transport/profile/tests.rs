@@ -117,3 +117,50 @@ fn unified_profile_resolves_dual_jlink_and_ethercat_bindings() {
     assert_eq!(adhoc_coe.index.as_deref(), Some("0x6041:0x00"));
     assert_eq!(adhoc_coe.data_type, "u16");
 }
+
+#[test]
+fn bitfield_u64_small_float_hex_and_exclusive_min_behave_accurately() {
+    let neg_bf: ObjectEntry = serde_json::from_value(json!({
+        "id": "sw_nibble",
+        "name": "StatusNibble",
+        "type": "i16",
+        "binding": { "bitShift": 4, "bitMask": 15 }
+    }))
+    .unwrap();
+    assert_eq!(neg_bf.raw_to_physical(-1.0), 15.0);
+    assert_eq!(neg_bf.raw_to_physical(-17.0), 14.0);
+
+    let u64_entry: ObjectEntry = serde_json::from_value(json!({
+        "id": "big_u64",
+        "name": "Counter64",
+        "type": "u64"
+    }))
+    .unwrap();
+    let big = 1u64 << 63;
+    assert_eq!(u64_entry.format_value(big as f64).as_u64(), Some(big));
+
+    let neg_hex: ObjectEntry = serde_json::from_value(json!({
+        "id": "signed_hex",
+        "name": "SignedHex",
+        "type": "i16",
+        "format": "hex"
+    }))
+    .unwrap();
+    assert_eq!(neg_hex.format_value(-1.0), json!("0xFFFF"));
+
+    let inertia: ObjectEntry = serde_json::from_value(json!({
+        "id": "rotor_inertia",
+        "name": "RotorInertia",
+        "type": "f32",
+        "min": 0.0,
+        "exclusiveMin": true
+    }))
+    .unwrap();
+    let small = f64::from(3.5e-7_f32);
+    let formatted = inertia.format_value(small).as_f64().unwrap();
+    assert!((formatted - 3.5e-7).abs() < 1e-13);
+    assert_eq!(inertia.format_value(f64::from(0.1_f32)), json!(0.1));
+    assert!(inertia.parse_input_value("0").is_err());
+    assert!(inertia.parse_input_value("-1e-6").is_err());
+    assert!(inertia.parse_input_value("3.5e-7").is_ok());
+}

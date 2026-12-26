@@ -8,10 +8,15 @@ pub(super) fn channel_picker(
 }
 
 pub(super) fn channel_picker_compact(controls: ChannelControls) -> AnyElement {
+    let local_controls = ChannelControls {
+        add_ch_pop_open: signal(false),
+        add_ch_query: signal(String::new()),
+        ..controls
+    };
     dynamic(move || {
-        let defs = controls.channel_defs_memo.get();
-        let vis = controls.visible_channels.get();
-        channel_picker_inner(controls, defs, vis, true)
+        let defs = local_controls.channel_defs_memo.get();
+        let vis = local_controls.visible_channels.get();
+        channel_picker_inner(local_controls, defs, vis, true)
     })
     .into_element()
 }
@@ -28,8 +33,10 @@ fn channel_picker_inner(
         add_ch_pop_open,
         add_ch_query,
         user_customized,
+        display_units,
         ..
     } = controls;
+    let units = display_units.get();
     let cmd_items: Vec<CommandItem> = defs
         .iter()
         .filter(|d| d["hidden"].as_bool() != Some(true))
@@ -39,17 +46,21 @@ fn channel_picker_inner(
                 return None;
             }
             let lbl = d["label"].as_str().unwrap_or(id);
-            let unit = d["unit"].as_str().unwrap_or("");
+            let native_unit = d["unit"].as_str().unwrap_or("");
+            let disp_unit = units.label_for(native_unit);
             let grp = d["group"].as_str().unwrap_or("通道");
             let is_added = vis.iter().any(|v| v == id);
             let mut it = CommandItem::new(id.to_owned(), lbl.to_owned())
                 .group(grp.to_owned())
                 .checked(is_added);
-            if !unit.is_empty() {
-                it = it.keywords([id.to_owned(), unit.to_owned(), grp.to_owned()]);
-            } else {
-                it = it.keywords([id.to_owned(), grp.to_owned()]);
+            let mut kws = vec![id.to_owned(), grp.to_owned()];
+            if !native_unit.is_empty() {
+                kws.push(native_unit.to_owned());
             }
+            if !disp_unit.is_empty() && disp_unit != native_unit {
+                kws.push(disp_unit);
+            }
+            it = it.keywords(kws);
             Some(it)
         })
         .collect();
@@ -97,7 +108,7 @@ fn channel_picker_inner(
                     (
                         d["colorIndex"].as_u64().map(|v| v as usize).unwrap_or(i),
                         d["color"].as_str(),
-                        d["unit"].as_str().unwrap_or("").to_owned(),
+                        units.label_for(d["unit"].as_str().unwrap_or("")),
                     )
                 })
                 .unwrap_or((0, None, String::new()));

@@ -1,7 +1,7 @@
 #include "actuator.h"
 #include "angle_math.h"
 #include "current_loop.h"
-#include "fault_flags.h"
+#include "fault_bits.h"
 #include <assert.h>
 #include <float.h>
 #include <math.h>
@@ -239,7 +239,7 @@ static void replay(bool voltage, bool deadtime, bool benchmark) {
     if (benchmark) {
         const double ns = 1.e9 * (end - start) / CLOCKS_PER_SEC / steps;
         printf("host current_loop_step %s, %u samples, %.2f ns/sample, duty=%.8f\n",
-               voltage    ? "V/F"
+               voltage    ? "voltage-ref"
                : deadtime ? "FOC+deadtime"
                           : "FOC",
                steps,
@@ -327,6 +327,436 @@ static void check_overcurrent_margin(void) {
     assert((state.pending_faults & FAULT_CURRENT) && !state.sample.output.gate_enabled);
 }
 
+static void check_sensorless_40khz_hfi_handoff(uint8_t observer_source) {
+    const float r_ohm = 0.165f, ld_h = 63e-6f, lq_h = 98e-6f, flux_wb = 0.0027385391f;
+    const float w_bw = tau * 350.0f;
+    CurrentLoopConfig sl_cfg = {
+        .current = {.kp_d = w_bw * ld_h,
+                    .kp_q = w_bw * lq_h,
+                    .ki = w_bw * r_ohm,
+                    .current_limit_a = 40.0f,
+                    .feedforward = true,
+                    .angle_delay_cycles = 1.5f,
+                    .resistance_ohm = r_ohm,
+                    .inductance_d_h = ld_h,
+                    .inductance_q_h = lq_h,
+                    .flux_wb = flux_wb},
+        .adc_current_scale_a = {100.0f, 100.0f, 100.0f},
+        .adc_offset_tolerance = 0.05f,
+        .adc_rail = 0.002f,
+        .pole_pairs = 7.0f,
+        .control_interval_limit_us = 38u,
+        .sample_period_us = 25u,
+        .current_divider = 1u,
+        .offset_samples = 1u,
+        .fault_enabled_mask = UINT32_MAX,
+        .sensorless_policy = {CAL_POLICY_ENABLED,
+                              CAL_POLICY_ENABLED,
+                              CAL_POLICY_ENABLED,
+                              CAL_POLICY_ENABLED,
+                              CAL_POLICY_ENABLED},
+        .phase_current_protection_enabled = true,
+        .offset_fault_enabled = true,
+        .deadtime_fraction = 0.0f,
+        .flux_observer_enabled = true,
+        .flux_observer = {.resistance_ohm = r_ohm,
+                          .inductance_d_h = ld_h,
+                          .inductance_q_h = lq_h,
+                          .magnet_flux_wb = flux_wb,
+                          .drift_cutoff_hz = 1.0f,
+                          .pll_bandwidth_hz = 80.0f,
+                          .signal_floor_wb = flux_wb * 0.25f,
+                          .valid_time_us = 100000u,
+                          .extraction = FLUX_EXTRACTION_PLL},
+        .sliding_mode_observer_enabled = true,
+        .sliding_mode_observer = {.resistance_ohm = r_ohm,
+                                  .inductance_d_h = ld_h,
+                                  .inductance_q_h = lq_h,
+                                  .gain_v = 5.0f,
+                                  .boundary_a = 0.05f,
+                                  .emf_filter_hz = 500.0f,
+                                  .pll_bandwidth_hz = 50.0f,
+                                  .signal_floor_v = 0.1f,
+                                  .valid_time_us = 100000u,
+                                  .extraction = 0u},
+    };
+    CurrentLoopState state;
+    assert(current_loop_init(&state, &sl_cfg));
+
+    const SensorlessConfig scfg = {
+        .source = observer_source,
+        .startup = 1u,
+        .current_a = 1.5f,
+        .switch_rad_s = 188.49556f,
+        .acceleration_rad_s2 = 188.49556f,
+        .blend_s = 0.3f,
+        .lock_us = 100000u,
+        .timeout_us = 10000000u,
+        .hfi = {.frequency_hz = 20000.0f,
+                .voltage_v = 2.5f,
+                .bandwidth_hz = 25.0f,
+                .signal_floor_a = 0.003f,
+                .polarity_current_a = 2.0f,
+                .polarity_contrast = 0.02f,
+                .lock_us = 100000u,
+                .timeout_us = 3000000u,
+                .inverse_saliency = false},
+    };
+    DriveSetpoint ref = {
+        .current = sl_cfg.current,
+        .modulation = {.duty_min = 0.04f, .duty_max = 0.99f},
+        .sensorless_config = scfg,
+        .encoder_direction = 1.0f,
+        .pole_pairs = sl_cfg.pole_pairs,
+        .flux_pll_hz = sl_cfg.flux_observer.pll_bandwidth_hz,
+        .sliding_pll_hz = sl_cfg.sliding_mode_observer.pll_bandwidth_hz,
+        .sliding_gain_v = sl_cfg.sliding_mode_observer.gain_v,
+        .sensorless = true,
+    };
+
+    DriveFrame initial = frame();
+    initial.motor_valid = false;
+    initial.output_valid = false;
+    current_loop_step(&state, &initial, &ref);
+    assert(state.sample.output.offset_ready && !state.sample.output.gate_enabled);
+    ref.enabled = true;
+
+    float theta_rad = 0.7f, omega_e = 0.0f, id_a = 0.0f, iq_a = 0.0f;
+    float vel_int = 0.0f;
+    const float bus_v = 48.0f, dt = 25e-6f;
+    bool hfi_locked = false, reached_high = false, hfi_stopped = false;
+
+    for (unsigned step = 1u; step <= 80000u; ++step) {
+        const float c_true = cosf(theta_rad), s_true = sinf(theta_rad);
+        const float alpha_a = c_true * id_a - s_true * iq_a;
+        const float beta_a = s_true * id_a + c_true * iq_a;
+        const float ia = alpha_a;
+        const float ib = -0.5f * alpha_a + 0.8660254037844386f * beta_a;
+        const float ic = -0.5f * alpha_a - 0.8660254037844386f * beta_a;
+
+        DriveFrame f = {.phase_adc = {0.5f + ia / 100.0f, 0.5f + ib / 100.0f, 0.5f + ic / 100.0f},
+                        .bus_v = bus_v,
+                        .now_us = step * 25u,
+                        .inverter_temperature_valid = true,
+                        .motor_temperature_valid = true};
+
+        const bool ref_tick = (step % 40u) == 0u;
+        if (ref_tick && step >= 12000u) {
+            const float target_mech = fminf(56.0f, (float)(step - 12000u) * 25e-6f * 60.0f);
+            const float meas_mech = state.sample.sensorless.velocity_rad_s / 7.0f;
+            const float err_mech = target_mech - meas_mech;
+            vel_int = fmaxf(-5.0f, fminf(5.0f, vel_int + 1.5f * 0.001f * err_mech));
+            ref.iq_a = fmaxf(-5.0f, fminf(5.0f, 0.06f * err_mech + vel_int));
+            ref.sensorless_velocity_rad_s = target_mech * 7.0f;
+        }
+
+        current_loop_step_ex(&state, &f, &ref, true, ref_tick || step == 1u);
+        assert(!state.pending_faults);
+        assert(state.sample.output.gate_enabled);
+
+        if (state.sample.sensorless.stage == 2u && state.sample.sensorless.valid)
+            hfi_locked = true;
+        if (state.sample.sensorless.stage == 4u)
+            reached_high = true;
+        if (reached_high && !state.sensorless.hfi_active)
+            hfi_stopped = true;
+
+        const float *duty = state.sample.output.duty;
+        const float v_alpha = bus_v * (2.0f * duty[0] - duty[1] - duty[2]) * (1.0f / 3.0f);
+        const float v_beta = bus_v * (duty[1] - duty[2]) * 0.5773502691896258f;
+        for (unsigned s = 0u; s < 4u; ++s) {
+            const float sub_dt = dt * 0.25f;
+            const float c = cosf(theta_rad), sn = sinf(theta_rad);
+            const float vd = c * v_alpha + sn * v_beta;
+            const float vq = -sn * v_alpha + c * v_beta;
+            const float sat = fmaxf(0.5f, fminf(1.5f, 1.0f + 0.05f * id_a));
+            const float ld_eff = ld_h / sat;
+            id_a += ((vd - r_ohm * id_a + omega_e * lq_h * iq_a) / ld_eff) * sub_dt;
+            iq_a += ((vq - r_ohm * iq_a - omega_e * (ld_eff * id_a + flux_wb)) / lq_h) * sub_dt;
+            const float tau_e = 1.5f * 7.0f * (flux_wb * iq_a + (ld_eff - lq_h) * id_a * iq_a);
+            omega_e += ((tau_e - 1e-4f * (omega_e / 7.0f)) / 6e-5f) * 7.0f * sub_dt;
+            theta_rad = remainderf(theta_rad + omega_e * sub_dt, tau);
+        }
+    }
+    assert(hfi_locked);
+    assert(reached_high);
+    assert(hfi_stopped);
+    if (observer_source == ROTOR_OBSERVER_FLUX)
+        assert(state.sample.flux_observer.valid);
+    else
+        assert(state.sample.sliding_mode_observer.valid);
+    assert(fabsf(remainderf(state.sample.angle_rad - theta_rad, tau)) < 0.25f);
+}
+
+static void check_sensorless_40khz_hfi_1rpm_closed_loop(void) {
+    const float r_ohm = 0.165f, ld_h = 63e-6f, lq_h = 98e-6f, flux_wb = 0.0027385391f;
+    const float w_bw = tau * 350.0f;
+    CurrentLoopConfig sl_cfg = {
+        .current = {.kp_d = w_bw * ld_h,
+                    .kp_q = w_bw * lq_h,
+                    .ki = w_bw * r_ohm,
+                    .current_limit_a = 40.0f,
+                    .feedforward = true,
+                    .angle_delay_cycles = 1.5f,
+                    .resistance_ohm = r_ohm,
+                    .inductance_d_h = ld_h,
+                    .inductance_q_h = lq_h,
+                    .flux_wb = flux_wb},
+        .adc_current_scale_a = {165.0f, 165.0f, 165.0f},
+        .adc_offset_tolerance = 0.05f,
+        .adc_rail = 0.002f,
+        .pole_pairs = 7.0f,
+        .control_interval_limit_us = 38u,
+        .sample_period_us = 25u,
+        .current_divider = 1u,
+        .offset_samples = 1u,
+        .fault_enabled_mask = UINT32_MAX,
+        .sensorless_policy = {CAL_POLICY_ENABLED,
+                              CAL_POLICY_ENABLED,
+                              CAL_POLICY_ENABLED,
+                              CAL_POLICY_ENABLED,
+                              CAL_POLICY_ENABLED},
+        .phase_current_protection_enabled = true,
+        .offset_fault_enabled = true,
+        .deadtime_fraction = 0.004f,
+        .flux_observer_enabled = true,
+        .flux_observer = {.resistance_ohm = r_ohm,
+                          .inductance_d_h = ld_h,
+                          .inductance_q_h = lq_h,
+                          .magnet_flux_wb = flux_wb,
+                          .drift_cutoff_hz = 1.0f,
+                          .pll_bandwidth_hz = 80.0f,
+                          .signal_floor_wb = flux_wb * 0.25f,
+                          .valid_time_us = 100000u,
+                          .extraction = FLUX_EXTRACTION_PLL},
+    };
+    CurrentLoopState state;
+    assert(current_loop_init(&state, &sl_cfg));
+
+    const SensorlessConfig scfg = {
+        .source = ROTOR_OBSERVER_FLUX,
+        .startup = 1u,
+        .current_a = 1.5f,
+        .switch_rad_s = 188.49556f,
+        .acceleration_rad_s2 = 188.49556f,
+        .blend_s = 0.3f,
+        .lock_us = 100000u,
+        .timeout_us = 10000000u,
+        .hfi = {.frequency_hz = 20000.0f,
+                .voltage_v = 2.5f,
+                .bandwidth_hz = 25.0f,
+                .signal_floor_a = 0.003f,
+                .polarity_current_a = 2.0f,
+                .polarity_contrast = 0.02f,
+                .lock_us = 100000u,
+                .timeout_us = 3000000u,
+                .inverse_saliency = false},
+    };
+    DriveSetpoint ref = {
+        .current = sl_cfg.current,
+        .modulation = {.duty_min = 0.04f, .duty_max = 0.99f},
+        .sensorless_config = scfg,
+        .encoder_direction = 1.0f,
+        .pole_pairs = sl_cfg.pole_pairs,
+        .flux_pll_hz = sl_cfg.flux_observer.pll_bandwidth_hz,
+        .sensorless = true,
+    };
+
+    DriveFrame initial = frame();
+    initial.motor_valid = false;
+    initial.output_valid = false;
+    current_loop_step(&state, &initial, &ref);
+    assert(state.sample.output.offset_ready && !state.sample.output.gate_enabled);
+    ref.enabled = true;
+
+    double theta_m = 0.15;
+    float omega_m = 0.0f, id_a = 0.0f, iq_a = 0.0f;
+    float queued_duty[3] = {0.5f, 0.5f, 0.5f};
+    bool queued_gate = false;
+    float vel_int = 0.0f;
+    double prev_pos_m = 0.0;
+    bool pos_ready = false;
+    const float bus_v = 48.0f, dt = 25e-6f, td_s = 100e-9f, coss_a = 0.12f;
+    const float target_mech = tau / 60.0f;
+    bool hfi_locked = false;
+    unsigned lock_step = 0u;
+    double rpm_sum = 0.0, rpm_sq_sum = 0.0;
+    float rpm_min = 1e9f, rpm_max = -1e9f, max_angle_err = 0.0f;
+    unsigned samples = 0u;
+
+    for (unsigned step = 1u; step <= 160000u; ++step) {
+        const float theta_true = remainderf((float)(theta_m * 7.0), tau);
+        const float c_true = cosf(theta_true), s_true = sinf(theta_true);
+        const float alpha_a = c_true * id_a - s_true * iq_a;
+        const float beta_a = s_true * id_a + c_true * iq_a;
+        const float ia = alpha_a;
+        const float ib = -0.5f * alpha_a + 0.8660254037844386f * beta_a;
+        const float ic = -ia - ib;
+
+        DriveFrame f = {.phase_adc = {0.5f + ia / 165.0f, 0.5f + ib / 165.0f, 0.5f + ic / 165.0f},
+                        .bus_v = bus_v,
+                        .now_us = step * 25u,
+                        .inverter_temperature_valid = true,
+                        .motor_temperature_valid = true};
+
+        const bool ref_tick = (step % 40u) == 0u;
+        if (ref_tick) {
+            if (state.sample.sensorless.valid) {
+                if (!hfi_locked) {
+                    hfi_locked = true;
+                    lock_step = step;
+                }
+                const float ramp = fminf(1.0f, (float)(step - lock_step) / 4000.0f);
+                const float cmd_mech = target_mech * ramp;
+                const float meas_mech = state.sample.sensorless.velocity_rad_s / 7.0f;
+                const double meas_pos_m = state.sample.sensorless.position_rad / 7.0;
+                const float err_mech = cmd_mech - meas_mech;
+                const float delta_pos = pos_ready
+                                            ? cmd_mech * 0.001f - (float)(meas_pos_m - prev_pos_m)
+                                            : err_mech * 0.001f;
+                prev_pos_m = meas_pos_m;
+                pos_ready = true;
+                vel_int = fmaxf(-5.0f, fminf(5.0f, vel_int + 1.5f * delta_pos));
+                ref.iq_a = fmaxf(-5.0f, fminf(5.0f, 0.06f * err_mech + vel_int));
+                ref.sensorless_velocity_rad_s = cmd_mech * 7.0f;
+            } else {
+                vel_int = 0.0f;
+                pos_ready = false;
+                ref.iq_a = 0.0f;
+                ref.sensorless_velocity_rad_s = 0.0f;
+            }
+        }
+
+        current_loop_step_ex(&state, &f, &ref, true, ref_tick || step == 1u);
+        assert(!state.pending_faults);
+        assert(state.sample.output.gate_enabled);
+
+        if (hfi_locked && step >= lock_step + 40000u && ref_tick) {
+            const float rpm = omega_m * (60.0f / tau);
+            const float ang_err = fabsf(remainderf(state.sample.angle_rad - theta_true, tau));
+            rpm_sum += (double)rpm;
+            rpm_sq_sum += (double)rpm * (double)rpm;
+            if (rpm < rpm_min)
+                rpm_min = rpm;
+            if (rpm > rpm_max)
+                rpm_max = rpm;
+            if (ang_err > max_angle_err)
+                max_angle_err = ang_err;
+            ++samples;
+        }
+
+        const float active_duty[3] = {queued_duty[0], queued_duty[1], queued_duty[2]};
+        const bool active_gate = queued_gate;
+        for (unsigned ph = 0u; ph < 3u; ++ph)
+            queued_duty[ph] = state.sample.output.duty[ph];
+        queued_gate = state.sample.output.gate_enabled;
+
+        float t_rise[3], t_fall[3];
+        for (unsigned ph = 0u; ph < 3u; ++ph) {
+            const float d = active_gate ? active_duty[ph] : 0.5f;
+            t_rise[ph] = 0.5f * (1.0f - d) * dt;
+            t_fall[ph] = 0.5f * (1.0f + d) * dt;
+        }
+        int r_st[3] = {0, 0, 0};
+        int f_st[3] = {0, 0, 0};
+        bool high[3] = {false, false, false};
+        float t_cur = 0.0f;
+        while (t_cur < dt - 1e-11f) {
+            float t_next = dt;
+            int ev_ph = -1, ev_kind = 0;
+            if (active_gate) {
+                for (int ph = 0; ph < 3; ++ph) {
+                    if (r_st[ph] < 2 && t_rise[ph] < t_next) {
+                        t_next = t_rise[ph];
+                        ev_ph = ph;
+                        ev_kind = 1;
+                    }
+                    if (f_st[ph] < 2 && t_fall[ph] < t_next) {
+                        t_next = t_fall[ph];
+                        ev_ph = ph;
+                        ev_kind = 2;
+                    }
+                }
+            }
+            const float h = t_next - t_cur;
+            if (h > 1e-12f) {
+                float v_leg[3];
+                for (unsigned ph = 0u; ph < 3u; ++ph)
+                    v_leg[ph] = !active_gate ? (0.5f * bus_v) : (high[ph] ? bus_v : 0.0f);
+                const float va = (2.0f * v_leg[0] - v_leg[1] - v_leg[2]) * (1.0f / 3.0f);
+                const float vb = (v_leg[1] - v_leg[2]) * 0.5773502691896258f;
+                const float te = remainderf((float)(theta_m * 7.0), tau);
+                const float c = cosf(te), sn = sinf(te);
+                const float vd = c * va + sn * vb;
+                const float vq = -sn * va + c * vb;
+                const float omega_e = omega_m * 7.0f;
+                const float sat = fmaxf(0.5f, fminf(1.5f, 1.0f + 0.05f * id_a));
+                const float ld_eff = ld_h / sat;
+                id_a += ((vd - r_ohm * id_a + omega_e * lq_h * iq_a) / ld_eff) * h;
+                iq_a += ((vq - r_ohm * iq_a - omega_e * (ld_eff * id_a + flux_wb)) / lq_h) * h;
+                const float tau_e = 1.5f * 7.0f * (flux_wb * iq_a + (ld_eff - lq_h) * id_a * iq_a);
+                omega_m += ((tau_e - 2e-4f * omega_m) / 2.5e-5f) * h;
+                theta_m += (double)omega_m * (double)h;
+                t_cur = t_next;
+            }
+            if (ev_ph >= 0) {
+                const float te = remainderf((float)(theta_m * 7.0), tau);
+                const float c = cosf(te), sn = sinf(te);
+                const float ialpha = c * id_a - sn * iq_a;
+                const float ibeta = sn * id_a + c * iq_a;
+                const float iph =
+                    ev_ph == 0
+                        ? ialpha
+                        : (-0.5f * ialpha +
+                           (ev_ph == 1 ? 0.8660254037844386f : -0.8660254037844386f) * ibeta);
+                const float ratio = fmaxf(-1.0f, fminf(1.0f, iph / coss_a));
+                if (ev_kind == 1) {
+                    if (r_st[ev_ph] == 0) {
+                        const float delay = td_s * 0.5f * (1.0f + ratio);
+                        if (delay > 1e-12f && t_rise[ev_ph] + delay < dt) {
+                            t_rise[ev_ph] += delay;
+                            r_st[ev_ph] = 1;
+                        } else {
+                            r_st[ev_ph] = 2;
+                            high[ev_ph] = true;
+                        }
+                    } else {
+                        r_st[ev_ph] = 2;
+                        high[ev_ph] = true;
+                    }
+                } else {
+                    if (f_st[ev_ph] == 0) {
+                        const float delay = td_s * 0.5f * (1.0f - ratio);
+                        if (delay > 1e-12f && t_fall[ev_ph] + delay < dt) {
+                            t_fall[ev_ph] += delay;
+                            f_st[ev_ph] = 1;
+                        } else {
+                            f_st[ev_ph] = 2;
+                            high[ev_ph] = false;
+                        }
+                    } else {
+                        f_st[ev_ph] = 2;
+                        high[ev_ph] = false;
+                    }
+                }
+            } else {
+                break;
+            }
+        }
+    }
+    assert(hfi_locked);
+    assert(samples > 0u);
+    const float mean_rpm = (float)(rpm_sum / (double)samples);
+    const float var_rpm =
+        fmaxf(0.0f, (float)(rpm_sq_sum / (double)samples - (double)mean_rpm * (double)mean_rpm));
+    const float std_rpm = sqrtf(var_rpm);
+    assert(fabsf(mean_rpm - 1.0f) < 0.05f);
+    assert(std_rpm < 0.35f);
+    assert(rpm_min > 0.0f);
+    assert(rpm_max < 2.20f);
+    assert(max_angle_err < 0.06f);
+}
+
 int main(int argc, char **argv) {
     const bool benchmark = argc == 2 && strcmp(argv[1], "--benchmark") == 0;
     check_angles();
@@ -334,6 +764,11 @@ int main(int argc, char **argv) {
     check_faults();
     check_overcurrent_margin();
     check_idle_pause_recovery();
+    if (!benchmark) {
+        check_sensorless_40khz_hfi_handoff(ROTOR_OBSERVER_FLUX);
+        check_sensorless_40khz_hfi_handoff(ROTOR_OBSERVER_SLIDING_MODE);
+        check_sensorless_40khz_hfi_1rpm_closed_loop();
+    }
     populate();
     replay(false, false, benchmark);
     replay(false, true, benchmark);

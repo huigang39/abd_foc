@@ -10,13 +10,13 @@
       "kind": "stats_table",
       "rowsPath": "$scope/statsRows",
       "headers": [
-        "通道 (Channel)",
-        "最新值 (Latest)",
-        "平均值 (Mean)",
-        "有效值 (RMS)",
-        "峰峰值 (Pk-Pk)",
-        "最大值 (Max)",
-        "最小值 (Min)"
+        "通道",
+        "最新值",
+        "平均值",
+        "有效值",
+        "峰峰值",
+        "最大值",
+        "最小值"
       ]
     }
   ]

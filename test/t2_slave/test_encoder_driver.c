@@ -255,5 +255,19 @@ int main(void) {
     const EncoderSnapshot snap_1b = encoder_snapshot(&state, 130u);
     assert(snap_1b.motor_valid && !snap_1b.output_valid);
     assert(snap_1b.motor_count == 0x12345u);
+
+    const float extreme_offsets[] = {-1.0e-8f, 6.283185307f, 1.0e12f, -1.0e12f, 1.0e20f, -1.0e20f};
+    for (unsigned k = 0; k < sizeof(extreme_offsets) / sizeof(*extreme_offsets); ++k) {
+        EncoderConfig ext = gw_1b;
+        ext.motor_offset_rad = extreme_offsets[k];
+        assert(encoder_init(&state, &ext, 0u));
+        assert(encoder_poll(&state, 100u, &req));
+        uint8_t zero_frame[8] = {0x1bu, 0u, 0u, 0u, 0u, 0u, 0u, 0x1bu};
+        for (unsigned i = 0; i < 8u; ++i)
+            encoder_receive(&state, zero_frame[i], 120u);
+        const EncoderSnapshot s = encoder_snapshot(&state, 120u);
+        assert(s.motor_valid && isfinite(s.motor_angle_rad));
+        assert(s.motor_angle_rad >= 0.0f && s.motor_angle_rad < 6.28318530717958647692f);
+    }
     return 0;
 }

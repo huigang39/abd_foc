@@ -1,14 +1,18 @@
 use super::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct ScopeFreeView {
+    pub x: Option<(f64, f64)>,
+    pub y_left: Option<(f64, f64)>,
+    pub y_right: Option<(f64, f64)>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) enum ScopeViewMode {
     #[default]
     Follow,
     All,
-    Manual {
-        x_min: f64,
-        x_max: f64,
-    },
+    Free(ScopeFreeView),
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -20,6 +24,7 @@ pub(crate) struct ScopeTimeView {
 
 #[derive(Default, Clone, PartialEq)]
 pub(crate) struct ScopeSelection {
+    pub title: Option<String>,
     pub channels: Vec<String>,
     pub hidden: std::collections::BTreeSet<String>,
     pub from: Option<(u64, f64)>,

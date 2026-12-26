@@ -175,9 +175,8 @@ pub mod firmware_policy {
         if let Some(reason) = fault_unavailable_reason(kind) {
             return Some(reason);
         }
-        let preset = items(&catalog()["faults"])
-            .iter()
-            .find(|f| f["id"] == kind)?;
+        let cat = catalog();
+        let preset = items(&cat["faults"]).iter().find(|f| f["id"] == kind)?;
         let dependency = preset.get("requiresDriver")?;
         let driver = &project["instances"]["hw-drivers"];
         let parameters = &driver["parameters"];
@@ -363,7 +362,7 @@ pub mod firmware_policy {
             }
             match string(&fault["detection"]["kind"]) {
                 "encoder_electrical_offset" => {
-                    if fault["source"] == "app-calibration" {
+                    if fault["source"] == "algo-calibration" {
                         fault["source"] = json!("app-fault");
                     }
                 }
@@ -563,7 +562,8 @@ pub mod execution {
     pub const LAYERS: [(&str, &str); 3] = [("hw", "硬件层"), ("algo", "算法层"), ("app", "应用层")];
 
     pub fn layer_core(project: &Value, layer: &str) -> String {
-        let mut cores = items(&catalog()["modules"])
+        let cat = catalog();
+        let mut cores = items(&cat["modules"])
             .iter()
             .filter(|module| module["layer"] == layer)
             .map(|module| string(&project["execution"]["assignments"][string(&module["id"])]));

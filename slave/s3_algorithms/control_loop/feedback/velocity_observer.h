@@ -34,8 +34,8 @@ typedef struct {
 typedef struct {
     VelocityObserverConfig config;
     float pole_rad_s;
-    double phase_rad;
-    double rate_phase_rad, rate_travel_rad;
+    float phase_rad;
+    float rate_phase_rad, rate_travel_rad;
     float rate_elapsed_s, rate_velocity_rad_s;
     float active_bandwidth_hz;
     float velocity_rad_s;

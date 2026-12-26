@@ -14,11 +14,11 @@ pub(super) fn format_compact_num(v: f64) -> String {
 pub(super) fn format_cursor_banner_texts(readout: &Value) -> (String, String) {
     let xa = readout["xA"]
         .as_f64()
-        .map(|v| format!("A: {v:.4}s"))
+        .map(|v| format!("A: {v:.4} s"))
         .unwrap_or_default();
     let xb = readout["xB"]
         .as_f64()
-        .map(|v| format!("B: {v:.4}s"))
+        .map(|v| format!("B: {v:.4} s"))
         .unwrap_or_default();
     let dt = readout["dx"]
         .as_f64()
@@ -27,7 +27,7 @@ pub(super) fn format_cursor_banner_texts(readout: &Value) -> (String, String) {
                 .as_f64()
                 .map(|f| format!(" ({f:.2} Hz)"))
                 .unwrap_or_default();
-            format!("Δt: {d:+.4}s{f_txt}")
+            format!("Δt: {d:+.4} s{f_txt}")
         })
         .unwrap_or_default();
     let head = [xa, xb, dt]
@@ -41,10 +41,17 @@ pub(super) fn format_cursor_banner_texts(readout: &Value) -> (String, String) {
         for d in deltas {
             let lbl = d["label"].as_str().unwrap_or("");
             let unit = d["unit"].as_str().unwrap_or("");
+            let u_sfx = if unit.is_empty() {
+                String::new()
+            } else {
+                format!(" {unit}")
+            };
             if let Some(dy) = d["dy"].as_f64() {
-                parts.push(format!("{lbl}: Δ={dy:+.3}{unit}"));
+                parts.push(format!("{lbl}: Δ={dy:+.3}{u_sfx}"));
             } else if let Some(ya) = d["yA"].as_f64() {
-                parts.push(format!("{lbl}: {ya:.3}{unit}"));
+                parts.push(format!("{lbl}: {ya:.3}{u_sfx}"));
+            } else if let Some(yb) = d["yB"].as_f64() {
+                parts.push(format!("{lbl}: {yb:.3}{u_sfx}"));
             }
         }
     }

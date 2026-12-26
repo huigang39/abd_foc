@@ -214,22 +214,76 @@ pub trait PlotSurface {
             return;
         }
         let step = (dash.0 + dash.1).max(dash.0);
+        let inv_len = 1.0 / length;
         let mut at = 0.0;
         while at < length {
             let end = (at + dash.0).min(length);
             self.line(
                 (
-                    from.0 + (to.0 - from.0) * at / length,
-                    from.1 + (to.1 - from.1) * at / length,
+                    from.0 + (to.0 - from.0) * at * inv_len,
+                    from.1 + (to.1 - from.1) * at * inv_len,
                 ),
                 (
-                    from.0 + (to.0 - from.0) * end / length,
-                    from.1 + (to.1 - from.1) * end / length,
+                    from.0 + (to.0 - from.0) * end * inv_len,
+                    from.1 + (to.1 - from.1) * end * inv_len,
                 ),
                 width,
                 color,
             );
             at += step;
+        }
+    }
+    fn polyline_path(
+        &mut self,
+        points: &[(f32, f32)],
+        width: f32,
+        pattern: LinePattern,
+        color: PlotColor,
+    ) {
+        let mut phase = 0.0f32;
+        for sub in points.split(|p| !p.0.is_finite() || !p.1.is_finite()) {
+            for pair in sub.windows(2) {
+                let (from, to) = (pair[0], pair[1]);
+                if pattern == LinePattern::Solid {
+                    self.line(from, to, width, color);
+                    continue;
+                }
+                let length = (to.0 - from.0).hypot(to.1 - from.1);
+                if length < 0.001 {
+                    continue;
+                }
+                let inv_len = 1.0 / length;
+                let (on, period) = if pattern == LinePattern::Dashed {
+                    (8.0, 13.0)
+                } else {
+                    (1.0, 5.0)
+                };
+                let mut at = 0.0;
+                while at < length {
+                    let offset = (phase + at) % period;
+                    let drawn = offset < on;
+                    let next = (at + if drawn { on - offset } else { period - offset }).min(length);
+                    if drawn {
+                        self.line(
+                            (
+                                from.0 + (to.0 - from.0) * at * inv_len,
+                                from.1 + (to.1 - from.1) * at * inv_len,
+                            ),
+                            (
+                                from.0 + (to.0 - from.0) * next * inv_len,
+                                from.1 + (to.1 - from.1) * next * inv_len,
+                            ),
+                            width,
+                            color,
+                        );
+                    }
+                    if next <= at {
+                        break;
+                    }
+                    at = next;
+                }
+                phase = (phase + length) % period;
+            }
         }
     }
     fn text(&mut self, font: PlotFont, position: (f32, f32), text: &str, color: PlotColor);
@@ -305,30 +359,39 @@ pub fn clip_segment(
     Some((from, to))
 }
 
-pub fn simplify_polyline(points: &[(f32, f32)], tolerance: f32) -> Vec<(f32, f32)> {
+fn simplify_polyline_into(
+    points: &[(f32, f32)],
+    tolerance: f32,
+    keep: &mut Vec<bool>,
+    pending: &mut Vec<(usize, usize)>,
+    out: &mut Vec<(f32, f32)>,
+) {
+    out.clear();
     if points.len() < 3 {
-        return points.to_vec();
+        out.extend_from_slice(points);
+        return;
     }
-    let mut keep = vec![false; points.len()];
+    keep.clear();
+    keep.resize(points.len(), false);
     keep[0] = true;
     keep[points.len() - 1] = true;
-    let mut pending = vec![(0, points.len() - 1)];
+    pending.clear();
+    pending.push((0, points.len() - 1));
     let limit = tolerance * tolerance;
     while let Some((first, last)) = pending.pop() {
         let a = points[first];
         let b = points[last];
         let delta = (b.0 - a.0, b.1 - a.1);
-        let length = delta.0 * delta.0 + delta.1 * delta.1;
+        let len_sq = delta.0 * delta.0 + delta.1 * delta.1;
+        let inv_len_sq = if len_sq > 0.0 { 1.0 / len_sq } else { 0.0 };
         let mut furthest = first;
         let mut distance = limit;
         for (index, point) in points.iter().enumerate().take(last).skip(first + 1) {
-            let ratio = if length > 0.0 {
-                (((point.0 - a.0) * delta.0 + (point.1 - a.1) * delta.1) / length).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            let dx = point.0 - a.0 - ratio * delta.0;
-            let dy = point.1 - a.1 - ratio * delta.1;
+            let rel_x = point.0 - a.0;
+            let rel_y = point.1 - a.1;
+            let ratio = ((rel_x * delta.0 + rel_y * delta.1) * inv_len_sq).clamp(0.0, 1.0);
+            let dx = rel_x - ratio * delta.0;
+            let dy = rel_y - ratio * delta.1;
             let dist_sq = dx * dx + dy * dy;
             if dist_sq > distance {
                 distance = dist_sq;
@@ -345,11 +408,20 @@ pub fn simplify_polyline(points: &[(f32, f32)], tolerance: f32) -> Vec<(f32, f32
             }
         }
     }
-    points
-        .iter()
-        .zip(keep)
-        .filter_map(|(&point, retained)| retained.then_some(point))
-        .collect()
+    out.reserve(points.len().min(512));
+    for (&point, &retained) in points.iter().zip(keep.iter()) {
+        if retained {
+            out.push(point);
+        }
+    }
+}
+
+pub fn simplify_polyline(points: &[(f32, f32)], tolerance: f32) -> Vec<(f32, f32)> {
+    let mut keep = Vec::new();
+    let mut pending = Vec::new();
+    let mut out = Vec::new();
+    simplify_polyline_into(points, tolerance, &mut keep, &mut pending, &mut out);
+    out
 }
 
 pub fn overview_bounds(curves: &[PlotCurve<'_>]) -> Option<((f64, f64), (f64, f64))> {
@@ -425,46 +497,95 @@ fn stroke_grid_dash(
     surface.dashed_line(from, to, 0.6, (3.0, 4.0), color);
 }
 
-fn stroke_patterned_segment(
-    surface: &mut dyn PlotSurface,
-    from: (f32, f32),
-    to: (f32, f32),
-    curve: &PlotCurve<'_>,
-    phase: &mut f32,
-) {
-    if curve.pattern == LinePattern::Solid {
-        surface.line(from, to, curve.width, curve.color);
-        return;
+#[inline]
+fn is_monotonic_x(points: &[[f64; 2]]) -> bool {
+    points
+        .windows(2)
+        .all(|w| w[0][0].is_finite() && w[1][0].is_finite() && w[0][0] <= w[1][0])
+}
+
+#[inline]
+fn visible_x_slice(points: &[[f64; 2]], x_range: (f64, f64)) -> (&[[f64; 2]], bool) {
+    if points.len() < 4 || !is_monotonic_x(points) {
+        return (points, points.len() < 4 && is_monotonic_x(points));
     }
-    let length = (to.0 - from.0).hypot(to.1 - from.1);
-    if length < 0.001 {
-        return;
-    }
-    let (on, period) = if curve.pattern == LinePattern::Dashed {
-        (8.0, 13.0)
+    let i0 = points
+        .partition_point(|pt| pt[0] < x_range.0)
+        .saturating_sub(1);
+    let i1 = (points.partition_point(|pt| pt[0] <= x_range.1) + 1).min(points.len());
+    if i0 >= i1 {
+        (&[], true)
     } else {
-        (1.0, 5.0)
-    };
-    let mut at = 0.0;
-    while at < length {
-        let offset = (*phase + at) % period;
-        let drawn = offset < on;
-        let next = (at + if drawn { on - offset } else { period - offset }).min(length);
-        if drawn {
-            let interpolate = |dist: f32| {
-                (
-                    from.0 + (to.0 - from.0) * dist / length,
-                    from.1 + (to.1 - from.1) * dist / length,
-                )
-            };
-            surface.line(interpolate(at), interpolate(next), curve.width, curve.color);
-        }
-        if next <= at {
-            break;
-        }
-        at = next;
+        (&points[i0..i1], true)
     }
-    *phase = (*phase + length) % period;
+}
+
+fn nearest_finite_at_cursor(points: &[[f64; 2]], sorted_x: bool, cursor: f64) -> Option<[f64; 2]> {
+    if points.is_empty() {
+        return None;
+    }
+    if sorted_x {
+        let idx = points.partition_point(|pt| pt[0] < cursor);
+        let mut left = None;
+        if idx > 0 {
+            for i in (0..idx).rev() {
+                if points[i][1].is_finite() {
+                    left = Some(points[i]);
+                    break;
+                }
+            }
+        }
+        let mut right = None;
+        for pt in &points[idx..] {
+            if pt[1].is_finite() {
+                right = Some(*pt);
+                break;
+            }
+        }
+        return match (left, right) {
+            (Some(l), Some(r)) => {
+                if (l[0] - cursor).abs() <= (r[0] - cursor).abs() {
+                    Some(l)
+                } else {
+                    Some(r)
+                }
+            }
+            (Some(l), None) => Some(l),
+            (None, Some(r)) => Some(r),
+            (None, None) => None,
+        };
+    }
+    points
+        .iter()
+        .copied()
+        .filter(|pt| pt[1].is_finite())
+        .min_by(|a, b| (a[0] - cursor).abs().total_cmp(&(b[0] - cursor).abs()))
+}
+
+fn build_clipped_path_runs(
+    decimated: &[(f32, f32)],
+    bounds: PlotRect,
+    path_buf: &mut Vec<(f32, f32)>,
+) {
+    path_buf.clear();
+    let mut last_end: Option<(f32, f32)> = None;
+    for pair in decimated.windows(2) {
+        if let Some((from, to)) = clip_segment(pair[0], pair[1], bounds) {
+            let contiguous = last_end.is_some_and(|prev| {
+                (prev.0 - from.0).abs() <= 0.05 && (prev.1 - from.1).abs() <= 0.05
+            });
+            if !contiguous {
+                if !path_buf.is_empty() {
+                    path_buf.push((f32::NAN, f32::NAN));
+                }
+                path_buf.push(from);
+            }
+            path_buf.push(to);
+            last_end = Some(to);
+        } else {
+            last_end = None;
+        }
+    }
 }
 
 pub fn paint_panel(surface: &mut dyn PlotSurface, spec: &PlotPanelSpec<'_>) {
@@ -481,6 +602,8 @@ pub fn paint_panel(surface: &mut dyn PlotSurface, spec: &PlotPanelSpec<'_>) {
 
     let x_span = (spec.x_range.1 - spec.x_range.0).max(1e-12);
     let y_span = (spec.y_range.1 - spec.y_range.0).max(1e-12);
+    let inv_x_span = 1.0 / x_span;
+    let inv_y_span = 1.0 / y_span;
 
     for index in 0..=5 {
         let fraction = index as f64 / 5.0;
@@ -567,30 +690,52 @@ pub fn paint_panel(surface: &mut dyn PlotSurface, spec: &PlotPanelSpec<'_>) {
         );
     }
 
+    let bw = bounds.width();
+    let bh = bounds.height();
     let project = |sample: [f64; 2]| {
         (
-            bounds.min_x + ((sample[0] - spec.x_range.0) / x_span) as f32 * bounds.width(),
-            bounds.max_y - ((sample[1] - spec.y_range.0) / y_span) as f32 * bounds.height(),
+            bounds.min_x + ((sample[0] - spec.x_range.0) * inv_x_span) as f32 * bw,
+            bounds.max_y - ((sample[1] - spec.y_range.0) * inv_y_span) as f32 * bh,
         )
     };
 
+    let mut projected = Vec::new();
+    let mut keep_buf = Vec::new();
+    let mut pending_buf = Vec::new();
+    let mut simplified = Vec::new();
+    let mut path_buf = Vec::new();
+    let mut sorted_flags = Vec::with_capacity(spec.curves.len());
+
     for curve in spec.curves {
-        let mut phase = 0.0;
-        let projected: Vec<_> = curve.points.iter().copied().map(project).collect();
-        let decimated = if curve.spectrum {
-            projected
-        } else {
-            simplify_polyline(&projected, 0.3)
-        };
-        for pair in decimated.windows(2) {
-            if let Some((from, to)) = clip_segment(pair[0], pair[1], bounds) {
-                stroke_patterned_segment(surface, from, to, curve, &mut phase);
-            }
+        let (vis_pts, sorted_x) = visible_x_slice(curve.points, spec.x_range);
+        sorted_flags.push(sorted_x);
+
+        projected.clear();
+        projected.reserve(vis_pts.len());
+        for &pt in vis_pts {
+            projected.push(project(pt));
         }
+        let decimated: &[(f32, f32)] = if curve.spectrum {
+            &projected
+        } else {
+            simplify_polyline_into(
+                &projected,
+                0.3,
+                &mut keep_buf,
+                &mut pending_buf,
+                &mut simplified,
+            );
+            &simplified
+        };
+        build_clipped_path_runs(decimated, bounds, &mut path_buf);
+        if !path_buf.is_empty() {
+            surface.polyline_path(&path_buf, curve.width, curve.pattern, curve.color);
+        }
+
         if let Some(size) = curve.point_size {
             let radius = size * 0.5;
             let mut previous: Option<(f32, f32)> = None;
-            for &sample in curve.points {
+            for &sample in vis_pts {
                 if !sample.iter().all(|v| v.is_finite()) {
                     continue;
                 }
@@ -609,26 +754,6 @@ pub fn paint_panel(surface: &mut dyn PlotSurface, spec: &PlotPanelSpec<'_>) {
         }
     }
 
-    if spec.grid {
-        for index in 1..5 {
-            let fraction = index as f32 / 5.0;
-            let x = bounds.min_x + bounds.width() * fraction;
-            let y = bounds.max_y - bounds.height() * fraction;
-            stroke_grid_dash(
-                surface,
-                (x, bounds.min_y),
-                (x, bounds.max_y),
-                theme.border.alpha(0.45),
-            );
-            stroke_grid_dash(
-                surface,
-                (bounds.min_x, y),
-                (bounds.max_x, y),
-                theme.border.alpha(0.45),
-            );
-        }
-    }
-
     if let Some(cursor) = spec
         .cursor
         .filter(|x| *x >= spec.x_range.0 && *x <= spec.x_range.1)
@@ -640,14 +765,10 @@ pub fn paint_panel(surface: &mut dyn PlotSurface, spec: &PlotPanelSpec<'_>) {
             1.0,
             theme.muted_foreground.alpha(0.7),
         );
-        for curve in spec.curves {
-            if let Some(nearest) = curve
-                .points
-                .iter()
-                .filter(|pt| pt[1].is_finite())
-                .min_by(|a, b| (a[0] - cursor).abs().total_cmp(&(b[0] - cursor).abs()))
-            {
-                let (cx, cy) = project(*nearest);
+        for (idx, curve) in spec.curves.iter().enumerate() {
+            let sorted_x = sorted_flags.get(idx).copied().unwrap_or(false);
+            if let Some(nearest) = nearest_finite_at_cursor(curve.points, sorted_x, cursor) {
+                let (cx, cy) = project(nearest);
                 if bounds.contains(cx, cy) {
                     surface.fill_rect(
                         PlotRect::from_xywh(cx - 4.0, cy - 4.0, 8.0, 8.0),
@@ -682,20 +803,37 @@ pub fn paint_panel(surface: &mut dyn PlotSurface, spec: &PlotPanelSpec<'_>) {
                 3.0,
                 theme.surface.alpha(0.94),
             );
-            let ox_span = (ox.1 - ox.0).max(1e-12);
-            let oy_span = (oy.1 - oy.0).max(1e-12);
+            let inv_ox_span = 1.0 / (ox.1 - ox.0).max(1e-12);
+            let inv_oy_span = 1.0 / (oy.1 - oy.0).max(1e-12);
+            let mw = map.width();
+            let mh = map.height();
             let map_project = |sample: [f64; 2]| {
                 (
-                    map.min_x + ((sample[0] - ox.0) / ox_span) as f32 * map.width(),
-                    map.max_y - ((sample[1] - oy.0) / oy_span) as f32 * map.height(),
+                    map.min_x + ((sample[0] - ox.0) * inv_ox_span) as f32 * mw,
+                    map.max_y - ((sample[1] - oy.0) * inv_oy_span) as f32 * mh,
                 )
             };
             for curve in spec.curves {
-                let points: Vec<_> = curve.overview.iter().copied().map(map_project).collect();
-                for pair in simplify_polyline(&points, 0.3).windows(2) {
-                    if let Some((from, to)) = clip_segment(pair[0], pair[1], map) {
-                        surface.line(from, to, 0.8, curve.color.alpha(0.8));
-                    }
+                projected.clear();
+                projected.reserve(curve.overview.len());
+                for &pt in curve.overview {
+                    projected.push(map_project(pt));
+                }
+                simplify_polyline_into(
+                    &projected,
+                    0.3,
+                    &mut keep_buf,
+                    &mut pending_buf,
+                    &mut simplified,
+                );
+                build_clipped_path_runs(&simplified, map, &mut path_buf);
+                if !path_buf.is_empty() {
+                    surface.polyline_path(
+                        &path_buf,
+                        0.8,
+                        LinePattern::Solid,
+                        curve.color.alpha(0.8),
+                    );
                 }
             }
             let left = map_project([spec.x_range.0, oy.0])

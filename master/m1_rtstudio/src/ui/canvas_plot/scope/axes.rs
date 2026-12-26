@@ -74,8 +74,8 @@ fn tick_width(text: &str) -> f64 {
         .sum::<f64>()
 }
 
-#[derive(PartialEq)]
-pub(super) struct VerticalAxis {
+#[derive(Clone, PartialEq)]
+pub struct VerticalAxis {
     pub min: f64,
     pub span: f64,
     pub labels: Vec<String>,
@@ -103,8 +103,8 @@ impl VerticalAxis {
     }
 }
 
-#[derive(PartialEq)]
-pub(super) struct PlotLayout {
+#[derive(Clone, PartialEq)]
+pub struct PlotLayout {
     pub left: VerticalAxis,
     pub right: Option<VerticalAxis>,
     pub top: f32,
@@ -114,7 +114,7 @@ pub(super) struct PlotLayout {
 }
 
 impl ScopePlot {
-    pub(super) fn layout(&self, size: (f64, f64), range: Option<(f64, f64)>) -> PlotLayout {
+    pub fn layout(&self, size: (f64, f64), range: Option<(f64, f64)>) -> PlotLayout {
         let width = size.0.max(260.);
         let compact = self.axes["compact"] == true;
         let (top, bottom) = if compact { (14., 24.) } else { (30., 35.) };
@@ -122,7 +122,16 @@ impl ScopePlot {
         let ticks = ((height / 42.).floor() as usize).clamp(2, 8);
         let (start, end) = range.unwrap_or_else(|| self.x_range());
         let axis = |right: bool| {
-            let limits = if !right && self.axes["scaleMode"] == "normalized" {
+            let explicit = if right {
+                self.axes["y2Min"].as_f64().zip(self.axes["y2Max"].as_f64())
+            } else {
+                self.axes["yMin"].as_f64().zip(self.axes["yMax"].as_f64())
+            };
+            let limits = if let Some((lo, hi)) =
+                explicit.filter(|(lo, hi)| lo.is_finite() && hi.is_finite() && *hi > *lo)
+            {
+                (lo, hi)
+            } else if !right && self.axes["scaleMode"] == "normalized" {
                 (-105., 105.)
             } else if self.axes["binHz"].is_number() {
                 let zoomed_to_dc = start == 0. && end < self.x_range().1;
@@ -134,7 +143,7 @@ impl ScopePlot {
         };
         let mut left = axis(false);
         let right = self.curves.iter().any(|c| c.right_axis).then(|| axis(true));
-        if right.is_none() && self.axes["bitfield"] == true {
+        if right.is_none() && self.axes["bitfield"] == true && self.axes["yMin"].is_null() {
             let mut values = self
                 .curves
                 .iter()

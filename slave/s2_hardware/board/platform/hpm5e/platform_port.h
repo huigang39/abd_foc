@@ -5,7 +5,11 @@
 #include "hpm_mchtmr_drv.h"
 #include "riscv/riscv_core.h"
 #define PLATFORM_IMAGE_ADDRESS 0x80000000u
+#if !defined(COLD_ITCM_UNIT)
 #define PLATFORM_RAMFUNC __attribute__((section(".fast")))
+#else
+#define PLATFORM_RAMFUNC
+#endif
 
 static inline void platform_counter_start(void) {
 }

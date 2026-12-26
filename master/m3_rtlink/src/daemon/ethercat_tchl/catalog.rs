@@ -516,7 +516,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         id: "tchl.3C01",
         index: 0x3C01,
         subindex: 0,
-        label: "MIT 力矩闭环开关 (PrC.01)",
+        label: "力矩闭环开关 (PrC.01)",
         page: "力矩与 MIT",
         group: "力矩闭环",
         layer: "控制",
@@ -1898,15 +1898,17 @@ pub(in crate::daemon) fn build_tuning_groups(info: &TchlDeviceInfo) -> Vec<Value
             "keys": ["tchl.3C04", "tchl.3C05", "tchl.3C06", "tchl.3C07", "tchl.3C08", "tchl.3C0D"],
             "anchors": { "tchl.3C04": 200.0, "tchl.3C05": 200.0, "tchl.3C06": 50.0, "tchl.3C07": 200.0, "tchl.3C08": 50.0, "tchl.3C0D": 210.0 }
         }));
+        let mut switched_modes = vec![4, 10];
         if info.mit_supported {
-            groups.push(json!({
-                "label": "力矩环",
-                "modes": [-6],
-                "enableKey": "tchl.3C01",
-                "keys": ["tchl.3C04", "tchl.3C05", "tchl.3C06", "tchl.3C07", "tchl.3C08", "tchl.3C0D"],
-                "anchors": { "tchl.3C04": 200.0, "tchl.3C05": 200.0, "tchl.3C06": 50.0, "tchl.3C07": 200.0, "tchl.3C08": 50.0, "tchl.3C0D": 210.0 }
-            }));
+            switched_modes.push(-6);
         }
+        groups.push(json!({
+            "label": "力矩环",
+            "modes": switched_modes,
+            "enableKey": "tchl.3C01",
+            "keys": ["tchl.3C04", "tchl.3C05", "tchl.3C06", "tchl.3C07", "tchl.3C08", "tchl.3C0D"],
+            "anchors": { "tchl.3C04": 200.0, "tchl.3C05": 200.0, "tchl.3C06": 50.0, "tchl.3C07": 200.0, "tchl.3C08": 50.0, "tchl.3C0D": 210.0 }
+        }));
     }
     groups
 }

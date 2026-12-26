@@ -88,6 +88,39 @@ impl ObjectEntry {
             .ok_or_else(|| format!("对象\"{}\"的类型\"{}\"不支持", self.key(), self.data_type))
     }
 
+    fn raw_bit_pattern(&self, raw_val: f64) -> u64 {
+        let r = raw_val.round();
+        match self.scalar_type() {
+            Ok(ScalarType::U8) => (r.clamp(0.0, f64::from(u8::MAX)) as u64) & 0xFF,
+            Ok(ScalarType::I8) => {
+                ((r.clamp(f64::from(i8::MIN), f64::from(i8::MAX)) as i8) as u8) as u64
+            }
+            Ok(ScalarType::U16) => (r.clamp(0.0, f64::from(u16::MAX)) as u64) & 0xFFFF,
+            Ok(ScalarType::I16) => {
+                ((r.clamp(f64::from(i16::MIN), f64::from(i16::MAX)) as i16) as u16) as u64
+            }
+            Ok(ScalarType::U32) => (r.clamp(0.0, f64::from(u32::MAX)) as u64) & 0xFFFF_FFFF,
+            Ok(ScalarType::I32) => {
+                ((r.clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32) as u32) as u64
+            }
+            Ok(ScalarType::U64) => {
+                if r < 0.0 {
+                    (r as i64) as u64
+                } else {
+                    r as u64
+                }
+            }
+            Ok(ScalarType::I64) => (r as i64) as u64,
+            _ => {
+                if r < 0.0 {
+                    (r as i64) as u64
+                } else {
+                    r as u64
+                }
+            }
+        }
+    }
+
     pub fn raw_to_physical(&self, raw_val: f64) -> f64 {
         let extracted = if self
             .binding
@@ -96,7 +129,7 @@ impl ObjectEntry {
             && raw_val.is_finite()
         {
             let b = self.binding.as_ref().unwrap();
-            let mut u = raw_val.round().max(0.0) as u64;
+            let mut u = self.raw_bit_pattern(raw_val);
             if let Some(sh) = b.bit_shift {
                 u >>= sh.min(63);
             }
@@ -127,6 +160,24 @@ impl ObjectEntry {
         (physical - self.offset) / sc
     }
 
+    pub fn clean_physical_float(&self, physical: f64) -> f64 {
+        if !physical.is_finite() || physical == 0.0 {
+            return 0.0;
+        }
+        let unscaled = (self.scale - 1.0).abs() < 1e-9 && self.offset.abs() < 1e-9;
+        match self.scalar_type() {
+            Ok(ScalarType::F32) if unscaled => (physical as f32)
+                .to_string()
+                .parse::<f64>()
+                .unwrap_or(physical),
+            Ok(ScalarType::F32) => format!("{physical:.6e}").parse::<f64>().unwrap_or(physical),
+            Ok(ScalarType::F64) if unscaled => physical,
+            _ => format!("{physical:.11e}")
+                .parse::<f64>()
+                .unwrap_or(physical),
+        }
+    }
+
     pub fn format_value(&self, physical: f64) -> Value {
         if !physical.is_finite() {
             return Value::Null;
@@ -136,27 +187,26 @@ impl ObjectEntry {
         }
         if self.format.as_deref() == Some("hex") {
             let width = self.scalar_type().map(|s| s.size() * 2).unwrap_or(8);
-            let u = physical.round().max(0.0) as u64;
+            let u = self.raw_bit_pattern(physical);
             return json!(format!("0x{u:0width$X}"));
         }
-        let rounded = (physical * 1e6).round() / 1e6;
-        if matches!(
-            self.scalar_type(),
-            Ok(ScalarType::U8
-                | ScalarType::I8
-                | ScalarType::U16
-                | ScalarType::I16
-                | ScalarType::U32
-                | ScalarType::I32
-                | ScalarType::U64
-                | ScalarType::I64)
-        ) && (self.scale - 1.0).abs() < 1e-9
-            && self.offset.abs() < 1e-9
-        {
-            json!(physical.round() as i64)
-        } else {
-            json!(rounded)
+        if (self.scale - 1.0).abs() < 1e-9 && self.offset.abs() < 1e-9 {
+            match self.scalar_type() {
+                Ok(ScalarType::U8 | ScalarType::U16 | ScalarType::U32 | ScalarType::U64) => {
+                    let r = physical.round();
+                    return if r >= 0.0 {
+                        json!(r as u64)
+                    } else {
+                        json!(r as i64)
+                    };
+                }
+                Ok(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64) => {
+                    return json!(physical.round() as i64);
+                }
+                _ => {}
+            }
         }
+        json!(self.clean_physical_float(physical))
     }
 
     pub fn enum_text(&self, physical: f64) -> Option<String> {
@@ -204,15 +254,24 @@ impl ObjectEntry {
     }
 
     pub(super) fn validate_bounds(&self, val: f64) -> Result<f64, String> {
-        if let Some(min) = self.min
-            && val < min - 1e-9
-        {
-            return Err(format!("对象\"{}\"输入值 {val} 小于下限 {min}", self.key()));
+        if let Some(min) = self.min {
+            let eps = (min.abs() * 1e-12).max(1e-15);
+            if self.exclusive_min {
+                if val <= min {
+                    return Err(format!(
+                        "对象\"{}\"输入值 {val} 必须大于下限 {min}",
+                        self.key()
+                    ));
+                }
+            } else if val < min - eps {
+                return Err(format!("对象\"{}\"输入值 {val} 小于下限 {min}", self.key()));
+            }
         }
-        if let Some(max) = self.max
-            && val > max + 1e-9
-        {
-            return Err(format!("对象\"{}\"输入值 {val} 大于上限 {max}", self.key()));
+        if let Some(max) = self.max {
+            let eps = (max.abs() * 1e-12).max(1e-15);
+            if val > max + eps {
+                return Err(format!("对象\"{}\"输入值 {val} 大于上限 {max}", self.key()));
+            }
         }
         Ok(val)
     }

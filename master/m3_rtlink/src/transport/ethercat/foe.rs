@@ -190,7 +190,7 @@ fn transfer(
             }
             if Instant::now() >= deadline || start_time.elapsed() > Duration::from_secs(1800) {
                 return Err(format!(
-                    "设备应答超时(已确认 {acknowledged}/{total} 字节). 请检查设备, 勿直接重复升级"
+                    "设备应答超时 (已确认 {acknowledged}/{total} 字节). 请检查设备, 勿直接重复升级"
                 ));
             }
             let Some(reply) = transport.receive()? else {

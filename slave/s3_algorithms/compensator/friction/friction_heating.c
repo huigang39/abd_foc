@@ -122,7 +122,7 @@ static void heat_power(FrictionThermal *t,
         if (gap > 0 && max_w > s->integral_w)
             s->integral_w += .085f * s->lag * base * fminf(1, gap);
     }
-    const float r0 = h->heat_rate > 0 ? h->heat_rate : .18f;
+    const float r0 = h->heat_rate > 0 ? h->heat_rate : .2f;
     const float taper = s->final ? 5 - .4f * s->lag : 5;
     s->reference_rate = r0 * (s->topup ? clamp(gap / 1.5f, .35f, 1)
                                        : clamp((s->final ? gap : gap - 2) / taper, -1, 1));
@@ -149,8 +149,13 @@ uint8_t friction_heat_run(FrictionThermal *t,
     const bool stop = t->phase == FT_STOP || t->phase == FT_INTERRUPT;
     s->stage_us += us;
     const float accel = stop && t->phase == FT_INTERRUPT ? .5f : 1;
-    s->reference = s_curve_ramp(
-        &s->trajectory, s->reference, stop ? 0 : s->direction * s->cruise, accel, accel, .25, dt);
+    s->reference = s_curve_ramp(&s->trajectory,
+                                s->reference,
+                                stop ? 0.0f : s->direction * s->cruise,
+                                accel,
+                                accel,
+                                0.25f,
+                                dt);
     if (stop && s->reference == 0 && !s->trajectory.count && fabsf(velocity) < .04f)
         s->ramp_down = true;
     if (s->ramp_down) {

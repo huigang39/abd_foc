@@ -5,15 +5,33 @@ fn workflow_percent(pct: f64) -> String {
 }
 
 fn diagnostic_summary(diagnostics: &Value, card_id: &str) -> String {
-    let names = diagnostics["cards"]
-        .as_array()
-        .and_then(|cards| cards.iter().find(|card| card["id"] == card_id))
+    let cards = diagnostics["cards"].as_array();
+    let direct = cards.and_then(|list| list.iter().find(|card| card["id"] == card_id));
+    let (card, prefer_tone) = match (direct, card_id) {
+        (Some(card), "faults") => (Some(card), Some("danger")),
+        (Some(card), _) => (Some(card), None),
+        (None, "warnings") => (
+            cards.and_then(|list| list.iter().find(|card| card["id"] == "faults")),
+            Some("warning"),
+        ),
+        _ => (None, None),
+    };
+    let items = card
         .and_then(|card| card["items"].as_array())
-        .into_iter()
-        .flatten()
-        .filter_map(|item| item["text"].as_str())
-        .filter(|name| !name.is_empty() && !name.starts_with("故障位 0x"))
-        .collect::<Vec<_>>();
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let extract = |tone_filter: Option<&str>| {
+        items
+            .iter()
+            .filter(|item| tone_filter.is_none_or(|t| item["tone"].as_str() == Some(t)))
+            .filter_map(|item| item["text"].as_str())
+            .filter(|name| !name.is_empty() && !name.starts_with("故障位 0x"))
+            .collect::<Vec<_>>()
+    };
+    let mut names = extract(prefer_tone);
+    if names.is_empty() && card_id == "faults" {
+        names = extract(None);
+    }
     if names.is_empty() {
         "请查看设备状态".into()
     } else {
@@ -78,9 +96,9 @@ struct StatusMain {
     jump_page: Option<String>,
     jump_ws: String,
     detail_id: Option<u64>,
-    show_rebuild: bool,
     sdo_reboot: Option<&'static str>,
     quota: String,
+    db_path: String,
     period: u32,
     ai_pulse: bool,
     has_fraction: bool,
@@ -94,8 +112,197 @@ struct StatusRight {
     elapsed_seconds: Option<u64>,
 }
 
+const STATUS_DANGER_PEAK: u32 = 0xFF1A1A;
+const STATUS_WARNING_PEAK: u32 = 0xFFD400;
+
+fn status_palette(tone: &str) -> (AdaptiveColor, AdaptiveColor, AdaptiveColor, AdaptiveColor) {
+    match tone {
+        "danger" => (
+            AdaptiveColor::rgb(STATUS_DANGER_PEAK, STATUS_DANGER_PEAK),
+            pal::DANGER,
+            AdaptiveColor::rgb(0x1A0000, 0x1A0000),
+            AdaptiveColor::rgb(0x380000, 0x380000),
+        ),
+        "warning" => (
+            AdaptiveColor::rgb(STATUS_WARNING_PEAK, STATUS_WARNING_PEAK),
+            pal::WARNING,
+            AdaptiveColor::rgb(0x1F1600, 0x1F1600),
+            AdaptiveColor::rgb(0x3D2C00, 0x3D2C00),
+        ),
+        "success" => (
+            AdaptiveColor::rgb(0x00B424, 0x00A822),
+            AdaptiveColor::rgb(0x00961E, 0x00CC2B),
+            AdaptiveColor::rgb(0xFFFFFF, 0xFFFFFF),
+            AdaptiveColor::rgb(0xE8FDEC, 0xE8FDEC),
+        ),
+        "accent" => (
+            pal::primary(),
+            pal::primary_border(),
+            pal::primary_fg(),
+            pal::primary_fg(),
+        ),
+        _ => (
+            pal::card_bg(),
+            pal::control_border(),
+            pal::TEXT_SECONDARY,
+            pal::TEXT_MUTED,
+        ),
+    }
+}
+
+fn render_unit_switcher(
+    ctx: &StudioCtx,
+    open: Signal<bool>,
+    head_c: Memo<AdaptiveColor>,
+) -> AnyElement {
+    let units_sig = ctx.display_units;
+    let c_pick = ctx.clone();
+    popover()
+        .open(move || open.get())
+        .placement(Placement::Top)
+        .align(Align::End)
+        .offset(px(6.0))
+        .on_open_change(move |ev: &PopoverEvent| {
+            if let PopoverEvent::OpenChange(next, _) = ev {
+                open.set(*next);
+            }
+        })
+        .trigger(
+            view()
+                .test_id("status-unit-switcher")
+                .focusable(true)
+                .role(AccessibilityRole::Button)
+                .app_class("transition-all duration-150 ease-out active:scale-[0.97]")
+                .flex()
+                .flex_row()
+                .items_center()
+                .flex_shrink_0()
+                .h(px(20.0))
+                .px_2()
+                .gap_1()
+                .rounded(px(6.0))
+                .cursor(Cursor::Pointer)
+                .bg(move || head_c.get().opacity(0.08))
+                .border_1()
+                .border_color(move || head_c.get().opacity(0.18))
+                .hover(move |h| h.bg(move || head_c.get().opacity(0.16)))
+                .child(
+                    icon_svg("sliders", 11.0)
+                        .flex_shrink_0()
+                        .text_color(move || head_c.get()),
+                )
+                .child(dynamic(move || {
+                    text(units_sig.get().summary_label())
+                        .app_class("tabular-nums")
+                        .font_family(pal::FONT_MONO)
+                        .text_size(px(11.0))
+                        .whitespace_nowrap()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(move || head_c.get())
+                        .into_element()
+                }))
+                .child(
+                    icon_svg("chevron-down", 10.0)
+                        .flex_shrink_0()
+                        .text_color(move || head_c.get().opacity(0.75)),
+                ),
+        )
+        .child(dynamic(move || {
+            let current = units_sig.get();
+            let mut list = view()
+                .app_class(crate::ui::theme::POPOVER_CLASS)
+                .flex()
+                .flex_col()
+                .w(px(224.0))
+                .p(px(6.0))
+                .gap(px(2.0))
+                .rounded(px(10.0))
+                .bg(pal::POPOVER_BG)
+                .border_1()
+                .border_color(pal::control_border());
+            for option in crate::ui::state::DisplayUnits::ALL {
+                let selected = current == option;
+                let owner = c_pick.clone();
+                list = list.child(
+                    button()
+                        .selected(selected)
+                        .app_class("transition-colors duration-100 ease-out")
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .w_full()
+                        .px_2()
+                        .py_1p5()
+                        .gap_2()
+                        .rounded(px(6.5))
+                        .cursor(Cursor::Pointer)
+                        .bg(if selected {
+                            pal::brand_soft()
+                        } else {
+                            AdaptiveColor::TRANSPARENT
+                        })
+                        .hover(move |h| {
+                            h.bg(if selected {
+                                pal::brand_soft()
+                            } else {
+                                pal::HOVER_SURFACE
+                            })
+                        })
+                        .on_press(move || {
+                            owner.set_display_units(option);
+                            open.set(false);
+                        })
+                        .child(
+                            text(option.title())
+                                .text_xs()
+                                .font_weight(if selected {
+                                    FontWeight::SEMIBOLD
+                                } else {
+                                    FontWeight::NORMAL
+                                })
+                                .text_color(pal::TEXT_PRIMARY),
+                        )
+                        .child(
+                            view()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_1p5()
+                                .child(
+                                    text(option.summary_label())
+                                        .font_family(pal::FONT_MONO)
+                                        .text_size(px(11.0))
+                                        .text_color(if selected {
+                                            pal::brand_ink()
+                                        } else {
+                                            pal::TEXT_MUTED
+                                        }),
+                                )
+                                .child(
+                                    view()
+                                        .w(px(14.0))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .when(selected, |v| {
+                                            v.child(
+                                                icon_svg("check", 12.0)
+                                                    .text_color(pal::brand_ink()),
+                                            )
+                                        }),
+                                ),
+                        ),
+                );
+            }
+            list.into_element()
+        }))
+        .into_element()
+}
+
 pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
     let c = ctx.clone();
+    let unit_pop_open = signal(false);
     let contents = ctx.toast_contents;
     let history = ctx.notifications;
     let notices = computed(move || {
@@ -198,7 +405,6 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
         let mut fraction = progress.as_ref().map(|p| p.percent as f32 / 100.);
         let has_job = job.is_some();
         let busy = has_job || running_wf.is_some();
-        let show_rebuild = !busy && c.rebuild_pending.get();
         let sdo_reboot = (!busy)
             .then(|| sdo_reboot_notice(fast["connected"] == true, &lf))
             .flatten();
@@ -311,8 +517,6 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                     parts.push(first_w);
                 }
                 ("warning", "配置警告".to_owned())
-            } else if dirty && show_rebuild {
-                ("neutral", "未保存".to_owned())
             } else if dirty {
                 ("accent", "未保存".to_owned())
             } else {
@@ -422,16 +626,15 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
             } else {
                 summary.push_str(&format!(" · {error}"));
             }
-        } else if fast["recording"] == true && !busy {
-            right_badge = if right_badge.is_empty() {
-                "● 记录中".into()
-            } else {
-                format!("● 记录中  {right_badge}")
-            };
         }
         let thinking = c.assistant_thinking.get();
-        let quota = if c.active_workspace.get() == "assistant" {
+        let quota = if cur_ws == "assistant" {
             c.assistant_quota.get()
+        } else {
+            String::new()
+        };
+        let db_path = if cur_ws == "database" {
+            c.database_db_path.get()
         } else {
             String::new()
         };
@@ -448,9 +651,9 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                 jump_page,
                 jump_ws: cur_ws,
                 detail_id,
-                show_rebuild,
                 sdo_reboot,
                 quota,
+                db_path,
                 period,
                 ai_pulse,
                 has_fraction: fraction.is_some(),
@@ -471,293 +674,279 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
             period_ms.set(period);
         }
     });
-    dynamic(move || {
-        let StatusMain {
-            tone,
-            head,
-            summary,
-            jump_page,
-            jump_ws,
-            detail_id,
-            show_rebuild,
-            sdo_reboot,
-            quota,
-            period,
-            ai_pulse,
-            has_fraction,
-            has_right,
-        } = main_memo.get();
-        let peak = if tone == "danger" { 0xFF6565 } else { 0xFACC15 };
-        let (bg_c, border_c, head_c, sub_c) = match tone {
-            "danger" => (
-                pal::DANGER_SOFT,
-                pal::DANGER_BORDER,
-                AdaptiveColor::rgb(0x390505, 0xFFE4E6),
-                AdaptiveColor::rgb(0x5B0B0B, 0xFECDD3),
-            ),
-            "warning" => (
-                pal::WARNING_SOFT,
-                pal::WARNING_BORDER,
-                AdaptiveColor::rgb(0x281A02, 0xFEF3C7),
-                AdaptiveColor::rgb(0x422006, 0xFDE68A),
-            ),
-            "success" => (
-                AdaptiveColor::rgb(0x16A34A, 0x15803D),
-                AdaptiveColor::rgb(0x15803D, 0x22C55E),
-                AdaptiveColor::rgb(0xFFFFFF, 0xFFFFFF),
-                AdaptiveColor::rgb(0xDCFCE7, 0xDCFCE7),
-            ),
-            "accent" => (
-                pal::primary(),
-                pal::primary_border(),
-                pal::primary_fg(),
-                pal::primary_fg(),
-            ),
-            _ => (
-                pal::card_bg(),
-                pal::control_border(),
-                pal::TEXT_SECONDARY,
-                pal::TEXT_MUTED,
-            ),
-        };
-
-        let c_jump = c.clone();
-        let selected = c.notification_detail;
-        let left_head = if let Some(dest) = jump_page {
-            button()
-                .flex()
-                .flex_row()
-                .items_center()
-                .cursor(Cursor::Pointer)
-                .on_press(move || {
-                    c_jump.navigate_page(Some(&jump_ws), &dest);
-                })
-                .child(
-                    text(format!("● {head}"))
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(head_c),
-                )
-                .into_element()
-        } else {
-            text(format!("● {head}"))
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(head_c)
-                .into_element()
-        };
-
-        view()
-            .app_class("shadow-2xs")
-            .flex()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .w_full()
-            .h(px(28.0))
-            .px_3()
-            .gap_2p5()
-            .flex_shrink_0()
-            .rounded(px(10.0))
-            .bg(move || {
-                if period == 0 {
-                    return bg_c;
-                }
-                if ai_pulse {
-                    return thinking_color(bg_c, pulse.get());
-                }
-                let dark_peak = if tone == "danger" { 0x7F1D1D } else { 0x713F12 };
-                AdaptiveColor::rgb(
-                    breathing_rgb(0xFFFFFF, peak, pulse.get()),
-                    breathing_rgb(0x1F2228, dark_peak, pulse.get()),
-                )
-            })
-            .border_1()
-            .border_color(border_c)
-            .overflow_hidden()
-            .child(
-                view()
+    let tone_memo = computed(move || main_memo.with(|m| (m.tone, m.period, m.ai_pulse)));
+    let head_c_memo = computed(move || status_palette(tone_memo.get().0).2);
+    let c_bar = c.clone();
+    view()
+        .app_class("shadow-2xs")
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .w_full()
+        .h(px(28.0))
+        .px_3()
+        .gap_2p5()
+        .flex_shrink_0()
+        .rounded(px(10.0))
+        .bg(move || {
+            let (tone, period, ai_pulse) = tone_memo.get();
+            let bg_c = status_palette(tone).0;
+            if period == 0 {
+                return bg_c;
+            }
+            if ai_pulse {
+                return thinking_color(bg_c, pulse.get());
+            }
+            let peak = if tone == "danger" {
+                STATUS_DANGER_PEAK
+            } else {
+                STATUS_WARNING_PEAK
+            };
+            let rgb = breathing_rgb(0xFFFFFF, peak, pulse.get());
+            AdaptiveColor::rgb(rgb, rgb)
+        })
+        .border_1()
+        .border_color(move || status_palette(tone_memo.get().0).1)
+        .child(dynamic(move || {
+            let StatusMain {
+                tone,
+                head,
+                summary,
+                jump_page,
+                jump_ws,
+                detail_id,
+                sdo_reboot,
+                quota,
+                db_path,
+                has_fraction,
+                has_right,
+                ..
+            } = main_memo.get();
+            let (_, _, head_c, sub_c) = status_palette(tone);
+            let c_jump = c_bar.clone();
+            let selected = c_bar.notification_detail;
+            let left_head = if let Some(dest) = jump_page {
+                button()
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap_2p5()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .overflow_hidden()
-                    .child(left_head)
-                    .when(!summary.is_empty(), |r| {
-                        r.child(
-                            text(summary)
-                                .text_xs()
-                                .text_color(sub_c)
-                                .flex_1()
-                                .min_w(px(0.))
-                                .truncate(),
-                        )
-                    }),
-            )
-            .when(!quota.is_empty(), |r| {
-                r.child(
-                    text(quota)
-                        .text_xs()
-                        .app_class("tabular-nums")
-                        .text_color(sub_c)
-                        .max_w(relative(0.28))
-                        .truncate(),
-                )
-            })
-            .when_some(sdo_reboot, |r, notice| {
-                let warn_c = if matches!(tone, "neutral" | "info") {
-                    pal::WARNING
-                } else {
-                    sub_c
-                };
-                r.child(
-                    view()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .flex_shrink_0()
-                        .max_w(relative(0.65))
-                        .gap_1p5()
-                        .child(
-                            icon_svg("triangle-alert", 14.)
-                                .text_color(warn_c)
-                                .flex_shrink_0(),
-                        )
-                        .child(
-                            text(notice)
-                                .text_xs()
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(warn_c)
-                                .min_w(px(0.))
-                                .truncate(),
-                        ),
-                )
-            })
-            .when(show_rebuild, |r| {
-                r.child(
-                    view()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .flex_shrink_0()
-                        .max_w(relative(0.65))
-                        .gap_1p5()
-                        .child(
-                            icon_svg("triangle-alert", 14.)
-                                .text_color(sub_c)
-                                .flex_shrink_0(),
-                        )
-                        .child(
-                            text(crate::ui::state::REBUILD_NOTICE)
-                                .text_xs()
-                                .text_color(sub_c)
-                                .min_w(px(0.))
-                                .truncate(),
-                        ),
-                )
-            })
-            .when_some(detail_id, |r, id| {
-                r.child(
-                    button()
-                        .cursor(Cursor::Pointer)
-                        .on_press(move || {
-                            let item = history
-                                .get_untracked()
-                                .into_iter()
-                                .find(|item| item.id == id)
-                                .or_else(|| contents.get_untracked().get(&id).cloned());
-                            if item.is_some() {
-                                selected.set(item);
-                            }
-                        })
-                        .child(
-                            text("查看详情")
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(head_c),
-                        ),
-                )
-            })
-            .when(has_fraction, |r| {
-                r.child(
-                    view()
-                        .w(relative(0.24))
-                        .max_w(px(300.))
-                        .flex_shrink_0()
-                        .h(px(7.))
-                        .rounded_full()
-                        .overflow_hidden()
-                        .bg(head_c.opacity(0.19))
-                        .child(dynamic(move || {
-                            let value = right_memo.get().fraction.unwrap_or(0.);
-                            view()
-                                .h_full()
-                                .w(relative(value.clamp(0., 1.)))
-                                .rounded_full()
-                                .bg(head_c)
-                                .into_element()
-                        })),
-                )
-            })
-            .when(has_right, |r| {
-                r.child(dynamic(move || {
-                    let StatusRight {
-                        fraction,
-                        right_badge,
-                        elapsed_seconds,
-                    } = right_memo.get();
+                    .cursor(Cursor::Pointer)
+                    .on_press(move || {
+                        c_jump.navigate_page(Some(&jump_ws), &dest);
+                    })
+                    .child(
+                        text(format!("● {head}"))
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(head_c),
+                    )
+                    .into_element()
+            } else {
+                text(format!("● {head}"))
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(head_c)
+                    .into_element()
+            };
+
+            view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap_2p5()
+                .overflow_hidden()
+                .child(
                     view()
                         .flex()
                         .flex_row()
                         .items_center()
                         .gap_2p5()
-                        .flex_shrink_0()
-                        .when(!right_badge.is_empty(), |r| {
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .child(left_head)
+                        .when(!summary.is_empty(), |r| {
                             r.child(
-                                view()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .justify_end()
-                                    .flex_shrink_0()
-                                    .when(fraction.is_some(), |slot| slot.min_w(px(48.)))
-                                    .child(
-                                        text(right_badge)
-                                            .app_class("tabular-nums")
-                                            .text_xs()
-                                            .font_family(pal::FONT_MONO)
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(head_c),
-                                    ),
+                                text(summary)
+                                    .text_xs()
+                                    .text_color(sub_c)
+                                    .flex_1()
+                                    .min_w(px(0.))
+                                    .truncate(),
                             )
-                        })
-                        .when_some(elapsed_seconds, |r, seconds| {
-                            r.child(text("·").text_xs().text_color(head_c)).child(
-                                view()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .justify_end()
-                                    .flex_shrink_0()
-                                    .min_w(px(48.))
-                                    .child(
-                                        text(format!("{seconds} s"))
-                                            .app_class("tabular-nums")
-                                            .text_xs()
-                                            .font_family(pal::FONT_MONO)
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(head_c),
-                                    ),
+                        }),
+                )
+                .when(!quota.is_empty(), |r| {
+                    r.child(
+                        text(quota)
+                            .text_xs()
+                            .app_class("tabular-nums")
+                            .text_color(sub_c)
+                            .max_w(relative(0.28))
+                            .truncate(),
+                    )
+                })
+                .when(!db_path.is_empty(), |r| {
+                    r.child(
+                        text(db_path)
+                            .text_xs()
+                            .font_family(pal::FONT_MONO)
+                            .text_color(sub_c)
+                            .max_w(relative(0.45))
+                            .truncate(),
+                    )
+                })
+                .when_some(sdo_reboot, |r, notice| {
+                    let (pill_bg, pill_bd, warn_c) = match tone {
+                        "warning" => (
+                            AdaptiveColor::rgb(0x1F1600, 0x1F1600).opacity(0.10),
+                            AdaptiveColor::rgb(0x3D2C00, 0x3D2C00).opacity(0.28),
+                            AdaptiveColor::rgb(0x1F1600, 0x1F1600),
+                        ),
+                        "neutral" | "info" => {
+                            (pal::WARNING_SOFT, pal::WARNING_BORDER, pal::WARNING)
+                        }
+                        _ => (
+                            AdaptiveColor::rgb(0xFFF6D6, 0x332604),
+                            AdaptiveColor::rgb(0xE6B800, 0xC49400),
+                            AdaptiveColor::rgb(0x9E6B00, 0xFFD426),
+                        ),
+                    };
+                    r.child(
+                        view()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .flex_shrink_0()
+                            .max_w(relative(0.65))
+                            .h(px(20.0))
+                            .px_2()
+                            .gap_1p5()
+                            .rounded(px(6.0))
+                            .bg(pill_bg)
+                            .border_1()
+                            .border_color(pill_bd)
+                            .child(
+                                icon_svg("triangle-alert", 13.)
+                                    .text_color(warn_c)
+                                    .flex_shrink_0(),
                             )
-                        })
-                        .into_element()
-                }))
-            })
-            .into_element()
-    })
-    .into_element()
+                            .child(
+                                text(notice)
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(warn_c)
+                                    .min_w(px(0.))
+                                    .truncate(),
+                            ),
+                    )
+                })
+                .when_some(detail_id, |r, id| {
+                    r.child(
+                        button()
+                            .cursor(Cursor::Pointer)
+                            .on_press(move || {
+                                let item = history
+                                    .get_untracked()
+                                    .into_iter()
+                                    .find(|item| item.id == id)
+                                    .or_else(|| contents.get_untracked().get(&id).cloned());
+                                if item.is_some() {
+                                    selected.set(item);
+                                }
+                            })
+                            .child(
+                                text("查看详情")
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(head_c),
+                            ),
+                    )
+                })
+                .when(has_fraction, |r| {
+                    r.child(
+                        view()
+                            .w(relative(0.24))
+                            .max_w(px(300.))
+                            .flex_shrink_0()
+                            .h(px(7.))
+                            .rounded_full()
+                            .overflow_hidden()
+                            .bg(head_c.opacity(0.19))
+                            .child(dynamic(move || {
+                                let value = right_memo.get().fraction.unwrap_or(0.);
+                                view()
+                                    .app_class("transition-all duration-200 ease-out")
+                                    .h_full()
+                                    .w(relative(value.clamp(0., 1.)))
+                                    .rounded_full()
+                                    .bg(head_c)
+                                    .into_element()
+                            })),
+                    )
+                })
+                .when(has_right, |r| {
+                    r.child(dynamic(move || {
+                        let StatusRight {
+                            fraction,
+                            right_badge,
+                            elapsed_seconds,
+                        } = right_memo.get();
+                        view()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2p5()
+                            .flex_shrink_0()
+                            .when(!right_badge.is_empty(), |r| {
+                                r.child(
+                                    view()
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .justify_end()
+                                        .flex_shrink_0()
+                                        .when(fraction.is_some(), |slot| slot.min_w(px(48.)))
+                                        .child(
+                                            text(right_badge)
+                                                .app_class("tabular-nums")
+                                                .text_xs()
+                                                .font_family(pal::FONT_MONO)
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(head_c),
+                                        ),
+                                )
+                            })
+                            .when_some(elapsed_seconds, |r, seconds| {
+                                r.child(text("·").text_xs().text_color(head_c)).child(
+                                    view()
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .justify_end()
+                                        .flex_shrink_0()
+                                        .min_w(px(48.))
+                                        .child(
+                                            text(format!("{seconds} s"))
+                                                .app_class("tabular-nums")
+                                                .text_xs()
+                                                .font_family(pal::FONT_MONO)
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(head_c),
+                                        ),
+                                )
+                            })
+                            .into_element()
+                    }))
+                })
+                .into_element()
+        }))
+        .child(render_unit_switcher(&c, unit_pop_open, head_c_memo))
+        .into_element()
 }
 
 fn intensity(seconds: f32, period_ms: u32) -> f32 {
@@ -822,7 +1011,7 @@ fn is_tuning_sdo(entry: &Value) -> bool {
                 | 0x4503
                 | 0x4530
                 | 0x4540
-                | 0x9303
+                | 0x9302
         )
     )
 }
@@ -943,6 +1132,20 @@ mod tests {
             diagnostic_summary(&fast["diagnostics"], "warnings"),
             "电机温度过高"
         );
+        let merged = json!({"diagnostics":{"cards":[
+            {"id":"faults","items":[
+                {"text":"电压 · 母线过压","tone":"danger"},
+                {"text":"温度 · 驱动板过温","tone":"warning"}
+            ]}
+        ]}});
+        assert_eq!(
+            diagnostic_summary(&merged["diagnostics"], "faults"),
+            "电压 · 母线过压"
+        );
+        assert_eq!(
+            diagnostic_summary(&merged["diagnostics"], "warnings"),
+            "温度 · 驱动板过温"
+        );
         let unknown = json!({"diagnostics":{"cards":[
             {"id":"faults","items":[{"text":"故障位 0x80000000"}]}
         ]}});
@@ -973,7 +1176,7 @@ mod tests {
 
     #[test]
     fn bottom_bar_reports_the_running_phase_with_the_active_velocity_limit() {
-        let full = json!({"sdoEntries":[{"id":"sdo.9303","value":0.5,"activeValue":2.0}]});
+        let full = json!({"sdoEntries":[{"id":"sdo.9302","value":0.5,"activeValue":2.0}]});
         let mut fast = json!({"connected":true,"workflows":[{
             "phase":"running","title":"摩擦辨识","id":"friction_id",
             "progressView":{"levelsRadS":[0.02,0.05,0.10,0.20,0.50,1,2,3.5,5],"preloadTrials":2},
@@ -1041,18 +1244,17 @@ mod tests {
 
     #[test]
     fn breathing_passes_through_intermediate_shades() {
-        for base in [0xffffff, 0x1F2228] {
-            for (peak, period) in [(0xFF6565, 900), (0xFACC15, 2400)] {
-                let sample = |part: f32| {
-                    breathing_rgb(base, peak, intensity(part * period as f32 / 1000., period))
-                };
-                assert_eq!(sample(0.), peak);
-                assert_ne!(sample(0.25), peak);
-                assert_ne!(sample(0.25), base);
-                assert_eq!(sample(0.5), base);
-                assert!((intensity(period as f32 * 0.00075, period) - 0.5).abs() < 1e-5);
-                assert_eq!(sample(1.), peak);
-            }
+        let base = 0xFFFFFF;
+        for (peak, period) in [(STATUS_DANGER_PEAK, 900), (STATUS_WARNING_PEAK, 2400)] {
+            let sample = |part: f32| {
+                breathing_rgb(base, peak, intensity(part * period as f32 / 1000., period))
+            };
+            assert_eq!(sample(0.), peak);
+            assert_ne!(sample(0.25), peak);
+            assert_ne!(sample(0.25), base);
+            assert_eq!(sample(0.5), base);
+            assert!((intensity(period as f32 * 0.00075, period) - 0.5).abs() < 1e-5);
+            assert_eq!(sample(1.), peak);
         }
     }
 
@@ -1089,8 +1291,8 @@ mod tests {
             "sdoSource": "firmware",
             "sdoEntries": [
                 {
-                    "id": "sdo.4202",
-                    "sdoId": 0x4202,
+                    "id": "sdo.4203",
+                    "sdoId": 0x4203,
                     "writable": true,
                     "preview": false,
                     "value": 1.0,
@@ -1099,8 +1301,8 @@ mod tests {
                     "modified": false
                 },
                 {
-                    "id": "sdo.8201",
-                    "sdoId": 0x8201,
+                    "id": "sdo.7201",
+                    "sdoId": 0x7201,
                     "writable": true,
                     "preview": false,
                     "requiresReboot": false,

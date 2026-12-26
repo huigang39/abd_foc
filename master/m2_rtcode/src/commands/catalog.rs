@@ -13,12 +13,12 @@ fn english_module(id: &str) -> (&'static str, &'static str) {
             "Current loop",
             "Electrical angle and d/q current regulation",
         ),
-        "app-control" => ("Control loops", "Torque, PD, velocity and position control"),
+        "algo-control" => ("Control loops", "Torque, PD, velocity and position control"),
         "algo-modulation" => ("Modulator", "SVPWM and SPWM duty cycles"),
         "algo-observer" => ("Observer", "Electrical state estimation"),
         "algo-filter" => ("Filter", "Low-pass and notch filters"),
         "algo-compensator" => ("Compensator", "Friction and torque ripple compensation"),
-        "app-calibration" => (
+        "algo-calibration" => (
             "Calibration",
             "Encoder calibration, electrical zero and identification",
         ),
@@ -82,13 +82,15 @@ fn select_module(entries: Vec<Value>, filter: Option<&str>) -> Result<Value, Str
                 page.modules
                     .iter()
                     .flat_map(|mid| {
-                        configuration::items(&configuration::module(mid)["params"])
+                        let mod_def = configuration::module(mid);
+                        configuration::items(&mod_def["params"])
                             .iter()
                             .map(|field| {
                                 let mut item = field.clone();
                                 item["moduleId"] = (*mid).into();
                                 item
                             })
+                            .collect::<Vec<_>>()
                     })
                     .collect(),
             );

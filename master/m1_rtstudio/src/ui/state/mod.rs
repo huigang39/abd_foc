@@ -14,21 +14,23 @@ mod telemetry;
 pub mod workflow;
 
 mod position;
+mod units;
 pub use jobs::JobProgress;
 pub use layout::*;
 pub use notifications::*;
-pub use parameters::live_parameter;
+pub use parameters::{live_parameter, live_parameter_extra};
 pub(crate) use playback::{SCOPE_CLEAR_SHORTCUT_LABEL, collect_visible_scope_panels};
 pub(crate) use position::PositionView;
 pub use samples::*;
 pub(crate) use scope::*;
 pub use sdo::live_switch;
-pub(crate) use telemetry::path_needs_fast_link;
 pub use telemetry::with_tracked_data;
+pub(crate) use telemetry::{path_needs_fast_link, template_needs_fast_link};
+pub use units::DisplayUnits;
 
 pub use crate::ui::cli_client::{AppearanceMode, StudioPreferences, WorkspaceViewState};
 use crate::ui::{
-    cli_client::{SharedOrchestrator, StartupProgress, StartupStage, ToolPathsConfig},
+    cli_client::{SharedOrchestrator, StartupProgress, StartupStage, StudioPaths},
     data_bind::DataContext,
     workbench::{build_dock_layout_from_json, load_workbench, sibling_workbench_for_project},
 };
@@ -48,7 +50,7 @@ use nsh_core::{
 use serde_json::{Value, json};
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, VecDeque},
+    collections::BTreeMap,
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
@@ -56,6 +58,7 @@ use std::{
 };
 
 pub(crate) type ScopeControl = Rc<dyn Fn(&Value) -> Result<Value, String>>;
+pub const SIDEBAR_RAIL_WIDTH: f32 = 52.0;
 pub(crate) const REBUILD_NOTICE_KEY: &str = "project:rebuild";
 pub(crate) const REBUILD_NOTICE: &str = "需要重新编译固件";
 
@@ -142,6 +145,7 @@ pub struct StudioCtx {
     pub active_pages: Signal<BTreeMap<String, String>>,
     pub ui_state: Signal<Value>,
     pub appearance_pref: Signal<AppearanceMode>,
+    pub display_units: Signal<DisplayUnits>,
     pub developer_mode: Signal<bool>,
     pub show_developer_prompt: Signal<bool>,
 
@@ -191,7 +195,6 @@ pub struct StudioCtx {
     pub motion_input_mode: Signal<String>,
     pub motion_wave_channel: Signal<String>,
     pub show_exit_modal: Signal<bool>,
-    pub show_tools_modal: Signal<bool>,
     pub show_connection_settings: Signal<bool>,
     pub show_components: Signal<bool>,
     pub show_updates: Signal<bool>,
@@ -200,6 +203,7 @@ pub struct StudioCtx {
 
     pub dock_layouts: Signal<BTreeMap<String, DockAreaLayout>>,
     pub dock_ref: ComponentRef<DockArea>,
+    pub dock_zoomed: Signal<Option<String>>,
 
     pub notification_detail: Signal<Option<ToastItem>>,
     pub notifications: Signal<Vec<ToastItem>>,
@@ -207,6 +211,7 @@ pub struct StudioCtx {
     pub toast_contents: Signal<BTreeMap<u64, ToastItem>>,
     pub assistant_quota: Signal<String>,
     pub assistant_thinking: Signal<bool>,
+    pub database_db_path: Signal<String>,
     pub keyed_toast_ids: Rc<RefCell<BTreeMap<String, u64>>>,
     pub lingering_timeouts: Rc<RefCell<BTreeMap<u64, Duration>>>,
     pub visible_toasts: Signal<Vec<(u64, ToastTransitionStatus)>>,
@@ -244,7 +249,7 @@ impl StudioCtx {
             workbench,
             design: signal(Rc::new(crate::ui::theme::live::Style::bundled())),
             preview_design: signal(None),
-            viewport_width: signal((win_w - 56.0).max(960.0)),
+            viewport_width: signal((win_w - 66.0).max(960.0)),
             nav_collapsed: signal(std::collections::BTreeSet::new()),
             page_columns: Default::default(),
             workbench_path: signal(None),
@@ -252,6 +257,7 @@ impl StudioCtx {
             active_pages: signal(init_pages),
             ui_state: signal(init_ui_state),
             appearance_pref: signal(AppearanceMode::Light),
+            display_units: signal(DisplayUnits::default()),
             developer_mode,
             show_developer_prompt: signal(false),
             code_state: signal(Rc::new(Value::Null)),
@@ -302,13 +308,13 @@ impl StudioCtx {
             motion_input_mode: signal("manual".into()),
             motion_wave_channel: signal("target".into()),
             show_exit_modal: signal(false),
-            show_tools_modal: signal(false),
             show_connection_settings: signal(false),
             show_components: signal(false),
             show_updates: signal(false),
             component_jobs: signal(Default::default()),
             dock_layouts: signal(init_dock_layouts),
             dock_ref: component_ref::<DockArea>(),
+            dock_zoomed: signal(None),
             notification_detail: signal(None),
             notifications: signal(Vec::<ToastItem>::new()),
             toast_manager: Rc::new(RefCell::new(ToastManager::new(
@@ -317,6 +323,7 @@ impl StudioCtx {
             toast_contents: signal(BTreeMap::new()),
             assistant_quota: signal(String::new()),
             assistant_thinking: signal(false),
+            database_db_path: signal(String::new()),
             keyed_toast_ids: Rc::new(RefCell::new(BTreeMap::new())),
             lingering_timeouts: Rc::new(RefCell::new(BTreeMap::new())),
             visible_toasts: signal(Vec::new()),
@@ -338,16 +345,31 @@ impl StudioCtx {
         style.layout.responsive(self.viewport_width.get())
     }
 
+    pub fn sidebar_collapsed_key(area: &str) -> String {
+        format!("sidebar:{area}")
+    }
+
+    pub fn is_sidebar_collapsed(&self, area: &str) -> bool {
+        let key = Self::sidebar_collapsed_key(area);
+        self.nav_collapsed.with(|set| set.contains(&key))
+    }
+
+    pub fn toggle_sidebar_collapsed(&self, area: &str) {
+        let key = Self::sidebar_collapsed_key(area);
+        let mut next = self.nav_collapsed.get_untracked();
+        if !next.remove(&key) {
+            next.insert(key);
+        }
+        self.nav_collapsed.set(next);
+    }
+
     pub(crate) fn is_booting(&self) -> bool {
         self.startup.get_untracked() != StartupStage::Ready
     }
 
     pub(crate) fn startup_label(&self) -> Option<&'static str> {
         match self.startup.get() {
-            StartupStage::CheckingTools => Some("正在检查配套工具"),
-            StartupStage::WaitingForCargo => Some("正在等待 Cargo 释放文件锁"),
-            StartupStage::BuildingTools => Some("正在编译配套工具"),
-            StartupStage::StartingServices => Some("正在启动配套服务"),
+            StartupStage::StartingServices => Some("正在初始化引擎"),
             StartupStage::LoadingProject => Some("正在加载工程"),
             StartupStage::Ready => None,
         }
@@ -355,7 +377,6 @@ impl StudioCtx {
 
     pub fn has_blocking_modal(&self) -> bool {
         self.show_exit_modal.get_untracked()
-            || self.show_tools_modal.get_untracked()
             || self.show_components.get_untracked()
             || self.show_updates.get_untracked()
             || self.show_developer_prompt.get_untracked()
@@ -370,6 +391,7 @@ impl StudioCtx {
         StudioPreferences {
             developer_mode: self.developer_mode.get_untracked(),
             appearance: self.appearance_pref.get_untracked(),
+            display_units: self.display_units.get_untracked(),
         }
         .save();
     }
@@ -394,7 +416,7 @@ impl StudioCtx {
             return;
         }
         let state = self.snapshot_view_state();
-        let path = ToolPathsConfig::view_state_file();
+        let path = StudioPaths::view_state_file();
         self.spawn_task(async move {
             let _ = blocking(move || state.save_to(&path)).await;
         });
@@ -403,6 +425,14 @@ impl StudioCtx {
     pub fn set_appearance_mode(&self, mode: AppearanceMode) {
         self.appearance_pref.set(mode);
         set_color_scheme(mode.resolve_now());
+        self.save_preferences();
+    }
+
+    pub fn set_display_units(&self, units: DisplayUnits) {
+        if self.display_units.get_untracked() == units {
+            return;
+        }
+        self.display_units.set(units);
         self.save_preferences();
     }
 
@@ -506,20 +536,13 @@ impl StudioCtx {
         }
         if let Some(path) = self.code_state.get_untracked()["projectPath"].as_str()
             && let Err(error) = crate::ui::workbench::remember_project(
-                &ToolPathsConfig::last_project_file(),
+                &StudioPaths::last_project_file(),
                 Path::new(path),
             )
         {
             eprintln!("未能记录上次工程, {error}");
         }
         self.orch.shutdown();
-        let info = std::env::temp_dir().join("rtstudio/rtstudio-ui.json");
-        if let Ok(bytes) = std::fs::read(&info)
-            && let Ok(current) = serde_json::from_slice::<Value>(&bytes)
-            && current["pid"] == std::process::id()
-        {
-            let _ = std::fs::remove_file(info);
-        }
         desktop::quit();
     }
 }

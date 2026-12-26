@@ -140,7 +140,7 @@ pub(crate) fn run_ethercat_daemon(args: &[String]) -> Result<(), String> {
             "slaveName": slave_name,
             "slaveCount": slave_count,
             "pid": info.pid,
-            "port": info.port,
+            "shmPath": info.shm_path,
             "profile": info.extras.profile,
         }
     }));

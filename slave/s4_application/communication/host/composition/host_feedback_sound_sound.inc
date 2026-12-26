@@ -1,1 +1,1 @@
-    capabilities |= 1u << 22;
+    capabilities |= (1u << 22) | (1u << 23);

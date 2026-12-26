@@ -82,7 +82,7 @@ mod tests {
 
     #[test]
     fn only_live_controls_from_present_firmware_are_editable() {
-        let live = json!({"id":"sdo.420C","type":"bool","label":"力矩闭环","writable":true,"preview":false});
+        let live = json!({"id":"sdo.4202","type":"bool","label":"力矩闭环","writable":true,"preview":false});
         assert!(is_live_entry(&live));
         for (key, value) in [
             ("writable", json!(false)),

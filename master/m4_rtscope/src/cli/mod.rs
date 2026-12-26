@@ -1,7 +1,6 @@
 mod args;
 pub mod format;
 mod live;
-mod notifications;
 mod plot;
 mod report;
 mod schema;
@@ -11,7 +10,6 @@ mod tests;
 use crate::input::table::{DataTable, load_table, slice_window};
 use args::{optional_number, positive, required_option};
 use live::{run_daemon_command, run_gui_command, run_tui};
-use notifications::run_fault_command;
 use plot::run_plot;
 use report::{run_analyze, run_inspect};
 pub use schema::schema;
@@ -31,7 +29,11 @@ fn window(args: &[String], time: &[f64]) -> Result<(usize, usize), String> {
         optional_number(args, "--to-s")?,
     );
     if end <= start {
-        return Err("所选时间窗口内没有任何采样点".into());
+        return Err(crate::tr(
+            "No samples found in the selected time window",
+            "所选时间窗口内没有任何采样点",
+        )
+        .into());
     }
     Ok((start, end))
 }
@@ -60,12 +62,9 @@ pub fn run(args: &[String]) -> Result<Value, String> {
         "gui" => run_gui_command(&args[1..]),
         "daemon" => run_daemon_command(&args[1..]),
         "tui" => run_tui(&args[1..]),
-        "fault" => run_fault_command(&args[1..], false),
-        "warning" => run_fault_command(&args[1..], true),
-        _ => Err(if crate::is_zh() {
-            format!("无法识别命令\"{command}\". 运行 `rtscope schema` 查看所有可用命令与参数")
-        } else {
-            format!("Unknown command \"{command}\". Run `rtscope schema` for command reference")
-        }),
+        _ => Err(crate::tr_format!(
+            "Unknown command \"{command}\". Run `rtscope schema` for command reference",
+            "无法识别命令 \"{command}\". 运行 `rtscope schema` 查看所有可用命令与参数"
+        )),
     }
 }

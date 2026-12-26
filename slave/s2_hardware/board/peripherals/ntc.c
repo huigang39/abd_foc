@@ -299,7 +299,8 @@ bool ntc_temperature(uint32_t model, float fraction, float divider, float *tempe
         else
             right = middle;
     }
-    *temperature =
-        start + ((float)left + (table[left] - resistance) / (table[left] - table[right])) * step;
+    const float span = table[left] - table[right];
+    const float frac = span > 0.0f ? (table[left] - resistance) / span : 0.0f;
+    *temperature = start + ((float)left + frac) * step;
     return isfinite(*temperature);
 }

@@ -306,7 +306,7 @@
       "feature": "board-common"
     },
     {
-      "path": "s2_hardware/board/peripherals/boards/bt.c",
+      "path": "s2_hardware/board/peripherals/boards/bn.c",
       "moduleId": "hw-peripherals",
       "layer": "hardware",
       "feature": "psc3-igan"
@@ -415,6 +415,12 @@
       "feature": "board-common"
     },
     {
+      "path": "s2_hardware/board/platform/hpm5e/async_context.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "ethercat"
+    },
+    {
       "path": "s2_hardware/board/platform/hpm5e/boot_flash_io.c",
       "moduleId": "hw-platform",
       "layer": "hardware",
@@ -431,6 +437,18 @@
       "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "canfd"
+    },
+    {
+      "path": "s2_hardware/board/platform/hpm5e/ethercat/ethercat_port.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "ethercat"
+    },
+    {
+      "path": "s2_hardware/board/platform/hpm5e/ethercat/ethercat_runtime.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "ethercat"
     },
     {
       "path": "s2_hardware/board/platform/hpm5e/gpio.c",
@@ -457,10 +475,22 @@
       "feature": "hpm5e3y-ytd"
     },
     {
+      "path": "s2_hardware/board/platform/hpm5e/platform_monitor.h",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "ethercat"
+    },
+    {
       "path": "s2_hardware/board/platform/hpm5e/platform_port.h",
       "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "hpm5e3y-ytd"
+    },
+    {
+      "path": "s2_hardware/board/platform/hpm5e/qspi.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "ethercat"
     },
     {
       "path": "s2_hardware/board/platform/hpm5e/runtime.c",
@@ -1069,115 +1099,149 @@
     },
     {
       "path": "s3_algorithms/calibration/angle/alignment.c",
-      "moduleId": "app-calibration",
+      "moduleId": "algo-calibration",
       "layer": "algorithm"
     },
     {
       "path": "s3_algorithms/calibration/angle/composition/alignment_feedback_reset_motion.inc",
-      "moduleId": "app-calibration",
+      "moduleId": "algo-calibration",
       "layer": "algorithm",
       "fragment": true
     },
     {
       "path": "s3_algorithms/calibration/angle/composition/alignment_output_axis_validation_motion.inc",
-      "moduleId": "app-calibration",
+      "moduleId": "algo-calibration",
       "layer": "algorithm",
       "fragment": true
     },
     {
       "path": "s3_algorithms/calibration/angle/composition/encoder_observer_step_flux.inc",
-      "moduleId": "app-calibration",
+      "moduleId": "algo-calibration",
       "layer": "algorithm",
       "fragment": true
     },
     {
       "path": "s3_algorithms/calibration/angle/encoder_nonlinearity.c",
-      "moduleId": "app-calibration",
-      "layer": "algorithm"
+      "moduleId": "algo-calibration",
+      "layer": "algorithm",
+      "feature": "nonlinear-calibration"
     },
     {
       "path": "s3_algorithms/calibration/angle/sensorless_calibration.c",
-      "moduleId": "app-calibration",
+      "moduleId": "algo-calibration",
       "layer": "algorithm",
       "feature": "sensorless-calibration"
     },
     {
       "path": "s3_algorithms/calibration/angle/sensorless_calibration.h",
-      "moduleId": "app-calibration",
+      "moduleId": "algo-calibration",
       "layer": "algorithm"
     },
     {
       "path": "s3_algorithms/calibration/calibration.c",
-      "moduleId": "app-calibration",
+      "moduleId": "algo-calibration",
       "layer": "algorithm"
     },
     {
       "path": "s3_algorithms/calibration/calibration.h",
-      "moduleId": "app-calibration",
+      "moduleId": "algo-calibration",
+      "layer": "algorithm"
+    },
+    {
+      "path": "s3_algorithms/calibration/cogging/cogging_identification.c",
+      "moduleId": "algo-calibration",
+      "layer": "algorithm"
+    },
+    {
+      "path": "s3_algorithms/calibration/cogging/cogging_identification.h",
+      "moduleId": "algo-calibration",
       "layer": "algorithm"
     },
     {
       "path": "s3_algorithms/calibration/composition/calibration_feedback_reset_motion.inc",
-      "moduleId": "app-calibration",
+      "moduleId": "algo-calibration",
       "layer": "algorithm",
       "fragment": true
     },
     {
       "path": "s3_algorithms/calibration/composition/calibration_output_axis_validation_motion.inc",
-      "moduleId": "app-calibration",
+      "moduleId": "algo-calibration",
       "layer": "algorithm",
       "fragment": true
     },
     {
       "path": "s3_algorithms/calibration/friction/friction_calibration.c",
-      "moduleId": "app-calibration",
-      "layer": "algorithm"
+      "moduleId": "algo-calibration",
+      "layer": "algorithm",
+      "feature": "friction-calibration"
     },
     {
       "path": "s3_algorithms/calibration/friction/friction_identification.h",
-      "moduleId": "app-calibration",
+      "moduleId": "algo-calibration",
       "layer": "algorithm"
     },
     {
       "path": "s3_algorithms/calibration/torque_ripple/torque_ripple_calibration.c",
-      "moduleId": "app-calibration",
-      "layer": "algorithm"
+      "moduleId": "algo-calibration",
+      "layer": "algorithm",
+      "feature": "torque-ripple-calibration"
     },
     {
       "path": "s3_algorithms/calibration/torque_ripple/torque_ripple_identification.c",
-      "moduleId": "app-calibration",
+      "moduleId": "algo-calibration",
       "layer": "algorithm"
     },
     {
       "path": "s3_algorithms/calibration/torque_ripple/torque_ripple_identification.h",
-      "moduleId": "app-calibration",
+      "moduleId": "algo-calibration",
       "layer": "algorithm"
     },
     {
       "path": "s3_algorithms/calibration/torque_zero/torque_zero.c",
-      "moduleId": "app-calibration",
+      "moduleId": "algo-calibration",
       "layer": "algorithm"
     },
     {
       "path": "s3_algorithms/calibration/torque_zero/torque_zero.h",
-      "moduleId": "app-calibration",
+      "moduleId": "algo-calibration",
       "layer": "algorithm"
     },
     {
       "path": "s3_algorithms/calibration/torque_zero/torque_zero_control.c",
-      "moduleId": "app-calibration",
+      "moduleId": "algo-calibration",
       "layer": "algorithm",
-      "executionModule": "app-control"
+      "executionModule": "algo-control"
     },
     {
       "path": "s3_algorithms/calibration/torque_zero/torque_zero_control.h",
-      "moduleId": "app-calibration",
+      "moduleId": "algo-calibration",
       "layer": "algorithm"
     },
     {
       "path": "s3_algorithms/common/angle_math.h",
       "moduleId": "common",
       "layer": "algorithm"
+    },
+    {
+      "path": "s3_algorithms/compensator/cogging/cogging.c",
+      "moduleId": "algo-compensator",
+      "layer": "algorithm",
+      "executionModules": [
+        "app-scheduler"
+      ]
+    },
+    {
+      "path": "s3_algorithms/compensator/cogging/cogging.h",
+      "moduleId": "algo-compensator",
+      "layer": "algorithm"
+    },
+    {
+      "path": "s3_algorithms/compensator/cogging/cogging_config.c",
+      "moduleId": "algo-compensator",
+      "layer": "algorithm",
+      "executionModules": [
+        "app-scheduler"
+      ]
     },
     {
       "path": "s3_algorithms/compensator/friction/friction.c",
@@ -1201,19 +1265,19 @@
       "path": "s3_algorithms/compensator/friction/friction_dynamics.c",
       "moduleId": "algo-compensator",
       "layer": "algorithm",
-      "executionModule": "app-calibration"
+      "executionModule": "algo-calibration"
     },
     {
       "path": "s3_algorithms/compensator/friction/friction_heating.c",
       "moduleId": "algo-compensator",
       "layer": "algorithm",
-      "executionModule": "app-calibration"
+      "executionModule": "algo-calibration"
     },
     {
       "path": "s3_algorithms/compensator/friction/friction_identification.c",
       "moduleId": "algo-compensator",
       "layer": "algorithm",
-      "executionModule": "app-calibration"
+      "executionModule": "algo-calibration"
     },
     {
       "path": "s3_algorithms/compensator/friction/friction_temperature.c",
@@ -1229,7 +1293,7 @@
       "path": "s3_algorithms/compensator/friction/friction_thermal.c",
       "moduleId": "algo-compensator",
       "layer": "algorithm",
-      "executionModule": "app-calibration"
+      "executionModule": "algo-calibration"
     },
     {
       "path": "s3_algorithms/compensator/torque_harmonic/torque_harmonic.c",
@@ -1253,7 +1317,7 @@
       "path": "s3_algorithms/compensator/torque_harmonic/torque_harmonic_fit.c",
       "moduleId": "algo-compensator",
       "layer": "algorithm",
-      "executionModule": "app-calibration"
+      "executionModule": "algo-calibration"
     },
     {
       "path": "s3_algorithms/compensator/torque_harmonic/torque_harmonic_fit.h",
@@ -1283,178 +1347,178 @@
     },
     {
       "path": "s3_algorithms/control_loop/composition/control_disabled_reset_motion.inc",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm",
       "fragment": true
     },
     {
       "path": "s3_algorithms/control_loop/composition/control_feedback_current.inc",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm",
       "fragment": true
     },
     {
       "path": "s3_algorithms/control_loop/composition/control_feedback_motion.inc",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm",
       "fragment": true
     },
     {
       "path": "s3_algorithms/control_loop/composition/control_homing_motion.inc",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm",
       "fragment": true
     },
     {
       "path": "s3_algorithms/control_loop/composition/control_motion_modes_current.inc",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm",
       "fragment": true
     },
     {
       "path": "s3_algorithms/control_loop/composition/control_motion_modes_motion.inc",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm",
       "fragment": true
     },
     {
       "path": "s3_algorithms/control_loop/composition/control_motion_request_motion.inc",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm",
       "fragment": true
     },
     {
       "path": "s3_algorithms/control_loop/composition/control_velocity_reset_motion.inc",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm",
       "fragment": true
     },
     {
       "path": "s3_algorithms/control_loop/control.c",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm"
     },
     {
       "path": "s3_algorithms/control_loop/control.h",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm"
     },
     {
       "path": "s3_algorithms/control_loop/control_step.c",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm"
     },
     {
       "path": "s3_algorithms/control_loop/control_step.h",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm"
     },
     {
       "path": "s3_algorithms/control_loop/feedback/composition/velocity_observer_estimation_difference.inc",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm",
       "feature": "velocity",
       "fragment": true
     },
     {
       "path": "s3_algorithms/control_loop/feedback/composition/velocity_observer_estimation_pll.inc",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm",
       "feature": "velocity",
       "fragment": true
     },
     {
       "path": "s3_algorithms/control_loop/feedback/position_reference.c",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm"
     },
     {
       "path": "s3_algorithms/control_loop/feedback/position_reference.h",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm"
     },
     {
       "path": "s3_algorithms/control_loop/feedback/velocity_observer.c",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm",
       "feature": "velocity"
     },
     {
       "path": "s3_algorithms/control_loop/feedback/velocity_observer.h",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm",
       "feature": "velocity"
     },
     {
       "path": "s3_algorithms/control_loop/feedback/torque_motion.c",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm"
     },
     {
       "path": "s3_algorithms/control_loop/feedback/torque_motion.h",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm"
     },
     {
       "path": "s3_algorithms/control_loop/motion/motion.c",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm"
     },
     {
       "path": "s3_algorithms/control_loop/motion/motion.h",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm"
     },
     {
       "path": "s3_algorithms/control_loop/motion/s_curve.c",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm"
     },
     {
       "path": "s3_algorithms/control_loop/motion/s_curve.h",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm"
     },
     {
       "path": "s3_algorithms/control_loop/motion/velocity_controller.c",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm",
       "feature": "velocity"
     },
     {
       "path": "s3_algorithms/control_loop/motion/velocity_controller.h",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm",
       "feature": "velocity"
     },
     {
       "path": "s3_algorithms/control_loop/torque/torque_control.c",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm"
     },
     {
       "path": "s3_algorithms/control_loop/torque/torque_control.h",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm"
     },
     {
       "path": "s3_algorithms/control_loop/torque/torque_controller.c",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm"
     },
     {
       "path": "s3_algorithms/control_loop/torque/torque_controller.h",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm"
     },
     {
       "path": "s3_algorithms/control_loop/torque/torque_residual.c",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm"
     },
     {
       "path": "s3_algorithms/control_loop/torque/torque_residual.h",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "layer": "algorithm"
     },
     {
@@ -1545,11 +1609,6 @@
       "layer": "algorithm"
     },
     {
-      "path": "s3_algorithms/current_loop/feedback/angle_delay.c",
-      "moduleId": "algo-current",
-      "layer": "algorithm"
-    },
-    {
       "path": "s3_algorithms/current_loop/feedback/angle_delay.h",
       "moduleId": "algo-current",
       "layer": "algorithm"
@@ -1635,7 +1694,7 @@
       "path": "s3_algorithms/filter/report_harmonics.c",
       "moduleId": "algo-filter",
       "layer": "algorithm",
-      "executionModule": "app-control"
+      "executionModule": "algo-control"
     },
     {
       "path": "s3_algorithms/filter/report_harmonics.h",
@@ -1930,6 +1989,18 @@
       "fragment": true
     },
     {
+      "path": "s4_application/communication/host/composition/host_sound_pcm_push_sound.inc",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "s4_application/communication/host/composition/host_sound_pcm_stop_sound.inc",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "fragment": true
+    },
+    {
       "path": "s4_application/communication/host/composition/host_mode_validation_current.inc",
       "moduleId": "app-communication",
       "executionModule": "app-scheduler",
@@ -2113,11 +2184,6 @@
     },
     {
       "path": "s4_application/fault/fault_calibration.h",
-      "moduleId": "app-fault",
-      "layer": "application"
-    },
-    {
-      "path": "s4_application/fault/fault_flags.h",
       "moduleId": "app-fault",
       "layer": "application"
     },
@@ -2341,6 +2407,12 @@
       "moduleId": "app-scheduler",
       "layer": "application",
       "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "s4_application/scheduler/composition/main_tuning_shared_memory.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
       "fragment": true
     },
     {
@@ -3025,6 +3097,20 @@
         "none": null
       }
     },
+    "s4_application/communication/host/composition/host_sound_pcm_push.inc": {
+      "select": "sound",
+      "variants": {
+        "sound": "s4_application/communication/host/composition/host_sound_pcm_push_sound.inc",
+        "none": null
+      }
+    },
+    "s4_application/communication/host/composition/host_sound_pcm_stop.inc": {
+      "select": "sound",
+      "variants": {
+        "sound": "s4_application/communication/host/composition/host_sound_pcm_stop_sound.inc",
+        "none": null
+      }
+    },
     "s4_application/communication/host/composition/host_mode_validation.inc": {
       "select": "control_feedback",
       "variants": {
@@ -3217,7 +3303,7 @@
       "variants": {
         "ethercat": "s4_application/scheduler/composition/main_tuning_ethercat.inc",
         "debug": null,
-        "shared_memory": null,
+        "shared_memory": "s4_application/scheduler/composition/main_tuning_shared_memory.inc",
         "canfd": "s4_application/scheduler/composition/main_tuning_canfd.inc",
         "ethercat_canfd": [
           "s4_application/scheduler/composition/main_tuning_ethercat.inc",

@@ -138,25 +138,21 @@ fn ld_device_streams_samples_applies_sdo_and_handles_tare() {
 
 #[test]
 fn daemon_serial_mode_previews_and_runs_external_device_sdo_and_actions() {
-    use crate::daemon::{RtlinkDaemonState, handle_rpc_request, sdo};
+    use crate::daemon::{RtlinkDaemonState, execute_state_action, sdo};
 
     let mut state = RtlinkDaemonState::initialize(None, None);
-    let set_resp = handle_rpc_request(
+    let preview_state = execute_state_action(
         &mut state,
+        "device.configure",
         &json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "device.configure",
-            "params": {
-                "transport": "serial",
-                "serialDevice": "ld_torque",
-                "serialPort": "COM9",
-                "serialBaudRate": 256000,
-                "serialAddress": 1
-            }
+            "transport": "serial",
+            "serialDevice": "ld_torque",
+            "serialPort": "COM9",
+            "serialBaudRate": 256000,
+            "serialAddress": 1
         }),
-    );
-    let preview_state = &set_resp["result"];
+    )
+    .unwrap();
     assert_eq!(preview_state["transport"], "serial");
     assert_eq!(preview_state["deviceKind"], "sensor");
     assert_eq!(preview_state["deviceCapabilities"]["isJoint"], false);
@@ -185,8 +181,10 @@ fn daemon_serial_mode_previews_and_runs_external_device_sdo_and_actions() {
         }),
     )
     .unwrap();
-    state.txpdo_values = dev.txpdo_values();
-    state.rxpdo_actual_values = dev.rxpdo_actual_values();
+    state.txpdo_values.replace_map(dev.txpdo_values());
+    state
+        .rxpdo_actual_values
+        .replace_map(dev.rxpdo_actual_values());
     state.external_diagnostic_profile = Some(dev.diagnostic_profile());
     state.external_device = Some(Box::new(dev));
     state.connected = true;
@@ -205,37 +203,28 @@ fn daemon_serial_mode_previews_and_runs_external_device_sdo_and_actions() {
     assert_eq!(full["devicePanel"]["connected"], true);
 
     let shared = Arc::new(Mutex::new(state));
-    let write_resp = sdo::dispatch(
+    let updated = sdo::dispatch(
         &shared,
+        "sdo.write",
         &json!({
-            "jsonrpc": "2.0",
-            "id": 2,
-            "method": "sdo.write",
-            "params": {
-                "key": "serial.ld.zero_offset_nm",
-                "value": 4.5
-            }
+            "key": "serial.ld.zero_offset_nm",
+            "value": 4.5
         }),
-    );
-    assert!(write_resp.get("error").is_none());
-    let updated = &write_resp["result"];
+    )
+    .unwrap();
     assert!((updated["txpdoValues"]["sensor_torque_nm"].as_f64().unwrap() - 20.0).abs() < 1e-4);
 
     let act_resp = {
         let mut guard = shared.lock().unwrap();
-        handle_rpc_request(
+        execute_state_action(
             &mut guard,
-            &json!({
-                "jsonrpc": "2.0",
-                "id": 3,
-                "method": "device.action",
-                "params": { "action": "soft_zero" }
-            }),
+            "device.action",
+            &json!({ "action": "soft_zero" }),
         )
+        .unwrap()
     };
-    assert!(act_resp.get("error").is_none());
     assert!(
-        act_resp["result"]["state"]["txpdoValues"]["sensor_torque_nm"]
+        act_resp["state"]["txpdoValues"]["sensor_torque_nm"]
             .as_f64()
             .unwrap()
             .abs()
@@ -244,17 +233,9 @@ fn daemon_serial_mode_previews_and_runs_external_device_sdo_and_actions() {
 
     let joint_err = {
         let mut guard = shared.lock().unwrap();
-        handle_rpc_request(
-            &mut guard,
-            &json!({
-                "jsonrpc": "2.0",
-                "id": 4,
-                "method": "device.enable",
-                "params": {}
-            }),
-        )
+        execute_state_action(&mut guard, "device.enable", &json!({}))
     };
-    assert!(joint_err.get("error").is_some());
+    assert!(joint_err.is_err());
 }
 
 #[test]
@@ -379,23 +360,19 @@ fn smh_device_streams_reads_temperature_diagnostics_and_zeroes() {
 
 #[test]
 fn daemon_switching_to_smh_applies_2m5_baud_and_hides_address_field() {
-    use crate::daemon::{RtlinkDaemonState, handle_rpc_request};
+    use crate::daemon::{RtlinkDaemonState, execute_state_action};
 
     let mut state = RtlinkDaemonState::initialize(None, None);
-    let resp = handle_rpc_request(
+    let result = execute_state_action(
         &mut state,
+        "device.configure",
         &json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "device.configure",
-            "params": {
-                "transport": "serial",
-                "serialDevice": "smh_torque",
-                "serialPort": "COM8"
-            }
+            "transport": "serial",
+            "serialDevice": "smh_torque",
+            "serialPort": "COM8"
         }),
-    );
-    let result = &resp["result"];
+    )
+    .unwrap();
     assert_eq!(result["connection"]["serialDevice"], "smh_torque");
     assert_eq!(result["connection"]["serialBaudRate"], 2_500_000);
     assert_eq!(result["connection"]["serialHasAddress"], false);
@@ -418,7 +395,7 @@ fn daemon_switching_to_smh_applies_2m5_baud_and_hides_address_field() {
 #[test]
 fn external_sensor_enforces_capabilities_and_exposes_adapter_exchange_and_pdo_read() {
     use super::ld_torque::*;
-    use crate::daemon::{RtlinkDaemonState, handle_rpc_request, sdo};
+    use crate::daemon::{RtlinkDaemonState, execute_state_action, sdo};
 
     let mut state = RtlinkDaemonState::initialize(None, None);
     state.transport = "serial".into();
@@ -430,7 +407,7 @@ fn external_sensor_enforces_capabilities_and_exposes_adapter_exchange_and_pdo_re
         }),
     )
     .unwrap();
-    state.txpdo_values = dev.txpdo_values();
+    state.txpdo_values.replace_map(dev.txpdo_values());
     state.external_device = Some(Box::new(dev));
     state.connected = true;
 
@@ -441,25 +418,18 @@ fn external_sensor_enforces_capabilities_and_exposes_adapter_exchange_and_pdo_re
     let mut ecat = None;
     state.tick_hardware(&mut jl, &mut canfd, &mut ecat);
 
-    let caps_resp = handle_rpc_request(
-        &mut state,
-        &json!({"jsonrpc":"2.0","id":1,"method":"device.query","params":{"view":"capabilities"}}),
-    );
-    assert_eq!(caps_resp["result"]["capabilities"]["isExternal"], true);
-    assert_eq!(caps_resp["result"]["capabilities"]["canSdoSave"], false);
-    assert_eq!(
-        caps_resp["result"]["capabilities"]["canUpdateTransfer"],
-        false
-    );
+    let caps_resp =
+        execute_state_action(&mut state, "device.query", &json!({"view": "capabilities"})).unwrap();
+    assert_eq!(caps_resp["capabilities"]["isExternal"], true);
+    assert_eq!(caps_resp["capabilities"]["canSdoSave"], false);
+    assert_eq!(caps_resp["capabilities"]["canUpdateTransfer"], false);
 
-    let exch_resp = handle_rpc_request(
-        &mut state,
-        &json!({"jsonrpc":"2.0","id":2,"method":"adapter.exchange","params":{"action":"read"}}),
-    );
-    assert_eq!(exch_resp["result"]["ok"], true);
-    assert!(exch_resp["result"]["timestampS"].as_f64().is_some());
+    let exch_resp =
+        execute_state_action(&mut state, "adapter.exchange", &json!({"action": "read"})).unwrap();
+    assert_eq!(exch_resp["ok"], true);
+    assert!(exch_resp["timestampS"].as_f64().is_some());
     assert!(
-        exch_resp["result"]["measurements"]
+        exch_resp["measurements"]
             .as_array()
             .unwrap()
             .iter()
@@ -467,22 +437,13 @@ fn external_sensor_enforces_capabilities_and_exposes_adapter_exchange_and_pdo_re
                 && m["unit"].as_str().is_some_and(|u| !u.is_empty()))
     );
 
-    let pdo_resp = handle_rpc_request(
-        &mut state,
-        &json!({"jsonrpc":"2.0","id":3,"method":"pdo.read","params":{}}),
-    );
-    assert!(pdo_resp["result"]["txpdo"]["sensor_torque_nm"].is_number());
+    let pdo_resp = execute_state_action(&mut state, "pdo.read", &json!({})).unwrap();
+    assert!(pdo_resp["txpdo"]["sensor_torque_nm"].is_number());
 
-    let ota_err = handle_rpc_request(
-        &mut state,
-        &json!({"jsonrpc":"2.0","id":4,"method":"update.transfer","params":{}}),
-    );
-    assert!(ota_err.get("error").is_some());
+    let ota_err = execute_state_action(&mut state, "update.transfer", &json!({}));
+    assert!(ota_err.is_err());
 
     let shared = Arc::new(Mutex::new(state));
-    let save_err = sdo::dispatch(
-        &shared,
-        &json!({"jsonrpc":"2.0","id":5,"method":"sdo.save","params":{}}),
-    );
-    assert!(save_err.get("error").is_some());
+    let save_err = sdo::dispatch(&shared, "sdo.save", &json!({}));
+    assert!(save_err.is_err());
 }

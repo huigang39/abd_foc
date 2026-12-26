@@ -8,9 +8,7 @@ impl Library {
     ) -> Result<String, String> {
         let mut digest = Sha256::new();
         digest.update(manifest);
-        let schema =
-            serde_json::to_vec(crate::configuration::catalog()).map_err(|e| e.to_string())?;
-        digest.update(schema);
+        digest.update(&*crate::config::catalog::catalog_bytes());
 
         for name in paths {
             let path = self.path(&name)?;
@@ -43,7 +41,7 @@ mod tests {
         }
         let mut expected = Sha256::new();
         expected.update(b"manifest");
-        expected.update(serde_json::to_vec(crate::configuration::catalog()).unwrap());
+        expected.update(serde_json::to_vec(&*crate::configuration::catalog()).unwrap());
         for path in &paths {
             expected.update(path.as_bytes());
             expected.update([0]);

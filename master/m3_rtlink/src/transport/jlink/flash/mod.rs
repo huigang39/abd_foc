@@ -27,7 +27,7 @@ mod diagnostics {
         {
             (
                 "无法连接芯片, 尚未开始烧录",
-                "请检查调试接口(SWD / JTAG), GND, NRST 接线与目标供电, 并关闭占用调试器的软件",
+                "请检查调试接口 (SWD / JTAG), GND, NRST 接线与目标供电, 并关闭占用调试器的软件",
             )
         } else if !writing && (lower.contains("unknown device") || lower.contains("\ndevice>")) {
             (
@@ -174,7 +174,77 @@ mod process {
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FlashProgressStage {
+    Prepare,
+    Probe,
+    Disconnect,
+    Connect,
+    Download,
+    Compare,
+    Erase,
+    Program,
+    Verify,
+    ReadbackVerify,
+    Cleanup,
+    Reset,
+    Parameters,
+    Done,
+}
+
+impl FlashProgressStage {
+    pub const fn tag_zh(self) -> &'static str {
+        match self {
+            Self::Prepare => "准备",
+            Self::Probe => "调试器",
+            Self::Disconnect => "断开",
+            Self::Connect => "连接",
+            Self::Download => "下载",
+            Self::Compare => "比较",
+            Self::Erase => "擦除",
+            Self::Program => "写入",
+            Self::Verify => "校验",
+            Self::ReadbackVerify => "读回校验",
+            Self::Cleanup => "清理",
+            Self::Reset => "复位",
+            Self::Parameters => "参数",
+            Self::Done => "完成",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FlashProgressEvent {
+    pub stage: FlashProgressStage,
+    pub progress: Option<(u64, u64)>,
+    pub detail: String,
+}
+
+impl FlashProgressEvent {
+    pub fn new(
+        stage: FlashProgressStage,
+        progress: Option<(u64, u64)>,
+        detail: impl Into<String>,
+    ) -> Self {
+        Self {
+            stage,
+            progress,
+            detail: detail.into(),
+        }
+    }
+
+    pub fn format_cli(&self) -> String {
+        let tag = self.stage.tag_zh();
+        match self.progress {
+            Some((done, total)) => format!("[{tag} {done}/{total}] {}", self.detail),
+            None => format!("[{tag}] {}", self.detail),
+        }
+    }
+}
+
 mod progress {
+    use super::{FlashProgressEvent, FlashProgressStage};
+
     pub(super) struct FlashProgress {
         segments: Vec<usize>,
         verified: usize,
@@ -183,7 +253,7 @@ mod progress {
         erase_total: usize,
         erase_done: usize,
         erasing_extra: bool,
-        last: String,
+        last: Option<FlashProgressEvent>,
     }
 
     impl FlashProgress {
@@ -196,16 +266,20 @@ mod progress {
                 erase_total,
                 erase_done: 0,
                 erasing_extra: false,
-                last: String::new(),
+                last: None,
             }
         }
 
-        pub(super) fn feed(&mut self, line: &str, report: &dyn Fn(&str)) {
+        pub(super) fn feed_event(&mut self, line: &str, report: &dyn Fn(&FlashProgressEvent)) {
             let line = line.trim();
             let lower = line.to_ascii_lowercase();
-            let message = if lower.starts_with("j-link>loadfile ") {
+            let event = if lower.starts_with("j-link>loadfile ") {
                 self.downloading = true;
-                Some("[下载] 写入与校验固件".to_owned())
+                Some(FlashProgressEvent::new(
+                    FlashProgressStage::Download,
+                    None,
+                    "写入与校验固件",
+                ))
             } else if !self.downloading {
                 None
             } else if lower.starts_with("j-link>verifybin ") {
@@ -231,23 +305,39 @@ mod progress {
                     Some(self.cleanup())
                 } else if lower == "j-link>r" {
                     self.erasing_extra = false;
-                    Some("[复位 0/1] 复位设备".to_owned())
+                    Some(FlashProgressEvent::new(
+                        FlashProgressStage::Reset,
+                        Some((0, 1)),
+                        "复位设备",
+                    ))
                 } else if lower == "j-link>g" {
                     self.erasing_extra = false;
-                    Some("[复位 1/1] 启动设备".to_owned())
+                    Some(FlashProgressEvent::new(
+                        FlashProgressStage::Reset,
+                        Some((1, 1)),
+                        "启动设备",
+                    ))
                 } else {
                     None
                 }
             } else if lower == "j-link>r" && self.verified == self.segments.len() {
-                Some("[复位 0/1] 复位设备".to_owned())
+                Some(FlashProgressEvent::new(
+                    FlashProgressStage::Reset,
+                    Some((0, 1)),
+                    "复位设备",
+                ))
             } else if lower == "j-link>g" && self.verified == self.segments.len() {
-                Some("[复位 1/1] 启动设备".to_owned())
+                Some(FlashProgressEvent::new(
+                    FlashProgressStage::Reset,
+                    Some((1, 1)),
+                    "启动设备",
+                ))
             } else {
                 [
-                    ("comparing flash", "比较", "比较固件"),
-                    ("erasing flash", "擦除", "擦除 Flash"),
-                    ("programming flash", "写入", "写入固件"),
-                    ("verifying flash", "校验", "校验 Flash"),
+                    ("comparing flash", FlashProgressStage::Compare, "比较固件"),
+                    ("erasing flash", FlashProgressStage::Erase, "擦除 Flash"),
+                    ("programming flash", FlashProgressStage::Program, "写入固件"),
+                    ("verifying flash", FlashProgressStage::Verify, "校验 Flash"),
                 ]
                 .into_iter()
                 .find_map(|(prefix, stage, label)| {
@@ -257,31 +347,41 @@ mod progress {
                     let end = lower.rfind('%')?;
                     let digits = lower[..end].rsplit(|c: char| !c.is_ascii_digit()).next()?;
                     let percent = digits.parse::<u8>().ok().filter(|value| *value <= 100)?;
-                    Some(format!("[{stage} {percent}/100] {label}"))
+                    Some(FlashProgressEvent::new(
+                        stage,
+                        Some((u64::from(percent), 100)),
+                        label,
+                    ))
                 })
             };
-            if let Some(message) = message
-                && self.last != message
+            if let Some(event) = event
+                && self.last.as_ref() != Some(&event)
             {
-                report(&message);
-                self.last = message;
+                report(&event);
+                self.last = Some(event);
             }
         }
 
-        fn verification(&self) -> String {
+        #[cfg(test)]
+        pub(super) fn feed(&mut self, line: &str, report: &dyn Fn(&str)) {
+            self.feed_event(line, &|ev| report(&ev.format_cli()));
+        }
+
+        fn verification(&self) -> FlashProgressEvent {
             let done: usize = self.segments[..self.verified].iter().sum();
             let total: usize = self.segments.iter().sum();
-            format!(
-                "[读回校验 {done}/{total}] 读回校验 ({}/{} 段)",
-                self.verified,
-                self.segments.len()
+            FlashProgressEvent::new(
+                FlashProgressStage::ReadbackVerify,
+                Some((done as u64, total as u64)),
+                format!("读回校验 ({}/{} 段)", self.verified, self.segments.len()),
             )
         }
 
-        fn cleanup(&self) -> String {
-            format!(
-                "[清理 {}/{}] 清理所选分区 ({}/{})",
-                self.erase_done, self.erase_total, self.erase_done, self.erase_total
+        fn cleanup(&self) -> FlashProgressEvent {
+            FlashProgressEvent::new(
+                FlashProgressStage::Cleanup,
+                Some((self.erase_done as u64, self.erase_total as u64)),
+                format!("清理所选分区 ({}/{})", self.erase_done, self.erase_total),
             )
         }
     }
@@ -289,7 +389,7 @@ mod progress {
     pub(super) struct EraseProgress {
         erasing: bool,
         done: bool,
-        last: String,
+        last: Option<FlashProgressEvent>,
     }
 
     impl EraseProgress {
@@ -297,31 +397,55 @@ mod progress {
             Self {
                 erasing: false,
                 done: false,
-                last: String::new(),
+                last: None,
             }
         }
 
-        pub(super) fn feed(&mut self, line: &str, report: &dyn Fn(&str)) {
+        pub(super) fn feed_event(&mut self, line: &str, report: &dyn Fn(&FlashProgressEvent)) {
             let line = line.trim();
             let lower = line.to_ascii_lowercase();
-            let message = if lower.starts_with("j-link>connect") {
-                Some("[连接] 连接目标芯片".to_owned())
+            let event = if lower.starts_with("j-link>connect") {
+                Some(FlashProgressEvent::new(
+                    FlashProgressStage::Connect,
+                    None,
+                    "连接目标芯片",
+                ))
             } else if lower.starts_with("j-link>erase") {
                 self.erasing = true;
-                Some("[擦除 0/100] 擦除 Flash".to_owned())
+                Some(FlashProgressEvent::new(
+                    FlashProgressStage::Erase,
+                    Some((0, 100)),
+                    "擦除 Flash",
+                ))
             } else if !self.erasing {
                 None
             } else if lower == "erasing done." || lower.ends_with("deleted.") {
                 self.done = true;
-                Some("[擦除 100/100] Flash 擦除完成".to_owned())
+                Some(FlashProgressEvent::new(
+                    FlashProgressStage::Erase,
+                    Some((100, 100)),
+                    "Flash 擦除完成",
+                ))
             } else if lower == "j-link>r" && self.done {
-                Some("[复位 0/1] 复位设备".to_owned())
+                Some(FlashProgressEvent::new(
+                    FlashProgressStage::Reset,
+                    Some((0, 1)),
+                    "复位设备",
+                ))
             } else if lower == "j-link>g" && self.done {
-                Some("[复位 1/1] 启动设备".to_owned())
+                Some(FlashProgressEvent::new(
+                    FlashProgressStage::Reset,
+                    Some((1, 1)),
+                    "启动设备",
+                ))
             } else {
                 [
-                    ("comparing flash", "比较", "检查待擦除扇区"),
-                    ("erasing flash", "擦除", "擦除 Flash"),
+                    (
+                        "comparing flash",
+                        FlashProgressStage::Compare,
+                        "检查待擦除扇区",
+                    ),
+                    ("erasing flash", FlashProgressStage::Erase, "擦除 Flash"),
                 ]
                 .into_iter()
                 .find_map(|(prefix, stage, label)| {
@@ -331,15 +455,24 @@ mod progress {
                     let end = lower.rfind('%')?;
                     let digits = lower[..end].rsplit(|c: char| !c.is_ascii_digit()).next()?;
                     let percent = digits.parse::<u8>().ok().filter(|value| *value <= 100)?;
-                    Some(format!("[{stage} {percent}/100] {label}"))
+                    Some(FlashProgressEvent::new(
+                        stage,
+                        Some((u64::from(percent), 100)),
+                        label,
+                    ))
                 })
             };
-            if let Some(message) = message
-                && self.last != message
+            if let Some(event) = event
+                && self.last.as_ref() != Some(&event)
             {
-                report(&message);
-                self.last = message;
+                report(&event);
+                self.last = Some(event);
             }
+        }
+
+        #[cfg(test)]
+        pub(super) fn feed(&mut self, line: &str, report: &dyn Fn(&str)) {
+            self.feed_event(line, &|ev| report(&ev.format_cli()));
         }
     }
 }
@@ -347,6 +480,6 @@ mod image;
 mod runner;
 pub use image::{FirmwareImage, Segment, read as read_image};
 pub use runner::{
-    FlashOptions, erase_with_progress, flash_checked_with_progress, flash_with_options,
-    flash_with_progress, jlink_executable,
+    FlashOptions, erase_with_event, erase_with_progress, flash_checked_with_event,
+    flash_checked_with_progress, flash_with_options, flash_with_progress, jlink_executable,
 };

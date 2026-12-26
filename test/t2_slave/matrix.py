@@ -6,14 +6,21 @@ from dataclasses import dataclass, field
 import json
 import os
 from pathlib import Path
+import queue
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from typing import Dict, List, Optional, Sequence, Tuple
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT / "test") not in sys.path:
+    sys.path.insert(0, str(ROOT / "test"))
+
+from shm_support import ShmClient, spawn_shm_daemon, stop_daemon
+
 EXE_SUFFIX = ".exe" if os.name == "nt" else ""
 
 
@@ -38,6 +45,110 @@ class ProjectMatrixResult:
             "generatedFiles": self.generated_files, "crossBuildStatus": self.cross_build_status,
             "binarySizes": self.binary_sizes, "seconds": self.seconds, "error": self.error,
         }
+
+
+class RtcodeShmWorker:
+    def __init__(self, rtcode: Path, env: Dict[str, str], shm_path: Path) -> None:
+        self._rtcode = rtcode
+        self._env = env
+        self._shm_path = shm_path
+        self._proc: Optional[subprocess.Popen] = None
+        self._client: Optional[ShmClient] = None
+        self._unsupported = False
+
+    def _ensure_started(self) -> ShmClient:
+        if self._proc is None or self._proc.poll() is not None or self._client is None or not self._client.is_alive():
+            self.close()
+            self._proc, self._client = spawn_shm_daemon(
+                [str(self._rtcode), "shm-worker", "--shm", str(self._shm_path)],
+                self._shm_path,
+                self._env,
+                ROOT,
+                "rtcode",
+            )
+        return self._client
+
+    def call_cli(self, cli_args: Sequence[object]) -> Optional[Tuple[int, str, Optional[dict]]]:
+        if self._unsupported:
+            return None
+        str_args = [str(part) for part in cli_args]
+        try:
+            client = self._ensure_started()
+            resp = client.call("test.cli_command", {"args": str_args}, allow_error=True, timeout=120.0)
+        except Exception:
+            self.close()
+            return None
+        if resp.get("ok") is not True:
+            err = resp.get("error") or {}
+            msg = str(err.get("message", err))
+            if "test.cli_command" in msg:
+                self._unsupported = True
+                return None
+            return 1, msg, None
+        result = resp.get("result")
+        out_text = json.dumps(result, ensure_ascii=False) if result is not None else ""
+        return 0, out_text, result if isinstance(result, dict) else None
+
+    def close(self) -> None:
+        client = self._client
+        proc = self._proc
+        self._client = None
+        self._proc = None
+        if client is not None:
+            try:
+                if proc is not None and proc.poll() is None:
+                    client.call("server.shutdown", allow_error=True, timeout=2.0)
+            except Exception:
+                pass
+            client.close()
+        if proc is not None:
+            stop_daemon(proc)
+        if self._shm_path.exists():
+            try:
+                self._shm_path.unlink()
+            except OSError:
+                pass
+
+
+class RtcodeWorkerPool:
+    def __init__(self, rtcode: Path, env: Dict[str, str], size: int) -> None:
+        self._rtcode = rtcode
+        self._env = env
+        self._tmp_dir = tempfile.TemporaryDirectory(prefix="abd-rtcode-pool-")
+        self._pool: queue.Queue[RtcodeShmWorker] = queue.Queue()
+        self._all: List[RtcodeShmWorker] = []
+        self._lock = threading.Lock()
+        base = Path(self._tmp_dir.name)
+        for idx in range(max(1, size)):
+            worker = RtcodeShmWorker(rtcode, env, base / f"rtcode-worker-{idx}.shm")
+            self._all.append(worker)
+            self._pool.put(worker)
+
+    def run_cli(
+        self,
+        cli_args: Sequence[object],
+        *,
+        timeout: int = 120,
+    ) -> Tuple[int, str, Optional[dict]]:
+        worker = self._pool.get()
+        try:
+            shm_res = worker.call_cli(cli_args)
+        finally:
+            self._pool.put(worker)
+        if shm_res is not None:
+            return shm_res
+        cmd: List[object] = [self._rtcode, *cli_args, "--json"]
+        return run_json(cmd, env=self._env, timeout=timeout)
+
+    def close(self) -> None:
+        with self._lock:
+            for worker in self._all:
+                worker.close()
+            self._all.clear()
+        try:
+            self._tmp_dir.cleanup()
+        except Exception:
+            pass
 
 
 def discover_projects(selected: Optional[Sequence[str]]) -> List[Path]:
@@ -79,10 +190,12 @@ def run_json(cmd: Sequence[object], *, env: Dict[str, str], timeout: int = 120) 
     return proc.returncode, proc.stdout or "", parsed
 
 
-def check_toolchain_available(rtcode: Path, project_file: Path, env: Dict[str, str]) -> Tuple[bool, str]:
-    code, _, data = run_json(
-        [rtcode, "toolchains", "--cached", "--project", project_file, "--json"],
-        env=env,
+def check_toolchain_available(
+    pool: RtcodeWorkerPool,
+    project_file: Path,
+) -> Tuple[bool, str]:
+    code, _, data = pool.run_cli(
+        ["toolchains", "--cached", "--project", project_file],
         timeout=60,
     )
     if code != 0 or not isinstance(data, dict):
@@ -100,12 +213,11 @@ def check_toolchain_available(rtcode: Path, project_file: Path, env: Dict[str, s
 
 
 def check_one_project(
-    rtcode: Path,
+    pool: RtcodeWorkerPool,
     project_file: Path,
     *,
     cross_build: str,
     max_bin_bytes: Optional[int],
-    env: Dict[str, str],
 ) -> ProjectMatrixResult:
     name = project_file.parent.name
     started = time.monotonic()
@@ -118,9 +230,8 @@ def check_one_project(
     except Exception:
         pass
 
-    code, out, inspect_doc = run_json(
-        [rtcode, "inspect", "--project", project_file, "--strict", "--json"],
-        env=env,
+    code, out, inspect_doc = pool.run_cli(
+        ["inspect", "--project", project_file, "--strict"],
         timeout=60,
     )
     if code != 0:
@@ -135,9 +246,8 @@ def check_one_project(
     with tempfile.TemporaryDirectory(prefix=f"abd-matrix-{name}-") as tmp:
         out_dir = Path(tmp)
 
-        code, out, prof_doc = run_json(
-            [rtcode, "profile", "--project", project_file, "--output", out_dir, "--json"],
-            env=env,
+        code, out, prof_doc = pool.run_cli(
+            ["profile", "--project", project_file, "--output", out_dir],
             timeout=60,
         )
         if code != 0 or not isinstance(prof_doc, dict):
@@ -153,9 +263,8 @@ def check_one_project(
             json.loads(matches[0].read_text(encoding="utf-8"))
         res.profile_ok = True
 
-        code, out, _ = run_json(
-            [rtcode, "generate", "--project", project_file, "--output", out_dir, "--quiet", "--json"],
-            env=env,
+        code, out, _ = pool.run_cli(
+            ["generate", "--project", project_file, "--output", out_dir],
             timeout=120,
         )
         if code != 0:
@@ -183,11 +292,10 @@ def check_one_project(
         res.generate_ok = True
 
         if cross_build != "never":
-            has_tc, tc_note = check_toolchain_available(rtcode, project_file, env)
+            has_tc, tc_note = check_toolchain_available(pool, project_file)
             if has_tc or cross_build == "always":
-                code, out, build_doc = run_json(
-                    [rtcode, "build", "--project", project_file, "--output", out_dir, "--quiet", "--json"],
-                    env=env,
+                code, out, build_doc = pool.run_cli(
+                    ["build", "--project", project_file, "--output", out_dir],
                     timeout=300,
                 )
                 if code != 0:
@@ -264,19 +372,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     env.setdefault("PYTHONIOENCODING", "utf-8")
 
     started = time.monotonic()
-    with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-        futures = [
-            pool.submit(
-                check_one_project,
-                rtcode,
-                proj,
-                cross_build=args.cross_build,
-                max_bin_bytes=args.max_bin_bytes,
-                env=env,
-            )
-            for proj in projects
-        ]
-        results = [f.result() for f in futures]
+    worker_count = max(1, min(args.jobs, len(projects)))
+    rpc_pool = RtcodeWorkerPool(rtcode, env, worker_count)
+    try:
+        with ThreadPoolExecutor(max_workers=worker_count) as pool:
+            futures = [
+                pool.submit(
+                    check_one_project,
+                    rpc_pool,
+                    proj,
+                    cross_build=args.cross_build,
+                    max_bin_bytes=args.max_bin_bytes,
+                )
+                for proj in projects
+            ]
+            results = [f.result() for f in futures]
+    finally:
+        rpc_pool.close()
 
     total_s = round(time.monotonic() - started, 2)
     failed = [r for r in results if r.error]

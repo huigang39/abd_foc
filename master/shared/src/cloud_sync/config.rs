@@ -176,3 +176,57 @@ pub fn sync_status(db_path: &Path) -> Result<SyncStatus, String> {
     );
     Ok(status)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cloud_sync::protocol::AuthUser;
+
+    fn temp_db_path(tag: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!(
+            "rt_shared_cloud_{tag}_{}.sqlite3",
+            uuid::Uuid::now_v7()
+        ))
+    }
+
+    #[test]
+    fn manages_server_switch_auth_session_and_status() {
+        let db = temp_db_path("cfg");
+        let err = save_server_settings(&db, "ftp://invalid.example", true);
+        assert!(err.is_err());
+
+        let auth = AuthResponse {
+            token: "rtct_demo_token".into(),
+            expires_at: 9999999999,
+            user: AuthUser {
+                user_id: "u-1".into(),
+                username: "alice".into(),
+                display_name: "Alice".into(),
+                role: "admin".into(),
+                created_at: 1000,
+            },
+        };
+        let saved = save_auth_session(&db, "http://127.0.0.1:8787/", &auth, true).unwrap();
+        assert_eq!(saved.server_url, "http://127.0.0.1:8787");
+        assert!(saved.is_logged_in());
+        assert!(!saved.machine_id.is_empty());
+
+        {
+            let conn = open_rw(&db).unwrap();
+            set_state(&conn, "last_pull_seq", "42").unwrap();
+        }
+        let st = sync_status(&db).unwrap();
+        assert!(st.configured && st.logged_in);
+        assert_eq!(st.last_pull_seq, 42);
+        assert_eq!(st.pending_total(), 0);
+
+        let switched = save_server_settings(&db, "https://cloud.example.com", false).unwrap();
+        assert!(!switched.is_logged_in());
+        assert_eq!(switched.server_url, "https://cloud.example.com");
+        assert_eq!(sync_status(&db).unwrap().last_pull_seq, 0);
+
+        let _ = std::fs::remove_file(&db);
+        let _ = std::fs::remove_file(db.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(db.with_extension("sqlite3-shm"));
+    }
+}

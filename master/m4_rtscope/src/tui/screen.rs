@@ -1,10 +1,10 @@
 use super::*;
 
 pub(super) fn draw_scope_ui(f: &mut Frame, app: &mut ScopeTuiApp) {
-    let (channels, rows) = app.snapshot_data();
+    let (channels, ring) = app.snapshot_data();
     app.sync_panels(&channels);
-    let (t0, t1) = app.compute_window(&rows);
-    let stats = app.compute_stats(&channels, &rows, t0, t1);
+    let (t0, t1) = app.compute_window(&ring);
+    let stats = app.compute_stats(&channels, &ring, t0, t1);
 
     let area = f.area();
     let root = Layout::default()
@@ -21,11 +21,15 @@ pub(super) fn draw_scope_ui(f: &mut Frame, app: &mut ScopeTuiApp) {
         .last_data_at
         .is_some_and(|t| t.elapsed() <= Duration::from_millis(1200));
     let (status_badge, bar_bg) = if flowing {
-        (" 在线 ", Color::Rgb(20, 102, 58))
+        (app.tr(" Online ", " 在线 "), Color::Rgb(20, 102, 58))
     } else {
-        (" 离线 ", Color::Rgb(30, 36, 48))
+        (app.tr(" Offline ", " 离线 "), Color::Rgb(30, 36, 48))
     };
-    let follow_badge = if app.follow { "跟随" } else { "漫游" };
+    let follow_badge = if app.follow {
+        app.tr("Follow", "跟随")
+    } else {
+        app.tr("Pan", "漫游")
+    };
     let rate_str = if flowing && !app.paused {
         format!("{:.0} Hz", app.measured_hz)
     } else {
@@ -34,42 +38,55 @@ pub(super) fn draw_scope_ui(f: &mut Frame, app: &mut ScopeTuiApp) {
     let compact_top = root[0].width < 126;
     let prefix = if compact_top {
         format!(
-            " {} |{}| {:.2}s({follow_badge}) ",
+            " {} |{}| {:.2} s ({follow_badge}) ",
             app.title, status_badge, app.window_s,
         )
-    } else {
+    } else if app.zh {
         format!(
-            " {} |{}|  {}  |  样本: {}  |  时窗: {:.2}s ({follow_badge})  ",
+            " {} |{}|  {}  |  样本: {}  |  时窗: {:.2} s ({follow_badge})  ",
             app.title,
             status_badge,
             rate_str,
-            rows.len(),
+            ring.len(),
+            app.window_s,
+        )
+    } else {
+        format!(
+            " {} |{}|  {}  |  Samples: {}  |  Window: {:.2} s ({follow_badge})  ",
+            app.title,
+            status_badge,
+            rate_str,
+            ring.len(),
             app.window_s,
         )
     };
 
     let buttons: [(&str, &str, TopAction, Color, Color); 7] = [
         (
-            " [+示波器] ",
-            "[+示波器]",
+            app.tr(" [+Scope] ", " [+示波器] "),
+            app.tr("[+Scope]", "[+示波器]"),
             TopAction::NewPage,
             Color::Cyan,
             Color::Rgb(34, 52, 74),
         ),
         (
-            " [+子示波器] ",
-            "[+子示波器]",
+            app.tr(" [+Panel] ", " [+子示波器] "),
+            app.tr("[+Panel]", "[+子示波器]"),
             TopAction::NewPanel,
             Color::LightGreen,
             Color::Rgb(28, 56, 44),
         ),
         (
             if app.paused {
-                " [继续] "
+                app.tr(" [Resume] ", " [继续] ")
             } else {
-                " [暂停] "
+                app.tr(" [Pause] ", " [暂停] ")
             },
-            if app.paused { "[继续]" } else { "[暂停]" },
+            if app.paused {
+                app.tr("[Resume]", "[继续]")
+            } else {
+                app.tr("[Pause]", "[暂停]")
+            },
             TopAction::Pause,
             if app.paused {
                 Color::Black
@@ -83,8 +100,8 @@ pub(super) fn draw_scope_ui(f: &mut Frame, app: &mut ScopeTuiApp) {
             },
         ),
         (
-            " [跟随] ",
-            "[跟随]",
+            app.tr(" [Follow] ", " [跟随] "),
+            app.tr("[Follow]", "[跟随]"),
             TopAction::Follow,
             if app.follow {
                 Color::Black
@@ -98,26 +115,26 @@ pub(super) fn draw_scope_ui(f: &mut Frame, app: &mut ScopeTuiApp) {
             },
         ),
         (
-            " [清空] ",
-            "[清空]",
+            app.tr(" [Clear] ", " [清空] "),
+            app.tr("[Clear]", "[清空]"),
             TopAction::Clear,
             Color::White,
             Color::Rgb(46, 60, 82),
         ),
         (
             if app.sidebar_open {
-                " [收起侧栏] "
+                app.tr(" [Hide Side] ", " [收起侧栏] ")
             } else {
-                " [展开侧栏] "
+                app.tr(" [Show Side] ", " [展开侧栏] ")
             },
-            "[侧栏]",
+            app.tr("[Side]", "[侧栏]"),
             TopAction::ToggleSide,
             Color::White,
             Color::Rgb(46, 60, 82),
         ),
         (
-            " [退出] ",
-            "[退出]",
+            app.tr(" [Quit] ", " [退出] "),
+            app.tr("[Quit]", "[退出]"),
             TopAction::Quit,
             Color::White,
             Color::Rgb(92, 36, 44),
@@ -330,7 +347,7 @@ pub(super) fn draw_scope_ui(f: &mut Frame, app: &mut ScopeTuiApp) {
         (root[2], None)
     };
 
-    draw_panels(f, app, &channels, &rows, t0, t1, body_areas.0);
+    draw_panels(f, app, &channels, &ring, t0, t1, body_areas.0);
     if let Some(side_rect) = body_areas.1 {
         draw_sidebar(f, app, &stats, side_rect);
     }
@@ -338,7 +355,10 @@ pub(super) fn draw_scope_ui(f: &mut Frame, app: &mut ScopeTuiApp) {
     let status_line = if app.editing_control {
         Line::from(vec![
             Span::styled(
-                " 输入控制值 (Enter 写入设备, Esc 取消): ",
+                app.tr(
+                    " Enter control value (Enter to write, Esc to cancel): ",
+                    " 输入控制值 (Enter 写入设备, Esc 取消): ",
+                ),
                 Style::default()
                     .fg(Color::Yellow)
                     .add_modifier(Modifier::BOLD),
@@ -357,7 +377,10 @@ pub(super) fn draw_scope_ui(f: &mut Frame, app: &mut ScopeTuiApp) {
             Style::default().fg(color),
         )])
     };
-    let help = "Space 暂停  ·  +/- 缩放  ·  f 跟随  ·  s 侧栏  ·  t 新建页面  ·  n 新增子窗";
+    let help = app.tr(
+        "Space Pause  ·  +/- Zoom  ·  f Follow  ·  s Sidebar  ·  t New Page  ·  n New Panel",
+        "Space 暂停  ·  +/- 缩放  ·  f 跟随  ·  s 侧栏  ·  t 新建页面  ·  n 新增子窗",
+    );
     let bot = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(1), Constraint::Length(1)])

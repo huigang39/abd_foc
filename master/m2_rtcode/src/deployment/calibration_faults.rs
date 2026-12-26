@@ -112,12 +112,13 @@ pub fn explanation(r: &Reason) -> &'static str {
         0x050e => "正向或反向扫描未在规定时间内完成",
         0x050f => "扫描期间测得的转速超出辨识允许范围",
         0x0511 => "拟合残差或补偿幅值超限, 幅值上限按正反向较小可用力矩计算",
-        0x0601 => "启动未就绪, 速度或电流过高, 或有效速度档位不足",
-        0x0602 => "辨识, 停稳或降流归零超时, 或采样间隔过长",
+        0x0601 => "启动未就绪, 速度或电流过高, 或有效速度档位与齿槽参数不足",
+        0x0602 => "齿槽扫描, 摩擦辨识, 停稳或降流归零超时, 或采样间隔过长",
         0x0603 => "超过校准页辨识电流或速度限制, 或预热期间堵转",
-        0x0604 => "采样时未取得有效的编码器数据或相电流反馈",
-        0x0605 => "稳定段样本不足, 或样本波动超过辨识容差",
+        0x0604 => "采样时未取得有效的编码器或无感角度数据与相电流反馈",
+        0x0605 => "稳定段样本或 512 点角度覆盖率不足, 或样本波动超过辨识容差",
         0x0606 => "无法求解有效摩擦模型, 或偏置及峰值误差超出残差限制",
+        0x0607 => "正反转不对称残差, 齿槽幅值或摩擦拟合误差超出限制",
         0x0609 => "三次静摩擦启动电流极差超过中值比例和拟合残差倍数中的较大值",
         0x060c => "温点数据异常, 温度越界, 或动态摩擦模型 (LuGre) 参数不满足约束",
         _ => r.message,
@@ -129,7 +130,7 @@ pub fn reason(kind: &str) -> Option<&'static Reason> {
 }
 
 pub fn procedure_enabled(project: &Value, procedure: &str) -> bool {
-    let calibration = &project["instances"]["app-calibration"];
+    let calibration = &project["instances"]["algo-calibration"];
     let driver = &project["instances"]["hw-drivers"];
     let params = &driver["parameters"];
     if procedure == "torque_zero" {
@@ -207,7 +208,7 @@ pub fn subgroup_order(name: Option<&str>) -> u8 {
         Some("电角度零位校准") => 2,
         Some("力矩传感器零位校准") => 3,
         Some("负载力矩倍频辨识") => 4,
-        Some("摩擦辨识") => 5,
+        Some("摩擦与齿槽辨识") => 5,
         Some(_) => 6,
     }
 }
@@ -224,7 +225,7 @@ fn template(r: &Reason) -> Value {
     json!({
         "id": format!("fault-{}", r.kind),
         "name": r.label,
-        "source": if r.project == rt_shared::drive_error::SOFTWARE { "app-fault" } else { "app-calibration" },
+        "source": if r.project == rt_shared::drive_error::SOFTWARE { "app-fault" } else { "algo-calibration" },
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -252,24 +253,29 @@ pub fn add_presets(catalog: &mut Value) {
             continue;
         }
         let driver = if (0x0401..=0x040d).contains(&r.code) {
-            json!({
+            Some(json!({
                 "capability": "encoderCapability",
                 "vendorKey": "motorEncoderVendor",
                 "vendor": "gongwang"
-            })
+            }))
         } else if torque(r.code) || (0x050c..=0x0511).contains(&r.code) {
-            json!({ "capability": "torqueCapability" })
+            Some(json!({ "capability": "torqueCapability" }))
+        } else if (0x0601..=0x0614).contains(&r.code) {
+            None
         } else {
-            json!({ "capability": "encoderCapability" })
+            Some(json!({ "capability": "encoderCapability" }))
         };
-        faults.push(json!({
+        let mut entry = json!({
             "id": r.kind,
             "title": r.label,
-            "source": "app-calibration",
+            "source": "algo-calibration",
             "fields": [],
-            "requiresDriver": driver,
             "template": template(r)
-        }));
+        });
+        if let Some(drv) = driver {
+            entry["requiresDriver"] = drv;
+        }
+        faults.push(entry);
     }
 }
 

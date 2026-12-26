@@ -42,10 +42,16 @@ fn parse_scope_settings(doc: &Value) -> (bool, PositionView, ScopeSelectionMap, 
                 .as_str()
                 .filter(|m| matches!(*m, "single" | "dual" | "normalized"))
                 .map(str::to_owned);
+            let title = entry["title"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
             let trigger = entry.get("trigger").cloned().unwrap_or(Value::Null);
             selections.insert(
                 id.clone(),
                 ScopeSelection {
+                    title,
                     channels,
                     hidden,
                     from: None,
@@ -91,6 +97,14 @@ fn serialize_scope_settings(
             continue;
         }
         let mut obj = serde_json::Map::new();
+        if let Some(ref title) = sel
+            .title
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            obj.insert("title".into(), json!(title));
+        }
         obj.insert("channels".into(), json!(sel.channels));
         if !sel.hidden.is_empty() {
             obj.insert("hidden".into(), json!(sel.hidden));
@@ -132,7 +146,7 @@ fn serialize_scope_settings(
 
 impl StudioCtx {
     pub(crate) fn load_scope_settings() -> (bool, PositionView, ScopeSelectionMap, ScopeGroupMap) {
-        let doc = std::fs::read(ToolPathsConfig::config_dir().join("scope.json"))
+        let doc = std::fs::read(StudioPaths::config_dir().join("scope.json"))
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
             .unwrap_or_default();
@@ -158,7 +172,7 @@ impl StudioCtx {
         if self.headless {
             return;
         }
-        let dir = ToolPathsConfig::config_dir();
+        let dir = StudioPaths::config_dir();
         let path = dir.join("scope.json");
         let settings = serialize_scope_settings(
             self.scope_value_labels.get_untracked(),
@@ -178,7 +192,14 @@ impl StudioCtx {
             })
             .await;
             if let Ok(Err(e)) = res {
-                ctx.push_toast("warning", "未能保存示波器显示设置", e.to_string());
+                ctx.push_toast(
+                    "warning",
+                    "未能保存示波器显示设置",
+                    rt_shared::diagnostics::with_detail(
+                        "无法写入示波器本地配置文件",
+                        e.to_string(),
+                    ),
+                );
             }
         });
     }
@@ -274,7 +295,7 @@ impl StudioCtx {
         });
     }
 
-    pub fn call_rtscope_rpc(&self, method: &str, params: Value, toast_msg: Option<&str>) {
+    pub fn call_rtscope_action(&self, method: &str, params: Value, toast_msg: Option<&str>) {
         let ctx = self.clone();
         let orch = Arc::clone(&self.orch);
         let m = method.to_owned();
@@ -308,7 +329,7 @@ pub(crate) use history::{
     load_calibration_history_scope, load_session_history_scope, pick_initial_channels,
     sanitize_key_part,
 };
-pub(crate) use presets::{ScopeSelection, ScopeTimeView, ScopeViewMode};
+pub(crate) use presets::{ScopeFreeView, ScopeSelection, ScopeTimeView, ScopeViewMode};
 use presets::{WorkflowScope, active_workflow_scope};
 pub(crate) use spectrum::{Band, SpectrumView, SpectrumViews};
 
@@ -507,7 +528,7 @@ impl StudioCtx {
             axis_groups,
             &decoded.flat_rows,
         );
-        if buf.rows.len() < 2 {
+        if buf.len() < 2 {
             return Err("有效采样点不足 (少于 2 点)".to_owned());
         }
         let data = HistoryScopeData {
@@ -563,7 +584,7 @@ impl StudioCtx {
             let panel = format!("{base}:{}", run.id);
             let from = if run.running {
                 let buf = target.scope_buf.borrow();
-                buf.rows.back().map(|row| (buf.epoch, row[0] + 1e-6))
+                buf.back_time().map(|t| (buf.epoch, t + 1e-6))
             } else {
                 None
             };
@@ -613,6 +634,7 @@ mod tests {
         selections.insert(
             "op::scope".into(),
             ScopeSelection {
+                title: None,
                 channels: vec!["output_position_rad".into(), "iq_a".into()],
                 hidden: std::collections::BTreeSet::from(["iq_a".into()]),
                 from: Some((2, 1.5)),
@@ -625,6 +647,7 @@ mod tests {
         selections.insert(
             "op::scope::sub1".into(),
             ScopeSelection {
+                title: Some("力矩环观测".into()),
                 channels: vec!["load_torque_nm".into()],
                 ..Default::default()
             },
@@ -652,6 +675,10 @@ mod tests {
         assert_eq!(
             restored_sel["op::scope"].scale_mode.as_deref(),
             Some("single")
+        );
+        assert_eq!(
+            restored_sel["op::scope::sub1"].title.as_deref(),
+            Some("力矩环观测")
         );
         assert_eq!(
             restored_sel["op::scope::sub1"].channels,
@@ -698,7 +725,7 @@ mod tests {
             let wb = json!({
                 "workspaces": [
                     {"id": "operate", "kind": "dock_area", "panels": ws_panels},
-                    {"id": "shelf", "kind": "single_page", "block": {"kind": "shelf_panel"}}
+                    {"id": "database", "kind": "single_page", "block": {"kind": "database_panel"}}
                 ]
             });
             let ctx = StudioCtx::new_headless(wb, true);
@@ -714,7 +741,7 @@ mod tests {
                 calibration_id: None,
             };
             let opened = ctx
-                .open_decoded_history_scope("s2-99", decoded, Some("shelf"))
+                .open_decoded_history_scope("s2-99", decoded, Some("database"))
                 .unwrap();
             assert_eq!(opened, "op::scope:hist-s2-99");
             assert_eq!(
@@ -725,9 +752,9 @@ mod tests {
                 "bottom": {"size": 420, "root": {"kind": "tabs", "panels": [&opened]}}
             }));
             let empty = DockAreaLayout::default();
-            ctx.reconcile_closed_history_scopes("shelf", Some(&prev), &prev);
+            ctx.reconcile_closed_history_scopes("database", Some(&prev), &prev);
             assert!(ctx.history_scope(&opened).is_some());
-            ctx.reconcile_closed_history_scopes("shelf", Some(&prev), &empty);
+            ctx.reconcile_closed_history_scopes("database", Some(&prev), &empty);
             assert!(ctx.history_scope(&opened).is_none());
             view()
         }

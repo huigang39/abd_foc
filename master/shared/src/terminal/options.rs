@@ -1,8 +1,13 @@
+#[inline]
+fn is_value_token(token: &str) -> bool {
+    !token.starts_with("--")
+}
+
 pub fn find_option(args: &[String], name: &str) -> Option<String> {
     let mut index = 0;
     while index < args.len() {
         if args[index] == name {
-            return args.get(index + 1).cloned();
+            return args.get(index + 1).filter(|v| is_value_token(v)).cloned();
         }
         if let Some(rest) = args[index].strip_prefix(name)
             && let Some(value) = rest.strip_prefix('=')
@@ -33,7 +38,7 @@ pub fn collect_options(args: &[String], name: &str) -> Vec<String> {
     let mut index = 0;
     while index < args.len() {
         if args[index] == name {
-            if let Some(value) = args.get(index + 1) {
+            if let Some(value) = args.get(index + 1).filter(|v| is_value_token(v)) {
                 values.push(value.clone());
                 index += 2;
                 continue;

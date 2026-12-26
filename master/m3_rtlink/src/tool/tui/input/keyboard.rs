@@ -30,7 +30,7 @@ pub(super) fn handle_key(app: &mut AppState, key: KeyEvent) {
                 let spec = app.input_buf.clone();
                 app.input_mode = InputMode::Normal;
                 app.input_buf.clear();
-                match make_entry_from_spec(&spec, app.transport, &app.symbols) {
+                match make_entry_from_spec(&spec, app.transport, &app.symbols, app.mailbox_base) {
                     Ok((entry, binding)) => {
                         app.watches.push(WatchItem::new(entry, binding, true));
                         app.watch_table.select(Some(app.watches.len() - 1));

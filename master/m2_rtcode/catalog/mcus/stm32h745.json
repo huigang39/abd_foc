@@ -5408,9 +5408,9 @@
   "moduleOptions": {
     "app-scheduler": {},
     "app-state": {},
-    "app-control": {},
+    "algo-control": {},
     "app-communication": {},
-    "app-calibration": {},
+    "algo-calibration": {},
     "app-sdo": {},
     "app-fault": {},
     "algo-current": {},

@@ -13,19 +13,53 @@ impl Input {
             interacting: signal(false),
         }
     }
-    fn field(self, label: &str, span: f64, unit: &str, height: f32, disabled: bool) -> AnyElement {
-        let unit = unit.to_owned();
+
+    #[allow(clippy::too_many_arguments)]
+    fn field(
+        self,
+        label: &str,
+        native_span: f64,
+        native_unit: &str,
+        bounds: Option<(f64, f64)>,
+        units: crate::ui::state::DisplayUnits,
+        height: f32,
+        disabled: bool,
+    ) -> AnyElement {
+        let (disp_unit, scale) = units.convert_unit(native_unit);
+        let native_u = native_unit.to_owned();
+        let disp_span = (native_span * scale).max(1e-3);
+        let min_disp = bounds.map(|(lo, _)| lo * scale);
+        let max_disp = bounds.map(|(_, hi)| hi * scale);
+        let default_max_disp = bounds
+            .filter(|(lo, hi)| *lo < 0.0 && *hi > 0.0)
+            .map(|(_, hi)| disp_span.min((hi * scale).max(1e-3)));
+        let disp_value = signal(units.from_native(&native_u, self.value.get_untracked()));
+        let sync_u = native_u.clone();
+        effect(move || {
+            let next_native = self.value.get();
+            if (units.to_native(&sync_u, disp_value.get_untracked()) - next_native).abs() > 1e-9 {
+                disp_value.set(units.from_native(&sync_u, next_native));
+            }
+        });
+        let commit_u = native_u;
         let slider = value_slider_box_opts(
-            self.value,
+            disp_value,
             self.interacting,
-            computed(move || span),
-            None,
-            None,
-            None,
+            computed(move || disp_span),
+            min_disp,
+            max_disp,
+            default_max_disp,
             height,
             disabled,
-            computed(move || unit.clone()),
-            move |v| self.value.set(v),
+            computed(move || disp_unit.clone()),
+            move |v| {
+                disp_value.set(v);
+                let mut native = units.to_native(&commit_u, v);
+                if let Some((lo, hi)) = bounds {
+                    native = native.clamp(lo, hi);
+                }
+                self.value.set(native);
+            },
         );
         view()
             .flex()
@@ -72,6 +106,7 @@ impl Draft {
 }
 
 pub(super) fn render(ctx: &StudioCtx, meta: &MotionMeta, draft: Draft) -> AnyElement {
+    let units = ctx.display_units.get();
     let is_conn = meta.is_conn;
     let has_vel_ff = meta.has_vel_ff;
     let has_trq_ff = meta.has_trq_ff;
@@ -84,6 +119,8 @@ pub(super) fn render(ctx: &StudioCtx, meta: &MotionMeta, draft: Draft) -> AnyEle
             &meta.target_name,
             meta.target_max,
             &meta.target_unit,
+            meta.target_bounds,
+            units,
             34.,
             !is_conn,
         ));
@@ -92,6 +129,8 @@ pub(super) fn render(ctx: &StudioCtx, meta: &MotionMeta, draft: Draft) -> AnyEle
             "速度前馈",
             meta.vel_span,
             "rad/s",
+            meta.vel_bounds,
+            units,
             32.,
             !is_conn,
         ));
@@ -101,6 +140,8 @@ pub(super) fn render(ctx: &StudioCtx, meta: &MotionMeta, draft: Draft) -> AnyEle
             &meta.effort_ff_lbl,
             meta.effort_span,
             &meta.effort_unit,
+            meta.effort_bounds,
+            units,
             32.,
             !is_conn,
         ));

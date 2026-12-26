@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 #define ACTUATOR_TORQUE_POINTS 32u
-#define ACTUATOR_STALL_POINTS 16u
+#define ACTUATOR_STALL_POINTS 32u
 
 typedef struct {
     uint32_t count;
@@ -23,6 +23,7 @@ bool actuator_stall_validate(const StallCurve *curve);
 float actuator_stall_duration_s(const StallCurve *curve, float current_abs_a);
 
 bool actuator_current_to_effort(const TorqueCalibration *table, float current, float *effort);
+bool actuator_current_to_effort_fast(const TorqueCalibration *table, float current, float *effort);
 
 bool actuator_torque_validate(const TorqueCalibration *table);
 
@@ -30,12 +31,19 @@ bool actuator_effort_to_current(const TorqueCalibration *table,
                                 float effort,
                                 float current_limit_a,
                                 float *iq_a);
+bool actuator_effort_to_current_fast(const TorqueCalibration *table,
+                                     float effort,
+                                     float current_limit_a,
+                                     float *iq_a);
 bool actuator_effort_limits(const TorqueCalibration *table,
                             float current_limit_a,
                             float *minimum,
                             float *maximum);
+bool actuator_effort_limits_fast(const TorqueCalibration *table,
+                                 float current_limit_a,
+                                 float *minimum,
+                                 float *maximum);
 
-float actuator_mechanical_angle(float angle_rad, float direction);
 float actuator_electrical_angle(float motor_angle_rad,
                                 float direction,
                                 float pole_pairs,

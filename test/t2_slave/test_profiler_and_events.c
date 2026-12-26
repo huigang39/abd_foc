@@ -4,7 +4,7 @@
 #include "current_loop.h"
 #include "encoder.h"
 #include "event_log.h"
-#include "fault_flags.h"
+#include "fault_bits.h"
 #include "hardware_runtime.h"
 #include "platform.h"
 #include "profiler.h"

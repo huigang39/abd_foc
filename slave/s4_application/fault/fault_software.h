@@ -67,11 +67,11 @@ static void overvelocity_check(DriveState *drive_state,
             drive_state->overvelocity_prev_angle = sample_frame->motor_angle_rad;
             drive_state->overvelocity_have_angle = true;
         } else {
-            const float delta = remainderf(
-                sample_frame->motor_angle_rad - drive_state->overvelocity_prev_angle, TAU);
+            const float delta = angle_wrap_signed(sample_frame->motor_angle_rad -
+                                                  drive_state->overvelocity_prev_angle);
             drive_state->overvelocity_prev_angle = sample_frame->motor_angle_rad;
             if (dt > 1e-6f && fabsf(delta) < PI * 0.9f) {
-                const float raw_out_rad_s = (delta / dt) / cfg->ratio;
+                const float raw_out_rad_s = delta / (dt * cfg->ratio);
                 const float alpha = dt / (0.004f + dt);
                 drive_state->overvelocity_filtered_rad_s +=
                     alpha * (raw_out_rad_s - drive_state->overvelocity_filtered_rad_s);
@@ -111,6 +111,7 @@ static void oscillation_reset(DriveState *drive_state) {
 
 static void stall_reset(DriveState *drive_state) {
     drive_state->stall_accumulator = 0.0f;
+    drive_state->stall_accumulator_comp = 0.0f;
 }
 
 static void fault_software_reset(DriveState *drive_state) {
@@ -123,6 +124,8 @@ static void fault_software_reset(DriveState *drive_state) {
 }
 
 static bool sound_injection_active(const DriveState *drive_state, uint32_t now_us) {
+    if (drive_state->sample.sound_amplitude_a > 0.0f || drive_state->sound_pcm_active)
+        return true;
     if (drive_state->command.sound.amplitude_a > 0.0f &&
         drive_state->command.sound.duration_us != 0u &&
         (uint32_t)(now_us - drive_state->command.sound.received_us) <=
@@ -238,20 +241,27 @@ static void stall_check(DriveState *drive_state, uint32_t elapsed_us, bool runni
         isfinite(drive_state->sample.output.id_a) ? drive_state->sample.output.id_a : 0.0f;
     const float iq_a =
         isfinite(drive_state->sample.output.iq_a) ? drive_state->sample.output.iq_a : 0.0f;
-    const float current_abs = hypotf(id_a, iq_a);
+    const float current_abs = angle_vector_norm(id_a, iq_a);
     const float velocity_abs = isfinite(drive_state->previous_output.velocity_rad_s)
                                    ? fabsf(drive_state->previous_output.velocity_rad_s)
                                    : 0.0f;
     const float allowed_s = actuator_stall_duration_s(&cfg->stall_curve, current_abs);
     if (allowed_s > 0.0f && velocity_abs <= 0.2f) {
-        drive_state->stall_accumulator += dt / allowed_s;
+        drive_kahan_add(
+            &drive_state->stall_accumulator, &drive_state->stall_accumulator_comp, dt / allowed_s);
         if (drive_state->stall_accumulator >= 1.0f) {
             drive_state->stall_accumulator = 1.0f;
+            drive_state->stall_accumulator_comp = 0.0f;
             drive_state->stall_active = true;
         }
     } else {
         const float decay_s = fmaxf(cfg->stall_curve.duration_s[0], 1.0f);
-        drive_state->stall_accumulator = fmaxf(0.0f, drive_state->stall_accumulator - dt / decay_s);
+        drive_kahan_add(
+            &drive_state->stall_accumulator, &drive_state->stall_accumulator_comp, -dt / decay_s);
+        if (drive_state->stall_accumulator <= 0.0f) {
+            drive_state->stall_accumulator = 0.0f;
+            drive_state->stall_accumulator_comp = 0.0f;
+        }
         if (!cfg->stall_latched && drive_state->stall_accumulator < 0.85f)
             drive_state->stall_active = false;
     }
@@ -298,10 +308,8 @@ static void fault_software_check(DriveState *drive_state,
                                       : false;
     if ((cmd->calibrate && !calibration_allowed) || (cmd->calibrate && cmd->enable))
         result->events |= FAULT_COMMAND;
-    if (cmd->enable &&
-        ((!isfinite(cmd->id_a) || !isfinite(cmd->iq_a)) ||
-         (cmd->mode == CONTROL_MODE_CSV && !isfinite(cmd->velocity_rad_s)) ||
-         (drive_config->angle_source == ANGLE_FORCED && !isfinite(cmd->forced_angle_rad))))
+    if (cmd->enable && ((!isfinite(cmd->id_a) || !isfinite(cmd->iq_a)) ||
+                        (cmd->mode == CONTROL_MODE_CSV && !isfinite(cmd->velocity_rad_s))))
         result->events |= FAULT_NUMERIC;
     if (cmd->enable && (unsigned)cmd->mode >= CONTROL_MODE_COUNT)
         result->events |= FAULT_COMMAND;

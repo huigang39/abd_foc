@@ -39,7 +39,7 @@
         "profileTargetTimeMs": null
       }
     },
-    "app-control": {
+    "algo-control": {
       "enabled": true,
       "runtimeEnabled": true,
       "parameters": {
@@ -71,7 +71,7 @@
         "protocolBusId": ""
       }
     },
-    "app-calibration": {
+    "algo-calibration": {
       "enabled": false,
       "runtimeEnabled": false,
       "parameters": {
@@ -120,7 +120,7 @@
         "kiD": null,
         "kpQ": null,
         "kiQ": null,
-        "angleSource": "forced",
+        "angleSource": "unselected",
         "forcedAngleRad": 0
       }
     },
@@ -182,8 +182,7 @@
               "source": "feedback.angle"
             },
             "parameters": {
-              "delayCycles": 1.5,
-              "delayUs": null
+              "delayCycles": 1.5
             }
           }
         ]
@@ -622,7 +621,7 @@
         "owner": "algo-observer",
         "consumers": [
           "algo-current",
-          "app-control"
+          "algo-control"
         ],
         "rate": "fast",
         "description": "统一估算状态提案; 置信度与锁定判据按算法定义, 失效时不能静默继续使用旧角度",
@@ -672,7 +671,7 @@
       {
         "id": "control-ref",
         "name": "ControlRef",
-        "owner": "app-control",
+        "owner": "algo-control",
         "consumers": [
           "app-state",
           "algo-current"
@@ -735,7 +734,7 @@
         "name": "ControlStatus",
         "owner": "app-state",
         "consumers": [
-          "app-control",
+          "algo-control",
           "app-fault",
           "app-communication"
         ],
@@ -1098,15 +1097,15 @@
         ]
       },
       {
-        "id": "app-control-input",
+        "id": "algo-control-input",
         "name": "MotionInput",
-        "owner": "app-control",
+        "owner": "algo-control",
         "consumers": [],
         "description": "控制环的输入结构",
         "rate": "event",
         "fields": [
           {
-            "id": "app-control-input-dynamic_pid",
+            "id": "algo-control-input-dynamic_pid",
             "name": "dynamic_pid",
             "type": "bool",
             "count": 1,
@@ -1114,7 +1113,7 @@
             "meaning": "使用通信 PID 增益"
           },
           {
-            "id": "app-control-input-velocity_kp",
+            "id": "algo-control-input-velocity_kp",
             "name": "velocity_kp",
             "type": "f32",
             "count": 1,
@@ -1122,7 +1121,7 @@
             "meaning": "通信速度比例增益"
           },
           {
-            "id": "app-control-input-velocity_ki",
+            "id": "algo-control-input-velocity_ki",
             "name": "velocity_ki",
             "type": "f32",
             "count": 1,
@@ -1130,7 +1129,7 @@
             "meaning": "通信速度积分增益"
           },
           {
-            "id": "app-control-input-position_kp",
+            "id": "algo-control-input-position_kp",
             "name": "position_kp",
             "type": "f32",
             "count": 1,
@@ -1138,7 +1137,7 @@
             "meaning": "通信位置比例增益"
           },
           {
-            "id": "app-control-input-torque_kt",
+            "id": "algo-control-input-torque_kt",
             "name": "torque_kt",
             "type": "f32",
             "count": 1,
@@ -1146,7 +1145,7 @@
             "meaning": "通信力矩比例增益"
           },
           {
-            "id": "app-control-input-torque_ks",
+            "id": "algo-control-input-torque_ks",
             "name": "torque_ks",
             "type": "f32",
             "count": 1,
@@ -1154,7 +1153,7 @@
             "meaning": "通信力矩微分增益"
           },
           {
-            "id": "app-control-input-torque_kv",
+            "id": "algo-control-input-torque_kv",
             "name": "torque_kv",
             "type": "f32",
             "count": 1,
@@ -1162,7 +1161,7 @@
             "meaning": "通信力矩阻尼增益"
           },
           {
-            "id": "app-control-input-dynamic_pd",
+            "id": "algo-control-input-dynamic_pd",
             "name": "dynamic_pd",
             "type": "bool",
             "count": 1,
@@ -1170,7 +1169,7 @@
             "meaning": "使用通信 PD 增益"
           },
           {
-            "id": "app-control-input-pd_kp",
+            "id": "algo-control-input-pd_kp",
             "name": "pd_kp",
             "type": "f32",
             "count": 1,
@@ -1178,7 +1177,7 @@
             "meaning": "通信位置增益"
           },
           {
-            "id": "app-control-input-pd_kd",
+            "id": "algo-control-input-pd_kd",
             "name": "pd_kd",
             "type": "f32",
             "count": 1,
@@ -1186,7 +1185,7 @@
             "meaning": "通信速度增益"
           },
           {
-            "id": "app-control-input-mode",
+            "id": "algo-control-input-mode",
             "name": "mode",
             "type": "u8",
             "count": 1,
@@ -1194,7 +1193,7 @@
             "meaning": "0 电流 / 1 速度 / 2 位置 / 3 力矩 / 4 PD"
           },
           {
-            "id": "app-control-input-requested_position",
+            "id": "algo-control-input-requested_position",
             "name": "requested_position",
             "type": "f32",
             "count": 1,
@@ -1202,7 +1201,7 @@
             "meaning": "输出轴目标位置"
           },
           {
-            "id": "app-control-input-joint_position",
+            "id": "algo-control-input-joint_position",
             "name": "joint_position",
             "type": "f32",
             "count": 1,
@@ -1210,7 +1209,7 @@
             "meaning": "输出轴位置反馈"
           },
           {
-            "id": "app-control-input-requested_torque",
+            "id": "algo-control-input-requested_torque",
             "name": "requested_torque",
             "type": "f32",
             "count": 1,
@@ -1218,7 +1217,7 @@
             "meaning": "负载力矩给定"
           },
           {
-            "id": "app-control-input-load_torque",
+            "id": "algo-control-input-load_torque",
             "name": "load_torque",
             "type": "f32",
             "count": 1,
@@ -1226,7 +1225,7 @@
             "meaning": "独立传感器负载力矩"
           },
           {
-            "id": "app-control-input-torque_valid",
+            "id": "algo-control-input-torque_valid",
             "name": "torque_valid",
             "type": "bool",
             "count": 1,
@@ -1234,7 +1233,7 @@
             "meaning": "力矩反馈有效"
           },
           {
-            "id": "app-control-input-requested_velocity",
+            "id": "algo-control-input-requested_velocity",
             "name": "requested_velocity",
             "type": "f32",
             "count": 1,
@@ -1242,7 +1241,7 @@
             "meaning": "输出轴目标速度"
           },
           {
-            "id": "app-control-input-motor_velocity",
+            "id": "algo-control-input-motor_velocity",
             "name": "motor_velocity",
             "type": "f32",
             "count": 1,
@@ -1250,7 +1249,7 @@
             "meaning": "电机编码器速度"
           },
           {
-            "id": "app-control-input-dt",
+            "id": "algo-control-input-dt",
             "name": "dt",
             "type": "f32",
             "count": 1,
@@ -1258,7 +1257,7 @@
             "meaning": "外环周期"
           },
           {
-            "id": "app-control-input-velocity_mode",
+            "id": "algo-control-input-velocity_mode",
             "name": "velocity_mode",
             "type": "bool",
             "count": 1,
@@ -1266,7 +1265,7 @@
             "meaning": "选择速度模式"
           },
           {
-            "id": "app-control-input-feedback_valid",
+            "id": "algo-control-input-feedback_valid",
             "name": "feedback_valid",
             "type": "bool",
             "count": 1,
@@ -1274,7 +1273,7 @@
             "meaning": "速度反馈有效"
           },
           {
-            "id": "app-control-input-requested_iq",
+            "id": "algo-control-input-requested_iq",
             "name": "requested_iq",
             "type": "f32",
             "count": 1,
@@ -1282,7 +1281,7 @@
             "meaning": "通过应用命令仲裁后的 q 轴给定"
           },
           {
-            "id": "app-control-input-dynamic_limit",
+            "id": "algo-control-input-dynamic_limit",
             "name": "dynamic_limit",
             "type": "f32",
             "count": 1,
@@ -1290,7 +1289,7 @@
             "meaning": "上层动态电流边界"
           },
           {
-            "id": "app-control-input-enabled",
+            "id": "algo-control-input-enabled",
             "name": "enabled",
             "type": "bool",
             "count": 1,
@@ -1298,7 +1297,7 @@
             "meaning": "应用与生命周期允许运行"
           },
           {
-            "id": "app-control-input-command_valid",
+            "id": "algo-control-input-command_valid",
             "name": "command_valid",
             "type": "bool",
             "count": 1,
@@ -1308,15 +1307,15 @@
         ]
       },
       {
-        "id": "app-control-output",
+        "id": "algo-control-output",
         "name": "MotionOutput",
-        "owner": "app-control",
+        "owner": "algo-control",
         "consumers": [],
         "description": "控制环的输出结构",
         "rate": "event",
         "fields": [
           {
-            "id": "app-control-output-reference_dq",
+            "id": "algo-control-output-reference_dq",
             "name": "reference_dq",
             "type": "f32",
             "count": 2,
@@ -1324,7 +1323,7 @@
             "meaning": "受限的 d/q 轴给定"
           },
           {
-            "id": "app-control-output-valid",
+            "id": "algo-control-output-valid",
             "name": "valid",
             "type": "bool",
             "count": 1,
@@ -1334,15 +1333,15 @@
         ]
       },
       {
-        "id": "app-control-state",
+        "id": "algo-control-state",
         "name": "MotionState",
-        "owner": "app-control",
+        "owner": "algo-control",
         "consumers": [],
         "description": "控制环的状态结构, 仅供本模块内部使用",
         "rate": "event",
         "fields": [
           {
-            "id": "app-control-state-previous_mode",
+            "id": "algo-control-state-previous_mode",
             "name": "previous_mode",
             "type": "u8",
             "count": 1,
@@ -1350,7 +1349,7 @@
             "meaning": "控制模式切换复位"
           },
           {
-            "id": "app-control-state-position_integral",
+            "id": "algo-control-state-position_integral",
             "name": "position_integral",
             "type": "f32",
             "count": 1,
@@ -1358,7 +1357,7 @@
             "meaning": "位置积分"
           },
           {
-            "id": "app-control-state-torque_integral",
+            "id": "algo-control-state-torque_integral",
             "name": "torque_integral",
             "type": "f32",
             "count": 1,
@@ -1366,7 +1365,7 @@
             "meaning": "力矩积分"
           },
           {
-            "id": "app-control-state-filtered_position",
+            "id": "algo-control-state-filtered_position",
             "name": "filtered_position",
             "type": "f32",
             "count": 1,
@@ -1374,7 +1373,7 @@
             "meaning": "上次原始位置测量, 用于微分"
           },
           {
-            "id": "app-control-state-filtered_torque",
+            "id": "algo-control-state-filtered_torque",
             "name": "filtered_torque",
             "type": "f32",
             "count": 1,
@@ -1382,7 +1381,7 @@
             "meaning": "上次原始力矩测量, 用于微分"
           },
           {
-            "id": "app-control-state-position_active",
+            "id": "algo-control-state-position_active",
             "name": "position_active",
             "type": "bool",
             "count": 1,
@@ -1390,7 +1389,7 @@
             "meaning": "上次位置测量有效"
           },
           {
-            "id": "app-control-state-torque_active",
+            "id": "algo-control-state-torque_active",
             "name": "torque_active",
             "type": "bool",
             "count": 1,
@@ -1398,7 +1397,7 @@
             "meaning": "上次力矩测量有效"
           },
           {
-            "id": "app-control-state-velocity_reference",
+            "id": "algo-control-state-velocity_reference",
             "name": "velocity_reference",
             "type": "f32",
             "count": 1,
@@ -1406,7 +1405,7 @@
             "meaning": "限幅后的输出轴目标"
           },
           {
-            "id": "app-control-state-filtered_velocity",
+            "id": "algo-control-state-filtered_velocity",
             "name": "filtered_velocity",
             "type": "f32",
             "count": 1,
@@ -1414,7 +1413,7 @@
             "meaning": "上次原始输出轴速度, 用于微分"
           },
           {
-            "id": "app-control-state-integral",
+            "id": "algo-control-state-integral",
             "name": "integral",
             "type": "f32",
             "count": 1,
@@ -1422,7 +1421,7 @@
             "meaning": "速度积分电流"
           },
           {
-            "id": "app-control-state-velocity_active",
+            "id": "algo-control-state-velocity_active",
             "name": "velocity_active",
             "type": "bool",
             "count": 1,
@@ -1430,7 +1429,7 @@
             "meaning": "用于切换与重新使能时复位"
           },
           {
-            "id": "app-control-state-last_iq",
+            "id": "algo-control-state-last_iq",
             "name": "last_iq",
             "type": "f32",
             "count": 1,
@@ -1574,15 +1573,15 @@
         ]
       },
       {
-        "id": "app-calibration-input",
+        "id": "algo-calibration-input",
         "name": "ZeroingInput",
-        "owner": "app-calibration",
+        "owner": "algo-calibration",
         "consumers": [],
         "description": "校准的输入结构",
         "rate": "control",
         "fields": [
           {
-            "id": "app-calibration-input-motor_angle",
+            "id": "algo-calibration-input-motor_angle",
             "name": "motor_angle",
             "type": "f32",
             "count": 1,
@@ -1590,7 +1589,7 @@
             "meaning": "原始电机机械角度"
           },
           {
-            "id": "app-calibration-input-dt",
+            "id": "algo-calibration-input-dt",
             "name": "dt",
             "type": "f32",
             "count": 1,
@@ -1598,7 +1597,7 @@
             "meaning": "调用周期"
           },
           {
-            "id": "app-calibration-input-sample_valid",
+            "id": "algo-calibration-input-sample_valid",
             "name": "sample_valid",
             "type": "bool",
             "count": 1,
@@ -1606,7 +1605,7 @@
             "meaning": "新鲜编码器反馈"
           },
           {
-            "id": "app-calibration-input-start",
+            "id": "algo-calibration-input-start",
             "name": "start",
             "type": "bool",
             "count": 1,
@@ -1614,7 +1613,7 @@
             "meaning": "停机状态的启动边沿"
           },
           {
-            "id": "app-calibration-input-cancel",
+            "id": "algo-calibration-input-cancel",
             "name": "cancel",
             "type": "bool",
             "count": 1,
@@ -1622,7 +1621,7 @@
             "meaning": "取消并撤销激励"
           },
           {
-            "id": "app-calibration-input-permitted",
+            "id": "algo-calibration-input-permitted",
             "name": "permitted",
             "type": "bool",
             "count": 1,
@@ -1632,15 +1631,15 @@
         ]
       },
       {
-        "id": "app-calibration-output",
+        "id": "algo-calibration-output",
         "name": "ZeroingOutput",
-        "owner": "app-calibration",
+        "owner": "algo-calibration",
         "consumers": [],
         "description": "校准的输出结构",
         "rate": "control",
         "fields": [
           {
-            "id": "app-calibration-output-forced_angle",
+            "id": "algo-calibration-output-forced_angle",
             "name": "forced_angle",
             "type": "f32",
             "count": 1,
@@ -1648,7 +1647,7 @@
             "meaning": "校准的强制电角度"
           },
           {
-            "id": "app-calibration-output-reference_id",
+            "id": "algo-calibration-output-reference_id",
             "name": "reference_id",
             "type": "f32",
             "count": 1,
@@ -1656,7 +1655,7 @@
             "meaning": "受限 d 轴激励"
           },
           {
-            "id": "app-calibration-output-direction",
+            "id": "algo-calibration-output-direction",
             "name": "direction",
             "type": "i32",
             "count": 1,
@@ -1664,7 +1663,7 @@
             "meaning": "编码器机械方向 +1/-1"
           },
           {
-            "id": "app-calibration-output-offset",
+            "id": "algo-calibration-output-offset",
             "name": "offset",
             "type": "f32",
             "count": 1,
@@ -1672,7 +1671,7 @@
             "meaning": "方向修正后的电角度偏置"
           },
           {
-            "id": "app-calibration-output-complete",
+            "id": "algo-calibration-output-complete",
             "name": "complete",
             "type": "bool",
             "count": 1,
@@ -1680,7 +1679,7 @@
             "meaning": "结果有效"
           },
           {
-            "id": "app-calibration-output-busy",
+            "id": "algo-calibration-output-busy",
             "name": "busy",
             "type": "bool",
             "count": 1,
@@ -1688,7 +1687,7 @@
             "meaning": "校准占用给定"
           },
           {
-            "id": "app-calibration-output-error",
+            "id": "algo-calibration-output-error",
             "name": "error",
             "type": "u32",
             "count": 1,
@@ -1696,7 +1695,7 @@
             "meaning": "1 取消/禁止, 2 反馈/时基, 3 行程/方向, 4 偏置离散, 5 超时"
           },
           {
-            "id": "app-calibration-output-phase",
+            "id": "algo-calibration-output-phase",
             "name": "phase",
             "type": "u32",
             "count": 1,
@@ -1706,15 +1705,15 @@
         ]
       },
       {
-        "id": "app-calibration-state",
+        "id": "algo-calibration-state",
         "name": "ZeroingState",
-        "owner": "app-calibration",
+        "owner": "algo-calibration",
         "consumers": [],
         "description": "校准的状态结构, 仅供本模块内部使用",
         "rate": "control",
         "fields": [
           {
-            "id": "app-calibration-state-phase",
+            "id": "algo-calibration-state-phase",
             "name": "phase",
             "type": "u32",
             "count": 1,
@@ -1722,7 +1721,7 @@
             "meaning": "校准阶段"
           },
           {
-            "id": "app-calibration-state-elapsed",
+            "id": "algo-calibration-state-elapsed",
             "name": "elapsed",
             "type": "f32",
             "count": 1,
@@ -1730,7 +1729,7 @@
             "meaning": "阶段时间"
           },
           {
-            "id": "app-calibration-state-total",
+            "id": "algo-calibration-state-total",
             "name": "total",
             "type": "f32",
             "count": 1,
@@ -1738,7 +1737,7 @@
             "meaning": "总时间"
           },
           {
-            "id": "app-calibration-state-angle",
+            "id": "algo-calibration-state-angle",
             "name": "angle",
             "type": "f32",
             "count": 1,
@@ -1746,7 +1745,7 @@
             "meaning": "强制电角度"
           },
           {
-            "id": "app-calibration-state-last_raw",
+            "id": "algo-calibration-state-last_raw",
             "name": "last_raw",
             "type": "f32",
             "count": 1,
@@ -1754,7 +1753,7 @@
             "meaning": "上次机械角度"
           },
           {
-            "id": "app-calibration-state-travel",
+            "id": "algo-calibration-state-travel",
             "name": "travel",
             "type": "f32",
             "count": 1,
@@ -1762,7 +1761,7 @@
             "meaning": "展开的机械行程"
           },
           {
-            "id": "app-calibration-state-forward_travel",
+            "id": "algo-calibration-state-forward_travel",
             "name": "forward_travel",
             "type": "f32",
             "count": 1,
@@ -1770,7 +1769,7 @@
             "meaning": "正扫终点"
           },
           {
-            "id": "app-calibration-state-sum_sin",
+            "id": "algo-calibration-state-sum_sin",
             "name": "sum_sin",
             "type": "f32",
             "count": 1,
@@ -1778,7 +1777,7 @@
             "meaning": "偏置圆均值正弦"
           },
           {
-            "id": "app-calibration-state-sum_cos",
+            "id": "algo-calibration-state-sum_cos",
             "name": "sum_cos",
             "type": "f32",
             "count": 1,
@@ -1786,7 +1785,7 @@
             "meaning": "偏置圆均值余弦"
           },
           {
-            "id": "app-calibration-state-count",
+            "id": "algo-calibration-state-count",
             "name": "count",
             "type": "u32",
             "count": 1,
@@ -1794,7 +1793,7 @@
             "meaning": "偏置样本数"
           },
           {
-            "id": "app-calibration-state-candidate_direction",
+            "id": "algo-calibration-state-candidate_direction",
             "name": "candidate_direction",
             "type": "i32",
             "count": 1,
@@ -1802,7 +1801,7 @@
             "meaning": "候选方向"
           },
           {
-            "id": "app-calibration-state-start_previous",
+            "id": "algo-calibration-state-start_previous",
             "name": "start_previous",
             "type": "bool",
             "count": 1,
@@ -3612,20 +3611,20 @@
         "output": "app-state-output",
         "state": "app-state-state"
       },
-      "app-control": {
-        "input": "app-control-input",
-        "output": "app-control-output",
-        "state": "app-control-state"
+      "algo-control": {
+        "input": "algo-control-input",
+        "output": "algo-control-output",
+        "state": "algo-control-state"
       },
       "app-communication": {
         "input": "app-communication-input",
         "output": "app-communication-output",
         "state": "app-communication-state"
       },
-      "app-calibration": {
-        "input": "app-calibration-input",
-        "output": "app-calibration-output",
-        "state": "app-calibration-state"
+      "algo-calibration": {
+        "input": "algo-calibration-input",
+        "output": "algo-calibration-output",
+        "state": "algo-calibration-state"
       },
       "app-sdo": {
         "input": "app-sdo-input",
@@ -3768,9 +3767,9 @@
       {
         "id": "link-reference",
         "name": "电流给定",
-        "fromModule": "app-control",
+        "fromModule": "algo-control",
         "toModule": "algo-current",
-        "sourceStructure": "app-control-output",
+        "sourceStructure": "algo-control-output",
         "targetStructure": "algo-current-input",
         "handoff": "snapshot",
         "rate": "control",
@@ -3779,7 +3778,7 @@
         "fieldMap": [
           {
             "id": "reference-0",
-            "sourceField": "app-control-output-reference_dq",
+            "sourceField": "algo-control-output-reference_dq",
             "targetField": "algo-current-input-reference_dq"
           }
         ]
@@ -3921,9 +3920,9 @@
         "id": "link-command",
         "name": "运动命令",
         "fromModule": "app-communication",
-        "toModule": "app-control",
+        "toModule": "algo-control",
         "sourceStructure": "app-communication-output",
-        "targetStructure": "app-control-input",
+        "targetStructure": "algo-control-input",
         "handoff": "snapshot",
         "rate": "control",
         "version": "1",
@@ -3932,12 +3931,12 @@
           {
             "id": "command-0",
             "sourceField": "app-communication-output-iq",
-            "targetField": "app-control-input-requested_iq"
+            "targetField": "algo-control-input-requested_iq"
           },
           {
             "id": "command-1",
             "sourceField": "app-communication-output-valid",
-            "targetField": "app-control-input-command_valid"
+            "targetField": "algo-control-input-command_valid"
           }
         ]
       },
@@ -4312,9 +4311,9 @@
     "assignments": {
       "app-scheduler": "",
       "app-state": "",
-      "app-control": "",
+      "algo-control": "",
       "app-communication": "",
-      "app-calibration": "",
+      "algo-calibration": "",
       "app-sdo": "",
       "app-fault": "",
       "algo-current": "",
@@ -4333,6 +4332,5 @@
       "sharedAddress": null,
       "sharedSizeKiB": null
     }
-  },
-  "compatibility": {}
+  }
 }

@@ -21,11 +21,13 @@ pub fn run_with_env(
     timeout: Duration,
     environment: &[(String, String)],
 ) -> Result<String, String> {
-    let mut command = Command::new(executable);
+    let exe = crate::compiler::text(executable);
+    let workdir = crate::compiler::text(cwd);
+    let mut command = Command::new(&exe);
     command
         .args(args)
         .envs(environment.iter().map(|(k, v)| (k, v)))
-        .current_dir(cwd)
+        .current_dir(&workdir)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

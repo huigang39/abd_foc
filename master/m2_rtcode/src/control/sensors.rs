@@ -83,7 +83,7 @@ pub mod sensorless {
             }
         } else {
             let source =
-                &mut project["instances"]["app-calibration"]["parameters"]["nonlinearSource"];
+                &mut project["instances"]["algo-calibration"]["parameters"]["nonlinearSource"];
             if source
                 .as_str()
                 .is_some_and(|s| s.ends_with(":flux.angle") || s.ends_with(":smo.angle"))
@@ -158,7 +158,7 @@ pub mod velocity_feedback {
     use serde_json::{Value, json};
 
     pub fn settings(project: &Value, source: &str) -> Value {
-        project["instances"]["app-control"]["parameters"]["velocityFeedback"]
+        project["instances"]["algo-control"]["parameters"]["velocityFeedback"]
             .get(source)
             .cloned()
             .unwrap_or_else(empty)

@@ -1,14 +1,8 @@
 use serde_json::{Value, json};
-use std::{
-    cell::LazyCell,
-    io::{BufRead, BufReader, Write},
-    net::{SocketAddr, TcpStream},
-    path::Path,
-    time::Duration,
-};
+use std::{cell::LazyCell, path::Path, time::Duration};
 
-const SCOPE: &str = "rtscope/rtscope-daemon.json";
-const LINK: &str = "rtlink/sessions/rtlink-daemon.json";
+const SCOPE_SHM: &str = "rtscope/rtscope-daemon.shm";
+const LINK_SHM: &str = "rtlink/sessions/rtlink-daemon.shm";
 
 fn sync_at(
     root: &Path,
@@ -19,10 +13,10 @@ fn sync_at(
     project_unsaved: bool,
 ) {
     let project = LazyCell::new(view);
-    send_daemon_rpc(&root.join(SCOPE), "scope.configure", || {
+    send_daemon_shm(&root.join(SCOPE_SHM), "scope.configure", || {
         background_profile_params(crate::rtscope_profile::build_rtscope_profile(&project))
     });
-    send_daemon_rpc(&root.join(LINK), "device.load_description", || {
+    send_daemon_shm(&root.join(LINK_SHM), "device.load_description", || {
         let mut profile = super::build_rtlink_profile(&project, None);
         profile["baseDir"] = json!(base_dir.display().to_string());
         profile["devicesDir"] = json!(devices_dir.display().to_string());
@@ -69,67 +63,58 @@ pub fn notify_local_daemons(
         return;
     }
     let root = std::env::temp_dir();
-    for (file, path, inline, method) in [
-        (SCOPE, rtscope_path, rtscope_inline, "scope.configure"),
-        (LINK, rtlink_path, rtlink_inline, "device.load_description"),
+    for (file, path, inline, action) in [
+        (SCOPE_SHM, rtscope_path, rtscope_inline, "scope.configure"),
+        (
+            LINK_SHM,
+            rtlink_path,
+            rtlink_inline,
+            "device.load_description",
+        ),
     ] {
         if let Some(path) = path.filter(|p| p.is_file()) {
-            send_daemon_rpc(
+            send_daemon_shm(
                 &root.join(file),
-                method,
+                action,
                 || json!({"path": path.display().to_string(), "background": true}),
             );
         } else if let Some(inline) = inline {
-            send_daemon_rpc(&root.join(file), method, || {
+            send_daemon_shm(&root.join(file), action, || {
                 background_profile_params(inline.clone())
             });
         }
     }
 }
 
-fn send_daemon_rpc(disc_file: &Path, method: &str, params: impl FnOnce() -> Value) {
-    let Ok(bytes) = std::fs::read(disc_file) else {
+fn send_daemon_shm(shm_file: &Path, action: &str, params: impl FnOnce() -> Value) {
+    if !shm_file.is_file() {
         return;
-    };
-    let Ok(doc) = serde_json::from_slice::<Value>(&bytes) else {
-        return;
-    };
-    let Some(port) = doc["port"].as_u64().and_then(|p| u16::try_from(p).ok()) else {
-        return;
-    };
-    let Ok(mut stream) = TcpStream::connect_timeout(
-        &SocketAddr::from(([127, 0, 0, 1], port)),
-        Duration::from_millis(80),
-    ) else {
-        return;
-    };
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(120)));
-    let _ = stream.set_write_timeout(Some(Duration::from_millis(120)));
-    let mut msg = json!({
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": method,
-        "params": null
-    });
-    msg["params"] = params();
-    if writeln!(stream, "{msg}").is_ok() && stream.flush().is_ok() {
-        let mut reader = BufReader::new(stream);
-        let mut ack = String::new();
-        let _ = reader.read_line(&mut ack);
     }
+    let Ok(client) = rt_shared::shm::ShmCommandClient::open(shm_file) else {
+        return;
+    };
+    let payload = params();
+    let _ = client.call_action(action, &payload, Duration::from_millis(250));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{cell::Cell, fs, net::TcpListener};
+    use std::{
+        cell::Cell,
+        fs,
+        sync::{
+            Arc, Mutex,
+            atomic::{AtomicBool, Ordering},
+        },
+    };
 
     #[test]
     fn no_project_work_for_missing_or_invalid_sessions() {
         let root = tempfile::tempdir().unwrap();
-        let path = root.path().join(LINK);
+        let path = root.path().join(LINK_SHM);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, r#"{"port":65536}"#).unwrap();
+        fs::write(path, b"invalid").unwrap();
         sync_at(
             root.path(),
             || panic!("unexpected profile request"),
@@ -143,36 +128,27 @@ mod tests {
     #[test]
     fn both_daemons_share_the_same_view_and_receive_their_own_profile() {
         let root = tempfile::tempdir().unwrap();
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = listener.local_addr().unwrap().port();
-        for file in [SCOPE, LINK] {
+        let stop = Arc::new(AtomicBool::new(false));
+        let received = Arc::new(Mutex::new(Vec::<(String, Value)>::new()));
+        let mut workers = Vec::new();
+        for file in [SCOPE_SHM, LINK_SHM] {
             let path = root.path().join(file);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, json!({"port":port}).to_string()).unwrap();
+            let srv = rt_shared::shm::ShmCommandServer::create_with_caps(&path, 512, 524288, 65536)
+                .unwrap();
+            let stop_bg = Arc::clone(&stop);
+            let sink = Arc::clone(&received);
+            workers.push(std::thread::spawn(move || {
+                srv.serve_actions(&stop_bg, |action, params, _| {
+                    sink.lock()
+                        .unwrap()
+                        .push((action.to_owned(), params.clone()));
+                    Ok(json!({"ok": true}))
+                });
+            }));
         }
         let calls = Cell::new(0);
         let project = crate::build_view(&crate::configuration::load_empty_template());
         let base = root.path();
-        let receiver = std::thread::spawn(move || {
-            listener.set_nonblocking(true).unwrap();
-            let mut messages = Vec::new();
-            let started = std::time::Instant::now();
-            while messages.len() < 2 && started.elapsed() < Duration::from_secs(5) {
-                let Ok((mut stream, _)) = listener.accept() else {
-                    std::thread::sleep(Duration::from_millis(1));
-                    continue;
-                };
-                stream.set_nonblocking(false).unwrap();
-                stream
-                    .set_read_timeout(Some(Duration::from_secs(3)))
-                    .unwrap();
-                let mut line = String::new();
-                BufReader::new(&stream).read_line(&mut line).unwrap();
-                let _ = writeln!(stream, "ok");
-                messages.push(serde_json::from_str::<Value>(&line).unwrap());
-            }
-            messages
-        });
         sync_at(
             base,
             || {
@@ -184,21 +160,25 @@ mod tests {
             base,
             false,
         );
-        let messages = receiver.join().unwrap();
+        stop.store(true, Ordering::Release);
+        for w in workers {
+            w.join().unwrap();
+        }
+        let messages = received.lock().unwrap().clone();
         assert_eq!(calls.get(), 1);
         assert_eq!(messages.len(), 2);
-        assert_eq!(messages[0]["method"], "scope.configure");
-        assert_eq!(messages[0]["params"]["background"], true);
+        assert_eq!(messages[0].0, "scope.configure");
+        assert_eq!(messages[0].1["background"], true);
         assert_eq!(
-            messages[0]["params"]["profile"],
+            messages[0].1["profile"],
             crate::rtscope_profile::build_rtscope_profile(&project)
         );
-        assert_eq!(messages[1]["method"], "device.load_description");
-        assert_eq!(messages[1]["params"]["background"], true);
+        assert_eq!(messages[1].0, "device.load_description");
+        assert_eq!(messages[1].1["background"], true);
         let mut link = super::super::build_rtlink_profile(&project, None);
         link["baseDir"] = json!(base.display().to_string());
         link["devicesDir"] = json!(base.display().to_string());
         link["dataDir"] = json!(base.display().to_string());
-        assert_eq!(messages[1]["params"]["profile"], link);
+        assert_eq!(messages[1].1["profile"], link);
     }
 }

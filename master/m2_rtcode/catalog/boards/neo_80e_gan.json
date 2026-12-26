@@ -1,0 +1,621 @@
+{
+  "id": "neo_80e_gan",
+  "name": "NEO_80E_GaN",
+  "projectDefaults": {
+    "compiler": "armclang",
+    "dutyMin": 0.04,
+    "communication": {
+      "replace": [
+        "",
+        "unselected",
+        "canfd"
+      ],
+      "parameters": {
+        "bus": "shared_memory",
+        "protocol": "neo_shared_memory",
+        "protocolBusId": "ethercat",
+        "buses": [
+          {
+            "id": "ethercat",
+            "name": "共享内存",
+            "transport": "shared_memory",
+            "protocol": "neo_shared_memory"
+          }
+        ]
+      }
+    }
+  },
+  "actuatorBindings": {
+    "driverParameters": {
+      "encoderCapability": "present",
+      "outputEncoderCapability": "present"
+    },
+    "defaultGateDriver": "discrete",
+    "defaultTorqueSensor": "NONE",
+    "gateDrivers": {
+      "discrete": {
+        "parameters": {
+          "gateDriverCapability": "present",
+          "gateDriverModel": "discrete",
+          "gateDriverEnablePin": "PE1",
+          "gateDriverEnableLevel": "low",
+          "gateDriverInterface": "unselected",
+          "gateDriverResource": "",
+          "gateDriverSourceHighMa": "unselected",
+          "gateDriverSinkHighMa": "unselected",
+          "gateDriverSourceLowMa": "unselected",
+          "gateDriverSinkLowMa": "unselected"
+        },
+        "resources": [
+          {
+            "id": "GATE_DISABLE",
+            "name": "栅极禁止",
+            "kind": "gpio",
+            "instance": "GPIO",
+            "pins": {
+              "IO": "PE1"
+            },
+            "settings": {
+              "direction": "output",
+              "pull": "none",
+              "initialLevel": "high"
+            }
+          }
+        ]
+      }
+    },
+    "torqueSensors": {
+      "NONE": {
+        "parameters": {
+          "torqueCapability": "absent",
+          "torqueSensorModel": "none",
+          "torqueSensorInterface": "unselected",
+          "torqueSensorResource": "",
+          "torqueSensorBitrate": null
+        },
+        "resources": []
+      },
+      "LD": {
+        "parameters": {
+          "torqueCapability": "present",
+          "torqueSensorModel": "MC_TOR_SENSOR_LD",
+          "torqueSensorInterface": "rs485",
+          "torqueSensorResource": "ld-uart",
+          "torqueSensorBitrate": 256000,
+          "torqueSensorTiming": "periodic",
+          "torqueSensorUnit": "nm",
+          "torqueSensorGain": 1.0
+        },
+        "resources": [
+          {
+            "id": "ld-uart",
+            "name": "蓝点力矩传感器",
+            "kind": "uart",
+            "instance": "USART3",
+            "pins": {
+              "TX": "PD8",
+              "RX": "PD9",
+              "DE": "PD12"
+            },
+            "settings": {
+              "bitrate": 256000,
+              "physical": "rs485",
+              "parity": "none",
+              "stopBits": "1"
+            }
+          }
+        ]
+      },
+      "KW": {
+        "parameters": {
+          "torqueCapability": "present",
+          "torqueSensorModel": "MC_TOR_SENSOR_KW",
+          "torqueSensorInterface": "rs485",
+          "torqueSensorResource": "kw-uart",
+          "torqueSensorBitrate": 256000,
+          "torqueSensorTiming": "periodic",
+          "torqueSensorUnit": "nm",
+          "torqueSensorGain": -1.0
+        },
+        "resources": [
+          {
+            "id": "kw-uart",
+            "name": "坤维力矩传感器",
+            "kind": "uart",
+            "instance": "USART3",
+            "pins": {
+              "TX": "PD8",
+              "RX": "PD9",
+              "DE": "PD12"
+            },
+            "settings": {
+              "bitrate": 256000,
+              "physical": "rs485",
+              "parity": "none",
+              "stopBits": "1"
+            }
+          }
+        ]
+      },
+      "SMH": {
+        "parameters": {
+          "torqueCapability": "present",
+          "torqueSensorModel": "MC_TOR_SENSOR_SMH",
+          "torqueSensorInterface": "rs485",
+          "torqueSensorResource": "smh-uart",
+          "torqueSensorBitrate": 2500000,
+          "torqueSensorTiming": "periodic",
+          "torqueSensorUnit": "nm",
+          "torqueSensorGain": -1.0
+        },
+        "resources": [
+          {
+            "id": "smh-uart",
+            "name": "三木禾力矩传感器",
+            "kind": "uart",
+            "instance": "USART3",
+            "pins": {
+              "TX": "PD8",
+              "RX": "PD9",
+              "DE": "PD12"
+            },
+            "settings": {
+              "bitrate": 2500000,
+              "physical": "rs485",
+              "parity": "none",
+              "stopBits": "1"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "driver": {
+    "placements": {
+      "parameters": {
+        "bankId": "internal-flash-1",
+        "sectorIds": [
+          "bank1-sector5"
+        ],
+        "budgetKiB": null
+      },
+      "motion-calibration": {
+        "bankId": "internal-flash-1",
+        "sectorIds": [
+          "bank1-sector6"
+        ],
+        "budgetKiB": null
+      },
+      "fault-records": {
+        "bankId": "internal-flash-1",
+        "sectorIds": [
+          "bank1-sector7"
+        ],
+        "budgetKiB": null
+      },
+      "hw": {
+        "bankId": "internal-flash-1",
+        "sectorIds": [
+          "bank1-sector1"
+        ],
+        "budgetKiB": null
+      },
+      "algo": {
+        "bankId": "internal-flash-1",
+        "sectorIds": [
+          "bank1-sector2"
+        ],
+        "budgetKiB": null
+      },
+      "app": {
+        "bankId": "internal-flash-1",
+        "sectorIds": [
+          "bank1-sector3",
+          "bank1-sector4"
+        ],
+        "budgetKiB": null
+      }
+    },
+    "id": "neo_80e_gan",
+    "name": "NEO_80E_GaN",
+    "vendor": "st",
+    "mcu": "STM32H745",
+    "board": "NEO",
+    "busVoltageV": 48,
+    "busVoltageMinV": 24.0,
+    "busVoltageMaxV": 60.0,
+    "busVoltageRangeV": "24-60",
+    "ratedCurrentA": 20.0,
+    "maxCurrentA": 45.0,
+    "shuntResistanceOhm": 0.002,
+    "currentAmplifierGain": 10,
+    "pwmHz": 20000,
+    "adcBits": 14,
+    "adcClockHz": null,
+    "deadtimeNs": 100,
+    "flashKiB": 2048,
+    "eraseKiB": 128,
+    "firmwareReserveKiB": 896,
+    "phaseCurrentScale": 50,
+    "terminalVoltageScale": 21.0,
+    "busVoltageScale": 19.0,
+    "bindings": [],
+    "hardware": {
+      "hw-platform": {
+        "architecture": "arm",
+        "clockSource": "external",
+        "oscillatorHz": 25000000,
+        "busClockHz": 200000000,
+        "timerClockHz": 200000000,
+        "microsecondTimer": null,
+        "coreConfigs": {
+          "cm7": {
+            "clockHz": 400000000,
+            "systemTickHz": 1000,
+            "irqPriorityBits": 4,
+            "controlIrqPriority": "realtime",
+            "communicationIrqPriority": null,
+            "floatAbi": "hard",
+            "instructionCache": "enabled",
+            "dataCache": "enabled"
+          },
+          "cm4": {
+            "clockHz": 200000000,
+            "systemTickHz": 1000,
+            "irqPriorityBits": 4,
+            "controlIrqPriority": "realtime",
+            "communicationIrqPriority": null,
+            "floatAbi": "hard",
+            "instructionCache": "disabled",
+            "dataCache": "disabled"
+          }
+        },
+        "flashKiB": 2048,
+        "eraseKiB": 128,
+        "firmwareReserveKiB": 896,
+        "cm7FaultAction": "halt",
+        "cm7FaultSnapshot": false,
+        "cm4FaultAction": "halt",
+        "cm4FaultSnapshot": false,
+        "rv32FaultAction": "halt",
+        "rv32FaultSnapshot": true
+      },
+      "hw-peripherals": {
+        "resources": [
+          {
+            "id": "HRTIM1",
+            "name": "三相 PWM",
+            "kind": "pwm",
+            "instance": "HRTIM1",
+            "pins": {
+              "A1": "PC6",
+              "A2": "PC7",
+              "B1": "PC8",
+              "B2": "PA8",
+              "C1": "PA9",
+              "C2": "PA10"
+            },
+            "settings": {
+              "mode": "pwm",
+              "alignment": "center",
+              "polarity": "high"
+            },
+            "preset": "pwm"
+          },
+          {
+            "id": "ADC1",
+            "name": "U 相电流",
+            "kind": "adc",
+            "instance": "ADC1",
+            "pins": {
+              "INP0": "PA0_C"
+            },
+            "settings": {
+              "sampleCycles": 1.5,
+              "trigger": "HRTIM1",
+              "currentGain": 0.02,
+              "adcBits": 14
+            },
+            "preset": "phase-current"
+          },
+          {
+            "id": "ADC2",
+            "name": "V 相电流",
+            "kind": "adc",
+            "instance": "ADC2",
+            "pins": {
+              "INP1": "PA1_C"
+            },
+            "settings": {
+              "sampleCycles": 1.5,
+              "trigger": "HRTIM1",
+              "currentGain": 0.02,
+              "adcBits": 14
+            },
+            "preset": "phase-current"
+          },
+          {
+            "id": "ADC3",
+            "name": "W 相电流",
+            "kind": "adc",
+            "instance": "ADC3",
+            "pins": {
+              "INP1": "PC3_C"
+            },
+            "settings": {
+              "sampleCycles": 1.5,
+              "trigger": "HRTIM1",
+              "currentGain": 0.02,
+              "adcBits": 14
+            },
+            "preset": "phase-current"
+          },
+          {
+            "id": "ADC3-bus-voltage",
+            "name": "母线电压",
+            "kind": "adc",
+            "instance": "ADC3",
+            "pins": {
+              "INP9": "PF4"
+            },
+            "settings": {
+              "sampleCycles": 1.5,
+              "trigger": "HRTIM1",
+              "currentGain": null,
+              "adcBits": 14
+            },
+            "preset": "bus-voltage"
+          },
+          {
+            "id": "ADC3-terminal-u",
+            "name": "U 相端电压",
+            "kind": "adc",
+            "instance": "ADC3",
+            "pins": {
+              "INP8": "PF6"
+            },
+            "settings": {
+              "sampleCycles": 16.5,
+              "trigger": "HRTIM1",
+              "currentGain": null,
+              "adcBits": 14
+            },
+            "preset": "terminal-voltage"
+          },
+          {
+            "id": "ADC1-terminal-v",
+            "name": "V 相端电压",
+            "kind": "adc",
+            "instance": "ADC1",
+            "pins": {
+              "INP10": "PC0"
+            },
+            "settings": {
+              "sampleCycles": 16.5,
+              "trigger": "HRTIM1",
+              "currentGain": null,
+              "adcBits": 14
+            },
+            "preset": "terminal-voltage"
+          },
+          {
+            "id": "ADC2-terminal-w",
+            "name": "W 相端电压",
+            "kind": "adc",
+            "instance": "ADC2",
+            "pins": {
+              "INP9": "PB0"
+            },
+            "settings": {
+              "sampleCycles": 16.5,
+              "trigger": "HRTIM1",
+              "currentGain": null,
+              "adcBits": 14
+            },
+            "preset": "terminal-voltage"
+          },
+          {
+            "id": "USART2",
+            "name": "双编码器接口",
+            "kind": "uart",
+            "instance": "USART2",
+            "pins": {
+              "TX": "PD5",
+              "RX": "PD6",
+              "DE": "PD4"
+            },
+            "settings": {
+              "bitrate": 6250000,
+              "physical": "rs485",
+              "parity": "none",
+              "stopBits": "1"
+            }
+          },
+          {
+            "id": "GATE_DISABLE",
+            "name": "栅极禁止",
+            "kind": "gpio",
+            "instance": "GPIO",
+            "pins": {
+              "IO": "PE1"
+            },
+            "settings": {
+              "direction": "output",
+              "pull": "none",
+              "initialLevel": "high"
+            }
+          },
+          {
+            "id": "inverter-temperature",
+            "name": "驱动板温度",
+            "kind": "adc",
+            "instance": "ADC2",
+            "pins": {
+              "INP15": "PA3"
+            },
+            "settings": {
+              "adcBits": 14,
+              "sampleCycles": 32.5,
+              "trigger": "",
+              "currentGain": null,
+              "ntcModel": "NCP15XV103J03RC",
+              "dividerOhm": 3300
+            },
+            "preset": "temperature"
+          },
+          {
+            "id": "common-temperature",
+            "name": "电机温度 UV 相",
+            "kind": "adc",
+            "instance": "ADC1",
+            "pins": {
+              "INP16": "PA0"
+            },
+            "settings": {
+              "adcBits": 14,
+              "sampleCycles": 32.5,
+              "trigger": "",
+              "currentGain": null,
+              "dividerOhm": 30000
+            },
+            "preset": "temperature"
+          }
+        ],
+        "currentTopology": "three_shunt",
+        "busVoltageV": 48,
+        "currentGain": 0.02,
+        "adcOffsetDurationMs": 50,
+        "adcReferenceV": 3.3,
+        "pwmHz": 20000,
+        "currentLoopDivider": 1,
+        "adcBits": 14,
+        "adcClockHz": null,
+        "deadtimeNs": 100,
+        "hardwareTripCapability": "absent",
+        "tripPaths": [],
+        "resetOutputDisabled": true
+      },
+      "hw-drivers": {
+        "encoderCapability": "present",
+        "motorEncoderType": "absolute",
+        "motorEncoderVendor": "gongwang",
+        "motorEncoderHallMode": "unselected",
+        "motorEncoderModel": "MC_ENCODER_GW_OUTER",
+        "motorEncoderInterface": "uart",
+        "motorEncoderResource": "USART2",
+        "motorEncoderCommands": [
+          {
+            "id": "motor-data",
+            "name": "读取双角度",
+            "purpose": "data",
+            "mode": "request_response",
+            "requestHex": "3B",
+            "periodUs": null,
+            "startupDelayUs": 200000,
+            "headerHex": "3B",
+            "footerHex": "",
+            "frameBytes": 9,
+            "dataOffset": 1,
+            "dataType": "unsigned",
+            "dataBits": 24,
+            "byteOrder": "little",
+            "valueScale": 4.7936899621426287e-05,
+            "valueOffset": 0,
+            "checksum": "xor8",
+            "checksumStart": 0,
+            "statusOffset": 7,
+            "statusMask": 0,
+            "statusExpected": 0
+          }
+        ],
+        "motorEncoderAngleDomain": "mechanical",
+        "encoderBits": 17,
+        "motorEncoderCountsPerRev": 131072,
+        "motorEncoderDirection": "calibration",
+        "motorEncoderTiming": "fast",
+        "motorEncoderRateHz": 20000,
+        "motorEncoderTimeoutUs": 250,
+        "motorEncoderBitrate": 6250000,
+        "motorEncoderSinResource": "",
+        "motorEncoderCosResource": "",
+        "motorEncoderAmplitudeMin": null,
+        "motorEncoderAmplitudeMax": null,
+        "outputEncoderCapability": "present",
+        "outputEncoderType": "absolute",
+        "outputEncoderVendor": "gongwang",
+        "outputEncoderHallMode": "unselected",
+        "outputEncoderModel": "MC_ENCODER_GW_INNER",
+        "outputEncoderInterface": "uart",
+        "outputEncoderResource": "USART2",
+        "outputEncoderCommands": [
+          {
+            "id": "output-data",
+            "name": "读取双角度",
+            "purpose": "data",
+            "mode": "request_response",
+            "requestHex": "3B",
+            "periodUs": null,
+            "startupDelayUs": 200000,
+            "headerHex": "3B",
+            "footerHex": "",
+            "frameBytes": 9,
+            "dataOffset": 4,
+            "dataType": "unsigned",
+            "dataBits": 24,
+            "byteOrder": "little",
+            "valueScale": 1.1984224905356658e-05,
+            "valueOffset": 0,
+            "checksum": "xor8",
+            "checksumStart": 0,
+            "statusOffset": 7,
+            "statusMask": 0,
+            "statusExpected": 0
+          }
+        ],
+        "outputEncoderAngleDomain": "mechanical",
+        "outputEncoderBits": 19,
+        "outputEncoderCountsPerRev": 524288,
+        "outputEncoderDirection": "positive",
+        "outputEncoderTiming": "fast",
+        "outputEncoderRateHz": 20000,
+        "outputEncoderTimeoutUs": 250,
+        "outputEncoderBitrate": 6250000,
+        "outputEncoderSinResource": "",
+        "outputEncoderCosResource": "",
+        "outputEncoderAmplitudeMin": null,
+        "outputEncoderAmplitudeMax": null,
+        "torqueCapability": "absent",
+        "torqueSensorModel": "none",
+        "torqueSensorInterface": "unselected",
+        "torqueSensorResource": "",
+        "torqueSensorCommands": [],
+        "torqueSensorUnit": "nm",
+        "torqueSensorRangeNm": null,
+        "torqueSensorScale": null,
+        "torqueSensorTiming": "periodic",
+        "torqueSensorBitrate": null,
+        "gateDriverCapability": "present",
+        "gateDriverModel": "discrete",
+        "gateDriverEnablePin": "PE1",
+        "gateDriverEnableLevel": "low",
+        "gateDriverSourceHighMa": "unselected",
+        "gateDriverSinkHighMa": "unselected",
+        "gateDriverSourceLowMa": "unselected",
+        "gateDriverSinkLowMa": "unselected",
+        "gateDriverInterface": "unselected",
+        "gateDriverResource": "",
+        "gateDriverCommands": [],
+        "gateDriverTimeoutUs": null,
+        "gateDriverBitrate": null,
+        "hallCapability": "unconfirmed",
+        "customDrivers": [],
+        "torqueSensorGain": -1
+      }
+    },
+    "memoryLayout": {
+      "mcu": "STM32H745",
+      "board": "",
+      "banks": []
+    }
+  }
+}

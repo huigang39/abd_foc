@@ -14,7 +14,7 @@ pub const FAULT_WORD_TITLES: [&str; FAULT_WORD_COUNT] = [
     "软件",
     "校准 · 编码器",
     "校准 · 力矩传感器",
-    "校准 · 摩擦",
+    "校准 · 摩擦与齿槽",
 ];
 pub const FAULT_WORD_KEYS: [&str; FAULT_WORD_COUNT] = [
     "actuator",
@@ -190,50 +190,65 @@ pub const CALIBRATION_ERRORS: &[(u16, u8, &str, &str)] = &[
     (
         0x0601,
         0x2a,
-        "摩擦辨识",
+        "摩擦与齿槽辨识",
         "启动条件不满足, 请检查停机状态, 编码器校准和辨识速度上限 (至少 0.10 rad/s)",
     ),
-    (0x0602, 0x2b, "摩擦辨识", "未能在规定时间内完成稳定采样"),
-    (0x0603, 0x2c, "摩擦辨识", "电流或速度超过辨识限制"),
-    (0x0604, 0x2d, "摩擦辨识", "编码器或电流反馈无效"),
-    (0x0605, 0x2e, "摩擦辨识", "稳定采样不足或波动过大"),
-    (0x0606, 0x2f, "摩擦辨识", "未能拟合出有效的摩擦模型"),
-    (0x0607, 0x30, "摩擦辨识", "正反转一致性或拟合误差超出限制"),
+    (
+        0x0602,
+        0x2b,
+        "摩擦与齿槽辨识",
+        "未能在规定时间内完成稳定采样",
+    ),
+    (0x0603, 0x2c, "摩擦与齿槽辨识", "电流或速度超过辨识限制"),
+    (0x0604, 0x2d, "摩擦与齿槽辨识", "编码器或电流反馈无效"),
+    (0x0605, 0x2e, "摩擦与齿槽辨识", "稳定采样不足或波动过大"),
+    (0x0606, 0x2f, "摩擦与齿槽辨识", "未能拟合出有效的摩擦模型"),
+    (
+        0x0607,
+        0x30,
+        "摩擦与齿槽辨识",
+        "正反转一致性或拟合误差超出限制",
+    ),
     (
         0x0608,
         0x31,
-        "摩擦辨识",
+        "摩擦与齿槽辨识",
         "静摩擦启动确认超时: 规定时间内未检测到足够同向位移, 或断电后回弹过大",
     ),
-    (0x0609, 0x32, "摩擦辨识", "多次测得的静摩擦启动电流不一致"),
+    (
+        0x0609,
+        0x32,
+        "摩擦与齿槽辨识",
+        "多次测得的静摩擦启动电流不一致",
+    ),
     (
         0x060a,
         0x33,
-        "摩擦辨识",
+        "摩擦与齿槽辨识",
         "温度反馈异常, 达到温度保护边界或预热超时",
     ),
     (
         0x060b,
         0x34,
-        "摩擦辨识",
+        "摩擦与齿槽辨识",
         "温点辨识需要完整九档速度和有效的电阻, 电流及温升率配置",
     ),
     (
         0x060c,
         0x35,
-        "摩擦辨识",
+        "摩擦与齿槽辨识",
         "该温点未获得有效的动态摩擦模型 (LuGre)",
     ),
     (
         0x060d,
         0x36,
-        "摩擦辨识",
+        "摩擦与齿槽辨识",
         "进入目标温区后未在设定时限内达到温度稳定条件",
     ),
     (
         0x060e,
         0x37,
-        "摩擦辨识",
+        "摩擦与齿槽辨识",
         "当前绕组温度高于所选温区, 请冷却后再启动",
     ),
 ];
@@ -442,6 +457,93 @@ pub fn fault_titles<'a>(
     (titles, remaining)
 }
 
+fn format_word_hex(raw: u32) -> String {
+    if raw <= 0xFFFF {
+        format!("0x{raw:04X}")
+    } else {
+        format!("0x{raw:08X}")
+    }
+}
+
+pub fn describe_word(diagnostics: &serde_json::Value, word_idx: usize, raw: u32) -> String {
+    if raw == 0 {
+        return "无".into();
+    }
+    let raw_hex = format_word_hex(raw);
+    if word_idx >= FAULT_WORD_COUNT {
+        return raw_hex;
+    }
+    let has_defs = fault_defs(diagnostics).is_some_and(|defs| !defs.is_empty());
+    let (mut names, remaining) = if has_defs {
+        let mut words = [0u32; FAULT_WORD_COUNT];
+        words[word_idx] = raw;
+        let (titles, rem) = fault_titles(diagnostics, &words);
+        (
+            titles.into_iter().map(str::to_owned).collect::<Vec<_>>(),
+            rem[word_idx],
+        )
+    } else {
+        let mut names = Vec::new();
+        let mut rem = raw;
+        for bit in 0..32usize {
+            let mask = 1u32 << bit;
+            if rem & mask == 0 {
+                continue;
+            }
+            let code = (((word_idx + 1) << 8) | (bit + 1)) as u16;
+            if let Some((_, title)) = core_fault_detail(code).or_else(|| calibration_detail(code)) {
+                names.push(title.to_owned());
+                rem &= !mask;
+            }
+        }
+        (names, rem)
+    };
+    if names.is_empty() {
+        format!("未知故障位 ({raw_hex})")
+    } else {
+        if remaining != 0 {
+            names.push(format!("未知位 {}", format_word_hex(remaining)));
+        }
+        format!("{} ({raw_hex})", names.join(" · "))
+    }
+}
+
+pub fn describe_torque_reason(raw: u32) -> String {
+    if raw == 0 {
+        return "无".into();
+    }
+    const BITS: &[(u32, &str)] = &[
+        (1 << 0, "力矩采样缺失"),
+        (1 << 1, "力矩数值无效"),
+        (1 << 2, "采样周期异常"),
+        (1 << 3, "电机编码器反馈无效"),
+        (1 << 4, "输出轴编码器反馈无效"),
+        (1 << 5, "倍频补偿异常"),
+        (1 << 6, "力矩滤波异常"),
+        (1 << 7, "力矩控制器异常"),
+        (1 << 8, "力矩电流换算异常"),
+        (1 << 9, "扰动观测器异常"),
+        (1 << 10, "振动抑制异常"),
+    ];
+    let mut names = Vec::new();
+    let mut remaining = raw;
+    for &(mask, label) in BITS {
+        if remaining & mask != 0 {
+            names.push(label.to_owned());
+            remaining &= !mask;
+        }
+    }
+    let raw_hex = format_word_hex(raw);
+    if names.is_empty() {
+        format!("未知原因 ({raw_hex})")
+    } else {
+        if remaining != 0 {
+            names.push(format!("未知位 {}", format_word_hex(remaining)));
+        }
+        format!("{} ({raw_hex})", names.join(" · "))
+    }
+}
+
 pub fn describe_with_diagnostics(
     diagnostics: &serde_json::Value,
     code: u16,
@@ -566,4 +668,42 @@ fn every_calibration_reason_has_a_unique_wire_code_and_reason_byte() {
     }
     assert!(describe(0x0603, &[0, 0, 0, 0, 0, 4], &[0, 2, 0, 0, 0, 0]).contains("W5:0x00000004"));
     assert_eq!(describe(0, &[0; 6], &[0; 6]), "设备错误和警告已清除");
+}
+
+#[test]
+fn describe_word_and_torque_reason_decode_canonical_and_custom_bits() {
+    assert_eq!(describe_word(&serde_json::Value::Null, 0, 0), "无");
+    assert_eq!(
+        describe_word(&serde_json::Value::Null, 0, 0x0011),
+        "电机缺相 · 力矩传感器通信超时 (0x0011)"
+    );
+    assert_eq!(
+        describe_word(&serde_json::Value::Null, 1, 1 << 2),
+        "母线过压 (0x0004)"
+    );
+    assert_eq!(
+        describe_word(&serde_json::Value::Null, 5, 1 << 2),
+        "电流或速度超过辨识限制 (0x0004)"
+    );
+    assert_eq!(
+        describe_word(&serde_json::Value::Null, 0, 0x8000),
+        "未知故障位 (0x8000)"
+    );
+    assert_eq!(
+        describe_word(&serde_json::Value::Null, 0, 0x8001),
+        "电机缺相 · 未知位 0x8000 (0x8001)"
+    );
+    let custom = serde_json::json!({
+        "faults": [
+            {"word": 0, "bitIndex": 4, "bit": 1u32 << 4, "slot": 4, "id": "custom", "title": "自定义故障"}
+        ]
+    });
+    assert_eq!(describe_word(&custom, 0, 1 << 4), "自定义故障 (0x0010)");
+
+    assert_eq!(describe_torque_reason(0), "无");
+    assert_eq!(
+        describe_torque_reason(1 | 4),
+        "力矩采样缺失 · 采样周期异常 (0x0005)"
+    );
+    assert_eq!(describe_torque_reason(0x8000), "未知原因 (0x8000)");
 }

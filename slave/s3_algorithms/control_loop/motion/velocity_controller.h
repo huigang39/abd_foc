@@ -12,7 +12,7 @@ typedef struct {
 } VelocityControllerConfig;
 
 typedef struct {
-    double integral;
+    float integral, integral_comp;
     double previous_position_rad;
     bool position_ready;
     float previous_measurement_rad_s;

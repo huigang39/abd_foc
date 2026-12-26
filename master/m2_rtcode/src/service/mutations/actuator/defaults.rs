@@ -4,13 +4,22 @@ pub(super) fn apply(
     config: &mut Value,
     has_tq: bool,
     act_rated_i: Option<f64>,
+    pole_pairs: Option<f64>,
+    reducer_ratio: Option<f64>,
     max_output_velocity: Option<f64>,
 ) {
     control(config, has_tq);
     observers(config, has_tq);
     compensation(config, has_tq, act_rated_i);
     filters(config, has_tq);
-    calibration(config, has_tq, act_rated_i, max_output_velocity);
+    calibration(
+        config,
+        has_tq,
+        act_rated_i,
+        pole_pairs,
+        reducer_ratio,
+        max_output_velocity,
+    );
 }
 
 fn control(config: &mut Value, has_tq: bool) {
@@ -79,7 +88,7 @@ fn control(config: &mut Value, has_tq: bool) {
     let has_output_encoder = config["instances"]["hw-drivers"]["enabled"] == true
         && config["instances"]["hw-drivers"]["runtimeEnabled"] != false
         && config["instances"]["hw-drivers"]["parameters"]["outputEncoderCapability"] == "present";
-    let ctrl = &mut config["instances"]["app-control"]["parameters"];
+    let ctrl = &mut config["instances"]["algo-control"]["parameters"];
     if !has_output_encoder || ctrl["positionFullClosedLoop"].is_null() {
         ctrl["positionFullClosedLoop"] = json!(false);
     }
@@ -162,7 +171,7 @@ fn observers(config: &mut Value, has_tq: bool) {
             "compiled": true,
             "enabled": true,
             "routing": {},
-            "parameters": { "cutoffHz": 10, "gain": 1, "limitNm": 30, "slewNmS": 128 }
+            "parameters": { "cutoffHz": 10, "gain": 1, "limitNm": 30 }
         }));
     }
     if !obs_children
@@ -257,7 +266,7 @@ fn compensation(config: &mut Value, has_tq: bool, act_rated_i: Option<f64>) {
             "compiled": true,
             "enabled": true,
             "routing": { "source": "feedback.angle" },
-            "parameters": { "delayCycles": 1.5, "delayUs": Value::Null }
+            "parameters": { "delayCycles": 1.5 }
         }));
     }
     config["instances"]["algo-compensator"]["parameters"]["children"] = Value::Array(comp_children);
@@ -294,6 +303,8 @@ fn calibration(
     config: &mut Value,
     has_tq: bool,
     act_rated_i: Option<f64>,
+    pole_pairs: Option<f64>,
+    reducer_ratio: Option<f64>,
     max_output_velocity: Option<f64>,
 ) {
     let mut procs = vec![
@@ -304,12 +315,33 @@ fn calibration(
     if has_tq {
         procs.push(json!("torque_ripple"));
     }
+    let round_current = |v: f64| {
+        if v < 1.0 {
+            (v * 10.0).round() / 10.0
+        } else {
+            (v * 2.0).round() / 2.0
+        }
+    };
     let rated_i = act_rated_i.unwrap_or(2.4).max(0.8);
-    let cal_i = ((rated_i * 0.45).clamp(0.6, 2.0) * 100.0).round() / 100.0;
-    let fric_i = ((rated_i * 0.65).clamp(0.8, 2.5) * 100.0).round() / 100.0;
-    config["instances"]["app-calibration"]["enabled"] = json!(true);
-    config["instances"]["app-calibration"]["runtimeEnabled"] = json!(true);
-    let cal_p = &mut config["instances"]["app-calibration"]["parameters"];
+    let cal_i = round_current((rated_i * 0.45).clamp(0.6, 2.0)).min(rated_i);
+    let fric_i = round_current((rated_i * 0.65).clamp(0.8, 2.5)).min(rated_i);
+    let ez_bounds = match (
+        pole_pairs.filter(|v| v.is_finite() && *v > 0.0),
+        reducer_ratio.filter(|v| v.is_finite() && *v > 0.0),
+    ) {
+        (Some(pp), Some(ratio)) => {
+            let scale = 3.0 * std::f64::consts::PI / (pp * ratio);
+            let max_v = max_output_velocity.unwrap_or(f64::INFINITY);
+            let lo = scale / 29.99;
+            let hi = (scale / 0.0101).min(max_v).max(lo);
+            let clean = ((scale * 100.0).round() / 100.0).max(0.01).clamp(lo, hi);
+            Some((clean, scale, max_v))
+        }
+        _ => None,
+    };
+    config["instances"]["algo-calibration"]["enabled"] = json!(true);
+    config["instances"]["algo-calibration"]["runtimeEnabled"] = json!(true);
+    let cal_p = &mut config["instances"]["algo-calibration"]["parameters"];
     cal_p["procedures"] = Value::Array(procs.clone());
     cal_p["enabledProcedures"] = Value::Array(procs);
     cal_p["electricalZeroSource"] = json!("forced");
@@ -320,6 +352,19 @@ fn calibration(
         .is_none()
     {
         cal_p["electricalZeroCurrentA"] = json!(cal_i);
+    }
+    if let Some((v, scale, max_v)) = ez_bounds
+        && cal_p["electricalZeroVelocityRadS"]
+            .as_f64()
+            .filter(|cur| {
+                cur.is_finite()
+                    && *cur > 0.0
+                    && *cur <= max_v
+                    && (0.01..=30.0).contains(&(scale / *cur))
+            })
+            .is_none()
+    {
+        cal_p["electricalZeroVelocityRadS"] = json!(v);
     }
     if cal_p["nonlinearCurrentA"]
         .as_f64()
@@ -334,13 +379,6 @@ fn calibration(
         .is_none()
     {
         cal_p["nonlinearVelocityRadS"] = json!(0.3);
-    }
-    if cal_p["frictionCurrentA"]
-        .as_f64()
-        .filter(|v| *v > 0.0 && *v <= rated_i)
-        .is_none()
-    {
-        cal_p["frictionCurrentA"] = json!(fric_i);
     }
     let fric_v = max_output_velocity
         .filter(|v| v.is_finite() && *v > 0.0)
@@ -359,6 +397,20 @@ fn calibration(
     ) {
         cal_p["frictionModel"] = json!("lugre");
     }
+    if cal_p["frictionHeatRate"]
+        .as_f64()
+        .filter(|v| (0.04..=0.45).contains(v))
+        .is_none()
+    {
+        cal_p["frictionHeatRate"] = json!(0.2);
+    }
+    if cal_p["frictionHeatLimitA"]
+        .as_f64()
+        .filter(|v| *v >= 0.0)
+        .is_none()
+    {
+        cal_p["frictionHeatLimitA"] = json!(0.0);
+    }
     if has_tq {
         if cal_p["rippleCurrentA"]
             .as_f64()
@@ -372,7 +424,7 @@ fn calibration(
             .filter(|v| *v > 0.0)
             .is_none()
         {
-            cal_p["rippleVelocityRadS"] = json!(0.08726646259971647);
+            cal_p["rippleVelocityRadS"] = json!(0.1);
         }
     }
 }

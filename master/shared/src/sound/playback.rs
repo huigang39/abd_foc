@@ -6,7 +6,7 @@ use super::{MidiSong, MidiTrackData};
 use std::path::Path;
 
 pub const SOUND_WIRE_MAGIC: f32 = 13_977_066.0;
-#[allow(dead_code)]
+#[cfg(test)]
 pub const SOUND_VOICE_BASE: f32 = 14_000_000.0;
 pub const SOUND_SETTINGS_MAGIC: f32 = 14_070_000.0;
 pub const SOUND_CHORD_BASE: f32 = 14_080_000.0;
@@ -48,8 +48,13 @@ pub fn pack_chord_frame(
     let w0 = pv[0] | ((pv[1] & 0x3f) << 18);
     let w1 = (pv[1] >> 6) | ((pv[2] & 0xfff) << 12);
     let w2 = (pv[2] >> 12) | (pv[3] << 6);
+    let wrapped_seq = if seq == 0 {
+        0
+    } else {
+        ((seq - 1) % 16_777_200) + 1
+    };
     [
-        seq as f32,
+        wrapped_seq as f32,
         SOUND_CHORD_BASE + header as f32,
         w0 as f32,
         w1 as f32,
@@ -88,7 +93,10 @@ pub fn unpack_chord_frame(frame: [f32; 5]) -> Option<(u32, u32, [PackedChordVoic
     Some((injection, lease_us, voices))
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
 pub enum SoundAxisMode {
     #[default]
     D,

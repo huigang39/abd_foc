@@ -316,33 +316,52 @@ pub fn launch_studio(exe: Option<PathBuf>, mode: &str, args: &[String]) -> Resul
         })
         .unwrap_or_else(|| name.into());
     #[cfg(windows)]
-    unsafe {
+    let saved_handle_flags = unsafe {
         #[link(name = "kernel32")]
         unsafe extern "system" {
             fn GetStdHandle(id: u32) -> isize;
+            fn GetHandleInformation(handle: isize, flags: *mut u32) -> i32;
             fn SetHandleInformation(handle: isize, mask: u32, flags: u32) -> i32;
         }
-        for id in [-10i32, -11, -12] {
+        let mut saved = [(0isize, 0u32, false); 3];
+        for (slot, id) in saved.iter_mut().zip([-10i32, -11, -12]) {
             let handle = GetStdHandle(id as u32);
             if !matches!(handle, 0 | -1) {
-                SetHandleInformation(handle, 1, 0);
+                let mut flags = 0u32;
+                if GetHandleInformation(handle, &mut flags) != 0 && (flags & 1) != 0 {
+                    SetHandleInformation(handle, 1, 0);
+                    *slot = (handle, flags & 1, true);
+                }
             }
         }
-    }
-    let child = Command::new(&program)
+        saved
+    };
+    let spawn_res = Command::new(&program)
         .args(["--mode", mode])
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| {
-            tr_format!(
-                "Could not start {} ({e})",
-                "无法启动 {} ({e})",
-                program.display()
-            )
-        })?;
+        .spawn();
+    #[cfg(windows)]
+    unsafe {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn SetHandleInformation(handle: isize, mask: u32, flags: u32) -> i32;
+        }
+        for (handle, flags, restore) in saved_handle_flags {
+            if restore {
+                SetHandleInformation(handle, 1, flags);
+            }
+        }
+    }
+    let child = spawn_res.map_err(|e| {
+        tr_format!(
+            "Could not start {} ({e})",
+            "无法启动 {} ({e})",
+            program.display()
+        )
+    })?;
     Ok(json!({"status":"launched","gui":"rtstudio","pid":child.id()}))
 }
 

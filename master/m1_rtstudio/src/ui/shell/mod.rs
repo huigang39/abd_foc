@@ -23,7 +23,7 @@ mod telemetry;
 use crate::ui::{
     cli_client::{
         AppearanceMode, CliOrchestrator, SharedOrchestrator, StartupProgress, StartupStage,
-        StudioPreferences, ToolPathsConfig,
+        StudioPaths, StudioPreferences,
     },
     data_bind::DataContext,
     renderer::render_workspace,
@@ -33,8 +33,8 @@ use crate::ui::{
     },
     theme::{animated_tab_icon, icon_svg, pal, toast_kind_icon_and_color},
     widgets::{
-        BtnTone, CommandSearchEntry, action_btn, choice_bar_reactive, command_search_box,
-        empty_state,
+        BtnTone, CommandSearchEntry, action_btn, action_btn_fixed, choice_bar_reactive,
+        command_search_box, empty_state, estimate_action_btn_width,
     },
     workbench::{empty_workbench, load_startup_workbench},
 };
@@ -100,7 +100,7 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         cfg.workbench_path.as_deref(),
         cfg.project_path.as_deref(),
         cfg.profile_path.as_deref(),
-        &ToolPathsConfig::last_project_file(),
+        &StudioPaths::last_project_file(),
     );
     let (loaded_wb, restore_error) = match selection {
         Ok(wb) => (wb, None),
@@ -189,7 +189,7 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
     let initial_stage = if provided {
         StartupStage::LoadingProject
     } else {
-        StartupStage::CheckingTools
+        StartupStage::StartingServices
     };
     let initial_design = Rc::new(crate::ui::theme::live::Style::load_initial(
         loaded_wb.workbench_path.as_deref(),
@@ -205,7 +205,7 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         workbench,
         design: signal(initial_design),
         preview_design: signal(None),
-        viewport_width: signal((win_w - 56.0).max(960.0)),
+        viewport_width: signal((win_w - 66.0).max(960.0)),
         nav_collapsed: signal(init_nav_collapsed),
         page_columns: Default::default(),
         workbench_path: signal(loaded_wb.workbench_path),
@@ -213,6 +213,7 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         active_pages: signal(init_pages),
         ui_state: signal(init_ui_state),
         appearance_pref: signal(prefs.appearance),
+        display_units: signal(prefs.display_units),
         developer_mode,
         show_developer_prompt: signal(false),
         code_state: signal(Rc::new(Value::Null)),
@@ -263,7 +264,6 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         motion_input_mode: signal(init_motion_input_mode),
         motion_wave_channel: signal(init_motion_wave_channel),
         show_exit_modal: signal(false),
-        show_tools_modal: signal(false),
         show_connection_settings: signal(matches!(
             cfg.initial_open_menu.as_deref(),
             Some("connection-settings" | "connection")
@@ -273,12 +273,14 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         component_jobs: signal(Default::default()),
         dock_layouts: signal(init_dock_layouts),
         dock_ref: component_ref::<DockArea>(),
+        dock_zoomed: signal(None),
         notification_detail: signal(None),
         notifications: signal(Vec::<ToastItem>::new()),
         toast_manager: Rc::new(RefCell::new(ToastManager::new(ToastMotion::sonner()))),
         toast_contents: signal(BTreeMap::new()),
         assistant_quota: signal(String::new()),
         assistant_thinking: signal(false),
+        database_db_path: signal(String::new()),
         keyed_toast_ids: Rc::new(RefCell::new(BTreeMap::new())),
         lingering_timeouts: Rc::new(RefCell::new(BTreeMap::new())),
         visible_toasts: signal(Vec::new()),
@@ -371,10 +373,13 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
             });
             let selections = scope_sync.scope_selections.borrow();
             for panel in panels {
-                if let Some(sel) = selections.get(&panel) {
-                    for ch in &sel.channels {
-                        if !sel.hidden.contains(ch) && !out.contains(ch) {
-                            out.push(ch.clone());
+                let sub_prefix = format!("{panel}::sub");
+                for (id, sel) in selections.iter() {
+                    if id == &panel || id.starts_with(&sub_prefix) {
+                        for ch in &sel.channels {
+                            if !sel.hidden.contains(ch) && !out.contains(ch) {
+                                out.push(ch.clone());
+                            }
                         }
                     }
                 }
@@ -678,7 +683,17 @@ pub fn render_workbench(ctx: &StudioCtx) -> AnyElement {
                                     else {
                                         return empty_state("overview", "当前暂无可用工作区");
                                     };
-                                    render_workspace(&c_body, ws_spec)
+                                    view()
+                                        .key(cur_id)
+                                        .app_class(crate::ui::theme::PAGE_ENTER_CLASS)
+                                        .flex()
+                                        .flex_col()
+                                        .flex_1()
+                                        .size_full()
+                                        .min_w(px(0.0))
+                                        .min_h(px(0.0))
+                                        .child(render_workspace(&c_body, ws_spec))
+                                        .into_element()
                                 })),
                         ),
                 )
@@ -701,7 +716,6 @@ pub fn render_workbench(ctx: &StudioCtx) -> AnyElement {
             None => view().into_element(),
         })
         .child(render_unsaved_exit_modal(&c_exit))
-        .child(render_tools_settings_modal(&c_tools))
         .child(render_notification_detail(&c_toast))
         .into_element()
 }

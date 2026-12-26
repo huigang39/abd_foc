@@ -56,7 +56,7 @@ impl RtlinkDaemonState {
         if backed_off {
             return;
         }
-        let spec = self.profile.connection.canfd.clone().unwrap_or_default();
+        let spec = self.cached_canfd_spec();
         if live_canfd.is_none() {
             if self.canfd_adapter.trim().is_empty() {
                 self.refresh_canfd_adapters();
@@ -85,7 +85,7 @@ impl RtlinkDaemonState {
                 }
                 Err(e) => {
                     if self.last_hw_error_at.is_none() {
-                        self.push_log("warn", "canfd", format!("打开 CAN-FD 失败: {e}"));
+                        self.push_log("warn", LogSource::Connect, format!("打开 CAN-FD 失败: {e}"));
                     }
                     self.last_hw_error_at = Some(Instant::now());
                     return;
@@ -141,7 +141,15 @@ impl RtlinkDaemonState {
                         let mut decoded = spec.tx_pdo.decode_entries(&f.data);
                         decode_diagnostics(&f.data, &mut decoded);
                         if let Some(bits) = decoded.get_mut("completed_calibrations") {
-                            *bits = f64::from(*bits as u8 & 0x7f);
+                            let low = u32::from(*bits as u8 & 0x7f);
+                            let high = if f.data[54] & 0x80 == 0 {
+                                let slot = u16::from_le_bytes([f.data[52], f.data[53]]);
+                                (u32::from((slot >> 10) & 0x0f) << 8)
+                                    | if slot & 0x8000 != 0 { 0x1000 } else { 0 }
+                            } else {
+                                0
+                            };
+                            *bits = f64::from(low | high);
                         }
                         for entry in &spec.tx_pdo.entries {
                             if !decoded.contains_key(&entry.id) {
@@ -185,23 +193,32 @@ impl RtlinkDaemonState {
                             self.txpdo_values
                                 .insert("electrical_angle_rad".into(), elec);
                         }
-                        let sample_t = if let Some(hw_us) = stamp {
+                        let wall_s = self.started.elapsed().as_secs_f64();
+                        let raw_sample_t = if let Some(hw_us) = stamp {
                             let scale = spec.tx_pdo.timestamp_scale_sec.unwrap_or(1e-6);
                             if let Some(prev_us) = self.canfd_last_hw_us {
                                 let delta_ticks = hw_us.wrapping_sub(prev_us);
                                 if delta_ticks > 0 && delta_ticks < 2_000_000 {
                                     self.canfd_time_acc_s += f64::from(delta_ticks) * scale;
+                                    let drift = self.canfd_time_acc_s - wall_s;
+                                    if drift.abs() > 1.0 {
+                                        self.canfd_time_acc_s =
+                                            wall_s.max(self.last_scope_t_s + 1e-6);
+                                    } else {
+                                        self.canfd_time_acc_s -= drift * 0.0002;
+                                    }
                                 } else if delta_ticks >= 2_000_000 {
-                                    self.canfd_time_acc_s = self.started.elapsed().as_secs_f64();
+                                    self.canfd_time_acc_s = wall_s.max(self.last_scope_t_s + 1e-6);
                                 }
                             } else {
-                                self.canfd_time_acc_s = self.started.elapsed().as_secs_f64();
+                                self.canfd_time_acc_s = wall_s.max(self.last_scope_t_s + 1e-6);
                             }
                             self.canfd_last_hw_us = Some(hw_us);
                             self.canfd_time_acc_s
                         } else {
-                            self.started.elapsed().as_secs_f64()
+                            wall_s
                         };
+                        let sample_t = self.clamp_monotonic_scope_time(raw_sample_t, wall_s, 1e-6);
                         self.can_echo_received();
                         self.record_hardware_sample();
                         self.queue_scope_sample(sample_t);
@@ -228,7 +245,7 @@ impl RtlinkDaemonState {
                 }
             }
             Err(e) => {
-                self.push_log("warn", "canfd", format!("CAN-FD 接收中断: {e}"));
+                self.push_log("warn", LogSource::Connect, format!("CAN-FD 接收中断: {e}"));
                 *live_canfd = None;
                 self.last_hw_error_at = Some(Instant::now());
                 return;
@@ -258,8 +275,36 @@ impl RtlinkDaemonState {
             self.observe_motion_feedback(Instant::now(), stamp);
         } else {
             self.check_gravity_timeout(Instant::now());
+            self.check_sysid_timeout(Instant::now());
         }
         self.step_midi();
+        if let Some(ch_ref) = live_canfd.as_ref() {
+            let amp_a = self.midi.amplitude_a * self.midi.volume * self.system_volume.gain();
+            let axis_mode = self.midi.axis_mode;
+            let loop_en = if self.band.playing {
+                self.band.loop_enabled
+            } else {
+                self.midi.loop_enabled
+            };
+            let curr_lim = self.midi_current_limit_a();
+            if let Some(pcm_words) = self.audio.pull_pcm_pdo_packet(
+                Instant::now(),
+                self.is_drive_enabled(),
+                amp_a,
+                axis_mode,
+                loop_en,
+                curr_lim,
+            ) {
+                let mut pcm_buf = [0u8; 48];
+                for (i, w) in pcm_words.iter().enumerate() {
+                    pcm_buf[i * 4..i * 4 + 4].copy_from_slice(&w.to_le_bytes());
+                }
+                let brs = self.canfd_data_bps > self.canfd_nominal_bps;
+                let snd_cob = 0x220u32 + u32::from(self.canfd_node_id);
+                let _ = ch_ref.send_fd(snd_cob, false, brs, &pcm_buf);
+                self.sync_band_runtime_from_audio();
+            }
+        }
         let now_s = self.started.elapsed().as_secs_f64();
         let cur_statusword = self.txpdo_values.get("statusword").copied().unwrap_or(0.0) as u16;
         let desired_mode = self
@@ -310,6 +355,11 @@ impl RtlinkDaemonState {
         } else {
             self.compute_effective_motion_commands(cur_statusword, now_s)
         };
+        let eff_id = if awaited_echo.is_some() {
+            0.0
+        } else {
+            self.sysid_id_command(now_s)
+        };
         let (eff_ctrl, eff_flags, force_tx, eff_target, next_pp) =
             if let Some(echo_cw) = awaited_echo {
                 (echo_cw, 0u8, false, raw_target, None)
@@ -334,11 +384,7 @@ impl RtlinkDaemonState {
                 };
                 (pp_cw, 0u8, false, eff_t, Some(next_pp))
             };
-        let eff_trq_ff = if matches!(desired_mode, -126 | -125) {
-            0.0
-        } else {
-            raw_trq_ff
-        };
+        let eff_trq_ff = raw_trq_ff;
 
         let mut sig_h = std::collections::hash_map::DefaultHasher::new();
         use std::hash::{Hash, Hasher};
@@ -348,12 +394,15 @@ impl RtlinkDaemonState {
         eff_target.to_bits().hash(&mut sig_h);
         eff_vel_ff.to_bits().hash(&mut sig_h);
         eff_trq_ff.to_bits().hash(&mut sig_h);
+        eff_id.to_bits().hash(&mut sig_h);
         let cmd_sig = sig_h.finish();
 
         let keepalive_due = self
             .last_cmd_write_at
             .is_none_or(|t| t.elapsed() >= keepalive_interval);
-        let due_tx = if awaited_echo.is_some() {
+        let due_tx = if self.keepalive_paused() {
+            false
+        } else if awaited_echo.is_some() {
             keepalive_due
         } else {
             force_tx || cmd_sig != self.last_cmd_signature || keepalive_due
@@ -388,13 +437,16 @@ impl RtlinkDaemonState {
                 .iter()
                 .find(|r| r.modes.contains(&i64::from(desired_mode)))
                 .map(|r| r.offset)
-                .unwrap_or(12);
+                .unwrap_or(if desired_mode == -124 { 16 } else { 12 });
             crate::canfd::encode_scalar_into(payload, routed_off, "f32", eff_target);
             if routed_off != 12 {
                 crate::canfd::encode_scalar_into(payload, 12, "f32", eff_vel_ff);
             }
             if routed_off != 16 {
                 crate::canfd::encode_scalar_into(payload, 16, "f32", eff_trq_ff);
+            }
+            if desired_mode == 10 && eff_id.is_finite() && eff_id != 0.0 {
+                crate::canfd::encode_scalar_into(payload, 20, "f32", eff_id);
             }
 
             let brs = self.canfd_data_bps > self.canfd_nominal_bps;

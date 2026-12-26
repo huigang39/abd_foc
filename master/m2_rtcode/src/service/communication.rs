@@ -118,12 +118,12 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
     let (torque_slot_value, torque_slot_detail) = if torque_calibrated {
         (
             "目标 0x101A · 前馈 0x1016",
-            "当前执行器已启用电流—力矩标定表, 读取标定力矩槽位 (N·m, f16)",
+            "当前执行器已启用电流力矩数据, 读取标定力矩槽位 (N·m, f16)",
         )
     } else {
         (
             "目标 0x1018 · 前馈 0x101E",
-            "当前执行器未启用电流—力矩标定表, 读取未标定力矩/电流槽位 (f16)",
+            "当前执行器未启用电流力矩数据, 读取未标定力矩/电流槽位 (f16)",
         )
     };
 
@@ -312,6 +312,70 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
             "特殊命令码",
             "u8 · 1 B",
             "校准, 标零与辨识命令 (详见下方\"特殊命令码\"表)",
+        ),
+        memory_row(
+            g_rx,
+            "0x1400",
+            SHARED_MEMORY_BASE + 0x1400,
+            "PD 比例增益 (0x2400)",
+            "f16 · 2 B",
+            "PD 阻抗模式比例增益 pd_kp (上电由固件初始化, 会话持有期间在线读写同步)",
+        ),
+        memory_row(
+            g_rx,
+            "0x1402",
+            SHARED_MEMORY_BASE + 0x1402,
+            "PD 微分增益 (0x2402)",
+            "f16 · 2 B",
+            "PD 阻抗模式微分增益 pd_kd (上电由固件初始化, 会话持有期间在线读写同步)",
+        ),
+        memory_row(
+            g_rx,
+            "0x1404",
+            SHARED_MEMORY_BASE + 0x1404,
+            "力矩位置环 Kp (0x2404)",
+            "f32 · 4 B",
+            format!("位置环比例增益 pos_tor_kp {active_cal_note}"),
+        ),
+        memory_row(
+            g_rx,
+            "0x1408",
+            SHARED_MEMORY_BASE + 0x1408,
+            "力矩速度环 Kp (0x2408)",
+            "f32 · 4 B",
+            format!("速度环比例增益 vel_tor_kp {active_cal_note}"),
+        ),
+        memory_row(
+            g_rx,
+            "0x140C",
+            SHARED_MEMORY_BASE + 0x140C,
+            "力矩速度环 Ki (0x240C)",
+            "f32 · 4 B",
+            format!("速度环积分增益 vel_tor_ki {active_cal_note}"),
+        ),
+        memory_row(
+            g_rx,
+            "0x1410",
+            SHARED_MEMORY_BASE + 0x1410,
+            "电流位置环 Kp (0x2410)",
+            "f32 · 4 B",
+            format!("位置环比例增益 pos_cur_kp{active_uncal_note}"),
+        ),
+        memory_row(
+            g_rx,
+            "0x1414",
+            SHARED_MEMORY_BASE + 0x1414,
+            "电流速度环 Kp (0x2414)",
+            "f32 · 4 B",
+            format!("速度环比例增益 vel_cur_kp{active_uncal_note}"),
+        ),
+        memory_row(
+            g_rx,
+            "0x1418",
+            SHARED_MEMORY_BASE + 0x1418,
+            "电流速度环 Ki (0x2418)",
+            "f32 · 4 B",
+            format!("速度环积分增益 vel_cur_ki{active_uncal_note}"),
         ),
         memory_row(
             g_rx,
@@ -508,7 +572,7 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
         json!({"code": "7", "flags": "24", "name": "输出轴编码器校准", "description": "仅执行输出侧编码器非线性校准"}),
         json!({"code": "8", "flags": "8", "name": "全部编码器校准", "description": "执行电机侧与输出侧双编码器非线性校准"}),
         json!({"code": "9", "flags": "1", "name": "电角度零位校准", "description": "执行电机电角度零位对齐校准"}),
-        json!({"code": "10", "flags": "128", "name": "摩擦辨识", "description": "执行常规摩擦参数辨识流程"}),
+        json!({"code": "10", "flags": "128", "name": "摩擦与齿槽辨识", "description": "执行齿槽转矩扫描与摩擦参数辨识流程"}),
         json!({"code": "11", "flags": "129", "name": "负载力矩倍频辨识", "description": "执行负载力矩谐波倍频辨识流程"}),
         json!({"code": "12", "flags": "130", "name": "确认写入校准结果", "description": "提交并应用当前待确认的校准或辨识结果"}),
         json!({"code": "13", "flags": "131", "name": "放弃校准结果", "description": "放弃待确认结果或中止当前辨识流程"}),
@@ -759,5 +823,67 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn yita_generates_native_hpm5e_ethercat_and_canfd_coexistence_sources() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        let file = root.join("projects/YITA_100P/YITA_100P.rtcode.json");
+        let mut state = ProjectService::new(root.into(), Some(&file)).unwrap();
+        state
+            .apply_mutation(
+                &json!({"op":"set_communication_selection","buses":["canfd","ethercat"]}),
+            )
+            .unwrap();
+        let project = state.profile_view();
+        let board = crate::generator::hpm_board::inspect(&project);
+        assert_eq!(board["ready"], true, "issues: {:?}", board["issues"]);
+        let out = std::env::temp_dir().join(format!("yita_ecat_canfd_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&out);
+        let files =
+            crate::generator::foc::write_project(&root.join("slave"), &out, &project).unwrap();
+        let paths: Vec<String> = files
+            .iter()
+            .filter_map(|f| f["path"].as_str())
+            .map(|p| p.replace('\\', "/"))
+            .collect();
+        assert!(
+            paths
+                .iter()
+                .any(|p| p.ends_with("platform/hpm5e/ethercat/ethercat_port.c"))
+        );
+        assert!(
+            paths
+                .iter()
+                .any(|p| p.ends_with("platform/hpm5e/ethercat/ethercat_runtime.c"))
+        );
+        assert!(
+            paths
+                .iter()
+                .any(|p| p.ends_with("platform/hpm5e/async_context.c"))
+        );
+        assert!(paths.iter().any(|p| p.ends_with("platform/hpm5e/qspi.c")));
+        assert!(
+            paths
+                .iter()
+                .any(|p| p.ends_with("platform/hpm5e/platform_monitor.h"))
+        );
+        assert!(
+            paths
+                .iter()
+                .any(|p| p.ends_with("platform/hpm5e/canfd_port.c"))
+        );
+        assert!(!paths.iter().any(|p| p.contains("platform/stm32h7/")));
+        let comp: Value = serde_json::from_slice(
+            &std::fs::read(out.join("build/reports/source-composition.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(comp["host_transport"], "ethercat_canfd");
+        assert_eq!(comp["ethercat_execution"], "local");
+        let _ = std::fs::remove_dir_all(&out);
     }
 }

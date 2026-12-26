@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 impl RtlinkDaemonState {
     pub(in crate::daemon) fn is_aligning_calibration(&self) -> bool {
-        if self.tchl_active.is_some() {
+        if self.tchl_active.is_some() || self.huayan_active.is_some() || self.yt_active.is_some() {
             return false;
         }
         self.feedback_calibrating()
@@ -32,7 +32,11 @@ impl RtlinkDaemonState {
         }
         let sw = self.txpdo_values.get("statusword").copied().unwrap_or(0.0) as u32;
         let (raw_fault, mut warnings) = self.effective_fault_and_warning_masks();
-        if self.tchl_active.is_none() && sw & 0x0080 != 0 {
+        if self.tchl_active.is_none()
+            && self.huayan_active.is_none()
+            && self.yt_active.is_none()
+            && sw & 0x0080 != 0
+        {
             if sw & 0x4000 != 0 {
                 let slot = self.fault_slot("motor_overtemperature", DEFAULT_MOTOR_TEMP_SLOT);
                 words_set_slot(&mut warnings, slot);

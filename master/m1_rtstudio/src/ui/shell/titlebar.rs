@@ -153,6 +153,9 @@ fn render_inline_menubar_and_title(ctx: &StudioCtx) -> AnyElement {
                             view()
                                 .focusable(true)
                                 .role(AccessibilityRole::Button)
+                                .app_class(
+                                    "transition-all duration-150 ease-out active:scale-[0.97]",
+                                )
                                 .flex()
                                 .items_center()
                                 .h(px(28.0))
@@ -286,24 +289,71 @@ fn render_declarative_menu_popover_reactive(
     .into_element()
 }
 
+fn estimate_menu_text_width(text: &str) -> f32 {
+    text.chars()
+        .map(|c| if c.is_ascii() { 7.5 } else { 12.5 })
+        .sum::<f32>()
+        .ceil()
+}
+
+fn declarative_menu_popover_width(items: &[Value], ws_projects: &[Value]) -> f32 {
+    let mut width = 228.0_f32;
+    for item in items {
+        let lbl = item["label"].as_str().unwrap_or("");
+        let sc = format_platform_shortcut(item["shortcut"].as_str().unwrap_or(""));
+        if !lbl.is_empty() {
+            let row_w = estimate_menu_text_width(lbl)
+                + if sc.is_empty() {
+                    0.0
+                } else {
+                    16.0 + estimate_menu_text_width(&sc)
+                }
+                + 52.0;
+            width = width.max(row_w);
+        }
+    }
+    for p in ws_projects {
+        let stem = p["value"].as_str().unwrap_or("");
+        let note = p["note"].as_str().unwrap_or("");
+        let row_w = estimate_menu_text_width(stem)
+            + if note.is_empty() {
+                0.0
+            } else {
+                16.0 + estimate_menu_text_width(note)
+            }
+            + 72.0;
+        width = width.max(row_w);
+    }
+    width.clamp(228.0, 360.0)
+}
+
 fn render_declarative_menu_popover(
     ctx: &StudioCtx,
     items: &[Value],
     ws_projects: &[Value],
     open_sig: Signal<Option<String>>,
 ) -> AnyElement {
+    let popover_w = declarative_menu_popover_width(items, ws_projects);
     let mut col = view()
+        .app_class(crate::ui::theme::POPOVER_CLASS)
         .flex()
         .flex_col()
-        .w(px(228.0))
-        .p_1p5()
-        .gap_0p5()
-        .rounded_lg()
+        .w(px(popover_w))
+        .p(px(4.0))
+        .gap(px(2.0))
+        .rounded(px(10.0))
         .bg(pal::POPOVER_BG)
         .border_1()
-        .border_color(pal::BORDER_STRONG);
+        .border_color(pal::control_border());
 
     let dev_mode = ctx.developer_mode.get_untracked();
+    let has_selectable_item = items.iter().any(|item| {
+        (dev_mode || item["developerOnly"] != true)
+            && matches!(
+                item["onClick"]["action"].as_str(),
+                Some("set_appearance" | "toggle_developer_mode")
+            )
+    });
     for item in items {
         if !dev_mode && item["developerOnly"] == true {
             continue;
@@ -359,33 +409,44 @@ fn render_declarative_menu_popover(
             _ => false,
         };
         let c_act = ctx.clone();
-        col = col.child(menu_row(&lbl, &sc, selected, move || {
-            open_sig.set(None);
-            c_act.execute_action(&on_clk, Value::Null, None);
-        }));
+        col = col.child(menu_row(
+            &lbl,
+            &sc,
+            selected,
+            has_selectable_item,
+            move || {
+                open_sig.set(None);
+                c_act.execute_action(&on_clk, Value::Null, None);
+            },
+        ));
     }
 
     if !ws_projects.is_empty() {
         col = col.child(view().h(px(1.0)).my_1().bg(pal::BORDER)).child(
-            view().px_2p5().py_1().child(
+            view().px(px(6.0)).pt(px(4.0)).pb(px(2.0)).child(
                 text("工作区工程")
-                    .text_xs()
+                    .text_size(px(11.0))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(pal::TEXT_FAINT),
+                    .text_color(pal::TEXT_MUTED),
             ),
         );
         let cur_name = ctx.code_state.get_untracked()["projectName"]
             .as_str()
             .unwrap_or("")
             .to_owned();
-        let mut proj_list = view().flex().flex_col();
+        let mut proj_list = view()
+            .flex()
+            .flex_col()
+            .w_full()
+            .min_w(px(0.0))
+            .gap(px(2.0));
         for p in ws_projects {
             let stem = p["value"].as_str().unwrap_or("").to_owned();
             let note = p["note"].as_str().unwrap_or("").to_owned();
             let is_cur = stem == cur_name;
             let c_sw = ctx.clone();
             let s_cp = stem.clone();
-            proj_list = proj_list.child(menu_row(&stem, &note, is_cur, move || {
+            proj_list = proj_list.child(menu_row(&stem, &note, is_cur, true, move || {
                 open_sig.set(None);
                 if c_sw.has_unsaved_changes() {
                     c_sw.push_toast("warning", "请先保存当前工程", "");
@@ -398,7 +459,7 @@ fn render_declarative_menu_popover(
                 );
             }));
         }
-        col = col.child(scroll().max_h(px(180.0)).child(proj_list));
+        col = col.child(scroll().w_full().max_h(px(180.0)).child(proj_list));
     }
 
     col.into_element()
@@ -418,7 +479,7 @@ pub(super) fn render_window_menu_popover(
             .and_then(|arr| arr.iter().find(|w| w["id"].as_str() == Some(&ws_id)));
 
         let mut col = view()
-            .app_class("shadow-lg")
+            .app_class(crate::ui::theme::POPOVER_CLASS)
             .flex()
             .flex_col()
             .w(px(228.0))
@@ -441,10 +502,16 @@ pub(super) fn render_window_menu_popover(
                 .to_owned();
             let c_go = c.clone();
             let cls = on_close.clone();
-            col = col.child(menu_row("切换到运行视图", "", false, move || {
-                cls();
-                c_go.active_workspace.set(target_dock_ws.clone());
-            }));
+            col = col.child(menu_row(
+                "切换到运行视图",
+                "",
+                false,
+                false,
+                move || {
+                    cls();
+                    c_go.active_workspace.set(target_dock_ws.clone());
+                },
+            ));
             return col.into_element();
         }
 
@@ -568,6 +635,7 @@ fn window_menu_item(
     let active = shown == Some(true);
     button()
         .selected(active)
+        .app_class("transition-all duration-100 ease-out active:scale-[0.98]")
         .flex()
         .flex_row()
         .items_center()
@@ -622,19 +690,24 @@ fn menu_row(
     label: &str,
     shortcut: &str,
     selected: bool,
+    check_slot: bool,
     on_click: impl Fn() + 'static,
 ) -> AnyElement {
     let lbl = label.to_owned();
     let sc = shortcut.to_owned();
     button()
+        .app_class("transition-colors duration-100 ease-out")
         .flex()
         .flex_row()
         .items_center()
         .justify_between()
+        .gap_1p5()
         .w_full()
-        .px_2p5()
-        .py_1p5()
-        .rounded(px(5.0))
+        .min_w(px(0.0))
+        .overflow_hidden()
+        .px(px(6.0))
+        .py(px(6.0))
+        .rounded(px(6.5))
         .cursor(Cursor::Pointer)
         .bg(if selected {
             pal::brand_soft()
@@ -650,33 +723,45 @@ fn menu_row(
         })
         .on_press(on_click)
         .child(
-            text(lbl)
-                .text_xs()
-                .font_weight(if selected {
-                    FontWeight::SEMIBOLD
-                } else {
-                    FontWeight::NORMAL
-                })
-                .text_color(if selected {
-                    pal::brand_ink()
-                } else {
-                    pal::TEXT_PRIMARY
+            view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap_2()
+                .child(
+                    text(lbl)
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .truncate()
+                        .text_left()
+                        .text_xs()
+                        .font_weight(if selected {
+                            FontWeight::SEMIBOLD
+                        } else {
+                            FontWeight::NORMAL
+                        })
+                        .text_color(pal::TEXT_PRIMARY),
+                )
+                .when(!sc.is_empty(), |v| {
+                    v.child(
+                        text(sc)
+                            .flex_shrink_0()
+                            .text_right()
+                            .text_size(px(11.0))
+                            .text_color(pal::TEXT_FAINT),
+                    )
                 }),
         )
-        .when(!sc.is_empty() || selected, |r| {
+        .when(check_slot, |r| {
             r.child(
                 view()
+                    .w(px(15.0))
+                    .flex_shrink_0()
                     .flex()
-                    .flex_row()
                     .items_center()
-                    .gap_1p5()
-                    .when(!sc.is_empty(), |v| {
-                        v.child(text(sc).text_xs().text_color(if selected {
-                            pal::brand_ink()
-                        } else {
-                            pal::TEXT_FAINT
-                        }))
-                    })
+                    .justify_center()
                     .when(selected, |v| {
                         v.child(icon_svg("check", 12.5).text_color(pal::brand_ink()))
                     }),
@@ -782,6 +867,94 @@ mod tests {
         assert!(
             (right_edge - expected_right).abs() < 4.0,
             "right toolbar should align flush to right inset (~{expected_right}), got {right_edge}"
+        );
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct MenuRowLayoutProps {}
+
+    #[component]
+    fn MenuRowLayoutTest(_props: MenuRowLayoutProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+        let projects = vec![
+            json!({"value": "NEO_80E", "note": "STM32H745"}),
+            json!({"value": "NEO_80E_GaN_FLYROUN_5010", "note": "STM32H745"}),
+        ];
+        let w = declarative_menu_popover_width(&[], &projects);
+        view()
+            .flex()
+            .flex_col()
+            .w(px(w))
+            .p(px(4.0))
+            .child(menu_row(
+                "NEO_80E_GaN_FLYROUN_5010",
+                "STM32H745",
+                true,
+                true,
+                || {},
+            ))
+            .child(menu_row(
+                "NEO_80E_GaN_FLYROUN_5010_EXTRA_LONG_CUSTOM_PROJECT_NAME",
+                "HPM5E31",
+                false,
+                true,
+                || {},
+            ))
+    }
+
+    #[test]
+    fn menu_row_separates_long_project_name_from_mcu_note() {
+        let projects = vec![json!({"value": "NEO_80E_GaN_FLYROUN_5010", "note": "STM32H745"})];
+        let popover_w = declarative_menu_popover_width(&[], &projects);
+        assert!(popover_w > 260.0 && popover_w <= 360.0, "got {popover_w}");
+
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(500.0), px(200.0)));
+        core.mount_root(&Root::new::<MenuRowLayoutTest>(MenuRowLayoutProps::default));
+        let mount = core.commit().unwrap();
+
+        let bounds_for = |needle: &str| {
+            mount
+                .items
+                .iter()
+                .find_map(|item| match item {
+                    MountItem::Text { id, text, .. } if text.text == needle => {
+                        Some(core.measure(*id).unwrap())
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("missing text {needle}"))
+        };
+
+        let name = bounds_for("NEO_80E_GaN_FLYROUN_5010");
+        let mcu = bounds_for("STM32H745");
+        assert!(
+            name.page.x.0 + name.frame.size.width.0 + 4.0 <= mcu.page.x.0,
+            "project name overlaps mcu note: name=({}, {}), mcu=({}, {})",
+            name.page.x.0,
+            name.frame.size.width.0,
+            mcu.page.x.0,
+            mcu.frame.size.width.0
+        );
+        assert!(
+            mcu.page.x.0 + mcu.frame.size.width.0 <= popover_w,
+            "mcu note clipped past popover width {popover_w}: {}",
+            mcu.page.x.0 + mcu.frame.size.width.0
+        );
+
+        let long_name = bounds_for("NEO_80E_GaN_FLYROUN_5010_EXTRA_LONG_CUSTOM_PROJECT_NAME");
+        let long_mcu = bounds_for("HPM5E31");
+        assert!(
+            long_name.page.x.0 + long_name.frame.size.width.0 + 4.0 <= long_mcu.page.x.0,
+            "truncated long project name overlaps mcu note"
+        );
+        assert!(
+            long_mcu.page.x.0 + long_mcu.frame.size.width.0 <= popover_w,
+            "mcu note clipped on long row"
+        );
+        let sel_right = mcu.page.x.0 + mcu.frame.size.width.0;
+        let unsel_right = long_mcu.page.x.0 + long_mcu.frame.size.width.0;
+        assert!(
+            (sel_right - unsel_right).abs() < 1.0,
+            "right note should align across selected ({sel_right}) and unselected ({unsel_right}) rows"
         );
     }
 }

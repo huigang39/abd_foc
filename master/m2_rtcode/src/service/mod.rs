@@ -21,8 +21,8 @@ mod schedule;
 use schedule::*;
 mod values;
 use values::*;
-mod rpc;
-pub use rpc::{handle_rpc_request, run_stdio, run_tcp};
+mod actions;
+pub use actions::{RtcodeEngine, run_shm_worker};
 #[cfg(test)]
 mod tests;
 
@@ -68,7 +68,8 @@ impl ProjectService {
         let cached = if studio {
             toolchains::cached(&root)
         } else {
-            Some(toolchains::discover(&root).unwrap_or_default())
+            toolchains::cached(&root)
+                .or_else(|| Some(toolchains::discover(&root).unwrap_or_default()))
         };
         let mut state = Self {
             root: root.clone(),

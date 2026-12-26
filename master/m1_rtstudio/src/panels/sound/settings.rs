@@ -5,9 +5,12 @@ pub(super) fn render(
     file_controls: AnyElement,
     clip_range: Signal<Option<(f64, f64)>>,
     select_mode: Signal<bool>,
+    acoustic_open: Signal<bool>,
     audio_mode: bool,
     live_audio_mode: bool,
+    band_cards: Option<AnyElement>,
 ) -> AnyElement {
+    let band_mode = band_cards.is_some();
     let c = ctx.clone();
     let settings = ctx.link_full;
     let fast = ctx.link_fast;
@@ -188,7 +191,7 @@ pub(super) fn render(
             "A",
             "amplitudeA",
         ))
-        .when(!audio_mode && !live_audio_mode, |col| {
+        .when(!audio_mode && !live_audio_mode && !band_mode, |col| {
             col.child(
                 view()
                     .flex()
@@ -281,11 +284,68 @@ pub(super) fn render(
         ("echo", "回声", rt_shared::sound::SoundEffect::Echo),
         ("reverb", "混响", rt_shared::sound::SoundEffect::Reverb),
     ];
+    let c_ac_ab = c.clone();
+    let acoustic_has_profile =
+        computed(move || fast.get()["sound"]["acoustic"]["hasProfile"] == true);
+    let acoustic_comp_mode = computed(move || {
+        if fast.get()["sound"]["acoustic"]["compEnabled"] == true {
+            "on".to_owned()
+        } else {
+            "off".to_owned()
+        }
+    });
     let tone_body = view()
         .flex()
         .flex_col()
         .w_full()
         .gap_2p5()
+        .child(
+            view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .w_full()
+                .justify_between()
+                .gap_1p5()
+                .child(
+                    text("声学补偿")
+                        .text_size(px(11.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(pal::TEXT_SECONDARY),
+                )
+                .child(dynamic(move || {
+                    let has_p = acoustic_has_profile.get();
+                    let ca = c_ac_ab.clone();
+                    if has_p {
+                        view()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .child(choice_bar_reactive(
+                                move || acoustic_comp_mode.get(),
+                                &[("off", "原声"), ("on", "补偿")],
+                                true,
+                                false,
+                                move |v| {
+                                    ca.call_rtlink(
+                                        "acoustic.toggle_comp",
+                                        json!({"enabled": v == "on"}),
+                                        None,
+                                    );
+                                },
+                            ))
+                            .child(compact_btn("校音", false, move || {
+                                acoustic_open.set(true);
+                            }))
+                            .into_element()
+                    } else {
+                        compact_btn("去校音", false, move || {
+                            acoustic_open.set(true);
+                        })
+                    }
+                })),
+        )
         .child(
             view()
                 .flex()
@@ -474,7 +534,10 @@ pub(super) fn render(
                                 .text_color(pal::brand_ink())
                                 .into_element()
                         } else {
-                            view().into_element()
+                            text("待机")
+                                .text_size(px(11.0))
+                                .text_color(pal::TEXT_FAINT)
+                                .into_element()
                         }
                     });
                     view()
@@ -545,7 +608,10 @@ pub(super) fn render(
                                     .into_element()
                             }
                         } else {
-                            view().into_element()
+                            text("待机")
+                                .text_size(px(11.0))
+                                .text_color(pal::TEXT_FAINT)
+                                .into_element()
                         }
                     });
                     view()
@@ -622,7 +688,7 @@ pub(super) fn render(
         let dur_s = info["durationMs"].as_f64().unwrap_or(0.0) / 1000.0;
         let notes = info["noteCount"].as_u64().unwrap_or(0);
         let amp = info["amplitudeA"].as_f64().unwrap_or(0.0);
-        format!("{name} · {dur_s:.2}s · {notes} 音符 · {amp:.2} A")
+        format!("{name} · {dur_s:.2} s · {notes} 音符 · {amp:.2} A")
     });
 
     let c_toggle = c.clone();
@@ -680,57 +746,62 @@ pub(super) fn render(
     });
 
     let has_clip = computed(move || clip_range.get().is_some());
-    let range_section = dynamic(move || {
-        if has_clip.get() {
-            view()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .w_full()
-                .gap_1p5()
-                .child(
-                    text(move || {
-                        let Some((c0, c1)) = clip_range.get() else {
-                            return String::new();
-                        };
-                        let cur_rate = rate_ext.get().clamp(0.25, 4.0);
-                        let real_s = ((c1 - c0) / cur_rate).max(0.0);
-                        format!("已选片段 {c0:.2}s–{c1:.2}s ({real_s:.1}s)")
-                    })
-                    .app_class("tabular-nums")
-                    .text_size(px(11.0))
-                    .font_family(pal::FONT_MONO)
-                    .text_color(pal::TEXT_PRIMARY),
-                )
-                .child(compact_btn("清除选区", false, move || {
-                    clip_range.set(None);
-                }))
-                .into_element()
-        } else {
-            view()
-                .flex()
-                .flex_row()
-                .items_center()
-                .w_full()
-                .justify_between()
-                .gap_1p5()
-                .child(
-                    text("截取时长")
+    let range_section = view()
+        .w_full()
+        .min_h(px(28.0))
+        .flex()
+        .items_center()
+        .child(dynamic(move || {
+            if has_clip.get() {
+                view()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .w_full()
+                    .gap_1p5()
+                    .child(
+                        text(move || {
+                            let Some((c0, c1)) = clip_range.get() else {
+                                return String::new();
+                            };
+                            let cur_rate = rate_ext.get().clamp(0.25, 4.0);
+                            let real_s = ((c1 - c0) / cur_rate).max(0.0);
+                            format!("已选片段 {c0:.2} s - {c1:.2} s ({real_s:.1} s)")
+                        })
+                        .app_class("tabular-nums")
                         .text_size(px(11.0))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(pal::TEXT_SECONDARY),
-                )
-                .child(choice_bar_reactive(
-                    move || startup_dur_opt.get(),
-                    &[("3", "3s"), ("5", "5s"), ("8", "8s"), ("15", "15s")],
-                    true,
-                    false,
-                    move |v| startup_dur_opt.set(v.to_owned()),
-                ))
-                .into_element()
-        }
-    });
+                        .font_family(pal::FONT_MONO)
+                        .text_color(pal::TEXT_PRIMARY),
+                    )
+                    .child(compact_btn("清除选区", false, move || {
+                        clip_range.set(None);
+                    }))
+                    .into_element()
+            } else {
+                view()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .w_full()
+                    .justify_between()
+                    .gap_1p5()
+                    .child(
+                        text("截取时长")
+                            .text_size(px(11.0))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(pal::TEXT_SECONDARY),
+                    )
+                    .child(choice_bar_reactive(
+                        move || startup_dur_opt.get(),
+                        &[("3", "3s"), ("5", "5s"), ("8", "8s"), ("15", "15s")],
+                        true,
+                        false,
+                        move |v| startup_dur_opt.set(v.to_owned()),
+                    ))
+                    .into_element()
+            }
+        }));
 
     let c_startup = c.clone();
     let actions_section = dynamic(move || {
@@ -746,6 +817,12 @@ pub(super) fn render(
         let c_save = c_startup.clone();
         let c_preview = c_startup.clone();
         let c_clear = c_startup.clone();
+
+        let preview_disabled = if clip.is_some() {
+            !has_notes
+        } else {
+            !stored || drive_busy
+        };
 
         view()
             .flex()
@@ -797,57 +874,44 @@ pub(super) fn render(
                     select_mode.set(!selecting);
                 },
             ))
-            .when(stored || clip.is_some(), |row| {
-                let preview_disabled = if clip.is_some() {
-                    !has_notes
-                } else {
-                    drive_busy
-                };
-                row.child(action_btn_flex(
-                    "试播",
-                    Some("play"),
-                    BtnTone::Outline,
-                    preview_disabled,
-                    false,
-                    true,
-                    move || {
-                        if let Some((c0, c1)) = clip_range.get_untracked() {
-                            if startup_conn.get_untracked() {
-                                c_preview.call_rtlink(
-                                    "sound.preview_clip",
-                                    json!({"startS": c0, "endS": c1}),
-                                    None,
-                                );
-                            } else {
-                                LocalMidi::get(&c_preview).play_clip(&c_preview, c0, c1);
-                            }
-                        } else {
+            .child(action_btn_flex(
+                "试播",
+                Some("play"),
+                BtnTone::Outline,
+                preview_disabled,
+                false,
+                true,
+                move || {
+                    if let Some((c0, c1)) = clip_range.get_untracked() {
+                        if startup_conn.get_untracked() {
                             c_preview.call_rtlink(
-                                "sound.startup_preview",
-                                json!({"start": true}),
-                                Some("开始试播上电音效"),
+                                "sound.preview_clip",
+                                json!({"startS": c0, "endS": c1}),
+                                None,
                             );
+                        } else {
+                            LocalMidi::get(&c_preview).play_clip(&c_preview, c0, c1);
                         }
-                    },
-                ))
-            })
-            .when(stored, |row| {
-                row.child(action_btn_flex(
-                    "清除",
-                    Some("trash"),
-                    BtnTone::Danger,
-                    drive_busy,
-                    false,
-                    true,
-                    move || {
-                        c_clear.call_rtlink(
-                            "sound.startup_clear",
-                            json!({}),
-                            Some("已清除上电音效"),
+                    } else {
+                        c_preview.call_rtlink(
+                            "sound.startup_preview",
+                            json!({"start": true}),
+                            Some("开始试播上电音效"),
                         );
-                    },
-                ))
-            })
+                    }
+                },
+            ))
+            .child(action_btn_flex(
+                "清除",
+                Some("trash"),
+                BtnTone::Danger,
+                !stored || drive_busy,
+                false,
+                true,
+                move || {
+                    c_clear.call_rtlink("sound.startup_clear", json!({}), Some("已清除上电音效"));
+                },
+            ))
             .into_element()
     });
 
@@ -856,9 +920,9 @@ pub(super) fn render(
         .flex_col()
         .w_full()
         .gap_2()
-        .child(stored_section)
         .child(range_section)
         .child(actions_section)
+        .child(stored_section)
         .into_element();
 
     view()
@@ -866,12 +930,13 @@ pub(super) fn render(
         .flex_col()
         .w_full()
         .gap_2p5()
-        .when(!live_audio_mode, |col| {
+        .when(band_cards.is_some(), |col| col.child(band_cards.unwrap()))
+        .when(!live_audio_mode && !band_mode, |col| {
             col.child(section_card("曲目", "", None, file_controls))
         })
         .child(section_card("参数", "", param_header_right, levels))
         .child(section_card("均衡与音效", "", tone_header_right, tone_body))
-        .when(!audio_mode && !live_audio_mode, |col| {
+        .when(!audio_mode && !live_audio_mode && !band_mode, |col| {
             col.child(section_card("鼓点", "", drum_header_right, drum_body))
                 .child(section_card("转速联动", "", None, velocity_link_body))
                 .child(section_card(

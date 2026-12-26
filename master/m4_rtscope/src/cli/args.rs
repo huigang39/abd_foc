@@ -8,21 +8,19 @@ pub(super) fn parse_f64(raw: &str, label: &str) -> Result<f64, String> {
         .ok()
         .filter(|value| value.is_finite())
         .ok_or_else(|| {
-            if crate::is_zh() {
-                format!("{label}\"{raw}\"不是有效的有限数值")
-            } else {
-                format!("{label} \"{raw}\" is not a valid finite number")
-            }
+            crate::tr_format!(
+                "{label} \"{raw}\" is not a valid finite number",
+                "{label} \"{raw}\" 不是有效的有限数值"
+            )
         })
 }
 
 pub(super) fn parse_u32(raw: &str, label: &str) -> Result<u32, String> {
     raw.trim().parse::<u32>().map_err(|_| {
-        if crate::is_zh() {
-            format!("{label}\"{raw}\"不是有效的正整数")
-        } else {
-            format!("{label} \"{raw}\" is not a valid positive integer")
-        }
+        crate::tr_format!(
+            "{label} \"{raw}\" is not a valid positive integer",
+            "{label} \"{raw}\" 不是有效的正整数"
+        )
     })
 }
 
@@ -35,7 +33,10 @@ pub(super) fn optional_number(args: &[String], name: &str) -> Result<Option<f64>
 pub(super) fn positive(args: &[String], name: &str) -> Result<Option<f64>, String> {
     let val = optional_number(args, name)?;
     if val.is_some_and(|v| v <= 0.) {
-        return Err(format!("{name} 必须为正数"));
+        return Err(crate::tr_format!(
+            "{name} must be positive",
+            "{name} 必须为正数"
+        ));
     }
     Ok(val)
 }
@@ -43,9 +44,12 @@ pub(super) fn positive(args: &[String], name: &str) -> Result<Option<f64>, Strin
 pub(super) fn port(args: &[String], name: &str) -> Result<Option<u16>, String> {
     find_option(args, name)
         .map(|v| {
-            v.trim()
-                .parse::<u16>()
-                .map_err(|_| format!("{name} 超出范围"))
+            v.trim().parse::<u16>().map_err(|_| {
+                crate::tr_format!(
+                    "{name} \"{v}\" is out of valid port range (0~65535)",
+                    "{name} \"{v}\" 超出有效端口范围 (0~65535)"
+                )
+            })
         })
         .transpose()
 }

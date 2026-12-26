@@ -138,18 +138,42 @@ impl BuildPaths {
         data_directory().join("build-paths.json")
     }
 
+    fn cache() -> &'static std::sync::RwLock<
+        Option<(PathBuf, Option<(std::time::SystemTime, u64)>, BuildPaths)>,
+    > {
+        type Stamp = Option<(std::time::SystemTime, u64)>;
+        static CACHE: std::sync::LazyLock<std::sync::RwLock<Option<(PathBuf, Stamp, BuildPaths)>>> =
+            std::sync::LazyLock::new(|| std::sync::RwLock::new(None));
+        &CACHE
+    }
+
     pub fn load() -> Self {
         let path = Self::file_path();
-        let Ok(meta) = std::fs::metadata(&path) else {
-            return Self::default();
-        };
-        if meta.len() > 256 * 1024 {
-            return Self::default();
+        let meta = std::fs::metadata(&path).ok();
+        let stamp = meta
+            .as_ref()
+            .and_then(|m| Some((m.modified().ok()?, m.len())));
+        if let Some((cached_path, cached_stamp, cached)) = Self::cache()
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            && *cached_path == path
+            && *cached_stamp == stamp
+            && (meta.is_none() || stamp.is_some())
+        {
+            return cached.clone();
         }
-        std::fs::read(&path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+        let loaded = match meta {
+            None => Self::default(),
+            Some(m) if m.len() > 256 * 1024 => Self::default(),
+            Some(_) => std::fs::read(&path)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .unwrap_or_default(),
+        };
+        *Self::cache().write().unwrap_or_else(|e| e.into_inner()) =
+            Some((path, stamp, loaded.clone()));
+        loaded
     }
 
     pub fn save(&self) -> Result<(), String> {
@@ -163,6 +187,7 @@ impl BuildPaths {
         let mut tmp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
         std::io::Write::write_all(&mut tmp, &bytes).map_err(|e| e.to_string())?;
         tmp.persist(path).map_err(|e| e.to_string())?;
+        *Self::cache().write().unwrap_or_else(|e| e.into_inner()) = None;
         Ok(())
     }
 

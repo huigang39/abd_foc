@@ -394,6 +394,19 @@ pub(super) fn calibrate_vbus_scale(vbus_mv: Option<u32>, vbus_300b: Option<u16>)
     }
 }
 
+pub(super) fn decode_coe_string(bytes: &[u8]) -> Option<String> {
+    let end = bytes
+        .iter()
+        .position(|&b| b == 0 || b == 0xFF)
+        .unwrap_or(bytes.len());
+    let cleaned: String = String::from_utf8_lossy(&bytes[..end])
+        .chars()
+        .filter(|&c| c != '\u{FFFD}' && !c.is_control())
+        .collect();
+    let text = cleaned.trim().to_owned();
+    (!text.is_empty()).then_some(text)
+}
+
 fn read_sdo_string(
     master: &mut ethercat::Master,
     slave: u16,
@@ -401,9 +414,7 @@ fn read_sdo_string(
     sub: u8,
 ) -> Option<String> {
     let bytes = master.sdo_read(slave, index, sub).ok()?;
-    let slice = bytes.split(|&b| b == 0).next().unwrap_or(&bytes);
-    let text = String::from_utf8_lossy(slice).trim().to_owned();
-    (!text.is_empty()).then_some(text)
+    decode_coe_string(&bytes)
 }
 
 fn read_sdo_u16(master: &mut ethercat::Master, slave: u16, index: u16, sub: u8) -> Option<u16> {
@@ -549,6 +560,24 @@ impl TchlPdoLayout {
 
     pub(super) fn pack_rx(&self, cmd: &TchlRxCommand) -> Vec<u8> {
         let mut buf = vec![0u8; self.rx_bytes];
+        self.encode_rx_slots(cmd, &mut buf);
+        buf
+    }
+
+    pub(super) fn pack_rx_into<'a>(
+        &self,
+        cmd: &TchlRxCommand,
+        scratch: &'a mut [u8; 64],
+    ) -> &'a [u8] {
+        debug_assert!(self.rx_bytes <= scratch.len());
+        let len = self.rx_bytes.min(scratch.len());
+        let slice = &mut scratch[..len];
+        slice.fill(0);
+        self.encode_rx_slots(cmd, slice);
+        slice
+    }
+
+    fn encode_rx_slots(&self, cmd: &TchlRxCommand, buf: &mut [u8]) {
         for slot in &self.rx_slots {
             let raw: Option<u64> = match (slot.index, slot.subindex) {
                 (0x6040, 0) => Some(u64::from(cmd.controlword)),
@@ -567,10 +596,9 @@ impl TchlPdoLayout {
                 _ => None,
             };
             if let Some(val) = raw {
-                write_bits_u64(&mut buf, slot.bit_offset, slot.bit_length, val);
+                write_bits_u64(buf, slot.bit_offset, slot.bit_length, val);
             }
         }
-        buf
     }
 
     pub(super) fn decode_tx(&self, data: &[u8], info: &TchlDeviceInfo) -> Option<TchlTxDecoded> {
@@ -1047,6 +1075,7 @@ pub(super) struct TchlRuntimeState {
     pub(super) info: TchlDeviceInfo,
     pub(super) layout: TchlPdoLayout,
     pub(super) mit_mapped: bool,
+    pub(super) mapped_torque_sensor: bool,
     pub(super) dc_enabled: bool,
     pub(super) dc_period_us: u32,
     pub(super) sdo: sdo::TchlSdoState,
@@ -1079,10 +1108,12 @@ impl TchlRuntimeState {
         dc_period_us: u32,
         sdo: sdo::TchlSdoState,
     ) -> Self {
+        let mapped_torque_sensor = info.torque_sensor_enabled;
         let mut state = Self {
             info,
             layout,
             mit_mapped,
+            mapped_torque_sensor,
             dc_enabled,
             dc_period_us,
             sdo,

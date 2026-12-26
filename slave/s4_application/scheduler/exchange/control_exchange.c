@@ -1,5 +1,5 @@
 #include "control_exchange.h"
-#include "fault_flags.h"
+#include "fault_bits.h"
 #include <string.h>
 
 bool control_exchange_init(ControlExchange *exchange,
@@ -17,6 +17,11 @@ bool control_exchange_init(ControlExchange *exchange,
     exchange->feedback_timeout_us = feedback_timeout_us;
     exchange->initialized = true;
     return true;
+}
+
+void control_exchange_set_reader(ControlExchange *exchange, CurrentFeedbackReader reader) {
+    if (exchange && exchange->initialized)
+        exchange->direct_reader = reader;
 }
 
 bool control_exchange_publish(ControlExchange *exchange,
@@ -57,9 +62,12 @@ bool control_exchange_read(ControlExchange *exchange,
     exchange->monitor_ready = false;
     exchange->monitor = (DriveMonitor){0};
     CurrentFeedback feedback;
-    if (core_exchange_receive(
-            &exchange->transport->feedback, &feedback, sizeof(feedback), &exchange->sequence) &&
-        feedback.session == exchange->reference.session) {
+    const bool received =
+        exchange->direct_reader
+            ? exchange->direct_reader(&feedback, &exchange->sequence)
+            : core_exchange_receive(
+                  &exchange->transport->feedback, &feedback, sizeof(feedback), &exchange->sequence);
+    if (received && feedback.session == exchange->reference.session) {
         exchange->feedback = feedback;
         exchange->received = true;
     }

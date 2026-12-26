@@ -65,7 +65,7 @@ impl RtlinkDaemonState {
                     self.canfd_adapter.as_str()
                 });
             format!(
-                "CAN-FD · {} · {}M/{}M · 节点 #{}",
+                "CAN-FD · {} · {} / {} Mbps · 节点 #{}",
                 adp_lbl,
                 self.canfd_nominal_bps / 1_000_000,
                 self.canfd_data_bps / 1_000_000,
@@ -77,6 +77,22 @@ impl RtlinkDaemonState {
                     "EtherCAT · {} · {}:1 · 从站 #{}",
                     tchl.info.display_model(),
                     tchl.info.gear_ratio,
+                    self.ethercat_slave
+                );
+            }
+            if let Some(huayan) = &self.huayan_active {
+                return format!(
+                    "EtherCAT · {} · {} · 从站 #{}",
+                    huayan.info.display_model(),
+                    huayan.info.gear_ratio_display(),
+                    self.ethercat_slave
+                );
+            }
+            if let Some(yt) = &self.yt_active {
+                return format!(
+                    "EtherCAT · {} · {} · 从站 #{}",
+                    yt.info.display_model(),
+                    yt.info.reduction_ratio_display(),
                     self.ethercat_slave
                 );
             }
@@ -102,18 +118,24 @@ impl RtlinkDaemonState {
             } else {
                 "未连接调试器".to_owned()
             };
-            let dev = if self.jlink_device.trim().is_empty() {
-                "自动芯片"
+            let effective_dev = if self.jlink_device.trim().is_empty() {
+                self.profile
+                    .connection
+                    .device
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("自动芯片")
             } else {
                 self.jlink_device.as_str()
             };
             let mode_txt = match self.jlink_mode.as_str() {
                 "hss" => "HSS",
                 "rtt" => "RTT",
-                "rtt-plus" => "RTT-Plus",
+                "rtt-plus" | "rtt_plus" => "RTT-Plus",
                 _ => "DMR",
             };
-            format!("J-Link {probe} · {dev} · {mode_txt}")
+            format!("J-Link {probe} · {effective_dev} · {mode_txt}")
         }
     }
 
@@ -153,9 +175,20 @@ impl RtlinkDaemonState {
             flash_options.push("clear_logs");
         }
 
+        let effective_jlink_device = if !self.jlink_device.trim().is_empty() {
+            self.jlink_device.as_str()
+        } else {
+            self.profile
+                .connection
+                .device
+                .as_deref()
+                .map(str::trim)
+                .unwrap_or("")
+        };
+
         let mut connection = json!({
             "jlinkProbe": effective_jlink_probe,
-            "jlinkDevice": self.jlink_device,
+            "jlinkDevice": effective_jlink_device,
             "jlinkInterface": self.jlink_interface,
             "jlinkMode": self.jlink_mode,
             "jlinkSpeedKhz": self.jlink_speed_khz,
@@ -189,6 +222,7 @@ impl RtlinkDaemonState {
             "sampleHz": self.configured_sample_hz,
             "realtimeMode": self.realtime_mode.as_str(),
             "realtimeCore": self.realtime_core,
+            "realtimeElevated": realtime::is_process_elevated(),
             "adapters": self.network_adapters,
             "slaves": self.scanned_slaves
         });
@@ -220,7 +254,7 @@ impl RtlinkDaemonState {
                 "CAN-FD",
                 "PDO",
                 format!(
-                    "{}M/{}M",
+                    "{} / {} Mbps",
                     self.canfd_nominal_bps / 1_000_000,
                     self.canfd_data_bps / 1_000_000
                 ),
@@ -230,7 +264,7 @@ impl RtlinkDaemonState {
                 "串口",
                 format!("{} bps", self.serial_settings.baud_rate),
             ),
-            "virtual" => ("Virtual", "Seqlock", "内存环回".to_owned()),
+            "virtual" => ("虚拟执行器", "Seqlock", "内存环回".to_owned()),
             other => (other, "", String::new()),
         };
 
@@ -282,6 +316,7 @@ impl RtlinkDaemonState {
             "speedLabel": speed_label,
             "realtimeMode": self.realtime_mode.as_str(),
             "realtimeCore": self.realtime_core,
+            "realtimeElevated": realtime::is_process_elevated(),
             "actualHz": if self.connected && self.actual_sample_hz.is_finite() {
                 self.actual_sample_hz.round().max(0.0) as u64
             } else {

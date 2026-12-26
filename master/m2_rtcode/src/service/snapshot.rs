@@ -6,18 +6,29 @@ use super::*;
 
 impl ProjectService {
     pub fn build_project_state(&self) -> Value {
+        self.build_project_state_with_compact(None)
+    }
+
+    pub(super) fn build_project_state_with_compact(
+        &self,
+        precomputed_compact: Option<Value>,
+    ) -> Value {
         let name = self.configuration["name"].as_str().unwrap_or("未命名工程");
         let mcu = self.configuration["target"]["mcu"].as_str().unwrap_or("");
         let mcu_def = configuration::mcu_definition(mcu);
         let view = crate::build_view(&self.configuration);
-        let mut compact_v3 = crate::project_schema::compact_project(&self.configuration);
+        let mut compact_v3 = precomputed_compact
+            .unwrap_or_else(|| crate::project_schema::compact_project(&self.configuration));
         let fingerprint = changes::fingerprint(&compact_v3);
         let rebuild_pending =
             self.build_baseline != compact_v3 && self.build_baseline_fingerprint != fingerprint;
         compact_v3["board"]["displayLabel"] = compact_v3["board"]["name"].clone();
 
         let matched_toolchains = self.matching_toolchains(&view);
-        let mut selected_view = view.clone();
+        let mut selected_view = json!({
+            "target": view["target"],
+            "build": view["build"]
+        });
         crate::pipeline::select_toolchain(&mut selected_view, &self.toolchains_cache);
         let selected_toolchain = selected_view["build"]["toolchainId"]
             .as_str()
@@ -37,10 +48,12 @@ impl ProjectService {
             .filter(|s| !s.is_empty())
             .unwrap_or("O2");
 
-        let platform_id = platforms::for_project(&view)
+        let platform_arc = platforms::for_project(&view);
+        let platform_id = platform_arc
+            .as_deref()
             .map(|p| p.id.as_str())
             .unwrap_or_default();
-        let core_fields = localize_core_fields(mcu_def);
+        let core_fields = localize_core_fields(&mcu_def);
         let sector_range_mode = mcu_def["flashRules"]["firmwareSelection"].as_str()
             == Some("sector_range")
             || mcu_def["memory"]["layout"]["banks"]
@@ -52,7 +65,7 @@ impl ProjectService {
                             .is_some_and(|secs| secs.len() >= 16)
                     })
                 });
-        let flash_sectors = build_flash_sector_options(mcu_def);
+        let flash_sectors = build_flash_sector_options(&mcu_def);
 
         let m_bits = compact_v3["actuator"]["sensors"]["motorEncoder"]["encoderBits"]
             .as_u64()
@@ -167,10 +180,21 @@ impl ProjectService {
         state["actuatorSensors"] = control::actuator_sensors(config);
         state["boardNtcModel"] = Value::String(board_ntc_model);
         state["pwmTimer"] = Value::String(crate::neo_pins::pwm_timer(config));
+        state["pwmTimerOptions"] = Value::Array(crate::neo_pins::pwm_timer_options(config));
+        let has_terminal_voltage = config["instances"]["hw-peripherals"]["parameters"]["resources"]
+            .as_array()
+            .is_some_and(|arr| {
+                arr.iter()
+                    .any(|r| r["preset"].as_str() == Some("terminal-voltage"))
+            })
+            || compact_v3["board"]["power"]["terminalVoltageScaleV"]
+                .as_f64()
+                .is_some_and(|v| v.is_finite() && v > 0.0);
+        state["hasTerminalVoltage"] = json!(has_terminal_voltage);
         state["boardPresetId"] = selected_board_preset(&compact_v3["board"]);
         state["driverDevices"] = build_driver_device_state(config);
         state["extensionCards"] =
-            rt_shared::model::extensions::cards(crate::config::catalog::extensions(), config);
+            rt_shared::model::extensions::cards(&crate::config::catalog::extensions(), config);
         state["extensionError"] = crate::configuration::catalog()["extensionError"].clone();
         let pins = crate::neo_pins::fields(config, &peripheral_rows);
         state["peripheralRows"] = Value::Array(peripheral_rows);

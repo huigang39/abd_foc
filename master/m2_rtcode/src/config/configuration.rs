@@ -13,14 +13,14 @@ mod tests {
     #[test]
     fn normalization_preserves_explicit_observer_settings() {
         let mut document = json!({"instances": {
-            "app-control": {"parameters": {}},
+            "algo-control": {"parameters": {}},
             "algo-observer": {"parameters": {"children": [
                 {"type": "torque_dob", "parameters": {"gain": 1, "cutoffHz": 16, "limitNm": 6}}
             ]}}
         }});
         normalize_project(&mut document);
-        let observer = "/instances/algo-observer/parameters/children/0/parameters/slewNmS";
-        assert_eq!(document.pointer(observer), Some(&json!(0)));
+        let observer = "/instances/algo-observer/parameters/children/0/parameters/limitNm";
+        assert_eq!(document.pointer(observer), Some(&json!(6)));
         *document.pointer_mut(observer).unwrap() = json!(8);
         normalize_project(&mut document);
         assert_eq!(document.pointer(observer), Some(&json!(8)));
@@ -41,15 +41,21 @@ mod tests {
         assert!(platform_ids.contains(&"hpm5e"));
         assert!(platform_ids.contains(&"psc3"));
         assert_eq!(
-            crate::platforms::for_mcu("STM32H745").map(|p| p.id.as_str()),
+            crate::platforms::for_mcu("STM32H745")
+                .as_deref()
+                .map(|p| p.id.as_str()),
             Some("stm32h7")
         );
         assert_eq!(
-            crate::platforms::for_mcu("HPM5E3Y").map(|p| p.id.as_str()),
+            crate::platforms::for_mcu("HPM5E3Y")
+                .as_deref()
+                .map(|p| p.id.as_str()),
             Some("hpm5e")
         );
         assert_eq!(
-            crate::platforms::for_mcu("PSC3M5").map(|p| p.id.as_str()),
+            crate::platforms::for_mcu("PSC3M5")
+                .as_deref()
+                .map(|p| p.id.as_str()),
             Some("psc3")
         );
 
@@ -138,18 +144,6 @@ pub fn normalize_project(value: &mut Value) {
         *value = crate::project_schema::expand_project(value);
     }
     crate::sensorless::migrate(value);
-    if let Some(children) = value
-        .pointer_mut("/instances/algo-observer/parameters/children")
-        .and_then(Value::as_array_mut)
-    {
-        for child in children {
-            if child["type"] == "torque_dob"
-                && let Some(parameters) = child["parameters"].as_object_mut()
-            {
-                parameters.entry("slewNmS").or_insert(json!(0));
-            }
-        }
-    }
     crate::control_loops::initialize(value);
     crate::actuator::initialize(value);
     crate::firmware_policy::migrate_configuration(value);
@@ -165,7 +159,8 @@ pub fn function_available(project: &Value, module_id: &str, function: &str) -> b
 pub fn firmware_field(project: &Value, module_id: &str, field: &Value) -> Value {
     let mut field = field.clone();
     if project["build"]["firmwareTarget"] == "foc-v1" {
-        let allowed = &module(module_id)["firmware"]["options"][string(&field["key"])];
+        let mod_def = module(module_id);
+        let allowed = &mod_def["firmware"]["options"][string(&field["key"])];
         if let Some(allowed) = allowed.as_array() {
             for option in field["options"].as_array_mut().into_iter().flatten() {
                 if !matches!(string(&option["value"]), "" | "unselected")
@@ -229,29 +224,20 @@ pub fn localized(mut value: Value) -> Value {
     value
 }
 
-pub fn module(id: &str) -> &'static Value {
+pub fn module(id: &str) -> std::sync::Arc<Value> {
     super::catalog::module_by_id(id)
 }
 
-pub fn field(module_id: &str, key: &str) -> &'static Value {
-    items(&module(module_id)["params"])
-        .iter()
-        .find(|f| f["key"] == key)
-        .unwrap_or(&Value::Null)
+pub fn field(module_id: &str, key: &str) -> std::sync::Arc<Value> {
+    super::catalog::field_by_key(module_id, key)
 }
 
-pub fn mcu_definition(mcu: &str) -> &'static Value {
-    items(&catalog()["mcus"])
-        .iter()
-        .find(|f| mcu.to_uppercase().starts_with(string(&f["prefix"])))
-        .unwrap_or(&Value::Null)
+pub fn mcu_definition(mcu: &str) -> std::sync::Arc<Value> {
+    super::catalog::mcu_by_prefix(mcu)
 }
 
-pub fn child_definition(module_id: &str, kind: &str) -> &'static Value {
-    items(&catalog()["children"][module_id])
-        .iter()
-        .find(|f| f["id"] == kind)
-        .unwrap_or(&Value::Null)
+pub fn child_definition(module_id: &str, kind: &str) -> std::sync::Arc<Value> {
+    super::catalog::child_by_id(module_id, kind)
 }
 
 pub fn peripheral_interface(resource: &Value) -> Option<&'static str> {
@@ -275,13 +261,16 @@ pub fn peripheral_rate_key(resource: &Value) -> Option<&'static str> {
     }
 }
 
-fn declared_driver(parameters: &Value, prefix: &str) -> Option<&'static Value> {
+fn declared_driver(parameters: &Value, prefix: &str) -> Option<Value> {
     let model = string(&parameters[format!("{prefix}Model")]);
-    items(&catalog()["devices"]).iter().find(|device| {
-        items(&device["aliases"])
-            .iter()
-            .any(|alias| label(alias) == model)
-    })
+    items(&catalog()["devices"])
+        .iter()
+        .find(|device| {
+            items(&device["aliases"])
+                .iter()
+                .any(|alias| label(alias) == model)
+        })
+        .cloned()
 }
 
 fn declared_driver_interface(parameters: &Value, prefix: &str) -> Option<&'static str> {
@@ -509,7 +498,7 @@ impl Configuration {
             }
         }
         crate::velocity_feedback::validate_shape(
-            &value["instances"]["app-control"]["parameters"]["velocityFeedback"],
+            &value["instances"]["algo-control"]["parameters"]["velocityFeedback"],
         )?;
         Ok(Self(value))
     }
@@ -590,8 +579,9 @@ impl Configuration {
                 missing.push(preset);
             }
         }
+        let cat = catalog();
         for preset in missing {
-            let definition = items(&catalog()["resourcePresets"])
+            let definition = items(&cat["resourcePresets"])
                 .iter()
                 .find(|p| p["id"] == preset)
                 .unwrap();
@@ -675,7 +665,7 @@ impl Project {
             self.control.current_kp = number(&current["kpD"]);
             self.control.current_ki = number(&current["kiD"]);
         }
-        let motion = c.parameters("app-control");
+        let motion = c.parameters("algo-control");
         self.control.mode = match string(&motion["activeMode"]) {
             "velocity" => ControlMode::Velocity,
             "impedance" => ControlMode::Pd,
@@ -705,7 +695,7 @@ impl Project {
         self.protection.overcurrent_a = number(&driver["maxCurrentA"]);
         self.control.iq_limit_a = self.protection.overcurrent_a;
         self.protection.calibration_current_a =
-            number(&c.parameters("app-calibration")["electricalZeroCurrentA"]);
+            number(&c.parameters("algo-calibration")["electricalZeroCurrentA"]);
         let sensors = c.parameters("hw-drivers");
         self.feedback.bits = number(&sensors["encoderBits"]) as u32;
         self.feedback.baud = number(&sensors["motorEncoderBitrate"]) as u32;

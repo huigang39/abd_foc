@@ -27,6 +27,11 @@ fn cycle_rows(progress: ProgressSegments, labels: &[String]) -> AnyElement {
                 };
                 group = group.child(
                     view()
+                        .app_class(if current && !nsh_core::element::reduce_motion() {
+                            "transition-colors duration-200 ease-out animate-pulse shadow-2xs"
+                        } else {
+                            "transition-colors duration-200 ease-out"
+                        })
                         .flex_1()
                         .min_w(px(0.))
                         .h(px(8.))
@@ -132,12 +137,14 @@ pub(super) fn workflow_steps(ctx: &StudioCtx, wf: &Value) -> AnyElement {
 }
 
 fn step_row(labels: &[String], stage: usize) -> AnyElement {
+    let pulse = !nsh_core::element::reduce_motion();
     let mut row = view().flex().flex_row().w_full().items_center();
     for (idx, label) in labels.iter().enumerate() {
         let done = idx < stage;
         let current = idx == stage;
         let connector = |filled: bool| {
             view()
+                .app_class("transition-colors duration-300 ease-out")
                 .flex_1()
                 .h(px(2.))
                 .bg(if filled { pal::primary() } else { pal::BORDER })
@@ -150,10 +157,14 @@ fn step_row(labels: &[String], stage: usize) -> AnyElement {
         };
         line = line.child(
             view()
+                .relative()
+                .app_class("transition-all duration-200 ease-out")
                 .size(px(16.))
                 .rounded_full()
                 .border_1()
-                .border_color(if current || done {
+                .border_color(if current {
+                    pal::SUCCESS_BORDER
+                } else if done {
                     pal::primary_border()
                 } else {
                     pal::control_border()
@@ -163,10 +174,25 @@ fn step_row(labels: &[String], stage: usize) -> AnyElement {
                 .items_center()
                 .justify_center()
                 .when(done, |dot| {
-                    dot.child(icon_svg("check", 11.).text_color(pal::primary_fg()))
+                    dot.child(
+                        view()
+                            .app_class(
+                                "transition-transform ease-spring-[560,32] starting:scale-75 flex items-center justify-center",
+                            )
+                            .child(icon_svg("check", 11.).text_color(pal::primary_fg())),
+                    )
                 })
                 .when(current, |dot| {
-                    dot.child(view().size(px(7.)).rounded_full().bg(pal::SUCCESS))
+                    dot.child(
+                        view()
+                            .pointer_events(PointerEvents::None)
+                            .when(pulse, |v| v.app_class("animate-pulse"))
+                            .absolute()
+                            .inset(px(-3.5))
+                            .rounded_full()
+                            .bg(pal::SUCCESS.opacity(0.24)),
+                    )
+                    .child(view().size(px(7.)).rounded_full().bg(pal::SUCCESS))
                 }),
         );
         line = if idx + 1 == labels.len() {
@@ -174,23 +200,25 @@ fn step_row(labels: &[String], stage: usize) -> AnyElement {
         } else {
             line.child(connector(done))
         };
-        row =
-            row.child(
-                view()
-                    .flex_1()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .items_center()
-                    .child(line)
-                    .child(text(label.to_owned()).text_size(px(11.)).text_color(
-                        if done || current {
+        row = row.child(
+            view()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .items_center()
+                .child(line)
+                .child(
+                    text(label.to_owned())
+                        .app_class("transition-colors duration-200 ease-out")
+                        .text_size(px(11.))
+                        .text_color(if done || current {
                             pal::TEXT_PRIMARY
                         } else {
                             pal::TEXT_MUTED
-                        },
-                    )),
-            );
+                        }),
+                ),
+        );
     }
     row.into_element()
 }

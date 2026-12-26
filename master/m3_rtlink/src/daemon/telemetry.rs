@@ -2,39 +2,14 @@ pub(super) mod batch;
 use super::*;
 
 impl RtlinkDaemonState {
-    pub(super) fn resolve_scope_port(&mut self) -> Option<u16> {
-        if let Some(p) = self.scope_port {
-            return Some(p);
-        }
-        if cfg!(test)
-            || self
-                .scope_checked
-                .is_some_and(|last| last.elapsed() < Duration::from_millis(250))
-        {
-            return None;
-        }
-        self.scope_checked = Some(Instant::now());
-        let disc = std::env::temp_dir()
-            .join("rtscope")
-            .join("rtscope-daemon.json");
-        if let Ok(bytes) = fs::read(disc)
-            && let Ok(doc) = serde_json::from_slice::<Value>(&bytes)
-            && let Some(port) = doc["port"].as_u64().and_then(|p| u16::try_from(p).ok())
-        {
-            self.scope_port = Some(port);
-            return Some(port);
-        }
-        None
-    }
-
-    pub(super) fn send_to_rtscope(&mut self, method: &'static str, mut params: Value) {
+    pub(super) fn send_to_rtscope(&mut self, action: &'static str, mut params: Value) {
         if let Some(obj) = params.as_object_mut() {
             obj.entry("quiet").or_insert(json!(true));
         }
-        if self.pending_scope_rpcs.len() >= 32 {
-            self.pending_scope_rpcs.pop_front();
+        if self.pending_scope_actions.len() >= 32 {
+            self.pending_scope_actions.pop_front();
         }
-        self.pending_scope_rpcs.push_back((method, params));
+        self.pending_scope_actions.push_back((action, params));
     }
 
     pub(super) fn build_host_command_preview_packet(&self, now_s: f64) -> [u8; 100] {
@@ -57,6 +32,7 @@ impl RtlinkDaemonState {
         req_buf[34] = desired_mode as u8;
 
         let (eff_t, eff_v, eff_q) = self.compute_effective_motion_commands(cur_statusword, now_s);
+        let eff_id = self.sysid_id_command(now_s) as f32;
         let eff_target = eff_t as f32;
         let vel_ff = eff_v as f32;
         let trq_ff = eff_q as f32;
@@ -72,7 +48,7 @@ impl RtlinkDaemonState {
                     .find(|r| r.modes.contains(&i64::from(desired_mode)))
                     .map(|r| r.offset)
             })
-            .unwrap_or(44);
+            .unwrap_or(if desired_mode == -124 { 48 } else { 44 });
         if routed_off >= 40 && routed_off + 4 <= 100 && eff_target.is_finite() {
             req_buf[routed_off..routed_off + 4].copy_from_slice(&eff_target.to_le_bytes());
         }
@@ -81,6 +57,9 @@ impl RtlinkDaemonState {
         }
         if routed_off != 48 && trq_ff.is_finite() {
             req_buf[48..52].copy_from_slice(&trq_ff.to_le_bytes());
+        }
+        if desired_mode == 10 && eff_id.is_finite() && eff_id != 0.0 {
+            req_buf[52..56].copy_from_slice(&eff_id.to_le_bytes());
         }
         req_buf
     }

@@ -65,11 +65,24 @@ pub(super) fn build_available_feature_options(config: &Value) -> Value {
                 && c["compiled"].as_bool() != Some(false)
                 && c["enabled"].as_bool() != Some(false)
         });
+    let has_cogging_comp = config["instances"]["algo-compensator"]["enabled"].as_bool()
+        == Some(true)
+        && comp_children.iter().any(|c| {
+            c["type"].as_str() == Some("cogging")
+                && c["compiled"].as_bool() != Some(false)
+                && c["enabled"].as_bool() != Some(false)
+        });
 
-    let has_velocity_loop = config["instances"]["app-control"]["parameters"]["controlLoops"]
+    let has_velocity_loop = config["instances"]["algo-control"]["parameters"]["controlLoops"]
         .as_array()
         .is_some_and(|arr| arr.iter().any(|v| v.as_str() == Some("velocity")));
 
+    let is_hfi_sensorless = !has_encoder
+        && crate::sensorless::selection(config) != "none"
+        && config["instances"]["algo-observer"]["parameters"]["sensorlessStartup"].as_str()
+            == Some("hfi");
+    let need_enc_or_hfi = (!(has_encoder || is_hfi_sensorless))
+        .then_some("需在\"执行器\"中添加编码器, 或启用\"高频注入\"无感控制");
     let need_tq = (!has_torque).then_some("需先在\"执行器\"中添加力矩传感器");
     let need_enc = (!has_encoder).then_some("需先在\"执行器\"中添加编码器");
 
@@ -104,7 +117,8 @@ pub(super) fn build_available_feature_options(config: &Value) -> Value {
             _ => default_code,
         }
     };
-    let presets = configuration::items(&configuration::catalog()["faults"]);
+    let cat = configuration::catalog();
+    let presets = configuration::items(&cat["faults"]);
     let mut fault_ranked: Vec<(usize, u8, bool, u16, usize, Value)> = presets
         .iter()
         .enumerate()
@@ -179,7 +193,8 @@ pub(super) fn build_available_feature_options(config: &Value) -> Value {
             )
         ],
         "compensator": [
-            make_prereq_opt("friction", "摩擦补偿", need_enc),
+            make_prereq_opt("friction", "摩擦补偿", None),
+            make_prereq_opt("cogging", "齿槽转矩补偿", None),
             make_prereq_opt("torque_harmonic", "负载力矩倍频补偿", need_tq),
             make_prereq_opt("vibration_damping", "振动抑制", need_tq)
         ],
@@ -198,8 +213,11 @@ pub(super) fn build_available_feature_options(config: &Value) -> Value {
             make_prereq_opt("electrical_zero", "电角度零位校准", need_enc),
             make_prereq_opt(
                 "friction",
-                "摩擦辨识",
-                need_enc.or((!has_friction_comp).then_some("需先在\"补偿器\"中启用\"摩擦补偿\""))
+                "摩擦与齿槽辨识",
+                need_enc_or_hfi.or(
+                    (!(has_friction_comp || has_cogging_comp))
+                        .then_some("需先在\"补偿器\"中启用\"摩擦补偿\"或\"齿槽转矩补偿\""),
+                )
             ),
             make_prereq_opt(
                 "torque_ripple",
@@ -321,7 +339,7 @@ pub(super) fn build_sensorless_fields(config: &Value) -> Vec<Value> {
         }),
         json!({
             "key": "startupCurrentA",
-            "label": "强拖电流",
+            "label": "强拖 d 轴电流",
             "type": "number",
             "unit": "A",
             "min": 0.0,

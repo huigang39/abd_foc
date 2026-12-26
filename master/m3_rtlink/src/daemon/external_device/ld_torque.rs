@@ -80,44 +80,46 @@ impl LdParser {
     pub(in crate::daemon) fn feed(&mut self, bytes: &[u8]) -> Vec<ParsedEvent> {
         self.buf.extend_from_slice(bytes);
         let mut events = Vec::new();
-        loop {
-            while !self.buf.is_empty() {
-                if self.buf[0] != FRAME_HEAD_0 {
-                    self.buf.remove(0);
+        let mut cursor = 0usize;
+        while cursor < self.buf.len() {
+            while cursor < self.buf.len() {
+                let rem = &self.buf[cursor..];
+                if rem[0] != FRAME_HEAD_0 {
+                    cursor += 1;
                     continue;
                 }
-                if self.buf.len() >= 2 && self.buf[1] != FRAME_HEAD_1 {
-                    self.buf.remove(0);
+                if rem.len() >= 2 && rem[1] != FRAME_HEAD_1 {
+                    cursor += 1;
                     continue;
                 }
                 break;
             }
-            if self.buf.len() < 5 {
+            let rem = &self.buf[cursor..];
+            if rem.len() < 5 {
                 break;
             }
-            let len_field = u16::from_be_bytes([self.buf[3], self.buf[4]]) as usize;
+            let len_field = u16::from_be_bytes([rem[3], rem[4]]) as usize;
             if !(2..=MAX_FRAME_LEN_FIELD).contains(&len_field) {
-                self.buf.remove(0);
+                cursor += 1;
                 events.push(ParsedEvent::ChecksumError);
                 continue;
             }
             let total_len = 8 + len_field;
-            if self.buf.len() < total_len {
+            if rem.len() < total_len {
                 break;
             }
             let chk_pos = 5 + len_field;
-            let tail_ok =
-                self.buf[chk_pos + 1] == FRAME_TAIL_0 && self.buf[chk_pos + 2] == FRAME_TAIL_1;
-            let xor_ok = xor8(&self.buf[3..chk_pos]) == self.buf[chk_pos];
+            let tail_ok = rem[chk_pos + 1] == FRAME_TAIL_0 && rem[chk_pos + 2] == FRAME_TAIL_1;
+            let xor_ok = xor8(&rem[3..chk_pos]) == rem[chk_pos];
             if !tail_ok || !xor_ok {
-                self.buf.remove(0);
+                cursor += 1;
                 events.push(ParsedEvent::ChecksumError);
                 continue;
             }
-            let addr = self.buf[2];
-            let pkt_type = self.buf[5];
-            let func = self.buf[6];
-            let params = &self.buf[7..chk_pos];
+            let addr = rem[2];
+            let pkt_type = rem[5];
+            let func = rem[6];
+            let params = &rem[7..chk_pos];
             if pkt_type == PKT_RESP && func == FUNC_DATA && params.len() == 4 {
                 let raw = f32::from_le_bytes([params[0], params[1], params[2], params[3]]);
                 if raw.is_finite() {
@@ -138,7 +140,10 @@ impl LdParser {
                     status: params[0],
                 });
             }
-            self.buf.drain(..total_len);
+            cursor += total_len;
+        }
+        if cursor > 0 {
+            self.buf.drain(..cursor);
         }
         if self.buf.len() > 256 {
             let drop_n = self.buf.len() - 64;
@@ -476,7 +481,7 @@ impl ExternalDevice for LdTorqueDevice {
                     self.timeout_count = self.timeout_count.saturating_add(1);
                     out.logs.push((
                         "warn",
-                        "serial",
+                        crate::daemon::LogSource::Connect,
                         format!(
                             "蓝点力矩传感器响应超时 (串口 {}, 地址 0x{:02X})",
                             self.settings.port, self.settings.address
@@ -1248,7 +1253,7 @@ fn ld_scope_profile() -> Value {
                 "unit": "N·m",
                 "axisGroup": "torque",
                 "defaultVisible": false,
-                "dashed": true
+                "dashed": false
             },
             {
                 "id": "sensor_frame_interval_ms",
@@ -1281,6 +1286,16 @@ fn ld_scope_profile() -> Value {
                 "unit": "",
                 "axisGroup": "count",
                 "defaultVisible": false
+            },
+            {
+                "id": "sensor_streaming",
+                "label": "连续上传",
+                "group": "采集",
+                "unit": "",
+                "axisGroup": "count",
+                "defaultVisible": false,
+                "hidden": true,
+                "dashed": true
             }
         ],
         "presetTabs": [

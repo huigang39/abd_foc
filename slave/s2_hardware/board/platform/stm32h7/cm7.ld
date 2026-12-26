@@ -3,6 +3,7 @@ MEMORY {
   FLASH (rx) : ORIGIN = 0x08000000, LENGTH = 1M
   ITCM (xrw) : ORIGIN = 0x00000100, LENGTH = 0xFF00
   DTCM (xrw) : ORIGIN = 0x20000000, LENGTH = 0x1ffc0
+  AXI_SRAM (xrw) : ORIGIN = 0x24000000, LENGTH = 512K
   IDENTITY (rw) : ORIGIN = 0x2001ffc0, LENGTH = 64
   MAILBOX (rw) : ORIGIN = 0x38000100, LENGTH = 256
   SDO_MAILBOX (rw) : ORIGIN = 0x38000800, LENGTH = 512
@@ -20,6 +21,7 @@ SECTIONS {
   .ramfunc : { . = ALIGN(4); _sramfunc = .; *(.ramfunc .ramfunc.*) . = ALIGN(4); _eramfunc = .; } > ITCM AT> FLASH
   _sidata = LOADADDR(.data);
   .data : { . = ALIGN(4); _sdata = .; *(.data .data.*) . = ALIGN(4); _edata = .; } > DTCM AT> FLASH
+  .cold_ram (NOLOAD) : { . = ALIGN(8); _scold_ram = .; *(.bss.cold_ram) . = ALIGN(8); _ecold_ram = .; } > AXI_SRAM
   .bss (NOLOAD) : { . = ALIGN(8); _sbss = .; *(.bss .bss.*) *(COMMON) . = ALIGN(8); _ebss = .; } > DTCM
   .identity (NOLOAD) : { KEEP(*(.identity)) } > IDENTITY
   .host_mailbox (NOLOAD) : { KEEP(*(.host_mailbox)) } > MAILBOX

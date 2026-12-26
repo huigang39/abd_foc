@@ -19,7 +19,7 @@ pub(crate) mod library {
         SDK.get_or_init(|| {
             let path = jlink_library().ok_or_else(|| {
                 format!(
-                    "未找到 SEGGER J-Link 运行库({}), 请安装 SEGGER J-Link 驱动或设置 JLINK_PATH",
+                    "未找到 SEGGER J-Link 运行库 ({}), 请安装 SEGGER J-Link 驱动或设置 JLINK_PATH",
                     library_names().join(" / ")
                 )
             })?;

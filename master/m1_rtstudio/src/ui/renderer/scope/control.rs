@@ -24,11 +24,8 @@ impl ScopeToolbar {
         }
         self.resume_after_measurement.set(false);
         if self.paused_sig.get_untracked() != paused {
-            self.frozen_t_sig.set(if paused {
-                buf.rows.back().and_then(|r| r.first().copied())
-            } else {
-                None
-            });
+            self.frozen_t_sig
+                .set(if paused { buf.back_time() } else { None });
             self.paused_sig.set(paused);
         }
         if !paused {
@@ -43,7 +40,7 @@ impl ScopeToolbar {
             self.view_mode_sig.set(ScopeViewMode::All);
             return;
         }
-        if let Some(t) = buf.rows.back().and_then(|r| r.first()) {
+        if let Some(t) = buf.back_time() {
             self.local_min_t_sig.set(Some(t + 1e-6));
         }
         self.pause(buf, false);
@@ -117,6 +114,9 @@ impl ScopeToolbar {
                     .ok_or("FFT 点数需要是 64 到 16384 之间的 2 的幂")?;
                 self.fft_points.set(size);
             }
+            "free" => self.view_mode_sig.set(ScopeViewMode::Free(
+                crate::ui::state::ScopeFreeView::default(),
+            )),
             "follow" => self.view_mode_sig.set(ScopeViewMode::Follow),
             "all" => self.view_mode_sig.set(ScopeViewMode::All),
             "window" => {
@@ -231,7 +231,7 @@ impl ScopeToolbar {
         let view = match self.view_mode_sig.get_untracked() {
             ScopeViewMode::Follow => "follow",
             ScopeViewMode::All => "all",
-            ScopeViewMode::Manual { .. } => "manual",
+            ScopeViewMode::Free(_) => "free",
         };
         Ok(
             json!({"paused":self.paused_sig.get_untracked(),"fft":self.show_fft_sig.get_untracked(),"points":self.fft_points.get_untracked(),"window":self.win_s_sig.get_untracked(),"view":view,"scale":controls.scale_mode_sig.get_untracked(),"channels":channels,

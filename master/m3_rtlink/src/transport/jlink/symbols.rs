@@ -132,7 +132,7 @@ pub fn load(path: &Path) -> Result<Symbols, String> {
         }
     }
     if entries.is_empty() {
-        return Err("文件没有 DWARF 调试信息. 请开启调试信息(-g)后重新编译".into());
+        return Err("文件没有 DWARF 调试信息. 请开启调试信息 (-g) 后重新编译".into());
     }
     let fingerprint = Sha256::digest(&bytes);
     let sha256 = format!("{fingerprint:x}");

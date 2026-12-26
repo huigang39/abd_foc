@@ -1,536 +1,1445 @@
 {
-  "schema": "abd-foc-test-suite/v1",
-  "title": "ABD-FOC 仿真与实机统一验收测试清单",
+  "schema": "abd-foc-test-suite/v2",
+  "schemaVersion": 2,
+  "title": "ABD-FOC 发版测试 · 特性测试 · 出厂测试统一清单",
   "defaults": {
     "sampleHz": 200.0,
     "minSampleHz": 20.0,
     "minBusV": 18.0,
     "maxBusV": 62.0,
+    "maxBusRippleV": 1.5,
     "minTempC": 5.0,
     "maxTempC": 75.0,
+    "maxTempRippleC": 1.5,
+    "maxCurrentOffsetA": 0.15,
+    "maxZeroCurrentRms": 0.2,
+    "maxCurrentPpA": 0.5,
+    "maxHoldCurrentRms": 1.5,
     "maxZeroVelocityRms": 0.15,
-    "maxZeroCurrentRms": 2.0,
     "lowVelocityRadS": 0.5,
     "maxLowVelocityCurrentA": 5.0,
     "maxEncoderJitterRad": 0.02,
-    "maxTorqueJitterNm": 0.5,
-    "maxTorqueStaticAbsNm": 15.0,
+    "maxOutputEncoderJitterRad": 0.005,
+    "maxReducerRatioErrPct": 5.0,
+    "maxTorqueJitterNm": 0.25,
+    "maxTorqueStaticAbsNm": 2.0,
+    "maxIsrBudgetPct": 75.0,
+    "maxClockDriftPct": 3.0,
+    "maxModeSwitchJumpRad": 0.02,
     "minScopeFrames": 10,
     "sdoTestKey": "sdo.3102"
   },
   "groups": [
     {
-      "id": "hardware",
-      "title": "硬件",
-      "shortTitle": "硬件",
-      "icon": "cpu",
+      "id": "board",
+      "title": "驱动板",
+      "shortTitle": "驱动板",
+      "icon": "board",
       "optional": false
     },
     {
-      "id": "communication",
-      "title": "通信",
-      "shortTitle": "通信",
-      "icon": "pdo",
+      "id": "actuator",
+      "title": "执行器",
+      "shortTitle": "执行器",
+      "icon": "actuator",
       "optional": false
     },
     {
-      "id": "calibration",
+      "id": "algo-current",
+      "title": "电流环",
+      "shortTitle": "电流环",
+      "icon": "algo-current",
+      "optional": false
+    },
+    {
+      "id": "algo-control",
+      "title": "控制环",
+      "shortTitle": "控制环",
+      "icon": "algo-control",
+      "optional": false
+    },
+    {
+      "id": "algo-modulation",
+      "title": "调制器",
+      "shortTitle": "调制器",
+      "icon": "algo-modulation",
+      "optional": false
+    },
+    {
+      "id": "algo-observer",
+      "title": "观测器",
+      "shortTitle": "观测器",
+      "icon": "algo-observer",
+      "optional": true
+    },
+    {
+      "id": "algo-compensator",
+      "title": "补偿器",
+      "shortTitle": "补偿器",
+      "icon": "algo-compensator",
+      "optional": true
+    },
+    {
+      "id": "algo-filter",
+      "title": "滤波器",
+      "shortTitle": "滤波器",
+      "icon": "algo-filter",
+      "optional": true
+    },
+    {
+      "id": "algo-calibration",
       "title": "校准",
       "shortTitle": "校准",
-      "icon": "target",
+      "icon": "algo-calibration",
+      "optional": true
+    },
+    {
+      "id": "app-scheduler",
+      "title": "调度器",
+      "shortTitle": "调度器",
+      "icon": "app-scheduler",
       "optional": false
     },
     {
-      "id": "control",
-      "title": "控制",
-      "shortTitle": "控制",
-      "icon": "activity",
+      "id": "app-state",
+      "title": "状态机",
+      "shortTitle": "状态机",
+      "icon": "app-state",
       "optional": false
     },
     {
-      "id": "performance",
-      "title": "性能",
-      "shortTitle": "性能",
-      "icon": "gauge",
+      "id": "app-communication",
+      "title": "通信",
+      "shortTitle": "通信",
+      "icon": "app-communication",
       "optional": false
     },
     {
-      "id": "safety",
-      "title": "安全",
-      "shortTitle": "安全",
-      "icon": "shield",
+      "id": "app-fault",
+      "title": "故障",
+      "shortTitle": "故障",
+      "icon": "app-fault",
       "optional": false
     },
     {
-      "id": "storage",
-      "title": "存储",
-      "shortTitle": "存储",
-      "icon": "database",
-      "optional": false
-    },
-    {
-      "id": "host",
-      "title": "上位机",
-      "shortTitle": "上位机",
-      "icon": "monitor",
+      "id": "build",
+      "title": "构建",
+      "shortTitle": "构建",
+      "icon": "build",
       "optional": false
     }
   ],
   "cases": [
     {
-      "id": "board_power_thermal",
-      "group": "hardware",
-      "title": "电流电压温度采样",
+      "id": "board_mcu_clock",
+      "group": "board",
+      "title": "MCU 身份与时钟基准",
+      "suites": ["release", "factory"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "optional": false,
+      "simCase": true,
+      "durationS": 0.4,
+      "summary": "核验芯片 UID, 单机 SN, 工程绑定状态与固件微秒时钟基准比例误差 <= 3%, 初始 6 组故障字全 0.",
+      "instructions": [
+        "调用 device.identify 与 device.query 读取 MCU UID, 单机 SN 与工程匹配状态.",
+        "采样固件微秒时钟与主机单调时钟比例, 防范 PLL 时钟树倍频配置偏差."
+      ]
+    },
+    {
+      "id": "board_current_sampling",
+      "group": "board",
+      "title": "三相电流采样零偏与底噪",
+      "suites": ["release", "factory"],
       "mode": "auto",
       "requiresConnected": true,
       "optional": false,
       "simCase": true,
       "durationS": 0.5,
-      "summary": "失能静止下校验静止电流归零, 母线电压 18–62 V, 电机与驱动板温度 5–75 °C 且无跳变.",
+      "summary": "失能关断 PWM 静止采样 id_a 与 iq_a: 零偏均值 |I_mean| <= 0.15 A, 有效值 <= 0.20 A, 峰峰值 <= 0.50 A.",
       "instructions": [
-        "失能静止采样核验电流零偏, 母线电压与电机, 驱动板温度基线."
+        "确保驱动器处于失能静止态, 连续采样 0.5 s 核验三相电流零偏均值, RMS 与峰峰值底噪."
       ]
     },
     {
-      "id": "sensor_static",
-      "group": "hardware",
-      "title": "编码器",
+      "id": "board_voltage_sampling",
+      "group": "board",
+      "title": "母线与端电压采样",
+      "suites": ["release", "factory"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "optional": false,
+      "simCase": true,
+      "durationS": 0.4,
+      "summary": "连续采样 bus_voltage_v, 核验母线分压处于 18–62 V 有效区间且静止纹波峰峰值 <= 1.5 V.",
+      "instructions": [
+        "静止采样母线电压通道均值与峰峰值纹波, 确认 ADC 分压比例与电源稳定."
+      ]
+    },
+    {
+      "id": "board_temp_sampling",
+      "group": "board",
+      "title": "驱动板温度 NTC 采样",
+      "suites": ["release", "factory"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "optional": false,
+      "simCase": true,
+      "durationS": 0.4,
+      "summary": "连续采样 inverter_temp_c, 要求处于 5–75 °C 常温范围且窗口峰峰值波动 <= 1.5 °C.",
+      "instructions": [
+        "静止采样驱动板 NTC 温度通道, 确认热敏换算曲线正确且无跳变或 NaN."
+      ]
+    },
+    {
+      "id": "board_pwm_gate",
+      "group": "board",
+      "title": "PWM 与栅极驱动器关断",
+      "suites": ["release", "factory"],
       "mode": "auto",
       "requiresConnected": true,
       "optional": false,
       "simCase": true,
       "durationS": 0.5,
-      "summary": "失能静止下核验双编码器读数有效且输出轴抖动 ≤ 0.02 rad.",
+      "summary": "零目标下解锁使能后立即失能封锁 PWM, 验证功率级状态位精确翻转且失能后静止电流 RMS <= 0.20 A.",
       "instructions": [
-        "失能静止采样核验双编码器读数与稳定度."
+        "下发零给定短暂解锁栅极驱动器再立即失能, 校验状态字翻转与电流彻底归零."
       ]
     },
     {
-      "id": "torque_sensor_static",
-      "group": "hardware",
-      "title": "力矩传感器",
+      "id": "act_motor_ntc",
+      "group": "actuator",
+      "title": "电机绕组温度 NTC 采样",
+      "suites": ["release", "factory"],
       "mode": "auto",
       "requiresConnected": true,
-      "requiresFeature": "torque_sensor",
+      "requiresHardware": ["motor_ntc"],
+      "optional": false,
+      "simCase": true,
+      "durationS": 0.4,
+      "summary": "连续采样 motor_temp_c, 要求处于 5–75 °C 且窗口峰峰值波动 <= 1.5 °C.",
+      "instructions": [
+        "静止采样电机绕组 NTC 温度通道, 确认热敏型号换算正常且无断线跳变."
+      ]
+    },
+    {
+      "id": "act_motor_encoder",
+      "group": "actuator",
+      "title": "电机轴编码器静态与误码",
+      "suites": ["release", "factory"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "requiresHardware": ["motor_encoder"],
       "optional": false,
       "simCase": true,
       "durationS": 0.5,
-      "summary": "失能空载静止下核验负载力矩通道有效, 静止读数平稳且抖动 ≤ 0.5 N·m.",
+      "summary": "失能静止核验 motor_position_rad 峰峰值抖动 <= 0.02 rad, 且采样期内校验/超时/串口错误新增全为 0.",
       "instructions": [
-        "失能空载静止采样核验力矩传感器在线读数与噪声范围."
+        "静止采样电机轴编码器位置与底层通道统计, 核验静态抖动与零误码."
       ]
     },
     {
-      "id": "comm_pdo_test",
-      "group": "communication",
-      "title": "PDO",
+      "id": "act_output_encoder",
+      "group": "actuator",
+      "title": "输出轴编码器静态与误码",
+      "suites": ["release", "factory"],
       "mode": "auto",
-      "assist": "pdo_panel",
       "requiresConnected": true,
+      "requiresHardware": ["output_encoder"],
       "optional": false,
       "simCase": true,
       "durationS": 0.5,
-      "summary": "支持 J-Link / EtherCAT / CAN-FD 三种通信方式, 校验实时采样率 ≥ 20 Hz, TxPDO 遥测帧完整与 RxPDO 控制开关.",
+      "summary": "失能静止核验 output_position_rad 峰峰值抖动 <= 0.005 rad, 且通道校验/超时/串口错误新增全为 0.",
       "instructions": [
-        "可按 J-Link, EtherCAT, CAN-FD 分别切换并自动核验实时采样率, TxPDO 通道及 RxPDO 在线调参与开关."
+        "静止采样输出轴编码器位置与底层通道统计, 核验输出侧静态抖动与零误码."
       ]
     },
     {
-      "id": "comm_sdo_test",
-      "group": "communication",
-      "title": "SDO",
+      "id": "act_reducer_kinematics",
+      "group": "actuator",
+      "title": "双编码器减速比与极性核对",
+      "suites": ["release"],
       "mode": "auto",
-      "assist": "sdo_panel",
+      "requiresConnected": true,
+      "requiresHardware": ["dual_encoder"],
+      "requiresConfig": ["loop:velocity"],
+      "configPage": "algo-control",
+      "configHint": "控制环未勾选启用速度环",
+      "optional": false,
+      "simCase": true,
+      "durationS": 1.2,
+      "summary": "低速旋转同步采集电机轴与输出轴位移增量, 要求双轴同向且实测减速比与工程 reducer.ratio 误差 <= 5%.",
+      "instructions": [
+        "空载低速旋转采集双轴位移比值, 确认双编码器安装方向一致且减速比配置无误."
+      ]
+    },
+    {
+      "id": "act_torque_sensor",
+      "group": "actuator",
+      "title": "力矩传感器零偏, 底噪与误码",
+      "suites": ["release", "factory"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "requiresHardware": ["torque_sensor"],
+      "optional": false,
+      "simCase": true,
+      "durationS": 0.5,
+      "summary": "空载静止采样 load_torque_nm: |T_mean| <= 2.0 N·m, 峰峰值抖动 <= 0.25 N·m, 通信错误新增为 0.",
+      "instructions": [
+        "保持输出轴无外载静止, 采样力矩传感器零偏均值, 峰峰值噪声与底层串口错误计数."
+      ]
+    },
+    {
+      "id": "cur_id_tracking",
+      "group": "algo-current",
+      "title": "d 轴电流闭环跟踪",
+      "suites": ["release"],
+      "mode": "auto",
       "requiresConnected": true,
       "optional": false,
       "simCase": true,
-      "summary": "支持 J-Link / EtherCAT / CAN-FD 三种通信方式, 全量校验全部 SDO 参数读取, 可写参数逐项写入回读一致并自动还原原值.",
+      "durationS": 0.9,
+      "summary": "施加安全微幅正负 Id 目标激励, 核验 id_a 极性一致, 闭环稳态收敛且归零无残留.",
       "instructions": [
-        "可按 J-Link, EtherCAT, CAN-FD 分别切换并自动刷新全量 SDO 字典, 逐项核验全部可写参数的写入回读并恢复原值."
+        "通过受控 d 轴微幅电流激励采样 id_a 闭环响应, 验证 d 轴 PI 极性与限幅安全."
+      ]
+    },
+    {
+      "id": "cur_iq_tracking",
+      "group": "algo-current",
+      "title": "q 轴电流闭环跟踪",
+      "suites": ["release", "factory"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "optional": false,
+      "simCase": true,
+      "durationS": 0.9,
+      "summary": "施加安全微幅 Iq / 力矩目标, 核验 iq_a 响应极性正确, 峰值受限于安全上限且失能迅速归零.",
+      "instructions": [
+        "空载下发安全微幅 q 轴力矩电流给定, 核验 iq_a 闭环跟随与归零失能."
+      ]
+    },
+    {
+      "id": "cur_dq_decoupling",
+      "group": "algo-current",
+      "title": "d/q 前馈解耦与正交串扰",
+      "suites": ["release"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "optional": false,
+      "simCase": true,
+      "durationS": 1.0,
+      "summary": "在 q 轴阶跃与低速旋转期间同步监测 id_a 正交串扰残差, 排查 Clarke/Park 变换或前馈解耦符号反相.",
+      "instructions": [
+        "低速旋转与 q 轴激励下监测非弱磁区 id_a 残差 RMS, 确认正交轴解耦稳定无正反馈发散."
+      ]
+    },
+    {
+      "id": "cur_bandwidth_sweep",
+      "group": "algo-current",
+      "title": "电流环频响带宽与角度延迟",
+      "suites": ["release"],
+      "mode": "manual",
+      "assist": "sysid",
+      "requiresConnected": true,
+      "optional": true,
+      "simCase": false,
+      "summary": "通过系统辨识面板执行电流环扫频, 核对 -3 dB 带宽与配置 bandwidthHz 匹配及角度延迟补偿相位裕度.",
+      "instructions": [
+        "打开系统辨识面板选择电流环扫频, 在安全激励幅值下采集 Bode 幅相曲线.",
+        "核验实测 -3 dB 带宽与工程配置一致, 高频段相位无延迟恶化或异常谐振峰."
+      ]
+    },
+    {
+      "id": "ctrl_velocity_source",
+      "group": "algo-control",
+      "title": "速度源观测平滑度 (PLL/差分)",
+      "suites": ["release"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "optional": false,
+      "simCase": true,
+      "durationS": 0.6,
+      "summary": "采集静止态速度反馈通道, 要求速度有效值 RMS <= 0.15 rad/s, 无 PLL 或差分尖峰毛刺.",
+      "instructions": [
+        "采样速度观测反馈通道, 核验静止底噪 RMS 与数值平稳度."
+      ]
+    },
+    {
+      "id": "ctrl_velocity_loop",
+      "group": "algo-control",
+      "title": "速度环零速保持与正反转跟踪",
+      "suites": ["release", "factory"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "requiresConfig": ["loop:velocity"],
+      "configPage": "algo-control",
+      "configHint": "控制环未勾选启用速度环",
+      "optional": false,
+      "simCase": true,
+      "durationS": 2.2,
+      "summary": "依次执行零速保持 -> +0.5 rad/s 正转 -> 零速停稳 -> -0.5 rad/s 反转 -> 失能, 验证双向稳态均速对称且零故障.",
+      "instructions": [
+        "确认输出轴空载无遮挡, 自动验证速度环零速保持 RMS 与正反双向低速跟踪精度."
+      ]
+    },
+    {
+      "id": "ctrl_factory_direction",
+      "group": "algo-control",
+      "title": "转向极性与机械异响人工点检",
+      "suites": ["factory"],
+      "mode": "manual",
+      "assist": "direction_jog",
+      "requiresConnected": true,
+      "optional": false,
+      "simCase": false,
+      "summary": "一键正转试转 / 反转试转 / 失能, 目视确认输出轴正方向正确, 听辨减速器与轴承无刮擦异响.",
+      "instructions": [
+        "点击正转试转, 目视输出轴转向与机型定义正方向一致, 听辨运转平顺无周期刮擦异响.",
+        "点击反转试转核对反向平顺度, 点击通过或不通过时系统自动安全失能."
+      ]
+    },
+    {
+      "id": "ctrl_position_loop",
+      "group": "algo-control",
+      "title": "位置环定位与往返收敛",
+      "suites": ["release"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "requiresHardware": ["motor_encoder"],
+      "requiresConfig": ["loop:position"],
+      "configPage": "algo-control",
+      "configHint": "控制环未勾选启用位置环",
+      "optional": false,
+      "simCase": true,
+      "durationS": 1.6,
+      "summary": "施加微幅正反目标位移阶跃, 核验位置闭环平滑收敛至目标且回起点残差达标.",
+      "instructions": [
+        "空载安全行程内自动执行微幅正反向往返定位, 核验跟随收敛精度与超调抑制."
+      ]
+    },
+    {
+      "id": "ctrl_pd_loop",
+      "group": "algo-control",
+      "title": "PD 环刚度与阻尼阻抗响应",
+      "suites": ["release"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "requiresHardware": ["motor_encoder"],
+      "requiresConfig": ["loop:pd", "mode:pd"],
+      "configPage": "algo-control",
+      "configHint": "控制环未启用 PD 环或状态机未勾选 PD 模式",
+      "optional": false,
+      "simCase": true,
+      "durationS": 1.4,
+      "summary": "切入 PD 环验证微幅位置偏置柔顺定位及在线 pdKp / pdKd 调参生效与无损还原.",
+      "instructions": [
+        "在 PD 模式下测试微幅柔顺阻抗定位与在线刚度阻尼更新, 验证无高频颤振."
+      ]
+    },
+    {
+      "id": "ctrl_torque_loop",
+      "group": "algo-control",
+      "title": "力矩环外环闭环跟踪",
+      "suites": ["release"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "requiresHardware": ["torque_sensor"],
+      "requiresConfig": ["loop:torque"],
+      "configPage": "algo-control",
+      "configHint": "控制环未勾选启用力矩环",
+      "optional": false,
+      "simCase": true,
+      "durationS": 1.2,
+      "summary": "在力矩环支持下测试安全微幅力矩目标响应, 验证电流与负载力矩反馈稳定且受限幅保护.",
+      "instructions": [
+        "下发安全微幅力矩给定, 采集 iq_a 与 load_torque_nm 验证力矩环不自激且归零彻底."
+      ]
+    },
+    {
+      "id": "ctrl_outer_sysid",
+      "group": "algo-control",
+      "title": "速度环/位置环频响扫频",
+      "suites": ["release"],
+      "mode": "manual",
+      "assist": "sysid",
+      "requiresConnected": true,
+      "optional": true,
+      "simCase": false,
+      "summary": "结合系统辨识与示波器测试速度环/位置环阶跃超调量, 调节时间与 Bode 频响裕度.",
+      "instructions": [
+        "打开系统辨识与示波器面板执行速度环或位置环扫频与阶跃响应.",
+        "确认幅值裕度与相位裕度充足, 阶跃超调和稳态误差满足整定要求."
+      ]
+    },
+    {
+      "id": "mod_svpwm_sectors",
+      "group": "algo-modulation",
+      "title": "SVPWM 六扇区连续性与占空比边界",
+      "suites": ["release"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "optional": false,
+      "simCase": true,
+      "durationS": 1.2,
+      "summary": "低速旋转跨越完整电角周期 6 个 SVPWM 扇区, 核验 id_a / iq_a 连续无扇区切换尖峰或过调制故障.",
+      "instructions": [
+        "低速旋转跨越多个电周期, 检查三相调制全扇区电流包络平滑连续."
+      ]
+    },
+    {
+      "id": "mod_vf_open_loop",
+      "group": "algo-modulation",
+      "title": "VF 电压压频比开环试转",
+      "suites": ["release"],
+      "mode": "manual",
+      "requiresConnected": true,
+      "requiresConfig": ["mode:vf"],
+      "configPage": "app-state",
+      "configHint": "状态机未勾选启用 VF 开环模式",
+      "optional": true,
+      "simCase": false,
+      "summary": "空载切入 VF (-125) 模式低速试转, 核验纯调制器电压幅频输出与相序旋转平稳.",
+      "instructions": [
+        "在控制面板切入 VF 开环模式, 给定低频转速观察电机平稳旋转且相电流不越界.",
+        "测试完成后立即失能停机."
+      ]
+    },
+    {
+      "id": "mod_if_open_loop",
+      "group": "algo-modulation",
+      "title": "IF 电流开环强拖试转",
+      "suites": ["release"],
+      "mode": "manual",
+      "requiresConnected": true,
+      "requiresConfig": ["mode:if"],
+      "configPage": "app-state",
+      "configHint": "状态机未勾选启用 IF 开环模式",
+      "optional": true,
+      "simCase": false,
+      "summary": "空载切入 IF (-126) 模式低速强拖试转, 核验开环电流矢量调制幅值受控与旋转平滑度.",
+      "instructions": [
+        "在控制面板切入 IF 电流开环模式, 下发低速强拖指令核验电流跟踪平稳无失步异响.",
+        "测试完成后立即失能停机."
+      ]
+    },
+    {
+      "id": "obs_hfi_polarity",
+      "group": "algo-observer",
+      "title": "高频注入 (HFI) 零速极性锁定",
+      "suites": ["release"],
+      "mode": "manual",
+      "requiresConnected": true,
+      "requiresConfig": ["obs:hfi"],
+      "configPage": "algo-observer",
+      "configHint": "当前工程未启用无感高频注入 (HFI) 启动",
+      "optional": true,
+      "simCase": false,
+      "summary": "空载触发零速无感启动, 核验高频电压注入凸极跟踪与南北极性辨识一次锁定无 180° 反相.",
+      "instructions": [
+        "在不同初始转子角度下多次使能零速启动, 确认每次极性锁定方向一致且无极性辨识故障."
+      ]
+    },
+    {
+      "id": "obs_flux",
+      "group": "algo-observer",
+      "title": "磁链观测器电角度跟踪",
+      "suites": ["release"],
+      "mode": "manual",
+      "requiresConnected": true,
+      "requiresConfig": ["obs:flux"],
+      "configPage": "algo-observer",
+      "configHint": "观测器未启用磁链观测器",
+      "optional": true,
+      "simCase": false,
+      "summary": "低中速运行下观察磁链观测电角度斜坡线性连续收敛, 无锁相丢失或发散.",
+      "instructions": [
+        "打开示波器监测电角度与电流波形, 在低中速段验证磁链观测器角度连续稳定."
+      ]
+    },
+    {
+      "id": "obs_smo",
+      "group": "algo-observer",
+      "title": "滑模观测器电角度跟踪",
+      "suites": ["release"],
+      "mode": "manual",
+      "requiresConnected": true,
+      "requiresConfig": ["obs:smo"],
+      "configPage": "algo-observer",
+      "configHint": "观测器未启用滑模观测器",
+      "optional": true,
+      "simCase": false,
+      "summary": "中高速运行下核验滑模反电动势电角度与 PLL 速度估计平稳, 无高频抖振失锁.",
+      "instructions": [
+        "在中高速段运行并观察滑模观测角度与转速通道, 确认无抖振发散."
+      ]
+    },
+    {
+      "id": "obs_sensorless_handoff",
+      "group": "algo-observer",
+      "title": "无感启动至闭环切换 (handoff)",
+      "suites": ["release"],
+      "mode": "manual",
+      "requiresConnected": true,
+      "requiresConfig": ["obs:sensorless"],
+      "configPage": "algo-observer",
+      "configHint": "当前工程电角度源为编码器, 未启用无感闭环控制",
+      "optional": true,
+      "simCase": false,
+      "summary": "从静止加速跨越 handoffElectricalHz 切入无感闭环, 确认切换窗口电流与转速平滑过渡无失步反转.",
+      "instructions": [
+        "使能无感电机从零速加速跨越切换频率再减速, 观察示波器确认切入无感闭环平滑无过流尖峰."
+      ]
+    },
+    {
+      "id": "obs_torque_dob",
+      "group": "algo-observer",
+      "title": "负载力矩扰动观测器 (torque_dob)",
+      "suites": ["release"],
+      "mode": "manual",
+      "requiresConnected": true,
+      "requiresConfig": ["obs:torque_dob"],
+      "configPage": "algo-observer",
+      "configHint": "观测器未启用负载力矩扰动观测器",
+      "optional": true,
+      "simCase": false,
+      "summary": "空载与轻施外力下观察扰动转矩观测通道, 确认静态无发散零漂, 外力极性正确且受 limitNm 约束.",
+      "instructions": [
+        "打开示波器观察扰动观测输出, 空载确认无漂移, 轻施正反外力确认估计方向正确."
+      ]
+    },
+    {
+      "id": "comp_friction",
+      "group": "algo-compensator",
+      "title": "摩擦前馈补偿极性与过零平滑",
+      "suites": ["release"],
+      "mode": "manual",
+      "requiresConnected": true,
+      "requiresConfig": ["comp:friction"],
+      "configPage": "algo-compensator",
+      "configHint": "补偿器未启用摩擦补偿",
+      "optional": true,
+      "simCase": false,
+      "summary": "极低速正反向过零往返运行, 核验摩擦前馈电流极性为正向助推且过零无爬行或高频抖振.",
+      "instructions": [
+        "给定极低速正弦或三角波过零往返, 对比开启摩擦补偿前后过零速度死区与平顺度."
+      ]
+    },
+    {
+      "id": "comp_cogging",
+      "group": "algo-compensator",
+      "title": "齿槽转矩补偿纹波抑制",
+      "suites": ["release"],
+      "mode": "manual",
+      "requiresConnected": true,
+      "requiresConfig": ["comp:cogging"],
+      "configPage": "algo-compensator",
+      "configHint": "补偿器未启用齿槽转矩补偿",
+      "optional": true,
+      "simCase": false,
+      "summary": "极低速整圈匀速旋转对比开启齿槽补偿前后 iq_a 纹波峰峰值, 确认周期脉动降低且查表相位正确.",
+      "instructions": [
+        "极低速整圈旋转观察 iq_a 与转速波动, 确认齿槽补偿显著降低周期性纹波且无反相放大."
+      ]
+    },
+    {
+      "id": "comp_torque_harmonic",
+      "group": "algo-compensator",
+      "title": "负载力矩倍频谐波补偿",
+      "suites": ["release"],
+      "mode": "manual",
+      "requiresConnected": true,
+      "requiresHardware": ["torque_sensor"],
+      "requiresConfig": ["comp:torque_harmonic"],
+      "configPage": "algo-compensator",
+      "configHint": "补偿器未启用负载力矩倍频补偿",
+      "optional": true,
+      "simCase": false,
+      "summary": "整圈低速运转核验减速器倍频力矩谐波前馈抑制效果与限幅安全.",
+      "instructions": [
+        "整圈匀速运行对比开启力矩倍频谐波补偿前后输出力矩波动, 确认谐波脉动有效衰减."
+      ]
+    },
+    {
+      "id": "comp_vibration_damping",
+      "group": "algo-compensator",
+      "title": "振动抑制阻尼补偿稳定性",
+      "suites": ["release"],
+      "mode": "manual",
+      "requiresConnected": true,
+      "requiresConfig": ["comp:vibration_damping"],
+      "configPage": "algo-compensator",
+      "configHint": "补偿器未启用振动抑制补偿",
+      "optional": true,
+      "simCase": false,
+      "summary": "阶跃急停与悬停时核验带通振动抑制对残余抖动的衰减效果, 不引发高频电流啸叫.",
+      "instructions": [
+        "执行阶跃启停对比振动抑制开启前后残余振荡收敛速度, 确认无高频噪声放大."
+      ]
+    },
+    {
+      "id": "comp_gravity",
+      "group": "algo-compensator",
+      "title": "重力补偿辨识与随动悬停",
+      "suites": ["release"],
+      "mode": "manual",
+      "assist": "gravity",
+      "requiresConnected": true,
+      "requiresHardware": ["motor_encoder"],
+      "optional": true,
+      "simCase": false,
+      "summary": "通过内嵌重力补偿面板采集单摆力矩基准并开启重力前馈, 确认任意角度平衡随动顺畅且失能安全.",
+      "instructions": [
+        "安装单摆负载臂, 打开重力补偿面板采集静态重力力矩曲线.",
+        "启用重力补偿轻推摆臂至多个角度松手, 确认平稳悬停无缓慢下坠或自激."
+      ]
+    },
+    {
+      "id": "flt_temp_lowpass",
+      "group": "algo-filter",
+      "title": "温度低通滤波器初值与稳态",
+      "suites": ["release"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "requiresConfig": ["filter:temperature_low_pass"],
+      "configPage": "algo-filter",
+      "configHint": "滤波器未启用温度低通滤波器",
+      "optional": false,
+      "simCase": true,
+      "durationS": 0.5,
+      "summary": "核验温度低通滤波输出直接收敛于常温区间 (无 0 °C 慢爬升缺陷) 且窗口波动 <= 1.0 °C.",
+      "instructions": [
+        "连续采样滤波后温度通道, 确认滤波器首帧初值与稳态毛刺抑制正常."
+      ]
+    },
+    {
+      "id": "flt_torque_lowpass",
+      "group": "algo-filter",
+      "title": "负载力矩低通滤波器",
+      "suites": ["release"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "requiresHardware": ["torque_sensor"],
+      "requiresConfig": ["filter:load_torque_low_pass"],
+      "configPage": "algo-filter",
+      "configHint": "滤波器未启用负载力矩低通滤波器",
+      "optional": false,
+      "simCase": true,
+      "durationS": 0.5,
+      "summary": "空载采样核验负载力矩低通滤波输出有效无 NaN, 静止峰峰值抖动 <= 0.25 N·m.",
+      "instructions": [
+        "静止采样滤波后负载力矩通道, 核验低通滤波稳定性与噪声幅值."
+      ]
+    },
+    {
+      "id": "flt_torque_notch",
+      "group": "algo-filter",
+      "title": "负载力矩电机倍频动态陷波器",
+      "suites": ["release"],
+      "mode": "manual",
+      "requiresConnected": true,
+      "requiresHardware": ["torque_sensor"],
+      "requiresConfig": ["filter:load_torque_motor_velocity_notch"],
+      "configPage": "algo-filter",
+      "configHint": "滤波器未启用负载力矩电机倍频动态陷波器",
+      "optional": true,
+      "simCase": false,
+      "summary": "不同转速下观察示波器力矩 FFT 频谱, 确认倍频谐波幅值衰减且全速段无动态陷波自激.",
+      "instructions": [
+        "打开示波器 FFT 频谱并在不同转速下运行, 确认电机倍频处力矩脉动下降且环路稳定."
       ]
     },
     {
       "id": "cal_encoder",
-      "group": "calibration",
-      "title": "编码器校准",
+      "group": "algo-calibration",
+      "title": "编码器非线性校准",
+      "suites": ["release", "factory"],
       "mode": "manual",
-      "assist": "cal_encoder",
       "requiresConnected": true,
+      "requiresHardware": ["motor_encoder"],
+      "requiresConfig": ["cal:nonlinear"],
+      "configPage": "algo-calibration",
+      "configHint": "校准页未勾选启用编码器校准",
       "optional": true,
-      "simCase": true,
-      "summary": "按机型执行电机轴, 输出轴或全部编码器校准并核验结果.",
+      "simCase": false,
+      "summary": "按轴启动编码器非线性校准, 核对分段进度与幅值/偏置/码道差报告, 完成后校准位 (bit 1/2) 置位.",
       "instructions": [
-        "按机型启动编码器校准并核验结果或中止清理."
+        "确保输出轴空载可自由整圈旋转, 选择校准范围并点击启动.",
+        "观察分段扫描进度与编码器诊断结果, 确认完成后对应校准完成位置位."
       ]
     },
     {
       "id": "cal_electrical_zero",
-      "group": "calibration",
+      "group": "algo-calibration",
       "title": "电角度零位校准",
+      "suites": ["release", "factory"],
       "mode": "manual",
-      "assist": "cal_electrical_zero",
       "requiresConnected": true,
-      "optional": false,
-      "simCase": true,
-      "summary": "执行电角度零位校准, 核对散点收敛后确认写入或放弃.",
+      "requiresHardware": ["motor_encoder"],
+      "requiresConfig": ["cal:electrical_zero"],
+      "configPage": "algo-calibration",
+      "configHint": "校准页未勾选启用电角度零位校准",
+      "optional": true,
+      "simCase": false,
+      "summary": "执行正反向扫角对齐, 审阅电角度-机械角散点线性收敛后确认写入, 解除电角度未校准故障.",
       "instructions": [
-        "触发电角度零位校准并确认写入或放弃."
+        "空载启动电角度零位校准, 等待正反向扫角进入待确认阶段.",
+        "核对电角度线性拟合曲线收敛无跳点后点击确认写入."
       ]
     },
     {
       "id": "cal_friction_id",
-      "group": "calibration",
-      "title": "摩擦辨识",
+      "group": "algo-calibration",
+      "title": "摩擦与齿槽辨识",
+      "suites": ["release", "factory"],
       "mode": "manual",
-      "assist": "cal_friction_id",
       "requiresConnected": true,
+      "requiresConfig": ["cal:friction"],
+      "configPage": "algo-calibration",
+      "configHint": "校准页未勾选启用摩擦与齿槽辨识",
       "optional": true,
-      "simCase": true,
-      "summary": "按机型执行 LuGre 动静摩擦辨识, 核对拟合曲线后确认写入或放弃.",
+      "simCase": false,
+      "summary": "执行单温或多温档摩擦及齿槽扫描辨识, 审阅速度-电流拟合曲线单调合理后确认写入.",
       "instructions": [
-        "确认输出端空载与行程充足后启动摩擦辨识并审阅结果."
+        "空载选择辨识温档并启动辨识, 等待双向多速阶跃扫描进入待确认阶段.",
+        "审阅静摩擦与粘滞曲线合理无异常毛刺后点击确认写入."
+      ]
+    },
+    {
+      "id": "cal_cogging",
+      "group": "algo-calibration",
+      "title": "齿槽独立辨识",
+      "suites": ["release", "factory"],
+      "mode": "manual",
+      "requiresConnected": true,
+      "requiresConfig": ["cal:cogging"],
+      "configPage": "algo-calibration",
+      "configHint": "当前工程未启用齿槽转矩补偿与齿槽辨识",
+      "optional": true,
+      "simCase": false,
+      "summary": "执行正反向整圈极低速齿槽扫描, 确认 512 点零均值齿槽补偿表合成且完成位 (bit 12) 置位.",
+      "instructions": [
+        "空载启动齿槽独立辨识, 等待正反向整圈扫描完成后确认写入并核对完成标志."
       ]
     },
     {
       "id": "cal_torque_ripple",
-      "group": "calibration",
+      "group": "algo-calibration",
       "title": "负载力矩倍频辨识",
+      "suites": ["release", "factory"],
       "mode": "manual",
-      "assist": "cal_torque_ripple",
       "requiresConnected": true,
-      "requiresFeature": "torque_sensor",
+      "requiresHardware": ["motor_encoder", "torque_sensor"],
+      "requiresConfig": ["cal:torque_ripple"],
+      "configPage": "algo-calibration",
+      "configHint": "校准页未勾选启用负载力矩倍频辨识",
       "optional": true,
-      "simCase": true,
-      "summary": "按机型执行整圈负载力矩倍频辨识, 核对谐波拟合后确认写入或放弃.",
+      "simCase": false,
+      "summary": "执行正反向整圈力矩谐波采集与联合拟合, 审阅各阶倍频谐波分量收敛后确认写入.",
       "instructions": [
-        "确认输出端空载后启动负载力矩倍频辨识并审阅结果."
+        "空载启动负载力矩倍频辨识, 等待整圈双向采集拟合完成后审阅谐波幅相并确认写入."
       ]
     },
     {
       "id": "cal_torque_zero",
-      "group": "calibration",
+      "group": "algo-calibration",
       "title": "力矩传感器零位校准",
+      "suites": ["release", "factory"],
       "mode": "manual",
-      "assist": "cal_torque_zero",
       "requiresConnected": true,
-      "requiresFeature": "torque_sensor",
+      "requiresHardware": ["torque_sensor"],
+      "requiresConfig": ["cal:torque_zero"],
+      "configPage": "algo-calibration",
+      "configHint": "当前工程未启用力矩传感器零位校准",
       "optional": true,
-      "simCase": true,
-      "summary": "按机型在空载断 PWM 条件下执行双向力矩传感器零位校准并审阅结果.",
+      "simCase": false,
+      "summary": "空载预热消隙并断 PWM 采集双向静态零偏与滞回模型, 确认写入后完成位 (bit 3) 置位.",
       "instructions": [
-        "按机型执行力矩传感器零位校准并确认写入或放弃."
+        "保持输出轴完全无外载悬空, 启动力矩传感器零位校准并审阅零偏结果后确认写入."
       ]
     },
     {
-      "id": "ctrl_mode_pp",
-      "group": "control",
-      "title": "PP 轮廓位置",
-      "mode": "auto",
-      "assist": "control_scope",
+      "id": "cal_output_zero",
+      "group": "algo-calibration",
+      "title": "输出轴机械标零",
+      "suites": ["release", "factory"],
+      "mode": "manual",
       "requiresConnected": true,
-      "requiresFeature": "mode:pp",
+      "requiresHardware": ["output_encoder"],
+      "requiresConfig": ["cal:output_zero"],
+      "configPage": "algo-calibration",
+      "configHint": "当前工程未启用输出轴机械标零",
+      "optional": true,
+      "simCase": false,
+      "summary": "对准机械零位工装后在失能态触发输出轴标零, 验证 |output_position_rad| <= 0.001 rad 且完成位 (bit 6) 置位.",
+      "instructions": [
+        "将执行器输出轴精确对准机械零位销/刻线并保持失能, 点击执行输出轴标零并确认读数归零."
+      ]
+    },
+    {
+      "id": "sched_foc_isr_timing",
+      "group": "app-scheduler",
+      "title": "FOC 中断总耗时与阶段预算",
+      "suites": ["release"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "optional": false,
+      "simCase": true,
+      "durationS": 0.9,
+      "summary": "重置性能计数后在闭环运行态采样 FOC 中断各阶段耗时, 要求 isr.total 峰值占比 <= 75%, overruns == 0.",
+      "instructions": [
+        "自动重置固件 profiler 并在闭环使能运行下审计 FOC 中断总预算余量与零超时."
+      ]
+    },
+    {
+      "id": "sched_periodic_tasks",
+      "group": "app-scheduler",
+      "title": "后台周期任务调度与零跳帧",
+      "suites": ["release"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "optional": false,
+      "simCase": true,
+      "durationS": 0.7,
+      "summary": "采样后台故障诊断, 控制环, 通信服务, 温度与参数服务周期计数与 CPU 负载, 要求 overruns == 0 且零跳帧.",
+      "instructions": [
+        "采样前后台调度统计与 CPU 窗口负载, 确认全部活跃周期任务稳定递增且 backgroundSkipped == 0."
+      ]
+    },
+    {
+      "id": "sched_sound_synthesis",
+      "group": "app-scheduler",
+      "title": "声音合成可选任务注入",
+      "suites": ["release"],
+      "mode": "manual",
+      "assist": "sound",
+      "requiresConnected": true,
+      "requiresConfig": ["sched:sound"],
+      "configPage": "app-scheduler",
+      "configHint": "调度器可选任务未勾选启用电机发声",
+      "optional": true,
+      "simCase": false,
+      "summary": "通过电机发声面板播放示例曲, 验证高频谐波注入与 FOC 中断并发无周期超时且停止即刻静音.",
+      "instructions": [
+        "打开电机发声面板点击播放测试曲目, 试听音高节奏清晰且无过流/周期超时故障, 停止即恢复静音."
+      ]
+    },
+    {
+      "id": "state_cia402_fsm",
+      "group": "app-state",
+      "title": "CiA 402 状态转移与非法跳步拦截",
+      "suites": ["release", "factory"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "optional": false,
+      "simCase": true,
+      "durationS": 0.9,
+      "summary": "验证标准就绪 -> 使能 0x0027 -> 失能翻转一致; 发版模式额外验证未握手直接跳步 0x0F 不得误开功率级.",
+      "instructions": [
+        "自动执行 CiA 402 状态字转移握手与未授权跳步防御校验, 要求 6 组故障字全程为 0."
+      ]
+    },
+    {
+      "id": "state_mode_switch_guard",
+      "group": "app-state",
+      "title": "模式热切换位置锁存防飞车",
+      "suites": ["release"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "requiresHardware": ["motor_encoder"],
+      "requiresConfig": ["mode_switch_vel_pos"],
+      "configPage": "app-state",
+      "configHint": "需同时启用速度模式与位置模式",
+      "optional": false,
+      "simCase": true,
+      "durationS": 1.6,
+      "summary": "速度模式转离零点停在非零角度后切入位置模式中性使能, 要求自动锁存当前位置且瞬间跳变 <= 0.02 rad.",
+      "instructions": [
+        "自动将电机转至非零位置后热切至位置模式使能, 验证绝不猛冲回 0 rad."
+      ]
+    },
+    {
+      "id": "state_mode_pp",
+      "group": "app-state",
+      "title": "PP 轮廓位置模式",
+      "suites": ["release"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "requiresHardware": ["motor_encoder"],
+      "requiresConfig": ["mode:pp", "loop:position"],
+      "configPage": "app-state",
+      "configHint": "状态机未勾选 PP 轮廓位置模式或控制环未启用位置环",
+      "optional": false,
+      "simCase": true,
+      "durationS": 1.5,
+      "summary": "验证模式回显 1, 设定点边沿握手, 轮廓加减速定位与回程收敛.",
+      "instructions": [
+        "切入 PP (1) 模式执行微幅正反向轮廓定位并验证回起点精度."
+      ]
+    },
+    {
+      "id": "state_mode_pv",
+      "group": "app-state",
+      "title": "PV 轮廓速度模式",
+      "suites": ["release"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "requiresConfig": ["mode:pv", "loop:velocity"],
+      "configPage": "app-state",
+      "configHint": "状态机未勾选 PV 轮廓速度模式或控制环未启用速度环",
+      "optional": false,
+      "simCase": true,
+      "durationS": 1.4,
+      "summary": "验证模式回显 3, 轮廓斜坡加速低速跟踪与平滑归零停机.",
+      "instructions": [
+        "切入 PV (3) 模式执行轮廓速度斜坡运行与零速停机核验."
+      ]
+    },
+    {
+      "id": "state_mode_pt",
+      "group": "app-state",
+      "title": "PT 轮廓力矩模式",
+      "suites": ["release"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "requiresConfig": ["mode:pt"],
+      "configPage": "app-state",
+      "configHint": "状态机未勾选 PT 轮廓力矩模式",
+      "optional": false,
+      "simCase": true,
+      "durationS": 1.1,
+      "summary": "验证模式回显 4, 力矩斜坡给定电流响应有效且失能迅速归零.",
+      "instructions": [
+        "切入 PT (4) 模式施加微幅力矩斜坡给定, 验证电流响应与安全限幅."
+      ]
+    },
+    {
+      "id": "state_mode_csp",
+      "group": "app-state",
+      "title": "CSP 周期同步位置模式",
+      "suites": ["release"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "requiresHardware": ["motor_encoder"],
+      "requiresConfig": ["mode:csp", "loop:position"],
+      "configPage": "app-state",
+      "configHint": "状态机未勾选 CSP 模式或控制环未启用位置环",
+      "optional": false,
+      "simCase": true,
+      "durationS": 1.5,
+      "summary": "验证模式回显 8 与周期位置插补给定正反往返跟随收敛.",
+      "instructions": [
+        "切入 CSP (8) 模式执行微幅周期位置跟随与回起点收敛校验."
+      ]
+    },
+    {
+      "id": "state_mode_csv",
+      "group": "app-state",
+      "title": "CSV 周期同步速度模式",
+      "suites": ["release"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "requiresConfig": ["mode:csv", "loop:velocity"],
+      "configPage": "app-state",
+      "configHint": "状态机未勾选 CSV 模式或控制环未启用速度环",
+      "optional": false,
+      "simCase": true,
+      "durationS": 1.6,
+      "summary": "验证模式回显 9, 零速保持 RMS 与正反双向周期速度跟随.",
+      "instructions": [
+        "切入 CSV (9) 模式测试零速保持与正反低速周期速度跟随."
+      ]
+    },
+    {
+      "id": "state_mode_cst",
+      "group": "app-state",
+      "title": "CST 周期同步力矩模式",
+      "suites": ["release"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "requiresConfig": ["mode:cst"],
+      "configPage": "app-state",
+      "configHint": "状态机未勾选 CST 模式",
+      "optional": false,
+      "simCase": true,
+      "durationS": 1.1,
+      "summary": "验证模式回显 10, 直接周期力矩给定电流响应受控且归零失能彻底.",
+      "instructions": [
+        "切入 CST (10) 模式施加安全微幅周期力矩给定, 校验电流极性与幅值."
+      ]
+    },
+    {
+      "id": "state_mode_pd",
+      "group": "app-state",
+      "title": "PD 力位混合模式",
+      "suites": ["release"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "requiresHardware": ["motor_encoder"],
+      "requiresConfig": ["mode:pd", "loop:pd"],
+      "configPage": "app-state",
+      "configHint": "状态机未勾选 PD 模式或控制环未启用 PD 环",
+      "optional": false,
+      "simCase": true,
+      "durationS": 1.3,
+      "summary": "验证模式回显 -128 与微幅柔顺阻抗定位收敛无高频振荡.",
+      "instructions": [
+        "切入 PD (-128) 模式执行微幅偏置柔顺跟随与回位测试."
+      ]
+    },
+    {
+      "id": "state_mode_hm",
+      "group": "app-state",
+      "title": "HM 回零模式",
+      "suites": ["release"],
+      "mode": "manual",
+      "requiresConnected": true,
+      "requiresHardware": ["motor_encoder"],
+      "requiresConfig": ["mode:hm"],
+      "configPage": "app-state",
+      "configHint": "状态机未勾选启用 HM 回零模式",
+      "optional": true,
+      "simCase": false,
+      "summary": "安全行程下触发 HM (6) 回零流程, 核验回零到位标志与原点偏置生效.",
+      "instructions": [
+        "确认回零行程无干涉后在控制面板切入 HM 模式触发回零, 核验到位状态."
+      ]
+    },
+    {
+      "id": "state_mode_asc",
+      "group": "app-state",
+      "title": "ASC 主动短路制动模式",
+      "suites": ["release"],
+      "mode": "manual",
+      "requiresConnected": true,
+      "requiresConfig": ["mode:asc"],
+      "configPage": "app-state",
+      "configHint": "状态机未勾选启用 ASC 主动短路制动模式",
+      "optional": true,
+      "simCase": false,
+      "summary": "切入 ASC (-124) 模式手转输出轴确认电磁短路阻尼制动有效, 失能后恢复自由旋转.",
+      "instructions": [
+        "在静止态切入 ASC 主动短路模式并使能, 手动轻旋输出轴感受明显电磁阻尼, 失能后恢复顺畅旋转."
+      ]
+    },
+    {
+      "id": "comm_pdo_link",
+      "group": "app-communication",
+      "title": "实时 PDO 吞吐与在线调参",
+      "suites": ["release", "factory"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "optional": false,
+      "simCase": true,
+      "durationS": 0.9,
+      "summary": "按通信通道核验采样率 >= 20 Hz, 序号连续无丢帧, TxPDO/RxPDO 回显完整及 pdo.tune 在线调参无损还原.",
+      "instructions": [
+        "自动采样实时 PDO 帧率与连续性, 并测试一次在线调参写入, 反馈核对与原值还原."
+      ]
+    },
+    {
+      "id": "comm_sdo_fast",
+      "group": "app-communication",
+      "title": "SDO 参数快速读写抽检",
+      "suites": ["factory"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "optional": false,
+      "simCase": true,
+      "durationS": 0.4,
+      "summary": "快速读取在线 SDO 全表核验无空值越界, 并对代表可写参数执行写入 -> 回读 -> 无损还原.",
+      "instructions": [
+        "出厂快检自动读取在线 SDO 字典并对代表参数做一次安全写读还原."
+      ]
+    },
+    {
+      "id": "comm_sdo_defense",
+      "group": "app-communication",
+      "title": "SDO 全量遍历, 越界拒绝与使能写保护",
+      "suites": ["release"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "optional": false,
+      "simCase": true,
+      "durationS": 2.0,
+      "summary": "失能遍历全部非重启可写 SDO 写读零串扰并还原; 额外注入 >max / <min 越界值与使能态受保护写入, 验证固件 100% 拒绝.",
+      "instructions": [
+        "正向全表遍历验证零邻居串扰并无损还原, 负向注入越界参数与使能态危险改写验证固件拦截防线."
+      ]
+    },
+    {
+      "id": "comm_watchdog_timeout",
+      "group": "app-communication",
+      "title": "心跳超时自动失能 (指令租约)",
+      "suites": ["release"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "requiresConfig": ["fault:command"],
+      "configPage": "app-fault",
+      "configHint": "故障页未启用指令超时保护",
+      "optional": false,
+      "simCase": true,
+      "durationS": 1.2,
+      "summary": "零速使能下主动停发周期续租, 验证固件在超时窗口内自动撤销使能关断 PWM, 随后重握手清故障恢复.",
+      "instructions": [
+        "自动验证断链/主机卡死时固件看门狗租约超时保护必须立即关断功率级输出."
+      ]
+    },
+    {
+      "id": "fault_words_thresholds",
+      "group": "app-fault",
+      "title": "6 组故障字与保护阈值合法性审计",
+      "suites": ["release"],
+      "mode": "auto",
+      "requiresConnected": true,
+      "optional": false,
+      "simCase": true,
+      "durationS": 0.4,
+      "summary": "核验字 0–5 故障与预警字结构完整, 扫描在线 SDO 过流, 过欠压, 过温, 超速与振荡阈值均非零合法, 事件队列零丢弃.",
+      "instructions": [
+        "自动扫描 6 组故障/警告字与全部在线保护阈值上下界合法性, 杜绝保护阈值配为 0 或倒挂."
+      ]
+    },
+    {
+      "id": "fault_board_protection",
+      "group": "app-fault",
+      "title": "驱动板保护触发与恢复 (过流/过欠压/板温)",
+      "suites": ["release"],
+      "mode": "manual",
+      "requiresConnected": true,
+      "optional": true,
+      "simCase": false,
+      "summary": "临时收紧母线欠压/过压阈值或台架触发板级保护, 验证毫秒级关断锁存字 1 故障, 带病拒复位, 恢复后清除就绪.",
+      "instructions": [
+        "可在 SDO 临时调高欠压阈值高于当前母线电压或用程控电源调压触发保护.",
+        "验证功率级立即关断, 字 1 对应故障位锁存且故障存续期间拒绝清除, 还原阈值后清除故障恢复就绪."
+      ]
+    },
+    {
+      "id": "fault_actuator_protection",
+      "group": "app-fault",
+      "title": "执行器与传感器故障保护 (断线/校验/温升)",
+      "suites": ["release"],
+      "mode": "manual",
+      "requiresConnected": true,
+      "optional": true,
+      "simCase": false,
+      "summary": "模拟传感器超时/校验异常或收紧温度预警阈值, 验证字 0 故障/警告位上报与保护动作符合故障表配置.",
+      "instructions": [
+        "在失能安全态模拟传感器断线或临时收紧电机温度预警阈值, 核对字 0 状态上报与恢复逻辑."
+      ]
+    },
+    {
+      "id": "fault_control_protection",
+      "group": "app-fault",
+      "title": "超速与高频振荡制动保护",
+      "suites": ["release"],
+      "mode": "manual",
+      "requiresConnected": true,
+      "requiresConfig": ["fault:overvelocity_or_oscillation"],
+      "configPage": "app-fault",
+      "configHint": "故障页未启用超速或高频振荡检测保护",
+      "optional": true,
+      "simCase": false,
+      "summary": "临时调低超速阈值触发超速或振荡检测, 验证固件立即执行配置的关断/ASC 短路制动并锁存字 2 故障.",
+      "instructions": [
+        "在空载安全转速下临时将超速阈值设为低速并运行越界, 验证立即触发保护动作与字 2 锁存, 还原阈值后复位."
+      ]
+    },
+    {
+      "id": "build_factory_audit",
+      "group": "build",
+      "title": "出厂参数一致性与全量固化核对",
+      "suites": ["factory"],
+      "mode": "auto",
+      "requiresConnected": true,
       "optional": false,
       "simCase": true,
       "durationS": 0.5,
-      "summary": "切入 PP (1) 轮廓位置模式, 执行微幅位移并校验回显, 响应与无故障后失能.",
+      "summary": "一键审计全部可写 SDO 已固化保存 (value == savedValue), Flash 分区无只读损坏, 有感机型必选电角度零位校准已就绪.",
       "instructions": [
-        "自动验证 PP 轮廓位置模式回显, 微幅定位响应并安全失能."
+        "出厂前自动核查是否存在未保存至 Flash 的临时脏参数, 分区异常或漏做的必选电角度校准."
       ]
     },
     {
-      "id": "ctrl_mode_pv",
-      "group": "control",
-      "title": "PV 轮廓速度",
+      "id": "build_flash_reboot",
+      "group": "build",
+      "title": "Flash 参数区保存与软重启恢复",
+      "suites": ["release", "factory"],
       "mode": "auto",
-      "assist": "control_scope",
       "requiresConnected": true,
-      "requiresFeature": "mode:pv",
       "optional": false,
       "simCase": true,
-      "durationS": 0.5,
-      "summary": "切入 PV (3) 轮廓速度模式, 执行低速加减速跟踪并校验回显与无故障后失能.",
+      "durationS": 2.0,
+      "summary": "修改非默认参数 -> sdo.save 落盘 -> device.reboot 软重启 -> 校验启动序号递增且重启回读 100% 一致 -> 无损还原保存.",
       "instructions": [
-        "自动验证 PV 轮廓速度模式回显, 低速速度跟踪并安全失能."
+        "自动执行参数改写落盘, 软重启重连与启动计数校验, 确认持久化有效后自动还原原值并再次保存."
       ]
     },
     {
-      "id": "ctrl_mode_pt",
-      "group": "control",
-      "title": "PT 轮廓力矩",
+      "id": "build_partitions_crc",
+      "group": "build",
+      "title": "Flash 三分区磨损均衡记录链与 CRC",
+      "suites": ["release"],
       "mode": "auto",
-      "assist": "control_scope",
       "requiresConnected": true,
-      "requiresFeature": "mode:pt",
       "optional": false,
       "simCase": true,
-      "durationS": 0.5,
-      "summary": "切入 PT (4) 轮廓力矩模式, 下发安全微幅力矩目标并校验回显与电流响应后失能.",
+      "durationS": 0.8,
+      "summary": "遍历读取参数区, 校准区与故障日志区三块 Flash 分区磨损均衡槽位, 要求 invalid == 0 (零 CRC 损坏) 且非只读降级.",
       "instructions": [
-        "自动验证 PT 轮廓力矩模式回显, 安全力矩响应并安全失能."
+        "调用 sdo.history 读取三块独立 Flash 存储分区的历史记录链与槽位健康度."
       ]
     },
     {
-      "id": "ctrl_mode_csp",
-      "group": "control",
-      "title": "CSP 周期同步位置",
-      "mode": "auto",
-      "assist": "control_scope",
-      "requiresConnected": true,
-      "requiresFeature": "mode:csp",
-      "optional": false,
-      "simCase": true,
-      "durationS": 0.5,
-      "summary": "切入 CSP (8) 周期同步位置模式, 执行微幅往返定位并校验回显与跟踪后失能.",
-      "instructions": [
-        "自动验证 CSP 模式回显, 微幅往返定位跟踪并安全失能."
-      ]
-    },
-    {
-      "id": "ctrl_mode_csv",
-      "group": "control",
-      "title": "CSV 周期同步速度",
-      "mode": "auto",
-      "assist": "control_scope",
-      "requiresConnected": true,
-      "requiresFeature": "mode:csv",
-      "optional": false,
-      "simCase": true,
-      "durationS": 0.6,
-      "summary": "切入 CSV (9) 模式, 校验零速稳态 RMS 与 ±0.5 rad/s 双向跟踪后自动失能.",
-      "instructions": [
-        "自动验证 CSV 零速保持与低速正反转跟踪并安全失能."
-      ]
-    },
-    {
-      "id": "ctrl_mode_cst",
-      "group": "control",
-      "title": "CST 周期同步力矩",
-      "mode": "auto",
-      "assist": "control_scope",
-      "requiresConnected": true,
-      "requiresFeature": "mode:cst",
-      "optional": false,
-      "simCase": true,
-      "durationS": 0.5,
-      "summary": "切入 CST (10) 周期同步力矩模式, 下发微幅力矩并校验回显与电流响应后失能.",
-      "instructions": [
-        "自动验证 CST 模式回显, 安全力矩输出响应并安全失能."
-      ]
-    },
-    {
-      "id": "ctrl_mode_pd",
-      "group": "control",
-      "title": "PD 力位混合",
-      "mode": "auto",
-      "assist": "control_scope",
-      "requiresConnected": true,
-      "requiresFeature": "mode:pd",
-      "optional": false,
-      "simCase": true,
-      "durationS": 0.5,
-      "summary": "切入 PD (-128) 阻抗模式, 执行微幅目标位移并校验回显与跟踪响应后失能.",
-      "instructions": [
-        "自动验证 PD 力位混合模式回显与微幅跟踪响应并安全失能."
-      ]
-    },
-    {
-      "id": "ctrl_mode_hm",
-      "group": "control",
-      "title": "HM 回零",
+      "id": "build_power_cycle",
+      "group": "build",
+      "title": "物理掉电冷启动 Flash 保持",
+      "suites": ["release"],
       "mode": "manual",
-      "assist": "ctrl_mode_hm",
+      "assist": "power_cycle",
       "requiresConnected": true,
-      "requiresFeature": "mode:hm",
+      "optional": false,
+      "simCase": false,
+      "summary": "写入标记参数保存后断连, 彻底断开外部电源放电再重新上电, 重连核验冷启动回读一致并自动无损还原.",
+      "instructions": [
+        "点击步骤 1 写入冷启动验证标记并保存到 Flash, 等待自动断开连接.",
+        "彻底断开驱动板主电源与调试供电等待电容放电完毕后重新上电.",
+        "重新连接设备并点击步骤 2, 自动核验冷启动参数保持一致并无损还原原值."
+      ]
+    },
+    {
+      "id": "build_boot_ota",
+      "group": "build",
+      "title": "启动引导跳转与固件烧录升级",
+      "suites": ["release"],
+      "mode": "manual",
+      "requiresConnected": true,
+      "requiresConfig": ["build:bootloader"],
+      "configPage": "build",
+      "configHint": "当前工程启动引导设为禁用 (boot = none)",
       "optional": true,
-      "simCase": true,
-      "summary": "在安全行程条件下切入 HM (6) 回零模式, 人工确认回零到位与零偏生效.",
+      "simCase": false,
+      "summary": "通过固件升级烧录新镜像, 验证 S1 引导层镜像校验跳转重连成功, 且参数区与校准区数据零丢失.",
       "instructions": [
-        "确认机械行程与回零方式安全后切入 HM 模式执行回零并核验."
+        "通过固件升级入口下发当前工程编译生成的升级镜像并等待烧录重启.",
+        "重连后确认固件版本与启动状态正常, 且原有已保存 SDO 参数与校准完成位未受破坏."
+      ]
+    }
+  ],
+  "characteristicDefaults": {
+    "noLoadSpeedSteps": 6,
+    "ktPointCount": 8,
+    "ktDwellMs": 400,
+    "ktCooldownMs": 300,
+    "ktMaxCurrentRatio": 1.6,
+    "tnSpeedSteps": 5,
+    "tnLoadSteps": 4,
+    "tnPointDwellMs": 450,
+    "ratedDurationS": 120.0,
+    "ratedEquilibriumSlopeCPerMin": 0.5,
+    "peakOverloadRatios": [1.0, 1.5, 2.0, 2.5, 3.0],
+    "peakPulseMs": 500,
+    "peakCooldownMs": 1000,
+    "maxMotorTempC": 105.0,
+    "maxInverterTempC": 85.0,
+    "minBusVoltageV": 16.0
+  },
+  "characteristicCases": [
+    {
+      "id": "char_no_load",
+      "title": "空载特性 (最高转速 / Ke / 空载损耗)",
+      "icon": "gauge",
+      "loadModes": ["none"],
+      "xLabel": "输出转速",
+      "xUnit": "rpm",
+      "yLabel": "空载电流",
+      "yUnit": "A",
+      "y2Label": "等效反电势",
+      "y2Unit": "V",
+      "supportsWriteback": false,
+      "summary": "空载多级转速正反阶梯扫描至最高转速, 实测空载最高输出转速, 反电动势常数 Ke (核对磁链 fluxWb 偏差) 及不同转速下的空载摩擦损耗曲线.",
+      "instructions": [
+        "确认执行器输出轴与联轴器处于完全空载自由旋转状态, 无机械遮挡.",
+        "点击自动扫点, 系统按设定阶梯从低速递增至空载极限转速并同步绘制 N-Iq0 与 N-EMF 特性曲线."
       ]
     },
     {
-      "id": "ctrl_mode_asc",
-      "group": "control",
-      "title": "ASC 主动短路",
-      "mode": "manual",
-      "assist": "ctrl_mode_asc",
-      "requiresConnected": true,
-      "requiresFeature": "mode:asc",
-      "optional": true,
-      "simCase": true,
-      "summary": "切入 ASC (-124) 主动短路制动模式, 人工核验阻尼制动效果与退出恢复正常.",
+      "id": "char_kt_linearity",
+      "title": "Kt 与电流-力矩线性度标定",
+      "icon": "trending-up",
+      "loadModes": ["dual_motor", "locked_rotor", "modbus_dyno", "external_manual"],
+      "xLabel": "q 轴电流",
+      "xUnit": "A",
+      "yLabel": "输出力矩",
+      "yUnit": "N·m",
+      "y2Label": "割线 Kt",
+      "y2Unit": "N·m/A",
+      "supportsWriteback": true,
+      "writebackTarget": "torque_calibration",
+      "writebackLabel": "回填电流-力矩标定表",
+      "summary": "从零至额定及峰值区自动阶梯扫描 Iq-T 曲线 (高电流段自动插入冷却间歇), 拟合输出侧 Kt, 额定段线性度 R2 与磁饱和衰减率, 支持一键回填工程电流-力矩表.",
       "instructions": [
-        "切入 ASC 模式手转输出轴确认制动阻尼, 随后失能退出."
+        "按台架配置连接对拖负载机, 堵转工装或测功机, 并确认力矩传感器读数已清零.",
+        "点击自动扫点采集多点电流-力矩曲线, 测试完成后可一键回填工程执行器电流-力矩标定表."
       ]
     },
     {
-      "id": "ctrl_mode_if",
-      "group": "control",
-      "title": "IF 电流开环",
-      "mode": "manual",
-      "assist": "ctrl_mode_if",
-      "requiresConnected": true,
-      "requiresFeature": "mode:if",
-      "optional": true,
-      "simCase": true,
-      "summary": "切入 IF (-126) 电流开环模式, 人工核验低速开环强拖平稳且电流受控.",
+      "id": "char_tn_efficiency",
+      "title": "T-N 外特性与效率曲线",
+      "icon": "activity",
+      "loadModes": ["dual_motor", "modbus_dyno", "external_manual"],
+      "xLabel": "输出力矩",
+      "xUnit": "N·m",
+      "yLabel": "输出转速",
+      "yUnit": "rpm",
+      "y2Label": "系统效率",
+      "y2Unit": "%",
+      "supportsWriteback": true,
+      "writebackTarget": "rated_envelope",
+      "writebackLabel": "回填实测额定指标",
+      "summary": "多转速 x 多负载自动网格扫点, 实测 T-N 外特性包络膝点, 机械输出功率与系统总效率曲线, 提取峰值效率, 额定工况效率与最大机械功率.",
       "instructions": [
-        "确认空载后切入 IF 模式低速试转, 核验电流开环稳定度后失能."
+        "配置双电机对拖或测功制动器加载及功率采集源, 确认联轴器紧固可靠.",
+        "启动自动网格扫点, 实时查看转速-力矩外特性包络曲线与机械功率/系统效率曲线."
       ]
     },
     {
-      "id": "ctrl_mode_vf",
-      "group": "control",
-      "title": "VF 电压开环",
-      "mode": "manual",
-      "assist": "ctrl_mode_vf",
-      "requiresConnected": true,
-      "requiresFeature": "mode:vf",
-      "optional": true,
-      "simCase": true,
-      "summary": "切入 VF (-125) 电压开环模式, 人工核验低频压频比开环运转平稳.",
+      "id": "char_rated_thermal",
+      "title": "额定连续工况与温升热平衡",
+      "icon": "thermometer",
+      "loadModes": ["dual_motor", "modbus_dyno", "external_manual"],
+      "xLabel": "运行时间",
+      "xUnit": "s",
+      "yLabel": "温度",
+      "yUnit": "°C",
+      "y2Label": "输出力矩",
+      "y2Unit": "N·m",
+      "supportsWriteback": false,
+      "summary": "在工程额定转速与额定输出力矩下连续运行至设定时长或热平衡斜率判据, 实时记录电机绕组与驱动板温升曲线, 提取稳态温升, 热时间常数与热态力矩保持率.",
       "instructions": [
-        "确认空载后切入 VF 模式低速试转, 核验电压开环稳定度后失能."
+        "设定额定连续运行时长与最高温度保护上限, 确认散热安装条件与实际工况一致.",
+        "启动连续加载运行, 系统全程监控绕组与驱动板温度并绘制热平衡曲线, 超温自动保护停机."
       ]
     },
     {
-      "id": "perf_rated_load",
-      "group": "performance",
-      "title": "额定负载",
-      "mode": "manual",
-      "assist": "perf_rated",
-      "requiresConnected": true,
-      "optional": true,
-      "simCase": true,
-      "summary": "在台架加载条件下验证额定转速, 额定电流与额定输出力矩持续运行及温升稳定.",
+      "id": "char_peak_overload",
+      "title": "峰值力矩与短时过载/堵转能力",
+      "icon": "zap",
+      "loadModes": ["dual_motor", "locked_rotor", "modbus_dyno", "external_manual"],
+      "xLabel": "相电流",
+      "xUnit": "A",
+      "yLabel": "峰值输出力矩",
+      "yUnit": "N·m",
+      "y2Label": "允许持续时间",
+      "y2Unit": "s",
+      "supportsWriteback": true,
+      "writebackTarget": "stall_and_peak",
+      "writebackLabel": "回填峰值指标与堵转表",
+      "summary": "分级过载直至峰值电流/峰值力矩施加短时受控脉冲或堵转加载, 实测最大峰值输出力矩, 母线最大压降与各电流档允许持续时间, 支持一键回填堵转表与峰值力矩.",
       "instructions": [
-        "在本页打开控制与示波器面板, 按工程额定规格运行并记录转速, 电流, 力矩与温升."
-      ]
-    },
-    {
-      "id": "perf_peak_load",
-      "group": "performance",
-      "title": "峰值输出",
-      "mode": "manual",
-      "assist": "perf_peak",
-      "requiresConnected": true,
-      "optional": true,
-      "simCase": true,
-      "summary": "在台架安全限位下验证短时峰值电流与峰值力矩输出能力且不误触发过流保护.",
-      "instructions": [
-        "在本页打开控制与示波器面板, 短时加载至工程峰值规格并核验输出能力与保护余量."
-      ]
-    },
-    {
-      "id": "perf_dynamic_response",
-      "group": "performance",
-      "title": "动态响应",
-      "mode": "manual",
-      "assist": "perf_dynamic",
-      "requiresConnected": true,
-      "optional": true,
-      "simCase": true,
-      "summary": "通过阶跃或正弦波形激励配合示波器与频谱分析, 核验超调量, 调节时间与带宽.",
-      "instructions": [
-        "在本页打开控制与示波器面板, 注入阶跃或正弦激励并记录动态跟踪与频谱指标."
-      ]
-    },
-    {
-      "id": "safety_state_guard",
-      "group": "safety",
-      "title": "状态机",
-      "mode": "auto",
-      "assist": "logs_panel",
-      "requiresConnected": true,
-      "optional": false,
-      "simCase": true,
-      "summary": "校验 CiA 402 状态字有效, 无活动故障, 并验证使能与失能归零切换.",
-      "instructions": [
-        "自动核验状态字, 无活动故障以及零速使能与失能电流归零."
-      ]
-    },
-    {
-      "id": "fault_safety_manual",
-      "group": "safety",
-      "title": "急停与故障恢复",
-      "mode": "manual",
-      "assist": "fault_safety",
-      "requiresConnected": true,
-      "optional": false,
-      "simCase": true,
-      "summary": "触发急停或保护后立即失能, 排除条件后清除故障恢复.",
-      "instructions": [
-        "触发保护核验失能与故障上报, 排除后清除故障恢复."
-      ]
-    },
-    {
-      "id": "sdo_flash_reboot",
-      "group": "storage",
-      "title": "软重启保存",
-      "mode": "auto",
-      "assist": "sdo_panel",
-      "requiresConnected": true,
-      "optional": false,
-      "simCase": true,
-      "summary": "验证 SDO 写入并写入 Flash, 软重启回读一致并自动还原原值.",
-      "instructions": [
-        "自动验证 SDO 参数写入, Flash 保存与软重启回读并还原."
-      ]
-    },
-    {
-      "id": "power_cycle_manual",
-      "group": "storage",
-      "title": "掉电保存",
-      "mode": "manual",
-      "assist": "power_cycle_sdo",
-      "requiresConnected": true,
-      "optional": false,
-      "simCase": true,
-      "summary": "写入保存后物理断电再上电, 重连回读一致并自动还原.",
-      "instructions": [
-        "写入标记值并断开连接后断电上电, 点击重连核验回读."
-      ]
-    },
-    {
-      "id": "scope_live_stream",
-      "group": "host",
-      "title": "示波器",
-      "mode": "auto",
-      "assist": "scope_panel",
-      "requiresConnected": true,
-      "optional": false,
-      "simCase": true,
-      "summary": "核验 RTScope 实时数据流采样递增, 通道统计有效与触发参数联动.",
-      "instructions": [
-        "自动检查示波器实时采样帧递增, 通道统计及触发配置回读并还原."
-      ]
-    },
-    {
-      "id": "gravity_comp_manual",
-      "group": "host",
-      "title": "重力补偿",
-      "mode": "manual",
-      "assist": "gravity_panel",
-      "requiresConnected": true,
-      "optional": true,
-      "simCase": true,
-      "summary": "采集单摆基准并检查前置条件, 人工确认补偿方向与手感.",
-      "instructions": [
-        "采集基准并在本页弹出重力补偿面板核验手感与安全停机."
-      ]
-    },
-    {
-      "id": "midi_sound_manual",
-      "group": "host",
-      "title": "电机发声",
-      "mode": "manual",
-      "assist": "midi_demo",
-      "requiresConnected": true,
-      "optional": true,
-      "simCase": true,
-      "summary": "播放示例曲目试听发声, 确认音调清晰且停止即时.",
-      "instructions": [
-        "加载示例曲试听发声, 判定时自动停止播放."
+        "确认直流电源峰值输出电流裕量充足, 台架工装或对拖轴锁紧强度满足峰值力矩要求.",
+        "点击自动扫点执行分级短时脉冲过载测试, 审阅峰值力矩与母线压降并可一键回填工程堵转表."
       ]
     }
   ]

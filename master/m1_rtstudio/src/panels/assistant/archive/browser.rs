@@ -1,7 +1,11 @@
 use super::*;
 use crate::ui::{
+    state::SIDEBAR_RAIL_WIDTH,
     theme::{icon_svg, pal},
-    widgets::{BtnTone, action_btn, compact_icon_btn, editable_input, page_header_title},
+    widgets::{
+        BtnTone, action_btn, editable_input, page_header_title, sidebar_rail_divider,
+        sidebar_rail_tooltip,
+    },
 };
 use nsh_base::{tab, tabs};
 use nsh_core::{
@@ -142,8 +146,62 @@ fn row(
         .into_element()
 }
 
+fn rail_row(
+    ctx: StudioCtx,
+    chat: Chat,
+    project: String,
+    item: Entry,
+    switching: Signal<u64>,
+) -> AnyElement {
+    let id = item.id;
+    let mode = if item.dev { "开发者" } else { "用户" };
+    let label = format!("{} · {mode} · {} 条", item.updated, item.count);
+    let active = move || {
+        chat.archive
+            .cursor
+            .get()
+            .is_some_and(|(active_id, _)| active_id == id)
+    };
+    let active_hov = active;
+    let active_ico = active;
+    tab()
+        .selected(active)
+        .app_class("transition-transform duration-150 ease-out active:scale-[0.92]")
+        .flex()
+        .items_center()
+        .justify_center()
+        .w_full()
+        .h(px(36.))
+        .rounded(px(8.))
+        .hover(move |s| {
+            s.bg(move || {
+                if active_hov() {
+                    pal::HOVER_CLEAR
+                } else {
+                    pal::HOVER_WHISPER
+                }
+            })
+        })
+        .cursor(Cursor::Pointer)
+        .tooltip(sidebar_rail_tooltip(item.title.clone(), Some(label)))
+        .on_press(move || switch_to(&ctx, chat, project.clone(), item.clone(), switching))
+        .child(icon_svg("file-text", 15.0).text_color(move || {
+            if active_ico() {
+                pal::brand_ink()
+            } else {
+                pal::TEXT_SECONDARY
+            }
+        }))
+        .into_element()
+}
+
 pub(crate) fn sidebar(ctx: &StudioCtx, chat: Chat) -> AnyElement {
     let c_sw = ctx.clone();
+    let c_pad = ctx.clone();
+    let c_hdr = ctx.clone();
+    let c_srch = ctx.clone();
+    let c_list = ctx.clone();
+    let c_foot = ctx.clone();
     let c_row = ctx.clone();
     let project = chat.archive.project;
     let term = signal(String::new());
@@ -193,31 +251,63 @@ pub(crate) fn sidebar(ctx: &StudioCtx, chat: Chat) -> AnyElement {
     view()
         .flex()
         .flex_col()
-        .w(move || px(c_sw.responsive().sidebar_width))
+        .w(move || {
+            if c_sw.is_sidebar_collapsed("assistant") {
+                px(SIDEBAR_RAIL_WIDTH)
+            } else {
+                px(c_sw.responsive().sidebar_width)
+            }
+        })
         .flex_shrink_0()
         .min_h(px(0.))
         .h_full()
         .gap_2()
-        .p_2p5()
+        .p(move || {
+            px(if c_pad.is_sidebar_collapsed("assistant") {
+                6.0
+            } else {
+                10.0
+            })
+        })
         .border_r_1()
         .border_color(pal::sidebar_border())
         .bg(pal::sidebar_bg())
-        .child(
+        .child(dynamic(move || {
+            let collapsed = c_hdr.is_sidebar_collapsed("assistant");
+            let new_btn = crate::ui::widgets::compact_icon_btn_stateful(
+                "plus",
+                "新对话",
+                false,
+                chat.busy.get(),
+                move || chat.new_conversation(),
+            );
+            if collapsed {
+                return view()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .w_full()
+                    .pt_0p5()
+                    .gap_1()
+                    .child(new_btn)
+                    .child(sidebar_rail_divider())
+                    .into_element();
+            }
             view()
                 .flex()
                 .flex_row()
                 .items_center()
                 .justify_between()
+                .h(px(26.0))
                 .px_1()
                 .child(page_header_title("clock", "历史对话"))
-                .child(dynamic(move || {
-                    if chat.busy.get() {
-                        return view().into_element();
-                    }
-                    compact_icon_btn("plus", "新对话", false, move || chat.new_conversation())
-                })),
-        )
-        .child(
+                .child(new_btn)
+                .into_element()
+        }))
+        .child(dynamic(move || {
+            if c_srch.is_sidebar_collapsed("assistant") {
+                return view().into_element();
+            }
             view()
                 .flex()
                 .flex_row()
@@ -238,47 +328,98 @@ pub(crate) fn sidebar(ctx: &StudioCtx, chat: Chat) -> AnyElement {
                         .text_color(pal::TEXT_PRIMARY)
                         .bg(AdaptiveColor::TRANSPARENT)
                         .placeholder("搜索问题或回复"),
-                ),
-        )
-        .child(dynamic(move || match results.get() {
-            None => placeholder("正在读取..."),
-            Some(Err(())) => placeholder("无法读取本机对话记录"),
-            Some(Ok(rows)) if rows.is_empty() => placeholder(if term.get().is_empty() {
-                "还没有历史对话"
-            } else {
-                "未找到匹配的对话"
-            }),
-            Some(Ok(rows)) => {
-                let proj = project.get_untracked();
-                scroll()
-                    .flex_1()
-                    .min_h(px(0.))
-                    .w_full()
-                    .child(
-                        tabs()
-                            .orientation(Some(Axis::Vertical))
-                            .relative()
+                )
+                .into_element()
+        }))
+        .child(dynamic(move || {
+            let collapsed = c_list.is_sidebar_collapsed("assistant");
+            match results.get() {
+                None => {
+                    if collapsed {
+                        view()
                             .flex()
-                            .flex_col()
-                            .w_full()
-                            .gap_1()
-                            .indicator_class("inset-x-0 rounded-[7px] shadow-2xs")
-                            .indicator_style(|s| {
-                                s.bg(pal::brand_soft())
-                                    .border_1()
-                                    .border_color(pal::brand_border())
-                            })
-                            .children(
-                                rows.into_iter()
-                                    .map(|e| row(c_row.clone(), chat, proj.clone(), e, switching)),
-                            ),
-                    )
-                    .into_element()
+                            .flex_1()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                icon_svg("loader-circle", 16.0)
+                                    .text_color(pal::TEXT_MUTED)
+                                    .animate_spin(),
+                            )
+                            .into_element()
+                    } else {
+                        placeholder("正在读取...")
+                    }
+                }
+                Some(Err(())) => {
+                    if collapsed {
+                        view()
+                            .flex()
+                            .flex_1()
+                            .items_center()
+                            .justify_center()
+                            .child(icon_svg("triangle-alert", 15.0).text_color(pal::TEXT_FAINT))
+                            .into_element()
+                    } else {
+                        placeholder("无法读取本机对话记录")
+                    }
+                }
+                Some(Ok(rows)) if rows.is_empty() => {
+                    if collapsed {
+                        view()
+                            .flex()
+                            .flex_1()
+                            .items_center()
+                            .justify_center()
+                            .child(icon_svg("clock", 15.0).text_color(pal::TEXT_FAINT))
+                            .into_element()
+                    } else {
+                        placeholder(if term.get().is_empty() {
+                            "还没有历史对话"
+                        } else {
+                            "未找到匹配的对话"
+                        })
+                    }
+                }
+                Some(Ok(rows)) => {
+                    let proj = project.get_untracked();
+                    scroll()
+                        .flex_1()
+                        .min_h(px(0.))
+                        .w_full()
+                        .child(
+                            tabs()
+                                .orientation(Some(Axis::Vertical))
+                                .relative()
+                                .flex()
+                                .flex_col()
+                                .w_full()
+                                .gap_1()
+                                .indicator_class(if collapsed {
+                                    "inset-x-0 rounded-[8px] shadow-2xs"
+                                } else {
+                                    "inset-x-0 rounded-[7px] shadow-2xs"
+                                })
+                                .indicator_style(|s| {
+                                    s.bg(pal::brand_soft())
+                                        .border_1()
+                                        .border_color(pal::brand_border())
+                                })
+                                .children(rows.into_iter().map(|e| {
+                                    if collapsed {
+                                        rail_row(c_row.clone(), chat, proj.clone(), e, switching)
+                                    } else {
+                                        row(c_row.clone(), chat, proj.clone(), e, switching)
+                                    }
+                                })),
+                        )
+                        .into_element()
+                }
             }
         }))
         .child(dynamic(move || {
             let index = page.get();
-            if index == 0 && !more.get() {
+            if (index == 0 && !more.get()) || c_foot.is_sidebar_collapsed("assistant") {
                 return view().into_element();
             }
             view()

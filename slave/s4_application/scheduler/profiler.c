@@ -14,7 +14,7 @@ typedef struct {
     uint8_t domain;
 } ProfilerSlot;
 
-static volatile ProfilerSlot profiler_slots[PROFILER_MODULE_COUNT];
+static ProfilerSlot profiler_slots[PROFILER_MODULE_COUNT];
 static volatile uint32_t profiler_isr_ticks;
 static volatile bool profiler_enabled = true;
 static uint32_t profiler_hz;
@@ -123,22 +123,20 @@ uint32_t profiler_generation(void) {
 PLATFORM_RAMFUNC static void record_sample(unsigned index, uint32_t elapsed_ticks) {
     if (index >= PROFILER_MODULE_COUNT || elapsed_ticks >= 0x80000000u)
         return;
-    volatile ProfilerSlot *slot = &profiler_slots[index];
+    ProfilerSlot *slot = &profiler_slots[index];
     const uint32_t prev_calls = slot->calls;
     slot->latest_ticks = elapsed_ticks;
     if (!prev_calls || elapsed_ticks < slot->min_ticks)
         slot->min_ticks = elapsed_ticks;
     if (elapsed_ticks > slot->max_ticks)
         slot->max_ticks = elapsed_ticks;
-    if (UINT64_MAX - slot->total_ticks < elapsed_ticks)
-        slot->total_ticks = UINT64_MAX;
-    else
-        slot->total_ticks += elapsed_ticks;
+    const uint64_t next_total = slot->total_ticks + elapsed_ticks;
+    slot->total_ticks = next_total < elapsed_ticks ? UINT64_MAX : next_total;
     if (prev_calls != UINT32_MAX)
         slot->calls = prev_calls + 1u;
     const uint32_t budget = slot->budget_ticks;
     if (budget && elapsed_ticks > budget && slot->overruns != UINT32_MAX)
-        slot->overruns = slot->overruns + 1u;
+        ++slot->overruns;
 }
 
 PLATFORM_RAMFUNC uint32_t profiler_isr_begin(void) {
@@ -185,7 +183,7 @@ bool profiler_read(unsigned index, ProfilerRecord *out) {
     if (index >= PROFILER_MODULE_COUNT || !out)
         return false;
     const uint32_t key = platform_irq_save();
-    const volatile ProfilerSlot *slot = &profiler_slots[index];
+    const ProfilerSlot *slot = &profiler_slots[index];
     *out = (ProfilerRecord){.calls = slot->calls,
                             .latest_ticks = slot->latest_ticks,
                             .min_ticks = slot->min_ticks,

@@ -27,14 +27,15 @@ fn pwm(resource: &Value) -> bool {
     resource["kind"] == "pwm"
         || resource["kind"] == "timer" && resource["settings"]["mode"] == "pwm"
 }
-fn routes(project: &Value) -> &'static [Value] {
+fn routes(project: &Value) -> Vec<Value> {
     if matches!(
         text(&project["target"]["mcu"]),
         "STM32H745" | "STM32H745IIK6"
     ) {
-        array(&metadata()["resources"])
+        array(&metadata()["resources"]).to_vec()
     } else {
         array(&crate::configuration::mcu_definition(text(&project["target"]["mcu"]))["routes"])
+            .to_vec()
     }
 }
 pub(super) fn check_shape(project: &Value) -> Result<(), String> {
@@ -136,7 +137,7 @@ fn core_issues(project: &Value) -> Vec<Value> {
     let mut issues = Vec::new();
     let platform = parameters(project, "hw-platform");
     let family = mcu(project);
-    let prefix = family.map(|m| text(&m["prefix"])).unwrap_or("");
+    let prefix = family.as_ref().map(|m| text(&m["prefix"])).unwrap_or("");
     let source = text(&platform["clockSource"]);
     let oscillator = platform["oscillatorHz"].as_f64();
     if let Some(value) = oscillator {
@@ -153,7 +154,7 @@ fn core_issues(project: &Value) -> Vec<Value> {
                 "internal" => (16e6, 16e6, &[16e6][..]),
                 _ => (1.0, 48e6, &[][..]),
             },
-            "HPM5361" | "HPM5331" | "HPM5321" | "HPM5301" => {
+            "HPM5E3Y" | "HPM5E31" | "HPM5361" | "HPM5331" | "HPM5321" | "HPM5301" => {
                 if matches!(source, "external" | "bypass" | "internal") {
                     (24e6, 24e6, &[24e6][..])
                 } else {
@@ -178,7 +179,7 @@ fn core_issues(project: &Value) -> Vec<Value> {
             ));
         }
     }
-    let cores = family.map(|m| array(&m["cores"])).unwrap_or(&[]);
+    let cores = family.as_ref().map(|m| array(&m["cores"])).unwrap_or(&[]);
     let configs = &platform["coreConfigs"];
     let mut add = |id: &str, level: &str, message: &str, core: &str, key: &str| {
         let mut v = issue(
@@ -236,10 +237,10 @@ fn core_issues(project: &Value) -> Vec<Value> {
             ),
             "STM32G474" => (170e6, false, true),
             "HPM5301" => (360e6, true, false),
-            _ if family.is_some_and(|f| f["vendor"] == "hpmicro") => (480e6, true, false),
+            _ if family.as_ref().is_some_and(|f| f["vendor"] == "hpmicro") => (480e6, true, false),
             _ => (f64::MAX, true, false),
         };
-        let arm = family.is_some_and(|f| f["architecture"] == "arm");
+        let arm = family.as_ref().is_some_and(|f| f["architecture"] == "arm");
         for key in [
             "clockHz",
             "systemTickHz",

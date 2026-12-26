@@ -1,3 +1,4 @@
+#include "angle_math.h"
 #include "drive.h"
 #include "drive_state.h"
 #include "fault.h"
@@ -173,9 +174,4 @@ void fault_trip(DriveState *drive_state, uint32_t faults, DriveOutput *out) {
     drive_state->calibrating = false;
     fault_output(drive_state, drive_state->faults | drive_state->policy_faults, out);
     drive_state_update(drive_state, out);
-}
-
-void fault_timing_check(DriveState *drive_state, DriveOutput *out) {
-    if (drive_state && out && (drive_state->config.fault_enabled_mask & FAULT_TIMING))
-        fault_trip(drive_state, FAULT_TIMING, out);
 }

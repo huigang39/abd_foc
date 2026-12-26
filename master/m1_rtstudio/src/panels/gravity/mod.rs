@@ -266,6 +266,17 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     .flex_col()
                     .w_full()
                     .gap_2()
+                    .child(action_btn_flex(
+                        "中止辨识",
+                        None,
+                        BtnTone::Danger,
+                        !is_conn,
+                        true,
+                        false,
+                        move || {
+                            c_id1.call_rtlink("gravity.stop", json!({}), None);
+                        },
+                    ))
                     .child(dynamic(move || {
                         let g = &fast_prog.get()["gravity"];
                         let pct = g["progressPct"].as_u64().unwrap_or(0).min(100) as f32;
@@ -297,20 +308,14 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                             .bg(pal::ACCENT_BLUE),
                                     ),
                             )
-                            .child(text(progress_txt).text_xs().text_color(pal::TEXT_FAINT))
+                            .child(
+                                text(progress_txt)
+                                    .app_class("tabular-nums")
+                                    .text_xs()
+                                    .text_color(pal::TEXT_FAINT),
+                            )
                             .into_element()
                     }))
-                    .child(action_btn_flex(
-                        "中止辨识",
-                        None,
-                        BtnTone::Danger,
-                        !is_conn,
-                        true,
-                        false,
-                        move || {
-                            c_id1.call_rtlink("gravity.stop", json!({}), None);
-                        },
-                    ))
                     .into_element(),
                 "pending_confirm" => view()
                     .flex()
@@ -378,6 +383,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     .child(mode_bar),
             )
             .child(param_field)
+            .child(id_action_el)
             .child(dynamic(move || {
                 let summary_txt = grav_memo.get().summary_txt;
                 if summary_txt.is_empty() {
@@ -391,8 +397,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     .border_color(pal::BORDER)
                     .child(text(summary_txt).text_xs().text_color(pal::TEXT_SECONDARY))
                     .into_element()
-            }))
-            .child(id_action_el);
+            }));
         let step2_hdr = Some(
             dynamic(move || {
                 if grav_memo.get().has_model {

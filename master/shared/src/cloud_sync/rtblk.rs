@@ -2,6 +2,10 @@ use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 
 pub const MAGIC: &[u8; 8] = b"RTBLK01\0";
+pub const MAX_BUNDLE_HEADER_BYTES: usize = 64 * 1024 * 1024;
+pub const MAX_BUNDLE_BLOCKS: usize = 2_000_000;
+pub const MAX_BLOCK_PAYLOAD_BYTES: usize = 64 * 1024 * 1024;
+pub const MAX_TOTAL_BUNDLE_PAYLOAD_BYTES: usize = 512 * 1024 * 1024;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -23,6 +27,28 @@ pub struct BlockBundleHeader {
     pub blocks: Vec<BlockBundleEntry>,
 }
 
+fn validate_bundle_header(header: &BlockBundleHeader) -> Result<usize, String> {
+    if header.blocks.len() > MAX_BUNDLE_BLOCKS {
+        return Err("波形包块数量超过安全上限".into());
+    }
+    let mut total_payload = 0usize;
+    for entry in &header.blocks {
+        if entry.layout_idx >= header.layouts.len() {
+            return Err("波形块引用了越界的通道布局索引".into());
+        }
+        if entry.payload_bytes > MAX_BLOCK_PAYLOAD_BYTES {
+            return Err("单个波形块大小超过安全上限".into());
+        }
+        total_payload = total_payload
+            .checked_add(entry.payload_bytes)
+            .ok_or_else(|| "波形包总负载长度溢出".to_owned())?;
+        if total_payload > MAX_TOTAL_BUNDLE_PAYLOAD_BYTES {
+            return Err("波形包总负载大小超过安全上限".into());
+        }
+    }
+    Ok(total_payload)
+}
+
 pub fn write_bundle<W: Write>(
     writer: &mut W,
     header: &BlockBundleHeader,
@@ -31,6 +57,7 @@ pub fn write_bundle<W: Write>(
     if header.blocks.len() != payloads.len() {
         return Err("波形块头与负载数量不一致".into());
     }
+    validate_bundle_header(header)?;
     let header_bytes =
         serde_json::to_vec(header).map_err(|e| format!("序列化波形包头失败: {e}"))?;
     let header_len =
@@ -77,7 +104,7 @@ pub fn read_bundle_header<R: Read>(reader: &mut R) -> Result<BlockBundleHeader, 
         .read_exact(&mut len_buf)
         .map_err(|e| format!("读取波形包头长度失败: {e}"))?;
     let header_len = u32::from_le_bytes(len_buf) as usize;
-    if header_len == 0 || header_len > 64 * 1024 * 1024 {
+    if header_len == 0 || header_len > MAX_BUNDLE_HEADER_BYTES {
         return Err("波形包头长度非法".into());
     }
     let mut header_bytes = vec![0u8; header_len];
@@ -86,15 +113,11 @@ pub fn read_bundle_header<R: Read>(reader: &mut R) -> Result<BlockBundleHeader, 
         .map_err(|e| format!("读取波形包头失败: {e}"))?;
     let header: BlockBundleHeader =
         serde_json::from_slice(&header_bytes).map_err(|e| format!("解析波形包头失败: {e}"))?;
-    for entry in &header.blocks {
-        if entry.layout_idx >= header.layouts.len() {
-            return Err("波形块引用了越界的通道布局索引".into());
-        }
-    }
+    validate_bundle_header(&header)?;
     Ok(header)
 }
 
-pub fn decode_bundle(bytes: &[u8]) -> Result<(BlockBundleHeader, Vec<&[u8]>), String> {
+pub fn inspect_bundle_header(bytes: &[u8]) -> Result<(BlockBundleHeader, usize), String> {
     if bytes.len() < 12 {
         return Err("波形包过短".into());
     }
@@ -102,6 +125,9 @@ pub fn decode_bundle(bytes: &[u8]) -> Result<(BlockBundleHeader, Vec<&[u8]>), St
         return Err("无效的波形包格式".into());
     }
     let header_len = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize;
+    if header_len == 0 || header_len > MAX_BUNDLE_HEADER_BYTES {
+        return Err("波形包头长度非法".into());
+    }
     let header_end = 12usize
         .checked_add(header_len)
         .ok_or_else(|| "波形包头长度溢出".to_owned())?;
@@ -110,23 +136,28 @@ pub fn decode_bundle(bytes: &[u8]) -> Result<(BlockBundleHeader, Vec<&[u8]>), St
     }
     let header: BlockBundleHeader = serde_json::from_slice(&bytes[12..header_end])
         .map_err(|e| format!("解析波形包头失败: {e}"))?;
-    let mut cursor = header_end;
+    let total_payload = validate_bundle_header(&header)?;
+    let expected_end = header_end
+        .checked_add(total_payload)
+        .ok_or_else(|| "波形块偏移溢出".to_owned())?;
+    if expected_end > bytes.len() {
+        return Err("波形包负载数据被截断".into());
+    }
+    if expected_end != bytes.len() {
+        return Err("波形包末尾存在多余字节".into());
+    }
+    Ok((header, total_payload))
+}
+
+pub fn decode_bundle(bytes: &[u8]) -> Result<(BlockBundleHeader, Vec<&[u8]>), String> {
+    let (header, _) = inspect_bundle_header(bytes)?;
+    let header_len = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize;
+    let mut cursor = 12 + header_len;
     let mut payloads = Vec::with_capacity(header.blocks.len());
     for entry in &header.blocks {
-        if entry.layout_idx >= header.layouts.len() {
-            return Err("波形块引用了越界的通道布局索引".into());
-        }
-        let next = cursor
-            .checked_add(entry.payload_bytes)
-            .ok_or_else(|| "波形块偏移溢出".to_owned())?;
-        if next > bytes.len() {
-            return Err("波形包负载数据被截断".into());
-        }
+        let next = cursor + entry.payload_bytes;
         payloads.push(&bytes[cursor..next]);
         cursor = next;
-    }
-    if cursor != bytes.len() {
-        return Err("波形包末尾存在多余字节".into());
     }
     Ok((header, payloads))
 }
@@ -163,11 +194,61 @@ mod tests {
         };
         let payloads = vec![vec![1, 2, 3, 4], vec![9, 8, 7]];
         let encoded = encode_bundle(&header, &payloads).unwrap();
+        let (inspected, total) = inspect_bundle_header(&encoded).unwrap();
+        assert_eq!(inspected, header);
+        assert_eq!(total, 7);
         let (decoded_hdr, decoded_payloads) = decode_bundle(&encoded).unwrap();
         assert_eq!(decoded_hdr, header);
         assert_eq!(
             decoded_payloads,
             vec![&[1u8, 2, 3, 4][..], &[9u8, 8, 7][..]]
         );
+    }
+
+    #[test]
+    fn rejects_malformed_and_oversized_bundles() {
+        assert!(decode_bundle(b"short").is_err());
+        assert!(decode_bundle(b"BADMAGIC\x02\x00\x00\x00{}").is_err());
+
+        let header = BlockBundleHeader {
+            session_uuid: "01950000-0000-7000-8000-000000000002".into(),
+            layouts: vec![r#"["iq"]"#.into()],
+            blocks: vec![BlockBundleEntry {
+                first_row: 0,
+                nrows: 10,
+                start_s: Some(0.0),
+                end_s: Some(0.01),
+                layout_idx: 0,
+                codec: "delta-f32-zlib-v1".into(),
+                payload_bytes: 4,
+            }],
+        };
+        assert!(encode_bundle(&header, &[vec![1, 2]]).is_err());
+
+        let mut encoded = encode_bundle(&header, &[vec![1, 2, 3, 4]]).unwrap();
+        assert!(decode_bundle(&encoded[..encoded.len() - 1]).is_err());
+        encoded.push(0xFF);
+        assert!(decode_bundle(&encoded).is_err());
+
+        let huge_hdr = BlockBundleHeader {
+            session_uuid: "01950000-0000-7000-8000-000000000004".into(),
+            layouts: vec![r#"["iq"]"#.into()],
+            blocks: vec![BlockBundleEntry {
+                first_row: 0,
+                nrows: 10,
+                start_s: None,
+                end_s: None,
+                layout_idx: 0,
+                codec: "delta-f32-zlib-v1".into(),
+                payload_bytes: MAX_BLOCK_PAYLOAD_BYTES + 1,
+            }],
+        };
+        let hdr_json = serde_json::to_vec(&huge_hdr).unwrap();
+        let mut fake = Vec::new();
+        fake.extend_from_slice(MAGIC);
+        fake.extend_from_slice(&(hdr_json.len() as u32).to_le_bytes());
+        fake.extend_from_slice(&hdr_json);
+        let mut cursor = std::io::Cursor::new(&fake);
+        assert!(read_bundle_header(&mut cursor).is_err());
     }
 }

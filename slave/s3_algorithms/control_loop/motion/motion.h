@@ -20,7 +20,7 @@ typedef struct {
 } PositionConfig;
 
 typedef struct {
-    float current_a, volts_per_hz, boost_v, acceleration, velocity_limit_rad_s;
+    float velocity_limit_rad_s;
 } OpenLoopConfig;
 
 typedef struct {

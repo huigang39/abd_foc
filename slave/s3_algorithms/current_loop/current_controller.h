@@ -47,6 +47,19 @@ bool current_controller_step_ab(const CurrentControllerConfig *controller_config
                                 CurrentControllerOutput *output);
 
 void current_controller_reset(CurrentControllerState *state);
+
+static inline void current_controller_clear_state(CurrentControllerState *state) {
+    if (!state)
+        return;
+    state->integral_d = 0.0f;
+    state->integral_q = 0.0f;
+    state->previous_angle = 0.0f;
+    state->previous_kp_d = 0.0f;
+    state->previous_kp_q = 0.0f;
+    state->have_angle = false;
+    state->have_gains = false;
+}
+
 bool current_controller_validate(const CurrentControllerConfig *config);
 bool current_controller_step(const CurrentControllerConfig *config,
                              CurrentControllerState *state,

@@ -3,9 +3,8 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
-import socket
 import sys
-from threading import Thread
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -16,41 +15,9 @@ if str(ROOT / "test") not in sys.path:
     sys.path.insert(0, str(ROOT / "test"))
 
 from t4_hardware import acceptance, hil_smoke
-from rpc_support import JsonRpcClient
+from t2_slave import firmware_compile
+from shm_support import ShmClient, ShmMockServer
 import run as test_runner
-
-
-def start_mock_rpc_server(handler):
-    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    server.bind(("127.0.0.1", 0))
-    server.listen(8)
-    port = server.getsockname()[1]
-
-    def loop() -> None:
-        try:
-            while True:
-                conn, _ = server.accept()
-                with conn:
-                    raw = bytearray()
-                    while True:
-                        chunk = conn.recv(4096)
-                        if not chunk:
-                            break
-                        raw.extend(chunk)
-                        if b"\n" in chunk:
-                            break
-                    if not raw:
-                        continue
-                    req = json.loads(raw.decode("utf-8"))
-                    reply = handler(req)
-                    if reply is not None:
-                        conn.sendall((json.dumps(reply) + "\n").encode("utf-8"))
-        except OSError:
-            pass
-
-    thread = Thread(target=loop, daemon=True)
-    thread.start()
-    return server, port
 
 
 class RunStepSelectionTests(unittest.TestCase):
@@ -61,15 +28,23 @@ class RunStepSelectionTests(unittest.TestCase):
         ci = test_runner.select_steps(test_runner.parse_args(["--ci"]))
         for gui_step in test_runner.GUI_STEPS:
             self.assertNotIn(gui_step, ci)
+        self.assertIn("rtcloud-smoke", ci)
         self.assertIn("sim-headless", ci)
         self.assertIn("acceptance-rehearsal", ci)
+
+        t1 = test_runner.select_steps(test_runner.parse_args(["--group", "t1"]))
+        self.assertEqual(t1, ["architecture", "code-style", "design-spec"])
+
+        t2 = test_runner.select_steps(test_runner.parse_args(["--group", "t2"]))
+        self.assertIn("rtcloud-smoke", t2)
+        self.assertIn("rust", t2)
 
         ci_gui = test_runner.select_steps(test_runner.parse_args(["--ci", "--with-gui"]))
         for gui_step in test_runner.GUI_STEPS:
             self.assertIn(gui_step, ci_gui)
 
     def test_layer_only_and_skip(self) -> None:
-        sim = test_runner.select_steps(test_runner.parse_args(["--group", "t3"]))
+        sim = test_runner.select_steps(test_runner.parse_args(["--group", "t4"]))
         self.assertIn("build-bins", sim)
         self.assertIn("sim-headless", sim)
         self.assertIn("sim-gui", sim)
@@ -86,49 +61,95 @@ class RunStepSelectionTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             test_runner.select_steps(test_runner.parse_args(["--only", "does-not-exist"]))
 
+    def test_firmware_compile_step_and_latest_toolchain_selection(self) -> None:
+        t3 = test_runner.select_steps(test_runner.parse_args(["--group", "t3"]))
+        self.assertIn("firmware-compile", t3)
+        toolchains = [
+            {
+                "id": "tc-armcc5",
+                "compiler": "armclang",
+                "driver": "armcc",
+                "version": "5.06.960",
+                "matchesTarget": True,
+                "firmwareReady": False,
+                "supported": True,
+                "optimizationLevels": ["O0", "O1", "O2", "O3", "Os"],
+            },
+            {
+                "id": "tc-armclang622",
+                "compiler": "armclang",
+                "driver": "armclang",
+                "version": "6.22",
+                "matchesTarget": True,
+                "firmwareReady": True,
+                "supported": True,
+                "optimizationLevels": ["O0", "Og", "O1", "O2", "O3", "Os", "Oz"],
+            },
+            {
+                "id": "tc-gcc14",
+                "compiler": "gcc",
+                "driver": "gcc",
+                "version": "14.3.1",
+                "matchesTarget": True,
+                "firmwareReady": True,
+                "supported": True,
+                "optimizationLevels": ["O0", "Og", "O1", "O2", "O3", "Os", "Oz"],
+            },
+            {
+                "id": "tc-gcc15",
+                "compiler": "gcc",
+                "driver": "gcc",
+                "version": "15.2.1",
+                "matchesTarget": True,
+                "firmwareReady": True,
+                "supported": True,
+                "optimizationLevels": ["O0", "Og", "O1", "O2", "O3", "Os", "Oz"],
+            },
+        ]
+        selected = firmware_compile.select_latest_toolchains(toolchains)
+        self.assertEqual([t["id"] for t in selected], ["tc-armclang622", "tc-gcc15"])
+        for tc in selected:
+            self.assertEqual(
+                set(firmware_compile.ordered_optimizations(tc)),
+                {"O0", "Og", "O1", "O2", "O3", "Os", "Oz"},
+            )
 
-class JsonRpcClientTests(unittest.TestCase):
-    def test_call_success_error_mismatch_and_eof(self) -> None:
+
+class ShmClientTests(unittest.TestCase):
+    def test_call_success_error_sdo_retry_and_shutdown(self) -> None:
         attempts = {"sdo": 0}
 
-        def handler(req: dict):
-            method = req["method"]
-            req_id = req["id"]
-            if method == "ok":
-                return {"jsonrpc": "2.0", "id": req_id, "result": {"value": 42}}
-            if method == "err":
-                return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -1, "message": "boom"}}
-            if method == "mismatch":
-                return {"jsonrpc": "2.0", "id": req_id + 99, "result": {}}
-            if method == "eof":
-                return None
-            if method == "sdo.read":
+        def handler(action: str, params: dict):
+            if action == "ok":
+                return {"value": 42, "echo": params.get("x")}
+            if action == "err":
+                raise RuntimeError("boom")
+            if action == "sdo.read":
                 attempts["sdo"] += 1
                 if attempts["sdo"] == 1:
-                    return {
-                        "jsonrpc": "2.0",
-                        "id": req_id,
-                        "error": {"code": -2, "message": "设备参数正在读写, 请稍后重试"},
-                    }
-                return {"jsonrpc": "2.0", "id": req_id, "result": {"entries": 3}}
-            return {"jsonrpc": "2.0", "id": req_id, "result": {}}
+                    raise RuntimeError("设备参数正在读写, 请稍后重试")
+                return {"entries": 3}
+            return {}
 
-        server, port = start_mock_rpc_server(handler)
-        try:
-            client = JsonRpcClient(port, timeout=2.0)
-            self.assertEqual(client.result("ok"), {"value": 42})
-            with self.assertRaises(RuntimeError):
-                client.call("err")
-            err_doc = client.call("err", allow_error=True)
-            self.assertEqual(err_doc["error"]["message"], "boom")
-            with self.assertRaises(RuntimeError):
-                client.call("mismatch")
-            with self.assertRaises(RuntimeError):
-                client.call("eof")
-            self.assertEqual(client.result("sdo.read"), {"entries": 3})
-            self.assertEqual(attempts["sdo"], 2)
-        finally:
-            server.close()
+        with tempfile.TemporaryDirectory(prefix="abd-shm-harness-") as tmp:
+            shm_file = Path(tmp) / "mock.shm"
+            server = ShmMockServer(shm_file, handler)
+            client = ShmClient(shm_file, timeout=2.0)
+            try:
+                self.assertTrue(client.is_alive())
+                self.assertEqual(client.result("ok", {"x": 7}), {"value": 42, "echo": 7})
+                with self.assertRaises(RuntimeError):
+                    client.call("err")
+                err_doc = client.call("err", allow_error=True)
+                self.assertEqual(err_doc["error"]["message"], "boom")
+                self.assertEqual(client.result("sdo.read"), {"entries": 3})
+                self.assertEqual(attempts["sdo"], 2)
+            finally:
+                server.close()
+                self.assertFalse(client.is_alive())
+                with self.assertRaises(RuntimeError):
+                    client.call("ok")
+                client.close()
 
 
 class FakeClock:

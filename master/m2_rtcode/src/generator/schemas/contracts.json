@@ -10,7 +10,7 @@
       "base": "StateMachine",
       "config": "bool cia402;"
     },
-    "app-control": {
+    "algo-control": {
       "name": "motion",
       "base": "Motion",
       "config": "float current_limit, velocity_kp, velocity_ki, velocity_limit, ratio; bool velocity_supported; float position_kp, torque_kp, torque_ki, torque_kd, pd_kp, pd_kd; bool position_supported, torque_supported, pd_supported;"
@@ -20,7 +20,7 @@
       "base": "Commands",
       "config": "uint32_t timeout_us;"
     },
-    "app-calibration": {
+    "algo-calibration": {
       "name": "zeroing",
       "base": "Zeroing",
       "config": "float current, nonlinear_current, pole_pairs;"
@@ -197,7 +197,7 @@
     },
     {
       "id": "motion.step",
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "symbol": "motion_step",
       "title": "运动控制",
       "trigger": "task",
@@ -221,7 +221,7 @@
     },
     {
       "id": "zeroing.step",
-      "moduleId": "app-calibration",
+      "moduleId": "algo-calibration",
       "symbol": "zeroing_step",
       "title": "校准管理",
       "trigger": "task",

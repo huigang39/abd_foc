@@ -143,7 +143,7 @@ pub(crate) fn segment_tabs(
             .rounded(px(track_radius))
             .bg(pal::tab_track())
             .when(fill && fit != Fit::Scroll, |s| s.w_full())
-            .indicator_class("inset-y-[3px] shadow-2xs")
+            .indicator_class("inset-y-[3px] shadow-xs transition-all ease-spring-[560,36]")
             .indicator_style(move |s| s.bg(pal::primary()).rounded(px(thumb_radius)));
         for item in &items {
             let cur = current.clone();
@@ -161,6 +161,7 @@ pub(crate) fn segment_tabs(
             let cb = on_select.clone();
             let pick = item.value.clone();
             let mut button = tab()
+                .relative()
                 .selected(selected)
                 .disabled(item.disabled)
                 .flex()
@@ -175,7 +176,8 @@ pub(crate) fn segment_tabs(
                 .when(fill, |s| s.flex_grow(1.0))
                 .when(item.disabled, |s| s.opacity(0.5))
                 .when(!item.disabled, |s| {
-                    s.cursor(Cursor::Pointer)
+                    s.app_class("transition-transform duration-150 ease-out active:scale-[0.97]")
+                        .cursor(Cursor::Pointer)
                         .hover(|h| {
                             h.bg(move || {
                                 if hover() {
@@ -185,7 +187,7 @@ pub(crate) fn segment_tabs(
                                 }
                             })
                         })
-                        .active(|a| a.opacity(0.78))
+                        .active(|a| a.opacity(0.84))
                 })
                 .on_press(move || cb(pick.clone()));
             if fit == Fit::Icons
@@ -210,11 +212,14 @@ pub(crate) fn segment_tabs(
                 let dot_color = color;
                 button = button.child(
                     view()
-                        .size(px(6.0))
+                        .pointer_events(PointerEvents::None)
+                        .absolute()
+                        .top(px(3.0))
+                        .right(px(4.0))
+                        .size(px(5.5))
                         .rounded_full()
-                        .flex_shrink_0()
                         .bg(dot_color)
-                        .style_when(move || !dot_show(), |s| s.hidden()),
+                        .opacity(move || if dot_show() { 1.0_f32 } else { 0.0_f32 }),
                 );
             }
             strip = strip.child(button);
@@ -265,7 +270,7 @@ pub fn underline_tabs_bar_reactive(
         .gap(px(2.0))
         .pt(px(2.0))
         .when(fill, |s| s.w_full())
-        .indicator_class("bottom-0 h-[2px] rounded-[1px]")
+        .indicator_class("bottom-0 h-[2px] rounded-[1px] transition-all ease-spring-[560,36]")
         .indicator_style(|s| s.bg(pal::brand_ink()));
 
     for (val, lbl) in options {
@@ -281,6 +286,7 @@ pub fn underline_tabs_bar_reactive(
         strip = strip.child(
             tab()
                 .selected(move || cur_sel() == v_sel)
+                .app_class("transition-all duration-150 ease-out active:scale-[0.97]")
                 .flex()
                 .flex_row()
                 .items_center()

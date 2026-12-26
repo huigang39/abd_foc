@@ -71,7 +71,12 @@ pub(super) fn handle_key(app: &mut ScopeTuiApp, key: event::KeyEvent, help: &mut
             {
                 app.pan_end_s = Some(end_t.max(app.window_s));
             }
-            app.set_status(format!("时间窗缩放至 {:.3} s", app.window_s), false);
+            let msg = if app.zh {
+                format!("时间窗缩放至 {:.3} s", app.window_s)
+            } else {
+                format!("Time window zoomed to {:.3} s", app.window_s)
+            };
+            app.set_status(msg, false);
         }
         KeyCode::Char('-') => {
             app.window_s = (app.window_s * 1.25).clamp(0.02, 3600.0);
@@ -80,7 +85,12 @@ pub(super) fn handle_key(app: &mut ScopeTuiApp, key: event::KeyEvent, help: &mut
             {
                 app.pan_end_s = Some(end_t.max(app.window_s));
             }
-            app.set_status(format!("时间窗缩放至 {:.3} s", app.window_s), false);
+            let msg = if app.zh {
+                format!("时间窗缩放至 {:.3} s", app.window_s)
+            } else {
+                format!("Time window zoomed to {:.3} s", app.window_s)
+            };
+            app.set_status(msg, false);
         }
         KeyCode::Char('f') | KeyCode::Home => {
             app.restore_follow();

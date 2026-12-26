@@ -162,19 +162,19 @@ pub(super) fn build_driver_device_state(config: &Value) -> Value {
 
     let (enc_iface_val, mut enc_iface_opts) = collect_compatible_board_interfaces(
         config,
-        mcu_def,
+        &mcu_def,
         enc_kind,
         hw_drv["motorEncoderResource"].as_str().unwrap_or(""),
     );
     let (tq_iface_val, mut tq_iface_opts) = collect_compatible_board_interfaces(
         config,
-        mcu_def,
+        &mcu_def,
         tq_kind,
         hw_drv["torqueSensorResource"].as_str().unwrap_or(""),
     );
     let (gate_iface_val, mut gate_iface_opts) = collect_compatible_board_interfaces(
         config,
-        mcu_def,
+        &mcu_def,
         gate_kind,
         hw_drv["gateDriverResource"].as_str().unwrap_or(""),
     );
@@ -183,6 +183,9 @@ pub(super) fn build_driver_device_state(config: &Value) -> Value {
         enc_iface_opts.retain(|v| v["value"] == "USART2");
         tq_iface_opts.retain(|v| v["value"] == "USART3");
         gate_iface_opts.retain(|v| v["value"] == "SPI2");
+    } else if crate::neo_pins::is_yita(config) {
+        gate_opts.retain(|v| v["value"] == "discrete");
+        enc_iface_opts.retain(|v| matches!(v["value"].as_str(), Some("UART0" | "UART4")));
     }
     let enc_iface = hw_drv["motorEncoderInterface"].as_str().unwrap_or("uart");
     let has_enc_bitrate = has_enc && matches!(enc_iface, "" | "unselected" | "uart" | "rs485");
@@ -255,10 +258,14 @@ pub(super) fn build_driver_device_state(config: &Value) -> Value {
     if !cur_gate_pin.is_empty() {
         all_gpio_pins.insert(cur_gate_pin.to_owned());
     }
-    let gpio_pin_options: Vec<Value> = all_gpio_pins
-        .into_iter()
-        .map(|p| json!({ "value": p, "label": p }))
-        .collect();
+    let gpio_pin_options: Vec<Value> = if crate::neo_pins::is_yita(config) {
+        vec![json!({ "value": "PF06", "label": "PF06" })]
+    } else {
+        all_gpio_pins
+            .into_iter()
+            .map(|p| json!({ "value": p, "label": p }))
+            .collect()
+    };
 
     json!({
         "hasEncoder": has_enc,
@@ -566,6 +573,22 @@ pub(super) fn bind_board_sensor_interface(config: &mut Value, role: &str, target
     for rk in res_keys {
         config["instances"]["hw-drivers"]["parameters"][*rk] = json!(bound_res_id);
     }
+    if crate::neo_pins::is_yita(config) && role == "encoder" {
+        let torque_res_id = config["instances"]["hw-drivers"]["parameters"]["torqueSensorResource"]
+            .as_str()
+            .unwrap_or("")
+            .to_owned();
+        if let Some(arr) =
+            config["instances"]["hw-peripherals"]["parameters"]["resources"].as_array_mut()
+        {
+            arr.retain(|r| {
+                r["kind"].as_str() != Some("uart")
+                    || r["id"].as_str() == Some(bound_res_id.as_str())
+                    || (!torque_res_id.is_empty()
+                        && r["id"].as_str() == Some(torque_res_id.as_str()))
+            });
+        }
+    }
     if role == "encoder" {
         let cur_bps =
             config["instances"]["hw-drivers"]["parameters"]["motorEncoderBitrate"].as_u64();
@@ -807,7 +830,7 @@ pub(super) fn apply_adapted_device_preset(config: &mut Value, role: &str, dev_id
             .flatten()
             .map(|a| configuration::label(a).to_owned())
             .collect();
-        if apply_board_gate_binding(config, catalog, dev_id, model, &aliases) {
+        if apply_board_gate_binding(config, &catalog, dev_id, model, &aliases) {
             return;
         }
         if dev_id == "discrete" {

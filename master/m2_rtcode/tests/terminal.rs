@@ -104,17 +104,17 @@ fn cli_defaults_to_english_and_explicit_language_overrides_environment() {
 }
 
 #[test]
-fn configuration_group_does_not_change_the_compiled_layer() {
+fn configuration_group_matches_the_compiled_layer() {
     for (id, directory) in [
-        ("app-control", "s3_algorithms/control_loop"),
-        ("app-calibration", "s3_algorithms/calibration"),
+        ("algo-control", "s3_algorithms/control_loop"),
+        ("algo-calibration", "s3_algorithms/calibration"),
     ] {
         let row: Value =
             serde_json::from_str(&text(&["catalog", "modules", "--id", id, "--json"], None))
                 .unwrap();
         assert_eq!(row["layer"], "algo");
         assert_eq!(row["directory"], directory);
-        assert_eq!(rtcode::configuration::module(id)["layer"], "app");
+        assert_eq!(rtcode::configuration::module(id)["layer"], "algo");
         assert!(!row["params"].as_array().unwrap().is_empty());
     }
     let board: Value = serde_json::from_str(&text(

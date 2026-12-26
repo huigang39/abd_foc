@@ -326,7 +326,7 @@ mod tests {
         file["colors"]["PRIMARY"] = json!(["invalid", "#000000"]);
         assert!(Style::parse(file).is_err());
         assert!(Style::parse(json!({"schema":1,"layout":{"rowPadding":0}})).is_err());
-        assert!(Style::parse(json!({"schema":1,"action":"rpc"})).is_err());
+        assert!(Style::parse(json!({"schema":1,"action":"invoke"})).is_err());
 
         let layout = Layout::default();
         let narrow = layout.responsive(960.0);

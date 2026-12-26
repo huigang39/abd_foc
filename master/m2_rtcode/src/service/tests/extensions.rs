@@ -97,13 +97,12 @@ fn exercise(root: &Path) {
     platform["id"] = json!("fixture");
     platform["sourceFeature"] = json!("fixture-mcu");
     let preflight = |state: &mut ProjectService, doc: &Value| {
-        handle_rpc_request(
-            state,
-            &json!({
-        "method":"extensions.validate_platforms","params":{"platforms":[{"after":doc}]}}),
+        state.execute(
+            "extensions.validate_platforms",
+            &json!({"platforms": [{"after": doc}]}),
         )
     };
-    assert!(preflight(&mut state, &platform)["error"]["message"].is_string());
+    assert!(preflight(&mut state, &platform).is_err());
     platform["mcuPrefixes"] = json!(["FIXTURE"]);
     platform["name"] = json!("Fixture");
     platform["build"]["sdkEnvironment"] = Value::Null;
@@ -118,8 +117,8 @@ fn exercise(root: &Path) {
     target["prefix"] = json!("FIXTURE");
     target["mcu"] = json!("FIXTURE01");
     fs::write(catalog.join("mcus/fixture.json"), target.to_string()).unwrap();
-    let valid = preflight(&mut state, &platform);
-    assert_eq!(valid["result"]["valid"], true, "{valid}");
+    let valid = preflight(&mut state, &platform).unwrap();
+    assert_eq!(valid["valid"], true, "{valid}");
     fs::write(
         shared_catalog.join("platforms/fixture.json"),
         platform.to_string(),

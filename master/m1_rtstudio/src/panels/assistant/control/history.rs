@@ -19,7 +19,11 @@ pub(crate) fn shortcut(text: &str) -> Option<&'static str> {
     let scope = ["历史数据", "历史录波", "历史波形", "历史测试数据"]
         .iter()
         .find_map(|noun| s.strip_suffix(noun))?;
-    match scope.trim_end_matches('的').trim_end_matches("关节") {
+    match scope
+        .trim_end_matches('的')
+        .trim_end_matches("设备")
+        .trim_end_matches("关节")
+    {
         "" => Some(""),
         "无sn" | "没有sn" | "没填sn" | "未填sn" | "未填写sn" | UNASSIGNED => {
             Some(UNASSIGNED)
@@ -279,6 +283,7 @@ mod tests {
     fn only_plain_browsing_gets_a_local_picker() {
         for text in [
             "看下无sn的历史数据",
+            "请帮我看看无 SN 设备的历史波形",
             "请帮我看看无 SN 关节的历史波形",
             "未填写 SN 的历史录波",
         ] {

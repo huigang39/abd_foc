@@ -415,7 +415,7 @@
           "profileVelocityRadS": 0.3
         }
       },
-      "app-control": {
+      "algo-control": {
         "enabled": true,
         "parameters": {
           "controlLoops": [
@@ -462,7 +462,7 @@
           "protocolBusId": "ethercat"
         }
       },
-      "app-calibration": {
+      "algo-calibration": {
         "enabled": true,
         "parameters": {
           "procedures": [
@@ -475,12 +475,14 @@
             "electrical_zero",
             "friction"
           ],
-          "electricalZeroCurrentA": 0.7,
+          "electricalZeroCurrentA": 0.8,
           "nonlinearSource": "observer:flux:flux.angle",
-          "nonlinearCurrentA": 0.7,
+          "nonlinearCurrentA": 0.8,
           "nonlinearVelocityRadS": 0.3,
-          "frictionCurrentA": 1.01,
-          "frictionVelocityRadS": 5.0
+          "frictionVelocityRadS": 5.0,
+          "electricalZeroVelocityRadS": 0.01,
+          "frictionHeatRate": 0.2,
+          "frictionHeatLimitA": 0.0
         }
       },
       "app-sdo": {
@@ -559,8 +561,7 @@
                 "source": "feedback.angle"
               },
               "parameters": {
-                "delayCycles": 1.5,
-                "delayUs": null
+                "delayCycles": 1.5
               }
             },
             {

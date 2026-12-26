@@ -1,5 +1,4 @@
 pub mod cli;
-pub mod gui_bridge;
 pub mod stream;
 pub mod tui;
 

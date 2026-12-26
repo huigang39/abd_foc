@@ -27,7 +27,8 @@ enum Message {
         entries: Vec<Value>,
     },
     Block {
-        channels: Vec<String>,
+        channel_version: u64,
+        channels: Arc<[String]>,
         first: i64,
         values: Vec<f64>,
     },
@@ -94,9 +95,13 @@ pub(super) struct DeviceSession {
     pub id: i64,
     pub count: i64,
     friction_reports: FrictionReports,
-    channels: Vec<String>,
+    channel_version: u64,
+    channels: Arc<[String]>,
     buffer: Vec<f64>,
     tx: Option<mpsc::SyncSender<Message>>,
+    recycle_rx: mpsc::Receiver<Vec<f64>>,
+    recycle_return: mpsc::SyncSender<Vec<f64>>,
+    dropped_blocks: std::sync::atomic::AtomicU64,
     error: Arc<OnceLock<String>>,
     worker: Option<thread::JoinHandle<()>>,
 }
@@ -133,12 +138,14 @@ impl DeviceSession {
         let store = database::Store::open(db_path, model, sn, project, transport)?;
         let id = store.id;
         let friction_reports = store.friction_reports()?;
-        let (tx, rx) = mpsc::sync_channel(512);
+        let (tx, rx) = mpsc::sync_channel(2048);
+        let (recycle_tx, recycle_rx) = mpsc::sync_channel(32);
+        let recycle_return = recycle_tx.clone();
         let error = Arc::new(OnceLock::new());
         let writer_error = error.clone();
         let worker = thread::Builder::new()
             .name("device-sqlite".into())
-            .spawn(move || store.run(rx, writer_error))?;
+            .spawn(move || store.run(rx, recycle_tx, writer_error))?;
         Ok(Self {
             sn: sn.map(str::to_owned),
             model: model.to_owned(),
@@ -148,9 +155,13 @@ impl DeviceSession {
             id,
             count: 0,
             friction_reports,
-            channels: Vec::new(),
+            channel_version: 0,
+            channels: Arc::from([] as [String; 0]),
             buffer: Vec::new(),
             tx: Some(tx),
+            recycle_rx,
+            recycle_return,
+            dropped_blocks: std::sync::atomic::AtomicU64::new(0),
             error,
             worker: Some(worker),
         })
@@ -167,13 +178,13 @@ impl DeviceSession {
             bits(&e["activeValue"]).or_else(|| bits(&e["value"]))
         };
         let steady = [
-            parameter("sdo.8203")?,
-            parameter("sdo.8204")?,
-            parameter("sdo.8207")?,
-            parameter("sdo.8208")?,
-            parameter("sdo.8209")?,
+            parameter("sdo.E201")?,
+            parameter("sdo.E202")?,
+            parameter("sdo.E205")?,
+            parameter("sdo.E206")?,
+            parameter("sdo.E207")?,
         ];
-        let dynamic = [parameter("sdo.820A")?, parameter("sdo.820B")?];
+        let dynamic = [parameter("sdo.E208")?, parameter("sdo.E209")?];
         self.friction_reports.get(&(steady, dynamic, None))
     }
 
@@ -226,10 +237,21 @@ impl DeviceSession {
         if let Some(tx) = &self.tx
             && let Err(e) = tx.try_send(msg)
         {
-            let _ = self.error.set(match e {
-                mpsc::TrySendError::Full(_) => "设备记录队列已满, 记录不完整".into(),
-                mpsc::TrySendError::Disconnected(_) => "设备记录线程已退出".into(),
-            });
+            match e {
+                mpsc::TrySendError::Full(Message::Block { mut values, .. }) => {
+                    values.clear();
+                    let _ = self.recycle_return.try_send(values);
+                    self.dropped_blocks
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
+                mpsc::TrySendError::Full(_) => {
+                    self.dropped_blocks
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
+                mpsc::TrySendError::Disconnected(_) => {
+                    let _ = self.error.set("设备记录线程已退出".into());
+                }
+            }
         }
     }
     pub fn record(&self, entry: &LogEntry) {
@@ -240,10 +262,13 @@ impl DeviceSession {
         if self.buffer.is_empty() {
             return None;
         }
-        let values = std::mem::take(&mut self.buffer);
+        let mut replacement = self.recycle_rx.try_recv().unwrap_or_default();
+        replacement.clear();
+        let values = std::mem::replace(&mut self.buffer, replacement);
         let first = self.count - (values.len() / (self.channels.len() + 1)) as i64;
         Some(Message::Block {
-            channels: self.channels.clone(),
+            channel_version: self.channel_version,
+            channels: Arc::clone(&self.channels),
             first,
             values,
         })
@@ -255,21 +280,48 @@ impl DeviceSession {
         }
     }
 
+    pub fn sample_versioned(&mut self, version: u64, channels: &Arc<[String]>, row: &[f64]) {
+        if self.error.get().is_some() {
+            return;
+        }
+        let effective_version = version.max(1);
+        if self.channel_version != effective_version {
+            if !self.channels.is_empty() && self.channels.as_ref() != channels.as_ref() {
+                self.flush();
+            }
+            self.channel_version = effective_version;
+            self.channels = Arc::clone(channels);
+        }
+        debug_assert_eq!(row.len(), self.channels.len() + 1);
+        let needed = codec::ROWS * row.len();
+        if self.buffer.is_empty() && self.buffer.capacity() < needed {
+            self.buffer.reserve(needed - self.buffer.capacity());
+        }
+        self.buffer.extend_from_slice(row);
+        self.count += 1;
+        if self.buffer.len() >= needed || row[0] - self.buffer[0] >= 1. {
+            self.flush();
+        }
+    }
+
+    #[allow(dead_code)]
     pub fn sample(&mut self, channels: &[String], row: &[f64]) {
         if self.error.get().is_some() {
             return;
         }
-        if self.channels != channels {
+        if self.channels.as_ref() != channels {
             self.flush();
-            self.channels = channels.to_owned();
+            self.channel_version = self.channel_version.wrapping_add(1).max(1);
+            self.channels = Arc::from(channels);
         }
         debug_assert_eq!(row.len(), channels.len() + 1);
-        if self.buffer.is_empty() {
-            self.buffer.reserve(codec::ROWS * row.len());
+        let needed = codec::ROWS * row.len();
+        if self.buffer.is_empty() && self.buffer.capacity() < needed {
+            self.buffer.reserve(needed - self.buffer.capacity());
         }
         self.buffer.extend_from_slice(row);
         self.count += 1;
-        if self.buffer.len() >= codec::ROWS * row.len() || row[0] - self.buffer[0] >= 1. {
+        if self.buffer.len() >= needed || row[0] - self.buffer[0] >= 1. {
             self.flush();
         }
     }
@@ -339,9 +391,21 @@ impl RtlinkDaemonState {
     pub(super) fn finish_records(&mut self) {
         if let Some(mut session) = self.device_session.take() {
             session.close();
+            let dropped = session
+                .dropped_blocks
+                .load(std::sync::atomic::Ordering::Relaxed);
+            if dropped > 0 {
+                self.push_log(
+                    "warn",
+                    LogSource::Rtlink,
+                    format!(
+                        "磁盘瞬时繁忙期间跳过了 {dropped} 个采样数据块, 其余连续记录已完整保存"
+                    ),
+                );
+            }
             if let Some(err) = session.error() {
                 self.last_recording_error = Some(err.to_owned());
-                self.push_log("error", "record", err);
+                self.push_log("error", LogSource::Rtlink, err);
             }
         }
     }
@@ -509,6 +573,22 @@ impl RtlinkDaemonState {
                 false,
             );
         }
+        if let Some(huayan) = &self.huayan_active {
+            return (
+                self.external_devices_base().join("Huayan"),
+                "Huayan".to_owned(),
+                huayan.info.display_model(),
+                false,
+            );
+        }
+        if let Some(yt) = &self.yt_active {
+            return (
+                self.external_devices_base().join("YT"),
+                "YT".to_owned(),
+                yt.info.display_model(),
+                false,
+            );
+        }
         if self.transport == "ethercat" {
             if let Some(slave) = self.selected_scanned_slave() {
                 let family = slave["deviceFamily"].as_str().unwrap_or("");
@@ -523,6 +603,32 @@ impl RtlinkDaemonState {
                     return (
                         self.external_devices_base().join("TCHL"),
                         "TCHL".to_owned(),
+                        label,
+                        false,
+                    );
+                }
+                if family == "huayan" {
+                    let label = if raw_name.is_empty() {
+                        "华沿关节模组".to_owned()
+                    } else {
+                        format!("华沿 ({raw_name})")
+                    };
+                    return (
+                        self.external_devices_base().join("Huayan"),
+                        "Huayan".to_owned(),
+                        label,
+                        false,
+                    );
+                }
+                if family == "yt" {
+                    let label = if raw_name.is_empty() || raw_name == "YT_Objects" {
+                        "YT 关节模组".to_owned()
+                    } else {
+                        format!("YT ({raw_name})")
+                    };
+                    return (
+                        self.external_devices_base().join("YT"),
+                        "YT".to_owned(),
                         label,
                         false,
                     );
@@ -649,7 +755,7 @@ impl RtlinkDaemonState {
         self.gw_cal_armed = false;
         self.push_log(
             "info",
-            "connect",
+            LogSource::Connect,
             format!(
                 "目标 {} · 设备 SN {} · {}",
                 target_name,
@@ -690,7 +796,7 @@ impl RtlinkDaemonState {
             };
             self.push_log(
                 level,
-                "device",
+                LogSource::Device,
                 rt_shared::drive_error::describe_with_diagnostics(
                     self.active_diagnostics_profile(),
                     error,
@@ -724,7 +830,7 @@ impl RtlinkDaemonState {
         self.gw_cal_armed = false;
         if let Some(report) = report {
             for (level, message) in report.format_log_entries() {
-                self.push_log(level, "calibration", message);
+                self.push_log(level, LogSource::Calibration, message);
             }
         }
     }

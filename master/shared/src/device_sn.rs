@@ -13,7 +13,7 @@ pub fn normalize(input: &str) -> Result<Option<&str>, &'static str> {
     if sn.ends_with('.')
         || sn
             .chars()
-            .any(|c| c.is_control() || r#"\/:*?"<>|"#.contains(c))
+            .any(|c| c == '\u{FFFD}' || c.is_control() || r#"\/:*?"<>|"#.contains(c))
     {
         return Err("设备 SN 不能含路径分隔符, 文件名特殊字符或以点结尾");
     }
@@ -25,7 +25,10 @@ pub fn normalize(input: &str) -> Result<Option<&str>, &'static str> {
 
 pub fn is_uid_key(sn: &str) -> bool {
     let trimmed = sn.trim();
-    if trimmed.starts_with("TCHL-") && trimmed.len() > 5 {
+    if (trimmed.starts_with("TCHL-") && trimmed.len() > 5)
+        || (trimmed.starts_with("HUAYAN-") && trimmed.len() > 7)
+        || (trimmed.starts_with("YT-") && trimmed.len() > 3)
+    {
         return true;
     }
     (16..=64).contains(&trimmed.len())
@@ -33,21 +36,48 @@ pub fn is_uid_key(sn: &str) -> bool {
         && trimmed.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-pub fn format_uid_short(uid: &str, max_len: usize) -> String {
-    let trimmed = uid.trim();
-    if trimmed.chars().count() <= max_len {
-        return trimmed.to_owned();
+fn clean_uid_display(uid: &str) -> String {
+    let mut text: String = uid
+        .chars()
+        .filter(|&c| c != '\u{FFFD}' && !c.is_control())
+        .collect();
+    let trimmed = text.trim();
+    if trimmed.len() != text.len() {
+        text = trimmed.to_owned();
     }
-    let chars: Vec<char> = trimmed.chars().collect();
+    while let Some(rest) = text
+        .strip_prefix("TCHL-TCHL-")
+        .or_else(|| text.strip_prefix("TCHL-TCHL_"))
+        .or_else(|| text.strip_prefix("TCHL-TCHL"))
+    {
+        let rest = rest.trim_start_matches(['-', '_']);
+        if rest.is_empty() {
+            break;
+        }
+        text = format!("TCHL-{rest}");
+    }
+    text
+}
+
+pub fn format_uid_short(uid: &str, max_len: usize) -> String {
+    let cleaned = clean_uid_display(uid);
+    if cleaned.chars().count() <= max_len {
+        return cleaned;
+    }
+    let chars: Vec<char> = cleaned.chars().collect();
     let head: String = chars.iter().take(8).collect();
     let tail: String = chars[chars.len().saturating_sub(8)..].iter().collect();
     format!("{head}..{tail}")
 }
 
 pub fn format_uid_badge(uid: &str, max_len: usize) -> String {
-    let trimmed = uid.trim();
-    let short = format_uid_short(trimmed, max_len);
-    if trimmed.starts_with("TCHL-") || trimmed.contains(':') {
+    let cleaned = clean_uid_display(uid);
+    let short = format_uid_short(&cleaned, max_len);
+    if cleaned.starts_with("TCHL-")
+        || cleaned.starts_with("HUAYAN-")
+        || cleaned.starts_with("YT-")
+        || cleaned.contains(':')
+    {
         short
     } else {
         format!("UID {short}")
@@ -90,6 +120,7 @@ mod tests {
             "COM1.txt",
             "con",
             "lpt²",
+            "TCHL26F02277\u{FFFD}",
             UNASSIGNED,
             &"X".repeat(65),
         ] {
@@ -119,6 +150,14 @@ mod tests {
         assert_eq!(
             format_sample_title(UNASSIGNED, None, None),
             "未知 SN (_unassigned)"
+        );
+        assert_eq!(
+            format_uid_badge("TCHL-TCHL26F02277\u{FFFD}", 18),
+            "TCHL-26F02277"
+        );
+        assert_eq!(
+            format_sample_title("TCHL-TCHL26F02277\u{FFFD}", None, None),
+            "TCHL-26F02277"
         );
     }
 }

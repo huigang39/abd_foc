@@ -33,15 +33,16 @@ pub(super) struct MeterSlice {
 }
 
 fn meter(title: String, used: f64, capacity: f64, color: AdaptiveColor) -> AnyElement {
-    meter_with_slices(title, used, capacity, color, &[])
+    meter_with_slices(title, used, capacity, color, &[], false)
 }
 
-fn meter_with_slices(
+pub(super) fn meter_with_slices(
     title: String,
     used: f64,
     capacity: f64,
     color: AdaptiveColor,
     slices: &[MeterSlice],
+    full_width: bool,
 ) -> AnyElement {
     let fraction = used / capacity;
     let accent = if fraction > 1.0 {
@@ -60,6 +61,7 @@ fn meter_with_slices(
             .overflow_hidden()
             .child(
                 view()
+                    .app_class("transition-all duration-300 ease-out")
                     .h_full()
                     .w(relative(fill_fraction(used, capacity)))
                     .bg(accent),
@@ -89,25 +91,30 @@ fn meter_with_slices(
                     0.0
                 };
                 bar = bar.child(
-                    view().h_full().w(relative(frac)).bg(slice.color).tooltip(
-                        view()
-                            .px_2()
-                            .py_1()
-                            .rounded(px(5.5))
-                            .bg(pal::POPOVER_BG)
-                            .border_1()
-                            .border_color(pal::control_border())
-                            .app_class("shadow-md")
-                            .child(
-                                text(format!(
-                                    "{} · {} ({pct:.1}%)",
-                                    slice.label,
-                                    amount(slice.used)
-                                ))
-                                .text_xs()
-                                .text_color(pal::TEXT_PRIMARY),
-                            ),
-                    ),
+                    view()
+                        .app_class("transition-all duration-300 ease-out hover:opacity-85")
+                        .h_full()
+                        .w(relative(frac))
+                        .bg(slice.color)
+                        .tooltip(
+                            view()
+                                .px_2()
+                                .py_1()
+                                .rounded(px(5.5))
+                                .bg(pal::POPOVER_BG)
+                                .border_1()
+                                .border_color(pal::control_border())
+                                .app_class(crate::ui::theme::TOOLTIP_CLASS)
+                                .child(
+                                    text(format!(
+                                        "{} · {} ({pct:.1}%)",
+                                        slice.label,
+                                        amount(slice.used)
+                                    ))
+                                    .text_xs()
+                                    .text_color(pal::TEXT_PRIMARY),
+                                ),
+                        ),
                 );
             }
         }
@@ -116,11 +123,15 @@ fn meter_with_slices(
     let mut tile = view()
         .flex()
         .flex_col()
-        .flex_auto()
-        .w(px(204.0))
         .min_w(px(0.0))
         .overflow_hidden()
-        .gap_1p5()
+        .gap_1p5();
+    tile = if full_width {
+        tile.w_full()
+    } else {
+        tile.flex_auto().w(px(204.0))
+    };
+    tile = tile
         .child(
             text(title)
                 .w_full()
@@ -164,7 +175,8 @@ fn meter_with_slices(
             .flex_wrap()
             .items_center()
             .w_full()
-            .gap_2();
+            .gap_x_3()
+            .gap_y_1();
         for slice in slices {
             let pct = if capacity > 0.0 {
                 slice.used / capacity * 100.0
@@ -208,7 +220,7 @@ fn meter_with_slices(
                             .bg(pal::POPOVER_BG)
                             .border_1()
                             .border_color(pal::control_border())
-                            .app_class("shadow-md")
+                            .app_class(crate::ui::theme::TOOLTIP_CLASS)
                             .child(
                                 text(format!(
                                     "{} · {} ({pct:.1}%)",
@@ -253,11 +265,7 @@ pub fn render_usage_meters(rows: &Value, empty_text: &str) -> AnyElement {
         count += 1;
     }
     if count == 0 {
-        grid = grid.child(
-            text(empty_text.to_owned())
-                .text_xs()
-                .text_color(pal::TEXT_MUTED),
-        );
+        grid = grid.child(empty_state_compact("cpu", empty_text));
     }
     grid.into_element()
 }
@@ -454,6 +462,42 @@ mod tests {
                     "{width}: missing {needle} in {texts:?}"
                 );
             }
+            let boot_y = find_y(&core, &mount.items, "引导程序");
+            let app_y = find_y(&core, &mount.items, "应用固件");
+            let app_layer_bottom = find_bottom(&core, &mount.items, "应用层");
+            let slot_a_y = find_y(&core, &mount.items, "升级包 A");
+            assert!(
+                app_y > boot_y + 20.0,
+                "{width}: firmware meters should stack vertically (boot={boot_y}, app={app_y})"
+            );
+            assert!(
+                slot_a_y >= app_layer_bottom + 20.0,
+                "{width}: legend should have clear separation below firmware breakdown (layer_bottom={app_layer_bottom}, slot_a={slot_a_y})"
+            );
         }
+    }
+
+    fn find_y(core: &Core<ApproxTextEngine>, items: &[MountItem], needle: &str) -> f32 {
+        items
+            .iter()
+            .find_map(|item| match item {
+                MountItem::Text { id, text, .. } if text.text.as_str() == needle => {
+                    core.measure(*id).map(|b| b.page.y.0)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing text node {needle:?}"))
+    }
+
+    fn find_bottom(core: &Core<ApproxTextEngine>, items: &[MountItem], needle: &str) -> f32 {
+        items
+            .iter()
+            .find_map(|item| match item {
+                MountItem::Text { id, text, .. } if text.text.as_str() == needle => core
+                    .measure(*id)
+                    .map(|b| b.page.y.0 + b.frame.size.height.0),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing text node {needle:?}"))
     }
 }

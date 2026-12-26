@@ -4,7 +4,7 @@ use super::*;
 fn op(name: &str, value: f64, duration_ms: u64) -> Operation {
     Operation::Device {
         action: name.into(),
-        index: "0x9303".into(),
+        index: "0x9302".into(),
         value,
         duration_ms,
     }
@@ -13,7 +13,7 @@ fn fixture() -> (Value, Value, Value) {
     let fast = json!({"deviceSessionId":82,"connected":true,"enabled":true,"effectiveMode":9,
             "targetUnit":"rad/s","targetMax":10,"rxpdoValues":{"controlword":15,"target":0}});
     let full = json!({"connected":true,"assistedControlVersion":1,"deviceSessionId":82,"sdoSource":"firmware",
-            "sdoVersion":[1,2],"sdoEntries":[{"id":"sdo.9303","index":"0x9303","label":"速度环增益",
+            "sdoVersion":[1,2],"sdoEntries":[{"id":"sdo.9302","index":"0x9302","label":"速度环增益",
             "min":0,"max":10,"value":3,"activeValue":4,"writable":true}]});
     (
         fast,
@@ -38,19 +38,19 @@ fn workbench_writes_need_plans_and_bind_session_mode_and_variant() {
         "device.reboot",
         "sdo.restore",
         "export.session",
-        "rpc",
+        "invoke",
     ] {
         assert!(workbench::display(name, &json!({})).is_none());
     }
     let ui = workbench::display(
         "float_panel",
-        &json!({"panel":"op::scope","cmd":"quit","action":"rpc"}),
+        &json!({"panel":"op::scope","cmd":"quit","action":"invoke"}),
     )
     .unwrap();
     assert_eq!(ui["cmd"], "action");
     assert_eq!(ui["spec"]["action"], "float_panel");
     assert!(workbench::display("scope.configure", &json!({"action":"export_csv"})).is_none());
-    assert!(build(&operation("rpc", json!({})), &fast, &full, &code).is_err());
+    assert!(build(&operation("invoke", json!({})), &fast, &full, &code).is_err());
     assert!(
         build(
             &operation("export.session", json!({"sn":"../escape","id":1})),
@@ -355,7 +355,7 @@ fn only_a_matching_explicit_confirmation_can_be_consumed_once() {
 }
 
 #[test]
-fn ui_operations_cannot_smuggle_rpc_actions_or_arbitrary_paths() {
+fn ui_operations_cannot_smuggle_invoke_actions_or_arbitrary_paths() {
     assert_eq!(
         ui_command("scope_fft", "", "on").unwrap(),
         json!({"cmd":"scope","op":"fft","value":true})
@@ -365,7 +365,7 @@ fn ui_operations_cannot_smuggle_rpc_actions_or_arbitrary_paths() {
         "navigate"
     );
     for name in [
-        "rpc",
+        "invoke",
         "action",
         "pdo.write",
         "scope_clear",

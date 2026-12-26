@@ -1,6 +1,6 @@
 use super::*;
 use crate::daemon::{
-    RtlinkDaemonState, WorkflowPhase, ethercat_pdo::EthercatProtocol, handle_rpc_request,
+    RtlinkDaemonState, WorkflowPhase, ethercat_pdo::EthercatProtocol, execute_state_action,
 };
 use rt_shared::drive_error::{words_any, words_has_slot};
 use serde_json::json;
@@ -457,15 +457,12 @@ fn tchl_snapshot_guards_mit_switch_and_exposes_coe_tuning_and_workflows() {
         .txpdo_values
         .insert("statusword".into(), 0x0027 as f64);
 
-    let denied = handle_rpc_request(
+    let denied = execute_state_action(
         &mut state,
-        &json!({
-            "id": 1,
-            "method": "pdo.write",
-            "params": { "writes": { "rxpdo.mode": 8 } }
-        }),
+        "pdo.write",
+        &json!({ "writes": { "rxpdo.mode": 8 } }),
     );
-    assert!(denied["error"].is_object());
+    assert!(denied.is_err());
 
     let full = state.build_full_state();
     assert_eq!(full["sdoSource"], "coe");
@@ -474,15 +471,12 @@ fn tchl_snapshot_guards_mit_switch_and_exposes_coe_tuning_and_workflows() {
     assert_eq!(full["workflows"].as_array().unwrap().len(), 3);
     assert_eq!(full["workflows"][1]["id"], "tchl_torque_zero");
 
-    let tune = handle_rpc_request(
+    execute_state_action(
         &mut state,
-        &json!({
-            "id": 4,
-            "method": "pdo.tune",
-            "params": { "values": { "tchl.4003": 85.0, "tchl.4004": 3.5 } }
-        }),
-    );
-    assert!(tune["error"].is_null(), "{tune}");
+        "pdo.tune",
+        &json!({ "values": { "tchl.4003": 85.0, "tchl.4004": 3.5 } }),
+    )
+    .unwrap();
     assert_eq!(state.rxpdo_values["pd_kp"], json!(85.0));
     assert_eq!(state.rxpdo_values["pd_kd"], json!(3.5));
 }
@@ -632,4 +626,58 @@ fn tchl_and_serial_devices_isolate_recordings_outside_project_folder() {
     }]);
     assert_eq!(state.device_root(), project_dir.join("devices"));
     assert!(state.device_project_bound());
+}
+
+#[test]
+fn tchl_serial_decoder_and_cst_pt_torque_loop_routing_work() {
+    assert_eq!(
+        decode_coe_string(b"TCHL26F02277\xFF\xFF\x00"),
+        Some("TCHL26F02277".to_owned())
+    );
+    assert_eq!(
+        decode_coe_string(b"TC600E\x00\xFF"),
+        Some("TC600E".to_owned())
+    );
+    assert_eq!(decode_coe_string(b"\xFF\xFF\x00"), None);
+
+    let (mut state, proto) = make_tchl_daemon(true, false);
+    let crate::daemon::ethercat_pdo::EthercatProtocol::Tchl(tchl_sess) = &proto else {
+        panic!("expected tchl protocol");
+    };
+    state
+        .txpdo_values
+        .insert("statusword".into(), f64::from(0x0027u16));
+    state.rxpdo_values.insert("controlword".into(), json!(15));
+    state.rxpdo_values.insert("mode".into(), json!(10));
+    state.rxpdo_values.insert("target".into(), json!(3.0));
+    state.rxpdo_values.insert("torque_ff".into(), json!(1.5));
+
+    let mut wire = Vec::new();
+    state
+        .step_tchl_tx(tchl_sess, Instant::now(), 0.0, |bytes| {
+            wire.extend_from_slice(bytes);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(state.rxpdo_actual_values["rx_mode"], 10.0);
+    assert!((state.rxpdo_actual_values["rx_torque_nm"] - 3.0).abs() < 1e-6);
+
+    if let Some(tchl) = state.tchl_active.as_mut() {
+        tchl.info.mit_torque_closed_loop = true;
+    }
+    wire.clear();
+    state
+        .step_tchl_tx(tchl_sess, Instant::now(), 0.01, |bytes| {
+            wire.extend_from_slice(bytes);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(state.rxpdo_actual_values["rx_mode"], -1.0);
+    assert!((state.rxpdo_actual_values["rx_torque_nm"] - 4.5).abs() < 1e-6);
+
+    let mut sdo = sdo::TchlSdoState::default();
+    sdo.entries.push(json!({"id": "tchl.3C00", "value": 0.0}));
+    assert!(sdo.enqueue_write("tchl.3C01", 1.0, false).is_err());
+    sdo.entries[0]["value"] = json!(1.0);
+    assert!(sdo.enqueue_write("tchl.3C01", 1.0, false).is_ok());
 }

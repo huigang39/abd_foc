@@ -1,5 +1,5 @@
 #include "hardware_exchange.h"
-#include "fault_flags.h"
+#include "fault_bits.h"
 #include <string.h>
 
 bool hardware_exchange_init(HardwareExchange *exchange,

@@ -77,7 +77,8 @@ pub(super) fn check_shape(project: &Value) -> Result<(), String> {
     let plan = &project["execution"];
     exact(plan, &["mcu", "bootCore", "assignments", "ipc"])?;
     strings(plan, &["mcu", "bootCore"])?;
-    let modules = array(&catalog()["modules"]);
+    let cat = catalog();
+    let modules = array(&cat["modules"]);
     exact(
         &plan["assignments"],
         &modules.iter().map(|m| text(&m["id"])).collect::<Vec<_>>(),
@@ -267,9 +268,13 @@ fn execution(project: &Value) -> Vec<Value> {
     let mut issues = Vec::new();
     let plan = &project["execution"];
     let family = mcu(project);
-    let cores = family.map(|mcu| array(&mcu["cores"])).unwrap_or(&[]);
+    let cores = family
+        .as_ref()
+        .map(|mcu| array(&mcu["cores"]))
+        .unwrap_or(&[]);
     let ids: HashSet<_> = cores.iter().map(|core| text(&core["id"])).collect();
-    let selected = array(&catalog()["modules"])
+    let cat = catalog();
+    let selected = array(&cat["modules"])
         .iter()
         .filter(|m| enabled(project, text(&m["id"])))
         .collect::<Vec<_>>();
@@ -458,7 +463,7 @@ fn execution(project: &Value) -> Vec<Value> {
     }
     if let (Some(start), Some(size)) = (start, size) {
         if let Some((_, end)) = span(Some(start), Some(size)) {
-            if family.is_some_and(|m| m["prefix"] == "STM32H745")
+            if family.as_ref().is_some_and(|m| m["prefix"] == "STM32H745")
                 && ![
                     (0x30000000, 0x30020000),
                     (0x30020000, 0x30040000),
@@ -688,6 +693,19 @@ fn flash(project: &Value) -> Vec<Value> {
         );
     }
     overlaps(&mut issues, "memory", "banks-overlap", &mut bank_spans);
+    let bank_index: std::collections::HashMap<
+        &str,
+        (&Value, std::collections::HashMap<&str, &Value>),
+    > = banks
+        .iter()
+        .map(|bank| {
+            let sector_map = array(&bank["sectors"])
+                .iter()
+                .map(|s| (text(&s["id"]), s))
+                .collect();
+            (text(&bank["id"]), (bank, sector_map))
+        })
+        .collect();
     let mut occupied = HashSet::new();
     for (id, label, module, param, p) in flash_regions(plan) {
         let prefix = format!("region-{id}");
@@ -722,7 +740,8 @@ fn flash(project: &Value) -> Vec<Value> {
             push("budget-missing", "pending", "容量预算待填写");
         }
         let selected = array(&p["sectorIds"]);
-        if text(&p["bankId"]).is_empty() {
+        let bank_id_str = text(&p["bankId"]);
+        if bank_id_str.is_empty() {
             if !selected.is_empty() {
                 push("bank-missing", "error", "已选扇区但没有所属 Flash");
             } else if param.is_empty() || required != Some(0) {
@@ -730,7 +749,7 @@ fn flash(project: &Value) -> Vec<Value> {
             }
             continue;
         }
-        let Some(bank) = banks.iter().find(|bank| bank["id"] == p["bankId"]) else {
+        let Some((bank, sector_map)) = bank_index.get(bank_id_str) else {
             push("bank-dangling", "error", "引用的 Flash 不存在");
             continue;
         };
@@ -743,9 +762,10 @@ fn flash(project: &Value) -> Vec<Value> {
         let mut spans = Vec::new();
         let mut valid = true;
         for sid in selected {
-            let Some(sector) = array(&bank["sectors"]).iter().find(|s| s["id"] == *sid) else {
+            let sid_str = text(sid);
+            let Some(&sector) = sector_map.get(sid_str) else {
                 push(
-                    &format!("sector-dangling-{}", text(sid)),
+                    &format!("sector-dangling-{sid_str}"),
                     "error",
                     "引用的扇区不存在",
                 );

@@ -177,7 +177,7 @@ fn friction_failure_quotes_the_title_and_explains_the_device_code() {
         .unwrap();
     assert_eq!(
         failure.message,
-        "\"摩擦辨识\"失败, 故障码 0x0603, 电流或速度超过辨识限制."
+        "\"摩擦与齿槽辨识\"失败, 故障码 0x0603, 电流或速度超过辨识限制."
     );
     assert!(exports(root.path(), &mut s).is_empty());
 }
@@ -197,7 +197,7 @@ fn failed_aborted_or_switched_projects_do_not_export() {
             "discard" => s.discard_workflow("electrical_zero"),
             "switch" => s.apply_profile(s.profile.clone(), None),
             "disconnect" => {
-                handle_rpc_request(&mut s, &json!({"method":"device.disconnect"}));
+                let _ = execute_state_action(&mut s, "device.disconnect", &Value::Null);
             }
             _ => {
                 let Some(WorkflowPhase::Running { started, .. }) =
@@ -414,7 +414,7 @@ fn friction_start_checks_the_winding_before_sending_any_pulses() {
         for extra in [0.222263, 0.323233] {
             s.txpdo_values.insert("motor_temp_c".into(), high + extra);
             let err = s.start_workflow("friction_id", Some(point)).unwrap_err();
-            assert!(err.contains("绕组温度") && err.contains(&format!("–{high} °C")));
+            assert!(err.contains("绕组温度") && err.contains(&format!("~{high} °C")));
             assert!(s.pending_flag_pulses.is_empty());
             assert!(s.archive.active.is_none());
             assert_eq!(s.rxpdo_values, before);

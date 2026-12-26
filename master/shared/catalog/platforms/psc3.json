@@ -63,7 +63,7 @@
         "module": "hw-platform"
       },
       {
-        "path": "s2_hardware/board/peripherals/boards/bt.c",
+        "path": "s2_hardware/board/peripherals/boards/bn.c",
         "module": "hw-peripherals"
       }
     ],

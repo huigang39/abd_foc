@@ -76,14 +76,16 @@ impl RtscopeDaemonState {
             .cloned()
             .ok_or_else(|| format!("当前 .rtscope.json 未定义模型 '{model_id}'"))?;
 
-        let mut vars = BTreeMap::new();
+        let mut var_names = Vec::with_capacity(model.parameters.len());
+        let mut var_vals = Vec::with_capacity(model.parameters.len());
         for (var_name, p_def) in &model.parameters {
             let v = param_values
                 .get(&p_def.param_key)
                 .or_else(|| param_values.get(var_name))
                 .copied()
                 .unwrap_or(p_def.default);
-            vars.insert(var_name.clone(), v);
+            var_names.push(var_name.clone());
+            var_vals.push(v);
         }
 
         let x_min = model.x_domain[0];
@@ -108,11 +110,13 @@ impl RtscopeDaemonState {
                 }
             } else if let Some(formula) = &s_def.expr {
                 let ast = Expr::parse(formula)?;
+                let compiled = ast.compile_bindings(&var_names);
                 let mut pts = Vec::with_capacity(count);
+                let inv_denom = 1.0 / ((count - 1) as f64);
+                let span = x_max - x_min;
                 for i in 0..count {
-                    let frac = (i as f64) / ((count - 1) as f64);
-                    let x = x_min + frac * (x_max - x_min);
-                    pts.push([x, ast.eval(x, &vars)]);
+                    let x = x_min + (i as f64) * inv_denom * span;
+                    pts.push([x, compiled.eval_slice(x, &var_vals)]);
                 }
                 evaluated_series.push(StaticSeries {
                     id: s_def.id.clone(),
@@ -147,6 +151,9 @@ impl RtscopeDaemonState {
     }
 
     pub(super) fn toggle_channel_visibility(&mut self, ch: &str) {
+        if !self.channels.iter().any(|c| c == ch) {
+            return;
+        }
         if !self.user_customized_channels && self.visible_channels.is_empty() {
             self.refresh_default_visible_channels();
         }
@@ -155,10 +162,7 @@ impl RtscopeDaemonState {
             if self.visible_channels.len() > 1 {
                 self.visible_channels.remove(pos);
             }
-        } else if self.channels.iter().any(|c| c == ch) {
-            self.visible_channels.push(ch.to_owned());
         } else {
-            self.channels.push(ch.to_owned());
             self.visible_channels.push(ch.to_owned());
         }
         if (self.trigger_channel.is_empty()

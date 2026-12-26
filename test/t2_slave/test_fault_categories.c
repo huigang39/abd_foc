@@ -444,6 +444,10 @@ static void test_nan_and_calibration_kind_guards(void) {
     d.command.calibration_kind = 5u;
     fault_update_diagnostics(&d, &(DriveMonitor){0}, 4000u, 1000u);
     assert((d.faults & FAULT_COMMAND) == 0u);
+    d.command.calibration_kind = 6u;
+    fault_update_diagnostics(&d, &(DriveMonitor){0}, 4500u, 500u);
+    assert((d.faults & FAULT_COMMAND) != 0u);
+    d.faults = 0u;
     d.command.calibration_kind = 99u;
     fault_update_diagnostics(&d, &(DriveMonitor){0}, 5000u, 1000u);
     assert((d.faults & FAULT_COMMAND) != 0u);
@@ -552,6 +556,41 @@ static void test_phase_overcurrent_decoupled_margin(void) {
     assert(fabsf(ref.phase_overcurrent_limit_a - 10.0f) < 1e-4f);
 }
 
+static void test_sub_ulp_stall_and_kahan_accumulation(void) {
+    static DriveState d;
+    memset(&d, 0, sizeof d);
+    d.config.fault_enabled_mask = FAULT_STALL;
+    d.config.stall_enabled = true;
+    d.config.stall_latched = true;
+    d.config.stall_curve = (StallCurve){
+        .count = 1u,
+        .current_a = {10.0f},
+        .duration_s = {10000.0f},
+    };
+    d.command.valid = true;
+    d.command.enable = true;
+    d.previous_output.gate_enabled = true;
+    d.previous_output.velocity_rad_s = 0.0f;
+    d.sample.output.iq_a = 15.0f;
+    d.stall_accumulator = 0.5f;
+    d.stall_accumulator_comp = 0.0f;
+    for (unsigned i = 0u; i < 4000u; ++i)
+        fault_update_diagnostics(&d, &(DriveMonitor){0}, (i + 1u) * 250u, 250u);
+    assert(d.stall_accumulator > 0.50009f);
+
+    d.stall_accumulator = 0.9999f;
+    d.stall_accumulator_comp = 0.0f;
+    for (unsigned i = 0u; i < 4500u; ++i)
+        fault_update_diagnostics(&d, &(DriveMonitor){0}, 2000000u + i * 250u, 250u);
+    assert(d.stall_active && (d.policy_faults & FAULT_STALL) != 0u);
+
+    float cal_t = 100.0f;
+    float cal_comp = 0.0f;
+    for (unsigned i = 0u; i < 10000u; ++i)
+        drive_kahan_add(&cal_t, &cal_comp, 1e-6f);
+    assert(fabsf(cal_t - 100.01f) < 2e-5f);
+}
+
 int main(void) {
     test_fault_word_mapping();
     test_sensorless_software_faults();
@@ -564,6 +603,7 @@ int main(void) {
     test_phase_overcurrent_decoupled_margin();
     test_software_overvelocity();
     test_stall_protection();
+    test_sub_ulp_stall_and_kahan_accumulation();
     test_nan_and_calibration_kind_guards();
     return 0;
 }

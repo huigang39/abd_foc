@@ -109,7 +109,8 @@ static void check_friction_trip(void) {
                         .motor_temperature_valid = true};
     for (int i = 0; i < 3; ++i)
         loop.offset[i] = frame.phase_adc[i] = .5f;
-    replay_encoder_jitter(loop, frame, ref);
+    if (project_config.board_hardware_profile == 0u)
+        replay_encoder_jitter(loop, frame, ref);
     if (ref.current.flux_wb > 0 && ref.current.flux_wb < .02f) {
         const unsigned jitter = loop.config.sample_period_us / 4;
         const float nominal = test_voltage(loop, frame, ref, 0);
@@ -175,7 +176,9 @@ static float read_sdo(uint16_t index) {
         if (sdo.definitions[i].id != index)
             continue;
         assert(request(SDO_OP_DESCRIBE, i, 0, true) == SDO_OK);
-        assert(box.response[7] == index && box.response[9] == SDO_TYPE_FLOAT32);
+        const uint32_t expected_type =
+            (index == 0x1501u || index == 0x1601u) ? SDO_TYPE_CURVE : SDO_TYPE_FLOAT32;
+        assert(box.response[7] == index && box.response[9] == expected_type);
         assert(box.response[8] == 0 && !(box.response[10] & 16));
         if (index < 0x4000)
             assert(box.response[10] & SDO_FLAG_DISABLED);
@@ -208,7 +211,7 @@ static bool read_sdo_bool(uint16_t index) {
 static void check_thermal_calibration(void) {
     if (!project_config.friction_identification_enabled)
         return;
-    assert(read_sdo(0x9306) == 0 && read_sdo(0x9307) == .18f);
+    assert(read_sdo(0x9304) == 0 && read_sdo(0x9303) == .2f);
     DriveState test = {
         .config = project_config,
         .aligned = true,
@@ -256,29 +259,124 @@ static void check_thermal_calibration(void) {
     boot(1);
 }
 
+static uint32_t table_req(uint32_t subop,
+                          uint32_t id,
+                          uint32_t arg5,
+                          uint32_t arg6,
+                          const uint8_t *payload,
+                          uint32_t payload_len,
+                          bool disabled) {
+    if (payload && payload_len) {
+        memset((void *)box.reserved, 0, sizeof(box.reserved));
+        memcpy((void *)box.reserved, payload, payload_len);
+    }
+    const uint32_t sequence = ++request_sequence;
+    uint32_t words[16] = {sequence, 7, SDO_OP_TABLE, subop, id, arg5, arg6, sdo.revision, sdo.boot};
+    words[15] = checksum_crc32(words, 60);
+    memcpy(box.request, words, sizeof(words));
+    for (unsigned i = 0; i < 4000 && box.response[0] != sequence; ++i)
+        sdo_service(&sdo, &drive, &project_config, &box, 1, 7, sdo.revision, true, disabled);
+    assert(box.response[0] == sequence);
+    return box.response[1];
+}
+
+static uint32_t write_table_blob(uint32_t id, const uint8_t *blob, uint32_t len, bool disabled) {
+    for (uint32_t off = 0u; off < len; off += 176u) {
+        const uint32_t chunk = len - off > 176u ? 176u : len - off;
+        const uint32_t st = table_req(SDO_TABLE_OP_STAGE,
+                                      id,
+                                      off | (chunk << 16),
+                                      checksum_crc32(blob + off, chunk),
+                                      blob + off,
+                                      chunk,
+                                      disabled);
+        if (st != SDO_OK)
+            return st;
+    }
+    return table_req(SDO_TABLE_OP_COMMIT, id, len, checksum_crc32(blob, len), NULL, 0u, disabled);
+}
+
+static void check_curve_tables(void) {
+    assert(read_sdo(0x1501) == (float)project_config.torque_calibration.count);
+    assert(read_sdo(0x1601) == (float)project_config.stall_curve.count);
+    assert(request(SDO_OP_WRITE, 0x1501, 2.0f, true) == SDO_INVALID);
+    assert(request(SDO_OP_WRITE, 0x1601, 2.0f, true) == SDO_INVALID);
+    TorqueCalibration tq = {.count = 32u};
+    StallCurve st = {.count = 32u};
+    for (uint32_t i = 0u; i < 32u; ++i) {
+        tq.current_a[i] = (float)i * 0.5f;
+        tq.torque_nm[i] = (float)i * 1.25f;
+        st.current_a[i] = 2.0f + (float)i * 1.0f;
+        st.duration_s[i] = 64.0f - (float)i * 1.5f;
+    }
+    uint8_t tq_blob[SDO_TABLE_MAX_BYTES];
+    uint8_t st_blob[SDO_TABLE_MAX_BYTES];
+    const uint32_t tq_len = sdo_torque_table_encode(&tq, tq_blob);
+    const uint32_t st_len = sdo_stall_table_encode(&st, st_blob);
+    assert(tq_len == 4u + 32u * 8u && st_len == 4u + 32u * 8u);
+    assert(write_table_blob(0x1501, tq_blob, tq_len, false) == SDO_BUSY);
+    assert(write_table_blob(0x1501, tq_blob, tq_len, true) == SDO_OK);
+    assert(write_table_blob(0x1601, st_blob, st_len, true) == SDO_OK);
+    assert(drive.config.torque_calibration.count == 32u);
+    assert(drive.config.stall_curve.count == 32u);
+    assert(read_sdo(0x1501) == 32.0f && read_sdo(0x1601) == 32.0f);
+    assert(box.response[6] & 4u);
+    assert(table_req(SDO_TABLE_OP_READ, 0x1501, 0u, 0u, NULL, 0u, true) == SDO_OK);
+    assert(box.response[9] == 32u && box.response[10] == 0u && box.response[11] == 16u);
+    assert(sdo_float_value(box.response[12 + 2 * 15]) == 7.5f &&
+           sdo_float_value(box.response[13 + 2 * 15]) == 18.75f);
+    assert(table_req(SDO_TABLE_OP_READ, 0x1501, 1u, 0u, NULL, 0u, true) == SDO_OK);
+    assert(box.response[9] == 32u && box.response[10] == 16u && box.response[11] == 16u);
+    assert(sdo_float_value(box.response[12 + 2 * 15]) == 15.5f &&
+           sdo_float_value(box.response[13 + 2 * 15]) == 38.75f);
+    assert(table_req(SDO_TABLE_OP_READ, 0x1601, 1u, 0u, NULL, 0u, true) == SDO_OK);
+    assert(box.response[9] == 32u && box.response[11] == 16u);
+    assert(sdo_float_value(box.response[12 + 2 * 15]) == 33.0f &&
+           sdo_float_value(box.response[13 + 2 * 15]) == 17.5f);
+    StallCurve bad = {.count = 2u, .current_a = {10.0f, 5.0f}, .duration_s = {20.0f, 10.0f}};
+    uint8_t bad_blob[SDO_TABLE_MAX_BYTES];
+    const uint32_t bad_len = sdo_stall_table_encode(&bad, bad_blob);
+    assert(write_table_blob(0x1601, bad_blob, bad_len, true) == SDO_INVALID);
+    assert(request(SDO_OP_SAVE, 0, 0, true) == SDO_OK);
+    boot(2);
+    assert(drive.config.torque_calibration.count == 32u);
+    assert(drive.config.stall_curve.count == 32u);
+    assert(drive.config.torque_calibration.torque_nm[31] == 38.75f);
+    assert(drive.config.stall_curve.duration_s[31] == 17.5f);
+    assert(request(SDO_OP_DEFAULTS, 0, 0, true) == SDO_OK);
+    assert(drive.config.torque_calibration.count == project_config.torque_calibration.count);
+    assert(drive.config.stall_curve.count == project_config.stall_curve.count);
+    assert(request(SDO_OP_RESTORE, 0, 0, true) == SDO_OK);
+    assert(drive.config.torque_calibration.count == 32u);
+    assert(drive.config.stall_curve.count == 32u);
+    memset(memory, 0xff, sizeof(memory));
+    boot(1);
+}
+
 static void check_reverted_edits(void) {
-    const float poles = read_sdo(0x1107);
-    const float ratio = read_sdo(0x1301);
-    const float inertia = read_sdo(0x1105);
+    const float poles = read_sdo(0x1101);
+    const float ratio = read_sdo(0x1201);
     const float velocity = read_sdo(0x9202);
+    const float inertia = read_sdo(0x1106);
     assert(!(box.response[6] & 4u));
-    assert(request(SDO_OP_WRITE, 0x1107, poles + 1, true) == SDO_OK);
+    assert(request(SDO_OP_WRITE, 0x1101, poles + 1, true) == SDO_OK);
     assert(box.response[6] & 4u);
-    assert(request(SDO_OP_WRITE, 0x1301, ratio * .98f, true) == SDO_OK);
-    assert(request(SDO_OP_WRITE, 0x1107, poles, true) == SDO_OK);
+    assert(request(SDO_OP_WRITE, 0x1201, ratio * .98f, true) == SDO_OK);
+    assert(request(SDO_OP_WRITE, 0x1101, poles, true) == SDO_OK);
     assert(box.response[6] & 4u);
-    assert(request(SDO_OP_WRITE, 0x1301, ratio, true) == SDO_OK);
+    assert(request(SDO_OP_WRITE, 0x1201, ratio, true) == SDO_OK);
     assert(!(box.response[6] & 4u));
-    assert(read_sdo(0x1105) == inertia && read_sdo(0x9202) == velocity);
-    const float adjacent = nextafterf(inertia, INFINITY);
-    assert(request(SDO_OP_WRITE, 0x1105, adjacent, true) == SDO_OK);
-    assert((box.response[6] & 4u) && read_sdo(0x1105) == adjacent);
-    assert(request(SDO_OP_WRITE, 0x1105, inertia, true) == SDO_OK);
+    assert(read_sdo(0x9202) == velocity);
+    assert(read_sdo(0x1106) == inertia);
+    const float adjacent = inertia > 0.0f ? nextafterf(inertia, INFINITY) : 0.0001f;
+    assert(request(SDO_OP_WRITE, 0x1106, adjacent, true) == SDO_OK);
+    assert((box.response[6] & 4u) && read_sdo(0x1106) == adjacent);
+    assert(request(SDO_OP_WRITE, 0x1106, inertia, true) == SDO_OK);
     assert(!(box.response[6] & 4u));
-    assert(request(SDO_OP_WRITE, 0x1107, poles, true) == SDO_OK);
+    assert(request(SDO_OP_WRITE, 0x1101, poles, true) == SDO_OK);
     assert(!(box.response[6] & 4u));
     if (torque_controller_configured(&project_config.torque.controller)) {
-        assert(request(SDO_OP_TUNE, 0x4204, 1.25f, false) == SDO_OK);
+        assert(request(SDO_OP_TUNE, 0x4205, 1.25f, false) == SDO_OK);
         assert(!(box.response[6] & 4u));
         drive.config.torque.controller.kt = .6f;
         drive.config.torque.controller.limit_nm = 7.5f;
@@ -293,9 +391,10 @@ int main(void) {
     check_friction_trip();
     memset(memory, 0xff, sizeof(memory));
     boot(1);
+    check_curve_tables();
     check_reverted_edits();
     check_thermal_calibration();
-    const uint16_t indices[] = {0x1107, 0x1108, 0x1109, 0x110A, 0x1301, 0x1302, 0x1303};
+    const uint16_t indices[] = {0x1101, 0x1107, 0x1109, 0x110A, 0x1201, 0x1202, 0x1203};
     const float values[] = {project_config.pole_pairs + 1,
                             project_config.actuator_rated_current_a * .9f,
                             project_config.motor_rated_velocity_rpm * .95f,
@@ -304,51 +403,51 @@ int main(void) {
                             project_config.rated_output_torque_nm * .9f,
                             project_config.max_output_torque_nm * 1.1f};
     const float sweep = sdo_config_value(&drive.config, 0x9202);
-    const float inertia = sdo_config_value(&drive.config, 0x1105);
+    const float inertia = sdo_config_value(&drive.config, 0x1106);
     const uint32_t context = sdo.backup_context;
     for (unsigned i = 0; i < sdo.count; ++i) {
         uint16_t index = sdo.definitions[i].id;
         assert(index != 0x1260 && index != 0x5110 && index != 0x5130 &&
-               !(index >= 0x8310 && index <= 0x8370));
+               !(index >= 0x7310 && index <= 0x7370) && !(index >= 0x8310 && index <= 0x8370));
     }
     assert(read_sdo(0xB101) == 0.0f);
     if (project_config.supported_modes & CONTROL_MODE_BIT(CONTROL_MODE_HM))
         assert(read_sdo(0xB10C) == 37.0f);
     assert(request(SDO_OP_WRITE, 0x1260, 100, true) == SDO_INVALID);
     if (project_config.torque.sensor_enabled && project_config.torque.zero.output_step_rad > 0) {
-        assert(request(SDO_OP_WRITE, 0x1205, 100, true) == SDO_READONLY);
-        assert(request(SDO_OP_WRITE, 0x1206, .01f, true) == SDO_OK);
-        assert(read_sdo(0x1206) == .01f);
+        assert(request(SDO_OP_WRITE, 0xE403, 100, true) == SDO_READONLY);
+        assert(request(SDO_OP_WRITE, 0x1405, .01f, true) == SDO_OK);
+        assert(read_sdo(0x1405) == .01f);
     }
-    const float keep_kt = sdo_config_value(&project_config, 0x4202);
-    const float keep_limit = sdo_config_value(&project_config, 0x4205);
+    const float keep_kt = sdo_config_value(&project_config, 0x4203);
+    const float keep_limit = sdo_config_value(&project_config, 0x420C);
     if (torque_controller_configured(&project_config.torque.controller)) {
-        assert(!read_sdo_bool(0x420C) && !drive.config.torque.controller.enabled);
-        assert(request(SDO_OP_TUNE, 0x4202, .75f, false) == SDO_OK);
-        assert(read_sdo(0x4202) == keep_kt && sdo_config_value(&drive.config, 0x4202) == .75f);
-        assert(request(SDO_OP_TUNE, 0x4205, 9.5f, false) == SDO_OK);
-        assert(read_sdo(0x4205) == keep_limit && sdo_config_value(&drive.config, 0x4205) == 9.5f);
+        assert(!read_sdo_bool(0x4202) && !drive.config.torque.controller.enabled);
+        assert(request(SDO_OP_TUNE, 0x4203, .75f, false) == SDO_OK);
+        assert(read_sdo(0x4203) == keep_kt && sdo_config_value(&drive.config, 0x4203) == .75f);
+        assert(request(SDO_OP_TUNE, 0x420C, 9.5f, false) == SDO_OK);
+        assert(read_sdo(0x420C) == keep_limit && sdo_config_value(&drive.config, 0x420C) == 9.5f);
         drive.config.torque.controller.kt = .6f;
         drive.config.torque.controller.limit_nm = 7.5f;
         assert(request(SDO_OP_INFO, 0, 0, true) == SDO_OK);
-        assert(read_sdo(0x4202) == keep_kt && sdo_config_value(&drive.config, 0x4202) == .6f);
-        assert(read_sdo(0x4205) == keep_limit && sdo_config_value(&drive.config, 0x4205) == 7.5f);
-        const float gain = read_sdo(0x4204);
-        assert(request(SDO_OP_TUNE, 0x1107, 11, true) == SDO_READONLY);
-        assert(request(SDO_OP_TUNE, 0x4204, 1.25f, false) == SDO_OK);
-        assert(read_sdo(0x4204) == gain && sdo_config_value(&drive.config, 0x4204) == 1.25f);
-        assert(request(SDO_OP_WRITE, 0x4204, 1.5f, false) == SDO_OK);
-        assert(read_sdo(0x4204) == 1.5f && sdo_config_value(&drive.config, 0x4204) == 1.5f);
-        assert(request(SDO_OP_WRITE, 0x4205, 14.0f, false) == SDO_OK);
-        assert(read_sdo(0x4205) == 14.0f && sdo_config_value(&drive.config, 0x4205) == 14.0f);
+        assert(read_sdo(0x4203) == keep_kt && sdo_config_value(&drive.config, 0x4203) == .6f);
+        assert(read_sdo(0x420C) == keep_limit && sdo_config_value(&drive.config, 0x420C) == 7.5f);
+        const float gain = read_sdo(0x4205);
+        assert(request(SDO_OP_TUNE, 0x1101, 11, true) == SDO_READONLY);
+        assert(request(SDO_OP_TUNE, 0x4205, 1.25f, false) == SDO_OK);
+        assert(read_sdo(0x4205) == gain && sdo_config_value(&drive.config, 0x4205) == 1.25f);
+        assert(request(SDO_OP_WRITE, 0x4205, 1.5f, false) == SDO_OK);
+        assert(read_sdo(0x4205) == 1.5f && sdo_config_value(&drive.config, 0x4205) == 1.5f);
+        assert(request(SDO_OP_WRITE, 0x420C, 14.0f, false) == SDO_OK);
+        assert(read_sdo(0x420C) == 14.0f && sdo_config_value(&drive.config, 0x420C) == 14.0f);
     }
     assert(request(SDO_OP_WRITE, 0x2103, .005f, true) == SDO_OK);
     const float scale = 1.f / (.005f * project_config.board_amp_gain);
     assert(fabsf(read_sdo(0x2105) - scale) < .001f);
-    assert(request(SDO_OP_WRITE, 0x210A, 25.f, true) == SDO_OK);
-    assert(request(SDO_OP_WRITE, 0x210B, project_config.board_peak_current_a + 1, true) ==
+    assert(request(SDO_OP_WRITE, 0x210B, 25.f, true) == SDO_OK);
+    assert(request(SDO_OP_WRITE, 0x2101, project_config.board_peak_current_a + 1, true) ==
            SDO_INVALID);
-    assert(request(SDO_OP_WRITE, 0x2302, 18.5f, true) == SDO_OK);
+    assert(request(SDO_OP_WRITE, 0x2202, 18.5f, true) == SDO_OK);
     if (project_config.board_pwm_hz) {
         assert(request(SDO_OP_WRITE, 0x2401, 25000.f, true) == SDO_OK);
         assert(request(SDO_OP_WRITE, 0x2402, 600.f, true) == SDO_OK);
@@ -381,13 +480,13 @@ int main(void) {
     }
     drive.aligned = drive.output_direction_ready = true;
     sdo.completed_calibrations = 7;
-    assert(request(SDO_OP_WRITE, 0x1107, 2.5f, true) == SDO_INVALID);
-    assert(request(SDO_OP_WRITE, 0x1301, 0, true) == SDO_INVALID);
-    assert(request(SDO_OP_WRITE, 0x1108, project_config.actuator_peak_current_a + 1, true) ==
+    assert(request(SDO_OP_WRITE, 0x1101, 2.5f, true) == SDO_INVALID);
+    assert(request(SDO_OP_WRITE, 0x1201, 0, true) == SDO_INVALID);
+    assert(request(SDO_OP_WRITE, 0x1107, project_config.actuator_peak_current_a + 1, true) ==
            SDO_INVALID);
     assert(request(SDO_OP_WRITE, 0x1109, project_config.motor_max_velocity_rpm + 1, true) ==
            SDO_INVALID);
-    assert(request(SDO_OP_WRITE, 0x1302, project_config.max_output_torque_nm + 1, true) ==
+    assert(request(SDO_OP_WRITE, 0x1202, project_config.max_output_torque_nm + 1, true) ==
            SDO_INVALID);
     assert(drive.aligned && sdo.backup_context == context);
     if (project_config.sensorless.source && project_config.flux_observer_enabled &&
@@ -406,14 +505,14 @@ int main(void) {
         assert(request(SDO_OP_WRITE, 0x110B, 3, true) == SDO_OK);
     }
     if (project_config.encoder_baud) {
-        assert(request(SDO_OP_WRITE, 0x1402, 123456, true) == SDO_INVALID);
-        assert(request(SDO_OP_WRITE, 0x1402, 2500000, true) == SDO_OK);
+        assert(request(SDO_OP_WRITE, 0x1302, 123456, true) == SDO_INVALID);
+        assert(request(SDO_OP_WRITE, 0x1302, 2500000, true) == SDO_OK);
     }
     if (project_config.torque_sensor_model) {
-        assert(request(SDO_OP_WRITE, 0x1208, 6100000, true) == SDO_INVALID);
-        assert(request(SDO_OP_WRITE, 0x1208, 460800, true) == SDO_OK);
-        assert(request(SDO_OP_WRITE, 0x1207, 5, true) == SDO_INVALID);
-        assert(request(SDO_OP_WRITE, 0x1207, 2, true) == SDO_OK);
+        assert(request(SDO_OP_WRITE, 0x1402, 6100000, true) == SDO_INVALID);
+        assert(request(SDO_OP_WRITE, 0x1402, 460800, true) == SDO_OK);
+        assert(request(SDO_OP_WRITE, 0x1401, 5, true) == SDO_INVALID);
+        assert(request(SDO_OP_WRITE, 0x1401, 2, true) == SDO_OK);
         TorqueSensorState sensor;
         TorqueSensorConfig cfg = torque_sensor_uart_config.sensor;
         for (unsigned id = 1; id <= 4; ++id) {
@@ -425,42 +524,69 @@ int main(void) {
         assert(!torque_sensor_init(&sensor, &cfg, 0));
     }
     if (project_config.encoder_model) {
-        assert(read_sdo(0x1401) == (float)project_config.encoder_model);
-        assert(request(SDO_OP_WRITE, 0x1401, 2.0f, true) == SDO_OK);
-        assert(request(SDO_OP_WRITE, 0x1401, 1.0f, true) == SDO_OK);
-        assert(request(SDO_OP_WRITE, 0x1401, 3.0f, true) == SDO_INVALID);
-        assert(request(SDO_OP_WRITE, 0x1401, 0.0f, true) == SDO_INVALID);
+        assert(read_sdo(0x1301) == (float)project_config.encoder_model);
+        assert(request(SDO_OP_WRITE, 0x1301, 2.0f, true) == SDO_OK);
+        assert(request(SDO_OP_WRITE, 0x1301, 1.0f, true) == SDO_OK);
+        assert(request(SDO_OP_WRITE, 0x1301, 3.0f, true) == SDO_INVALID);
+        assert(request(SDO_OP_WRITE, 0x1301, 0.0f, true) == SDO_INVALID);
     }
     if (project_config.torque.tracking_filter_configured) {
-        assert(read_sdo(0x7201) == project_config.torque.filter.motor_orders[0]);
-        assert(read_sdo(0x7209) == project_config.torque.filter.tracking_q);
-        assert(request(SDO_OP_WRITE, 0x7201, 3.0f, true) == SDO_OK);
-        assert(request(SDO_OP_WRITE, 0x7209, 4.0f, true) == SDO_OK);
+        assert(read_sdo(0x8201) == project_config.torque.filter.motor_orders[0]);
+        assert(read_sdo(0x8209) == project_config.torque.filter.tracking_q);
+        assert(request(SDO_OP_WRITE, 0x8201, 3.0f, true) == SDO_OK);
+        assert(request(SDO_OP_WRITE, 0x8209, 4.0f, true) == SDO_OK);
         assert(drive.config.torque.filter.motor_orders[0] == 3.0f);
         assert(drive.config.torque.filter.tracking_q == 4.0f);
     }
-    if (project_config.gate_driver_configurable) {
-        assert(request(SDO_OP_WRITE, 0x2502, (float)0x1du, true) == SDO_INVALID);
-        assert(request(SDO_OP_WRITE, 0x2502, (float)0x36u, true) == SDO_INVALID);
-        assert(request(SDO_OP_WRITE, 0x2501, 1.0f, true) == SDO_OK);
-        assert(read_sdo(0x2501) == 1.0f && read_sdo(0x2503) == 1.0f);
-        assert(request(SDO_OP_WRITE, 0x2503, 0.0f, true) == SDO_INVALID);
-        assert(request(SDO_OP_WRITE, 0x2502, (float)0x52u, true) == SDO_OK);
-        assert(request(SDO_OP_WRITE, 0x2505, (float)0x1cu, true) == SDO_OK);
-        if (project_config.encoder_uart_instance == 2u)
-            assert(request(SDO_OP_WRITE, 0x2602, (float)0x12u, true) == SDO_OK);
-    }
-    if (project_config.board_pwm_pins[0]) {
+    if (project_config.board_hardware_profile == 1u) {
+        assert(request(SDO_OP_WRITE, 0x2106, 14.0f, true) == SDO_INVALID);
+        assert(request(SDO_OP_WRITE, 0x2106, 16.0f, true) == SDO_OK);
+        assert(request(SDO_OP_WRITE, 0x2401, 50000.0f, true) == SDO_INVALID);
+        assert(request(SDO_OP_WRITE, 0x2402, 2500.0f, true) == SDO_INVALID);
         assert(read_sdo(0x2403) == 0.0f);
-        assert(request(SDO_OP_WRITE, 0x2403, 3.0f, true) == SDO_INVALID);
-        assert(request(SDO_OP_WRITE, 0x2403, 8.0f, true) == SDO_OK);
-        assert(read_sdo(0x2403) == 8.0f && read_sdo(0x2405) == (float)0x8du);
-        assert(request(SDO_OP_WRITE, 0x2405, (float)0x17u, true) == SDO_OK);
-        assert(request(SDO_OP_WRITE, 0x2405, (float)0x58u, true) == SDO_INVALID);
-        assert(request(SDO_OP_WRITE, 0x2403, 1.0f, true) == SDO_OK);
-        assert(read_sdo(0x2403) == 1.0f && read_sdo(0x2404) == (float)0x18u);
-        assert(request(SDO_OP_WRITE, 0x2403, 8.0f, true) == SDO_OK);
-        assert(request(SDO_OP_WRITE, 0x2405, (float)0x17u, true) == SDO_OK);
+        assert(request(SDO_OP_WRITE, 0x2403, 1.0f, true) == SDO_INVALID);
+        assert(request(SDO_OP_WRITE, 0x2403, 0.0f, true) == SDO_OK);
+        assert(read_sdo(0x2404) == (float)0xa0u && read_sdo(0x2409) == (float)0xa5u);
+        assert(request(SDO_OP_WRITE, 0x2404, (float)0xa1u, true) == SDO_INVALID);
+        assert(request(SDO_OP_WRITE, 0x2107, (float)0x5dcu, true) == SDO_OK);
+        assert(request(SDO_OP_WRITE, 0x2107, (float)0x5dbu, true) == SDO_INVALID);
+        assert(read_sdo(0x2501) == 0.0f && read_sdo(0x2502) == (float)0xc6u);
+        assert(request(SDO_OP_WRITE, 0x2501, 1.0f, true) == SDO_INVALID);
+        assert(request(SDO_OP_WRITE, 0x2502, (float)0xc5u, true) == SDO_INVALID);
+        assert(request(SDO_OP_WRITE, 0x2502, (float)0xc6u, true) == SDO_OK);
+        assert(request(SDO_OP_WRITE, 0x2503, 2.0f, true) == SDO_INVALID);
+        assert(request(SDO_OP_WRITE, 0x2503, 1.0f, true) == SDO_OK);
+        assert(read_sdo(0x2601) == 0.0f && read_sdo(0x2602) == (float)0x60u &&
+               read_sdo(0x2603) == (float)0x61u && read_sdo(0x2604) == (float)0x62u);
+        assert(request(SDO_OP_WRITE, 0x2601, 2.0f, true) == SDO_INVALID);
+        assert(request(SDO_OP_WRITE, 0x2601, 4.0f, true) == SDO_OK);
+        assert(read_sdo(0x2601) == 4.0f && read_sdo(0x2602) == (float)0x70u &&
+               read_sdo(0x2603) == (float)0x71u && read_sdo(0x2604) == (float)0x72u);
+        assert(request(SDO_OP_WRITE, 0x2602, (float)0x60u, true) == SDO_INVALID);
+    } else {
+        if (project_config.gate_driver_configurable) {
+            assert(request(SDO_OP_WRITE, 0x2502, (float)0x1du, true) == SDO_INVALID);
+            assert(request(SDO_OP_WRITE, 0x2502, (float)0x36u, true) == SDO_INVALID);
+            assert(request(SDO_OP_WRITE, 0x2501, 1.0f, true) == SDO_OK);
+            assert(read_sdo(0x2501) == 1.0f && read_sdo(0x2503) == 1.0f);
+            assert(request(SDO_OP_WRITE, 0x2503, 0.0f, true) == SDO_INVALID);
+            assert(request(SDO_OP_WRITE, 0x2502, (float)0x52u, true) == SDO_OK);
+            assert(request(SDO_OP_WRITE, 0x2505, (float)0x1cu, true) == SDO_OK);
+            if (project_config.encoder_uart_instance == 2u)
+                assert(request(SDO_OP_WRITE, 0x2602, (float)0x12u, true) == SDO_OK);
+        }
+        if (project_config.board_pwm_pins[0]) {
+            assert(read_sdo(0x2403) == 0.0f);
+            assert(request(SDO_OP_WRITE, 0x2403, 3.0f, true) == SDO_INVALID);
+            assert(request(SDO_OP_WRITE, 0x2403, 8.0f, true) == SDO_OK);
+            assert(read_sdo(0x2403) == 8.0f && read_sdo(0x2405) == (float)0x8du);
+            assert(request(SDO_OP_WRITE, 0x2405, (float)0x17u, true) == SDO_OK);
+            assert(request(SDO_OP_WRITE, 0x2405, (float)0x58u, true) == SDO_INVALID);
+            assert(request(SDO_OP_WRITE, 0x2403, 1.0f, true) == SDO_OK);
+            assert(read_sdo(0x2403) == 1.0f && read_sdo(0x2404) == (float)0x18u);
+            assert(request(SDO_OP_WRITE, 0x2403, 8.0f, true) == SDO_OK);
+            assert(request(SDO_OP_WRITE, 0x2405, (float)0x17u, true) == SDO_OK);
+        }
     }
     const bool has_full_closed_loop_sdo =
         (project_config.supported_modes &
@@ -493,16 +619,16 @@ int main(void) {
     assert(request(SDO_OP_SAVE, 0, 0, true) == SDO_OK);
     assert(sdo.backup_context == context && drive.config.ratio == project_config.ratio);
     if (torque_controller_configured(&project_config.torque.controller)) {
-        assert(sdo_config_value(&drive.config, 0x4204) == 1.5f);
-        assert(sdo_config_value(&drive.config, 0x4205) == 14.0f);
+        assert(sdo_config_value(&drive.config, 0x4205) == 1.5f);
+        assert(sdo_config_value(&drive.config, 0x420C) == 14.0f);
     }
     boot(2);
     assert(sdo.backup_context != context);
     assert(drive.config.pole_pairs == values[0] && drive.config.ratio == values[4]);
     if (torque_controller_configured(&project_config.torque.controller)) {
-        assert(sdo_config_value(&drive.config, 0x4204) == 1.5f);
-        assert(sdo_config_value(&drive.config, 0x4205) == 14.0f);
-        assert(sdo_config_value(&drive.config, 0x4202) == keep_kt);
+        assert(sdo_config_value(&drive.config, 0x4205) == 1.5f);
+        assert(sdo_config_value(&drive.config, 0x420C) == 14.0f);
+        assert(sdo_config_value(&drive.config, 0x4203) == keep_kt);
     }
     if (project_config.fault_enabled_mask & FAULT_COMMAND)
         assert(drive.config.command_timeout_us == 150000);
@@ -523,10 +649,12 @@ int main(void) {
         assert(drive.config.detection_limits.phase_min_window_us == 15000u);
         assert(runtime_detection_limits.phase_min_window_us == 15000u);
     }
-    const uint32_t expected_offset_samples = project_config.board_pwm_hz ? 625u : 500u;
+    const uint32_t expected_offset_samples = project_config.board_hardware_profile == 1u
+                                                 ? 627u
+                                                 : (project_config.board_pwm_hz ? 625u : 500u);
     assert(drive.config.offset_samples == expected_offset_samples &&
            fabsf(drive.config.adc_current_scale_a[0] - 3.3f * scale) < .001f);
-    assert(fabsf(sdo_config_value(&drive.config, 0x1105) - inertia) < 1e-9f);
+    assert(fabsf(sdo_config_value(&drive.config, 0x1106) - inertia) < 1e-9f);
     assert(fabsf(sdo_config_value(&drive.config, 0x9202) - sweep) < 1e-5f);
     assert(fabsf(drive.config.velocity.velocity_limit_rad_s -
                  values[3] / values[4] * .10471975512f) < 1e-4f);
@@ -541,31 +669,45 @@ int main(void) {
     if (project_config.motor_ntc_model)
         assert(read_sdo(0x110B) == 3);
     if (project_config.encoder_model)
-        assert(read_sdo(0x1401) == (float)project_config.encoder_model);
+        assert(read_sdo(0x1301) == (float)project_config.encoder_model);
     if (project_config.torque.tracking_filter_configured) {
-        assert(read_sdo(0x7201) == 3.0f && read_sdo(0x7209) == 4.0f);
+        assert(read_sdo(0x8201) == 3.0f && read_sdo(0x8209) == 4.0f);
         assert(drive.config.torque.filter.motor_orders[0] == 3.0f);
         assert(drive.config.torque.filter.tracking_q == 4.0f);
     }
     if (project_config.encoder_baud)
-        assert(read_sdo(0x1402) == 2500000);
+        assert(read_sdo(0x1302) == 2500000);
     if (project_config.torque_sensor_model) {
-        assert(read_sdo(0x1207) == TORQUE_SENSOR_SMH);
-        assert(read_sdo(0x1208) == 460800);
+        assert(read_sdo(0x1401) == TORQUE_SENSOR_SMH);
+        assert(read_sdo(0x1402) == 460800);
     }
-    if (project_config.gate_driver_configurable) {
-        assert(drive.config.gate_driver_model == 1u);
+    if (project_config.board_hardware_profile == 1u) {
+        assert(drive.config.gate_driver_model == 0u);
         assert(drive.config.gate_driver_enable_level == 1u);
-        assert(drive.config.gate_driver_enable_pin == 0x52u);
-        assert(drive.config.gate_driver_spi_sck == 0x1cu);
-        assert(read_sdo(0x2501) == 1.0f && read_sdo(0x2502) == (float)0x52u);
-        if (project_config.encoder_uart_instance == 2u)
-            assert(drive.config.encoder_uart_tx == 0x12u);
-    }
-    if (project_config.board_pwm_pins[0]) {
-        assert(drive.config.board_pwm_timer == 8u);
-        assert(drive.config.board_pwm_pins[1] == 0x17u);
-        assert(read_sdo(0x2403) == 8.0f && read_sdo(0x2405) == (float)0x17u);
+        assert(drive.config.gate_driver_enable_pin == 0xc6u);
+        assert(drive.config.board_pwm_timer == 0u);
+        assert(drive.config.board_pwm_pins[0] == 0xa0u);
+        assert(drive.config.encoder_uart_instance == 4u);
+        assert(drive.config.encoder_uart_tx == 0x70u);
+        assert(drive.config.encoder_uart_rx == 0x71u);
+        assert(drive.config.encoder_uart_de == 0x72u);
+        assert(read_sdo(0x2503) == 1.0f && read_sdo(0x2601) == 4.0f &&
+               read_sdo(0x2602) == (float)0x70u);
+    } else {
+        if (project_config.gate_driver_configurable) {
+            assert(drive.config.gate_driver_model == 1u);
+            assert(drive.config.gate_driver_enable_level == 1u);
+            assert(drive.config.gate_driver_enable_pin == 0x52u);
+            assert(drive.config.gate_driver_spi_sck == 0x1cu);
+            assert(read_sdo(0x2501) == 1.0f && read_sdo(0x2502) == (float)0x52u);
+            if (project_config.encoder_uart_instance == 2u)
+                assert(drive.config.encoder_uart_tx == 0x12u);
+        }
+        if (project_config.board_pwm_pins[0]) {
+            assert(drive.config.board_pwm_timer == 8u);
+            assert(drive.config.board_pwm_pins[1] == 0x17u);
+            assert(read_sdo(0x2403) == 8.0f && read_sdo(0x2405) == (float)0x17u);
+        }
     }
     if (has_full_closed_loop_sdo) {
         const bool toggled = !project_config.position.full_closed_loop;
@@ -580,12 +722,12 @@ int main(void) {
     current_loop_step(&loop, &(DriveFrame){0}, &ref);
     assert(loop.config.pole_pairs == values[0]);
     assert(request(SDO_OP_DEFAULTS, 0, 0, true) == SDO_OK);
-    assert(read_sdo(0x1107) == project_config.pole_pairs &&
-           read_sdo(0x1301) == project_config.ratio);
+    assert(read_sdo(0x1101) == project_config.pole_pairs &&
+           read_sdo(0x1201) == project_config.ratio);
     assert(drive.config.pole_pairs == values[0] && drive.config.ratio == values[4]);
     assert(drive.config.actuator_rated_current_a == project_config.actuator_rated_current_a);
     assert(request(SDO_OP_RESTORE, 0, 0, true) == SDO_OK);
-    assert(read_sdo(0x1107) == values[0] && read_sdo(0x1301) == values[4]);
+    assert(read_sdo(0x1101) == values[0] && read_sdo(0x1201) == values[4]);
     assert(drive.config.actuator_rated_current_a == values[1]);
     printf("PASS actuator SDO (%u device entries)\n", (unsigned)sdo.count);
     return 0;

@@ -1,6 +1,8 @@
 #include "sound.h"
 #include "drive.h"
+#include "platform.h"
 #include <math.h>
+#include <stdatomic.h>
 #include <string.h>
 
 static float midi_pitch_to_hz(uint8_t pitch) {
@@ -22,7 +24,7 @@ static float midi_pitch_to_hz(uint8_t pitch) {
         pitch = 118u;
     const unsigned semitone = pitch % 12u;
     const unsigned octave = (pitch / 12u) - 1u;
-    const float hz = ldexpf(base_hz[semitone], (int)octave);
+    const float hz = base_hz[semitone] * (float)(1u << octave);
     return fmaxf(20.0f, fminf(7900.0f, hz));
 }
 
@@ -307,16 +309,29 @@ void sound_step(DriveState *state, uint32_t now_us) {
         sound_pcm_stream_init();
         state->sound_pcm_addr = (uint32_t)(uintptr_t)&sound_pcm_stream;
     }
+    state->sound_pcm_active = (sound_pcm_stream.magic == SOUND_PCM_MAGIC &&
+                               (sound_pcm_stream.flags & SOUND_PCM_FLAG_ACTIVE) != 0u);
     if (startup_sound_step(state, now_us))
         return;
     const DriveCommand *command = &state->command;
+    const uint32_t blocking = (state->faults | state->policy_faults) &
+                              ~(command->sensorless ? (uint32_t)FAULT_ELECTRICAL_OFFSET : 0u);
     if (!command->valid || !command->enable || command->calibrate || command->cancel_zero ||
-        state->calibrating || state->torque.zero.active || state->faults || state->policy_faults ||
+        state->calibrating || state->torque.zero.active || blocking ||
         control_mode_is_open_loop(command->mode) || command->mode == CONTROL_MODE_HM ||
-        !state->aligned || !state->sample.output.offset_ready) {
+        (!state->aligned && !command->sensorless) || !state->sample.output.offset_ready) {
         const uint32_t sequence = state->sound.sequence + 1u;
         state->sound = (SoundFrame){.sequence = sequence};
         state->sound_synthesis = (SoundSynthesis){0};
+        const uint32_t irq = platform_irq_save();
+        if (sound_pcm_stream.magic == SOUND_PCM_MAGIC &&
+            (sound_pcm_stream.flags & SOUND_PCM_FLAG_ACTIVE) != 0u) {
+            sound_pcm_stream.flags &= ~(uint32_t)SOUND_PCM_FLAG_ACTIVE;
+            sound_pcm_stream.read_pos = sound_pcm_stream.write_pos;
+            atomic_thread_fence(memory_order_release);
+        }
+        platform_irq_restore(irq);
+        state->sound_pcm_active = false;
         return;
     }
     sound_prepare(&state->sound_synthesis,

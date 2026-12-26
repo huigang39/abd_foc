@@ -165,16 +165,6 @@ pub fn fault_word_overrides(slots: &[usize; FAULT_CANONICAL_COUNT]) -> Value {
     Value::Object(out)
 }
 
-pub fn wire_slot(project: &Value, kind: &str) -> Option<usize> {
-    let idx = canonical_index(kind)?;
-    Some(fault_word_slots(project)[idx])
-}
-
-pub fn wire_word_bit(project: &Value, kind: &str) -> Option<(u8, u8)> {
-    let slot = wire_slot(project, kind)?;
-    Some(((slot / 32) as u8, (slot % 32) as u8))
-}
-
 pub fn firmware_bit_map(project: &Value) -> [u8; FAULT_CANONICAL_COUNT] {
     let slots = fault_word_slots(project);
     if is_default_fault_word(&slots) {

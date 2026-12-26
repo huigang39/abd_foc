@@ -55,7 +55,7 @@ fn apply(
                 .as_f64()
                 .filter(|n| *n > 0.)
         {
-            config["instances"]["app-control"]["parameters"]["torqueLimitNm"] = json!(limit);
+            config["instances"]["algo-control"]["parameters"]["torqueLimitNm"] = json!(limit);
         }
         let max_out_v = match (
             asset["motor"]["maxVelocityRpm"]
@@ -72,6 +72,8 @@ fn apply(
             config,
             has_tq,
             asset["motor"]["ratedCurrentA"].as_f64(),
+            asset["motor"]["polePairs"].as_f64(),
+            asset["reducer"]["ratio"].as_f64(),
             max_out_v,
         );
     }

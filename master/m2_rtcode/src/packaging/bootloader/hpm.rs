@@ -369,6 +369,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&out);
 
         let profile = crate::rtlink_profile::build_rtlink_profile(&project, None);
-        assert_eq!(profile["firmwareImage"], "build/foc.hex");
+        assert_eq!(profile["firmwareImage"], "build/slave.hex");
     }
 }

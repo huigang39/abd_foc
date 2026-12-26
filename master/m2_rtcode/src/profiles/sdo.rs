@@ -6,12 +6,12 @@ const PAGES: [&str; 13] = [
     "actuator",
     "board",
     "algo-current",
-    "app-control",
+    "algo-control",
     "algo-modulation",
     "algo-observer",
-    "algo-filter",
     "algo-compensator",
-    "app-calibration",
+    "algo-filter",
+    "algo-calibration",
     "app-scheduler",
     "app-state",
     "app-communication",
@@ -23,6 +23,14 @@ pub(crate) fn page_base(page: &str) -> Option<u16> {
         .iter()
         .position(|&p| p == page)
         .map(|i| ((i + 1) as u16) << 12)
+}
+
+fn section_matches_index(page: &str, index: u16) -> bool {
+    match page {
+        "other" => (0xDF00..=0xDFFF).contains(&index),
+        "calibration-data" => (0xE000..=0xEFFF).contains(&index),
+        _ => page_base(page) == Some(index & 0xf000),
+    }
 }
 
 pub(crate) struct SdoEntry {
@@ -49,8 +57,12 @@ pub(crate) fn catalog() -> &'static BTreeMap<u16, SdoEntry> {
             for item in section["items"].as_array().unwrap() {
                 let index = u16::from_str_radix(item["index"].as_str().unwrap(), 16).unwrap();
                 assert!(
-                    index > previous && page_base(page) == Some(index & 0xf000),
+                    index > previous && section_matches_index(page, index),
                     "invalid SDO index {index:04X}"
+                );
+                assert!(
+                    index >= 0xDF00 || item["field"].as_str().is_some_and(|s| !s.is_empty()),
+                    "parameter SDO {index:04X} must bind a configuration field"
                 );
                 previous = index;
                 let entry = SdoEntry {
@@ -222,13 +234,12 @@ mod tests {
             .flat_map(|group| group["items"].as_array().unwrap())
             .map(|item| item["id"].as_str().unwrap())
             .collect::<Vec<_>>();
-        let mut sorted_pages = pages.clone();
-        sorted_pages.sort_unstable();
-        let mut sorted_expected = PAGES.to_vec();
-        sorted_expected.sort_unstable();
-        assert_eq!(sorted_pages, sorted_expected);
+        assert_eq!(pages, PAGES);
         for (&id, param) in catalog() {
-            assert_eq!(page_base(&param.page), Some(id & 0xf000));
+            assert!(
+                section_matches_index(&param.page, id),
+                "invalid SDO index {id:04X}"
+            );
         }
     }
 

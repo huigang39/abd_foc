@@ -690,7 +690,7 @@ impl Chat {
                         Err(e) => {
                             self.status.set(String::new());
                             self.history.update(|h| {
-                                h.push(Message::new("提示", format!("{e}. 下一次发送将新建会话.")))
+                                h.push(Message::new("提示", format!("{e}, 下一次发送将新建会话")))
                             });
                         }
                         Ok(mut s) => {

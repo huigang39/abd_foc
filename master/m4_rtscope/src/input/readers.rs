@@ -48,7 +48,7 @@ impl Sources {
             spawn_stdin_reader(Arc::clone(hub), Arc::clone(&running));
         }
         if self.demo {
-            sources.push("demo(200Hz)".into());
+            sources.push("demo (200 Hz)".into());
             spawn_demo_generator(Arc::clone(hub), Arc::clone(&running));
         }
         if sources.is_empty() {
@@ -115,8 +115,12 @@ fn spawn_udp_reader(
     hub: Arc<Mutex<HubState>>,
     running: Arc<AtomicBool>,
 ) -> Result<(), String> {
-    let socket = UdpSocket::bind(("0.0.0.0", port))
-        .map_err(|error| format!("无法绑定 UDP 端口 {port}: {error}"))?;
+    let socket = UdpSocket::bind(("0.0.0.0", port)).map_err(|error| {
+        crate::tr_format!(
+            "Failed to bind UDP port {port}: {error}",
+            "无法绑定 UDP 端口 {port}: {error}"
+        )
+    })?;
     let _ = socket.set_read_timeout(Some(Duration::from_millis(100)));
     thread::spawn(move || {
         let mut buf = [0u8; 65535];

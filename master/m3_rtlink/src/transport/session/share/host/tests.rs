@@ -15,7 +15,7 @@ fn concurrent_read_and_write_forward_through_host() {
         },
     )
     .unwrap();
-    let active = ping_port(host.info().port).unwrap();
+    let active = ping_session(&host.info().shm_path).unwrap();
     assert_eq!(active.extras.elf.as_deref(), Some("test.elf"));
     let mem = Arc::new(Mutex::new(vec![0x11u8, 0x22, 0x33, 0x44]));
     let mem_worker = mem.clone();
@@ -53,10 +53,25 @@ fn concurrent_read_and_write_forward_through_host() {
     });
     let read_back = read_memory_shared(&active, 0x2000_0000, 4, None).unwrap();
     assert_eq!(read_back, vec![0x11, 0x22, 0x33, 0x44]);
+    let batch = read_memory_batch_shared(
+        &active,
+        &[
+            MemoryReadSpan {
+                address: 0x2000_0000,
+                len: 2,
+            },
+            MemoryReadSpan {
+                address: 0x2000_0002,
+                len: 2,
+            },
+        ],
+    )
+    .unwrap();
+    assert_eq!(batch, vec![vec![0x11, 0x22], vec![0x33, 0x44]]);
     write_memory_shared(&active, "unit-writer", 0x2000_0000, &[0xAA, 0xBB]).unwrap();
     {
         let _lease = acquire_exclusive_lease(&active, "unit-pdo").unwrap();
-        let during = ping_port(active.port).unwrap();
+        let during = ping_session(&active.shm_path).unwrap();
         assert!(!during.allow_shared_reads);
     }
     thread::sleep(Duration::from_millis(25));
@@ -156,7 +171,7 @@ fn cross_process_lease_grants_exclusive_access_to_lessee_without_deadlock() {
     let blocked_before = ensure_exclusive_access(&id);
     assert!(blocked_before.is_err());
 
-    let active = ping_port(host.info().port).unwrap();
+    let active = ping_session(&host.info().shm_path).unwrap();
     assert_eq!(active.pid, fake_daemon_pid);
 
     let running = Arc::new(AtomicBool::new(true));
@@ -178,7 +193,7 @@ fn cross_process_lease_grants_exclusive_access_to_lessee_without_deadlock() {
 
     {
         let _lease = acquire_exclusive_lease(&active, "rtlink pdo").unwrap();
-        let during = ping_port(active.port).unwrap();
+        let during = ping_session(&active.shm_path).unwrap();
         assert!(!during.allow_shared_reads);
         assert_eq!(during.leased_to_pid, Some(std::process::id()));
         ensure_exclusive_access(&id).expect("lessee PID must pass ensure_exclusive_access");

@@ -59,6 +59,10 @@ pub(super) fn paint_tags(
                 .line_to(x - 5.0, tag.y)
                 .line_to(x, y)
                 .stroke()
+                .fill_style(rgba_c(r, g, b, if dark { 0.26 } else { 0.18 }))
+                .begin_path()
+                .round_rect(rect_bounds(tag.x - 4.4, tag.y - 4.4, 8.8, 8.8), px(4.4))
+                .fill()
                 .fill_style(rgb_c(r, g, b))
                 .begin_path()
                 .round_rect(rect_bounds(tag.x - 2.4, tag.y - 2.4, 4.8, 4.8), px(2.4))
@@ -90,16 +94,27 @@ pub(super) fn paint_readout(
     dark: bool,
 ) -> Painter {
     let count = items.len().min(((available - 22.0) / 20.0) as usize);
-    let bg = if dark { [33, 39, 52] } else { [255; 3] };
+    let bg = if dark { [28, 34, 46] } else { [255; 3] };
+    let border = if dark { [62, 72, 92] } else { [218, 224, 232] };
     let ink = if dark { [226, 232, 240] } else { [39, 49, 68] };
+    let card_h = 8.0 + 20.0 * count as f32;
     painter = painter
-        .fill_style(rgba_c(bg[0], bg[1], bg[2], 0.92))
+        .fill_style(rgba_c(0, 0, 0, if dark { 0.24 } else { 0.08 }))
+        .begin_path()
+        .round_rect(rect_bounds(x + 1.0, y + 2.0, box_width, card_h), px(6.5))
+        .fill()
+        .fill_style(rgba_c(bg[0], bg[1], bg[2], 0.94))
+        .begin_path()
+        .round_rect(rect_bounds(x, y, box_width, card_h), px(6.0))
+        .fill()
+        .stroke_style(rgba_c(border[0], border[1], border[2], 0.90))
+        .line_width(1.0)
         .begin_path()
         .round_rect(
-            rect_bounds(x, y, box_width, 8.0 + 20.0 * count as f32),
-            px(6.0),
+            rect_bounds(x + 0.5, y + 0.5, box_width - 1.0, card_h - 1.0),
+            px(5.5),
         )
-        .fill()
+        .stroke()
         .text_baseline(CanvasTextBaseline::Middle);
     for (i, item) in items.iter().take(count).enumerate() {
         let rgb = parse_explicit_hex(&item.color).unwrap_or(ink);
@@ -115,6 +130,10 @@ pub(super) fn paint_readout(
             })
             .collect::<String>();
         painter = painter
+            .fill_style(rgba_c(rgb[0], rgb[1], rgb[2], 0.24))
+            .begin_path()
+            .round_rect(rect_bounds(x + 5.5, cy - 4.5, 9.0, 9.0), px(4.5))
+            .fill()
             .fill_style(rgb_c(rgb[0], rgb[1], rgb[2]))
             .begin_path()
             .round_rect(rect_bounds(x + 7.0, cy - 3.0, 6.0, 6.0), px(3.0))

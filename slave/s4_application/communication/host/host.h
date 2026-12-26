@@ -36,7 +36,7 @@ typedef struct {
     uint8_t previous_flags, previous_review_flag;
     uint8_t calibration_kind, friction_points;
     int8_t mode;
-    float iq_a, velocity_rad_s;
+    float id_a, iq_a, velocity_rad_s;
     float effort, position_rad, pd_kp, pd_kd;
     bool pd_override;
     uint32_t command_commit, command_session;
@@ -44,7 +44,7 @@ typedef struct {
     bool calibration_requested, calibration_started, reset_pending, command_bad;
     bool timed_out, enable_requested, torque_zero_pending, position_zero_pending;
     bool calibration_hold, calibration_commit_pending, calibration_discard_pending;
-    bool operation_started;
+    bool operation_started, sound_pcm_owned;
     uint32_t completed_calibrations;
     uint32_t tuning_request, tuning_sequence, tuning_status;
     uint32_t tuning_group, tuning_operation;

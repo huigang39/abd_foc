@@ -165,52 +165,38 @@ fn flash_partition_options_default_and_toggle_via_conn_set() {
     assert_eq!(initial["connection"]["flashClearLogs"], json!(false));
     let fp_before = initial["fullRevision"].clone();
 
-    let resp = handle_rpc_request(
+    let resp = execute_state_action(
         &mut state,
-        &json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "device.configure",
-            "params": { "flashOptions": ["clear_calibration", "clear_logs"] }
-        }),
-    );
-    assert!(resp.get("error").is_none(), "{resp}");
+        "device.configure",
+        &json!({ "flashOptions": ["clear_calibration", "clear_logs"] }),
+    )
+    .unwrap();
     assert!(!state.flash_overwrite_parameters);
     assert!(state.flash_clear_calibration);
     assert!(state.flash_clear_logs);
     assert_eq!(
-        resp["result"]["connection"]["flashOptions"],
+        resp["connection"]["flashOptions"],
         json!(["clear_calibration", "clear_logs"])
     );
-    assert_eq!(
-        resp["result"]["connection"]["flashOverwriteParameters"],
-        json!(false)
-    );
-    assert_eq!(
-        resp["result"]["connection"]["flashClearCalibration"],
-        json!(true)
-    );
-    assert_eq!(resp["result"]["connection"]["flashClearLogs"], json!(true));
-    assert_ne!(resp["result"]["fullRevision"], fp_before);
+    assert_eq!(resp["connection"]["flashOverwriteParameters"], json!(false));
+    assert_eq!(resp["connection"]["flashClearCalibration"], json!(true));
+    assert_eq!(resp["connection"]["flashClearLogs"], json!(true));
+    assert_ne!(resp["fullRevision"], fp_before);
 
-    let resp_individual = handle_rpc_request(
+    let resp_individual = execute_state_action(
         &mut state,
+        "device.configure",
         &json!({
-            "jsonrpc": "2.0",
-            "id": 2,
-            "method": "device.configure",
-            "params": {
-                "flashOverwriteParameters": true,
-                "flashClearCalibration": false
-            }
+            "flashOverwriteParameters": true,
+            "flashClearCalibration": false
         }),
-    );
-    assert!(resp_individual.get("error").is_none(), "{resp_individual}");
+    )
+    .unwrap();
     assert!(state.flash_overwrite_parameters);
     assert!(!state.flash_clear_calibration);
     assert!(state.flash_clear_logs);
     assert_eq!(
-        resp_individual["result"]["connection"]["flashOptions"],
+        resp_individual["connection"]["flashOptions"],
         json!(["overwrite_parameters", "clear_logs"])
     );
 
@@ -230,5 +216,29 @@ fn flash_partition_options_default_and_toggle_via_conn_set() {
     assert_eq!(
         fw.erase_regions(true, true),
         vec![0x080C_0000..0x080E_0000, 0x080E_0000..0x0810_0000]
+    );
+}
+
+#[test]
+fn missing_boot_identity_reports_blank_external_bootloader_sector() {
+    let ld = profile(include_bytes!(
+        "../../../../../projects/NEO_75H_LD/NEO_75H_LD.rtcode.json"
+    ));
+    let fw = Firmware::from_manifest(&ld, Path::new("cm7.bin"), &manifest(&ld)).unwrap();
+    let msg = fw
+        .diagnose_missing_boot_identity(|addr, out| {
+            assert_eq!(addr, 0x0800_0000);
+            out.fill(0xFF);
+            Ok(())
+        })
+        .expect("blank loader diagnostic");
+    assert!(msg.contains("0x08000000"));
+    assert!(msg.contains("Bootloader"));
+    assert!(
+        fw.diagnose_missing_boot_identity(|_, out| {
+            out.copy_from_slice(&[0x00, 0x00, 0x02, 0x20, 0x01, 0x04, 0x00, 0x08]);
+            Ok(())
+        })
+        .is_none()
     );
 }

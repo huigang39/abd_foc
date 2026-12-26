@@ -44,6 +44,28 @@ static bool index_records(uint16_t *offsets, const uint8_t *data, uint32_t size)
     return true;
 }
 
+bool sdo_index_open(SdoRecordIndex *index, const uint8_t *data, uint32_t size) {
+    if (!index || !index_records(index->offsets, data, size))
+        return false;
+    index->data = data;
+    index->size = size;
+    return true;
+}
+
+const uint8_t *sdo_index_find(const SdoRecordIndex *index, uint32_t id, uint32_t instance) {
+    if (!index || (!index->data && index->size))
+        return NULL;
+    const uint32_t hash = (id ^ instance * 0x85ebca6bu) * 0x9e3779b9u;
+    unsigned bucket = hash >> (32u - SDO_RECORD_INDEX_BITS);
+    while (index->offsets[bucket]) {
+        const uint8_t *record = index->data + (index->offsets[bucket] - 1u);
+        if (key_matches(record, id, instance))
+            return record;
+        bucket = (bucket + 1u) % SDO_RECORD_BUCKETS;
+    }
+    return NULL;
+}
+
 bool sdo_records_valid(const uint8_t *data, uint32_t size) {
     uint16_t offsets[SDO_RECORD_BUCKETS];
     return index_records(offsets, data, size);
@@ -117,6 +139,19 @@ bool sdo_writer_update(
     return write_record(writer, slot, id, 0, type, value, sizeof(value), generation);
 }
 
+bool sdo_writer_set(SdoRecordWriter *writer,
+                    uint32_t id,
+                    uint32_t instance,
+                    uint16_t type,
+                    const void *value,
+                    uint32_t bytes,
+                    uint64_t generation) {
+    if (!writer || !writer->data || (!value && bytes) || bytes > SDO_DATA_MAX - SDO_RECORD_HEADER)
+        return false;
+    uint16_t *slot = record_slot(writer->offsets, writer->data, id, instance);
+    return write_record(writer, slot, id, instance, type, value, bytes, generation);
+}
+
 bool sdo_record_set(uint8_t *data,
                     uint32_t *size,
                     uint32_t id,
@@ -126,11 +161,8 @@ bool sdo_record_set(uint8_t *data,
                     uint32_t bytes,
                     uint64_t generation) {
     SdoRecordWriter writer;
-    if (!size || (!value && bytes) || bytes > SDO_DATA_MAX - SDO_RECORD_HEADER ||
-        !sdo_writer_open(&writer, data, *size))
-        return false;
-    uint16_t *slot = record_slot(writer.offsets, data, id, instance);
-    if (!write_record(&writer, slot, id, instance, type, value, bytes, generation))
+    if (!size || !sdo_writer_open(&writer, data, *size) ||
+        !sdo_writer_set(&writer, id, instance, type, value, bytes, generation))
         return false;
     *size = writer.size;
     return true;

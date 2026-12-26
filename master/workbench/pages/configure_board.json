@@ -20,7 +20,7 @@
               "optionsPath": "$code/presets/boards",
               "maxWidth": 250,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -36,7 +36,7 @@
               "valuePath": "$drv/name",
               "projectOnly": true,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -55,7 +55,7 @@
               "optionsPath": "$code/presets/mcus",
               "maxWidth": 220,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -77,10 +77,9 @@
       "kind": "kpi_grid",
       "items": [
         {
-          "label": "额定/峰值电流",
-          "prefix": "额定",
+          "prefix": "额定相电流",
           "valuePath": "$code/project/board/power/ratedCurrentA",
-          "subPrefix": "峰值",
+          "subPrefix": "峰值相电流",
           "subValuePath": "$code/project/board/power/maxCurrentA",
           "decimals": 1,
           "unit": "A"
@@ -109,13 +108,13 @@
             {
               "kind": "field",
               "control": "number",
-              "label": "额定电流",
+              "label": "额定相电流",
               "valuePath": "$code/project/board/power/ratedCurrentA",
               "unit": "A",
               "min": 0,
               "exclusiveMin": true,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -128,13 +127,13 @@
             {
               "kind": "field",
               "control": "number",
-              "label": "峰值电流",
+              "label": "峰值相电流",
               "valuePath": "$code/project/board/power/maxCurrentA",
               "unit": "A",
               "min": 0,
               "exclusiveMin": true,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -153,7 +152,7 @@
               "min": 0,
               "exclusiveMin": true,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -172,7 +171,7 @@
               "min": 0,
               "exclusiveMin": true,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -191,7 +190,7 @@
               "min": 0,
               "exclusiveMin": true,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -209,7 +208,7 @@
               "unit": "bit",
               "min": 1,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -230,7 +229,7 @@
               "label": "每次使能前采集零偏",
               "valuePath": "$code/currentSamplingExtras/captureOnEnable",
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -251,7 +250,7 @@
               "unit": "ms",
               "min": 0.1,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -270,7 +269,7 @@
               "label": "采集时开启 PWM",
               "valuePath": "$code/currentSamplingExtras/pwmEnabled",
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -292,7 +291,7 @@
               "min": 0,
               "max": 100,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -322,7 +321,7 @@
               "min": 0,
               "exclusiveMin": true,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -341,7 +340,7 @@
               "min": 0,
               "exclusiveMin": true,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -353,6 +352,10 @@
             },
             {
               "kind": "field",
+              "when": {
+                "path": "$code/hasTerminalVoltage",
+                "eq": true
+              },
               "control": "number",
               "label": "端电压转换系数",
               "valuePath": "$code/project/board/power/terminalVoltageScaleV",
@@ -360,7 +363,7 @@
               "min": 0,
               "exclusiveMin": true,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -400,7 +403,7 @@
                 },
                 {
                   "value": "B3900_100K",
-                  "label": "100kΩ B3900"
+                  "label": "100 kΩ B3900"
                 },
                 {
                   "value": "PT5_25E2",
@@ -412,7 +415,7 @@
                 }
               ],
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -445,7 +448,7 @@
               "unit": "Hz",
               "min": 1000,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -463,7 +466,7 @@
               "unit": "ns",
               "min": 0,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -483,22 +486,9 @@
               },
               "valuePath": "$code/pwmTimer",
               "sdoEditOffline": true,
-              "options": [
-                {
-                  "value": "HRTIM1",
-                  "label": "HRTIM1"
-                },
-                {
-                  "value": "TIM1",
-                  "label": "TIM1"
-                },
-                {
-                  "value": "TIM8",
-                  "label": "TIM8"
-                }
-              ],
+              "optionsPath": "$code/pwmTimerOptions",
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -532,7 +522,7 @@
               "optionsPath": "$code/driverDevices/gateOptions",
               "maxWidth": 220,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -550,7 +540,7 @@
               "sdoEditOffline": true,
               "optionsPath": "$code/driverDevices/gpioPinOptions",
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -577,7 +567,7 @@
                 }
               ],
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -600,7 +590,7 @@
               "optionsPath": "$code/driverDevices/gateInterfaceOptions",
               "maxWidth": 240,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -644,7 +634,7 @@
               "optionsPath": "$code/driverDevices/encoderInterfaceOptions",
               "maxWidth": 280,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -684,7 +674,7 @@
               "optionsPath": "$code/driverDevices/torqueInterfaceOptions",
               "maxWidth": 280,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {

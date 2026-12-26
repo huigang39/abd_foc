@@ -25,9 +25,12 @@ void sdo_mailbox_init(SdoService *sdo, volatile SdoMailbox *mailbox) {
 }
 
 static bool dirty(const SdoService *sdo) {
+    if (!sdo_torque_table_equal(&sdo->torque_table, &sdo->saved_torque_table) ||
+        !sdo_stall_table_equal(&sdo->stall_table, &sdo->saved_stall_table))
+        return true;
     for (unsigned i = 0; i < sdo->count; ++i)
         if (!(sdo->definitions[i].flags & (SDO_FLAG_READ_ONLY | SDO_FLAG_CALIBRATION)) &&
-            sdo->values[i] != sdo->saved[i])
+            sdo->definitions[i].type != SDO_TYPE_CURVE && sdo->values[i] != sdo->saved[i])
             return true;
     return false;
 }
@@ -89,6 +92,8 @@ void sdo_respond(SdoService *sdo,
         response_words[8] = 0;
         response_words[9] = definition->type;
         response_words[10] = definition->flags;
+        if (definition->type == SDO_TYPE_CURVE && sdo->edited[i])
+            response_words[10] |= SDO_FLAG_MODIFIED;
         if (request[4] == 0x3156494Cu) {
             response_words[10] |= SDO_FLAG_LIVE;
             response_words[8] =
@@ -286,13 +291,43 @@ void sdo_respond(SdoService *sdo,
                 response_words[7] = STARTUP_SOUND_EMPTY_MAGIC;
             }
         }
-        response_words[19] = sdo_startup_sound_free_bytes(sdo, drive->config.position_output_axis);
+        response_words[19] = sdo_startup_sound_free_bytes(sdo);
         response_words[20] = 0x31434150u;
         response_words[21] = sdo->startup_sound_error_cause;
         response_words[22] = sdo->startup_sound_error_needed;
         if (drive->sound_pcm_addr != 0u) {
             response_words[23] = SOUND_PCM_MAGIC;
             response_words[24] = drive->sound_pcm_addr;
+        }
+    }
+    if (request[2] == SDO_OP_TABLE && request[3] == SDO_TABLE_OP_READ && status == SDO_OK) {
+        const uint32_t id = request[4];
+        const uint32_t page = request[5];
+        const uint32_t which = request[6];
+        const float *xs = NULL;
+        const float *ys = NULL;
+        uint32_t total = 0u;
+        if (id == SDO_TORQUE_TABLE_ID) {
+            const TorqueCalibration *t = which ? &sdo->saved_torque_table : &sdo->torque_table;
+            total = t->count <= ACTUATOR_TORQUE_POINTS ? t->count : ACTUATOR_TORQUE_POINTS;
+            xs = t->current_a;
+            ys = t->torque_nm;
+        } else {
+            const StallCurve *t = which ? &sdo->saved_stall_table : &sdo->stall_table;
+            total = t->count <= ACTUATOR_STALL_POINTS ? t->count : ACTUATOR_STALL_POINTS;
+            xs = t->current_a;
+            ys = t->duration_s;
+        }
+        const uint32_t first = page * 16u;
+        const uint32_t chunk = first < total ? (total - first < 16u ? total - first : 16u) : 0u;
+        response_words[7] = id;
+        response_words[8] = page;
+        response_words[9] = total;
+        response_words[10] = first;
+        response_words[11] = chunk;
+        for (uint32_t i = 0u; i < chunk; ++i) {
+            response_words[12u + i * 2u] = sdo_float_bits(xs[first + i]);
+            response_words[13u + i * 2u] = sdo_float_bits(ys[first + i]);
         }
     }
     sdo_backup_response(sdo, response_words, request);

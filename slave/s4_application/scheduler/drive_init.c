@@ -38,8 +38,7 @@ bool drive_init(DriveState *drive_state, const DriveConfig *drive_config) {
         drive_config->bus_min_v < 0.0f || !positive(drive_config->bus_max_v) ||
         drive_config->bus_max_v <= drive_config->bus_min_v ||
         modulation_voltage_limit(&drive_config->modulation, 1.0f) <= 0.0f ||
-        (drive_config->angle_source != ANGLE_FORCED &&
-         drive_config->angle_source != ANGLE_ENCODER &&
+        (drive_config->angle_source != ANGLE_ENCODER &&
          !(drive_config->angle_source == ANGLE_SENSORLESS && drive_config->sensorless.source &&
            (drive_config->fault_enabled_mask & FAULT_SENSORLESS_CONTROL))) ||
         (drive_config->phase_loss_enabled &&
@@ -80,13 +79,24 @@ bool drive_init(DriveState *drive_state, const DriveConfig *drive_config) {
         return false;
     if (!calibration_validate(&drive_config->calibration))
         return false;
-    if (drive_config->friction_identification_enabled &&
-        (!friction_identification_validate(&drive_config->friction_identification) ||
-         !drive_config->friction_configured || drive_config->angle_source == ANGLE_FORCED ||
-         drive_config->friction_identification.current_a > drive_config->current.current_limit_a ||
-         drive_config->friction_identification.velocity_rad_s >
-             drive_config->open_loop.velocity_limit_rad_s))
-        return false;
+    if (drive_config->friction_identification_enabled) {
+        if (!drive_config->friction_configured && !drive_config->cogging_configured)
+            return false;
+        if (drive_config->friction_configured &&
+            (!friction_identification_validate(&drive_config->friction_identification) ||
+             drive_config->friction_identification.current_a >
+                 drive_config->current.current_limit_a ||
+             drive_config->friction_identification.velocity_rad_s >
+                 drive_config->open_loop.velocity_limit_rad_s))
+            return false;
+        if (drive_config->cogging_configured &&
+            (!cogging_identification_validate(&drive_config->cogging_identification) ||
+             drive_config->cogging_identification.current_a >
+                 drive_config->current.current_limit_a ||
+             drive_config->cogging_identification.velocity_rad_s >
+                 drive_config->open_loop.velocity_limit_rad_s))
+            return false;
+    }
     if (drive_config->torque_ripple_identification_enabled &&
         (!torque_ripple_identification_validate(&drive_config->torque_ripple_identification) ||
          !drive_config->harmonic_configured || !drive_config->torque.sensor_enabled ||
@@ -135,19 +145,6 @@ bool drive_init(DriveState *drive_state, const DriveConfig *drive_config) {
         return false;
     if (drive_config->position.full_closed_loop &&
         !(drive_config->position_output_axis || drive_config->torque.zero_output_encoder))
-        return false;
-    if ((drive_config->supported_modes &
-         (CONTROL_MODE_BIT(CONTROL_MODE_IF) | CONTROL_MODE_BIT(CONTROL_MODE_VF))) &&
-        (!positive(drive_config->open_loop.acceleration) ||
-         !positive(drive_config->open_loop.velocity_limit_rad_s)))
-        return false;
-    if ((drive_config->supported_modes & CONTROL_MODE_BIT(CONTROL_MODE_IF)) &&
-        (!positive(drive_config->open_loop.current_a) ||
-         drive_config->open_loop.current_a > drive_config->current.current_limit_a))
-        return false;
-    if ((drive_config->supported_modes & CONTROL_MODE_BIT(CONTROL_MODE_VF)) &&
-        (!positive(drive_config->open_loop.volts_per_hz) ||
-         !isfinite(drive_config->open_loop.boost_v) || drive_config->open_loop.boost_v < 0))
         return false;
     for (unsigned i = 0; i < 3; ++i)
         if (!positive(drive_config->adc_current_scale_a[i]))

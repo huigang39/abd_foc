@@ -283,6 +283,9 @@ pub(super) fn render(ctx: &StudioCtx, _block: &Value) -> AnyElement {
                             },
                         ));
                     }
+                    if chunk.len() == 1 {
+                        row = row.child(view().flex_1());
+                    }
                     action_grid = action_grid.child(row);
                 }
                 Some(

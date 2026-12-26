@@ -1,4 +1,6 @@
 #include "high_frequency_injection.h"
+#include "angle_math.h"
+#include "platform.h"
 #include <math.h>
 #include <stdatomic.h>
 
@@ -9,7 +11,7 @@ volatile SoundPcmStream sound_pcm_stream;
 
 _Static_assert(sizeof(SoundPcmStream) == 64u + SOUND_PCM_RING_SIZE, "sound pcm stream layout");
 
-void sound_pcm_stream_init(void) {
+static void sound_pcm_stream_init_locked(void) {
     sound_pcm_stream.flags = 0u;
     atomic_thread_fence(memory_order_release);
     sound_pcm_stream.version = SOUND_PCM_VERSION;
@@ -27,7 +29,95 @@ void sound_pcm_stream_init(void) {
     sound_pcm_stream.magic = SOUND_PCM_MAGIC;
 }
 
-static float ulaw_decode(uint8_t u) {
+void sound_pcm_stream_init(void) {
+    const uint32_t irq = platform_irq_save();
+    sound_pcm_stream_init_locked();
+    platform_irq_restore(irq);
+}
+
+void sound_pcm_stop_pdo(void) {
+    const uint32_t irq = platform_irq_save();
+    if (sound_pcm_stream.magic == SOUND_PCM_MAGIC) {
+        sound_pcm_stream.flags &= ~(uint32_t)SOUND_PCM_FLAG_ACTIVE;
+        atomic_thread_fence(memory_order_release);
+    }
+    platform_irq_restore(irq);
+}
+
+void sound_pcm_push_pdo(uint32_t sample_rate_hz,
+                        uint32_t flags,
+                        uint32_t generation,
+                        float amplitude_a,
+                        const uint8_t *samples,
+                        uint32_t count) {
+    const uint32_t irq = platform_irq_save();
+    if (sound_pcm_stream.magic != SOUND_PCM_MAGIC)
+        sound_pcm_stream_init_locked();
+    const bool active = (flags & SOUND_PCM_FLAG_ACTIVE) != 0u;
+    if (!active) {
+        sound_pcm_stream.flags = flags & (SOUND_PCM_FLAG_TORQUE_AXIS | SOUND_PCM_FLAG_SPLIT_AXIS);
+        atomic_thread_fence(memory_order_release);
+        platform_irq_restore(irq);
+        return;
+    }
+    if (sample_rate_hz < 4000u || sample_rate_hz > 48000u || !isfinite(amplitude_a) ||
+        amplitude_a < 0.0f) {
+        platform_irq_restore(irq);
+        return;
+    }
+    if (count > SOUND_PCM_PDO_MAX_BYTES)
+        count = SOUND_PCM_PDO_MAX_BYTES;
+    const uint32_t safe_gen = generation ? generation : 1u;
+    const uint32_t safe_flags =
+        flags & (SOUND_PCM_FLAG_ACTIVE | SOUND_PCM_FLAG_TORQUE_AXIS | SOUND_PCM_FLAG_SPLIT_AXIS);
+    if (sound_pcm_stream.generation != safe_gen ||
+        (sound_pcm_stream.flags & SOUND_PCM_FLAG_ACTIVE) == 0u) {
+        sound_pcm_stream.flags = 0u;
+        atomic_thread_fence(memory_order_release);
+        sound_pcm_stream.sample_rate_hz = sample_rate_hz;
+        sound_pcm_stream.amplitude_a = amplitude_a;
+        sound_pcm_stream.seek_pos = 0u;
+        sound_pcm_stream.read_pos = 0u;
+        sound_pcm_stream.underruns = 0u;
+        if (samples && count > 0u) {
+            for (uint32_t i = 0u; i < count; ++i)
+                sound_pcm_stream.data[i & SOUND_PCM_RING_MASK] = samples[i];
+        }
+        sound_pcm_stream.write_pos = count;
+        sound_pcm_stream.generation = safe_gen;
+        atomic_thread_fence(memory_order_release);
+        sound_pcm_stream.flags = safe_flags;
+        atomic_thread_fence(memory_order_release);
+        platform_irq_restore(irq);
+        return;
+    }
+    sound_pcm_stream.sample_rate_hz = sample_rate_hz;
+    sound_pcm_stream.amplitude_a = amplitude_a;
+    sound_pcm_stream.flags = safe_flags;
+    if (!samples || count == 0u) {
+        atomic_thread_fence(memory_order_release);
+        platform_irq_restore(irq);
+        return;
+    }
+    const uint32_t read_pos = sound_pcm_stream.read_pos;
+    atomic_thread_fence(memory_order_acquire);
+    uint32_t write_pos = sound_pcm_stream.write_pos;
+    uint32_t buffered = write_pos - read_pos;
+    if (buffered > SOUND_PCM_RING_SIZE) {
+        write_pos = read_pos;
+        buffered = 0u;
+    }
+    const uint32_t free_space =
+        buffered < SOUND_PCM_RING_SIZE ? (SOUND_PCM_RING_SIZE - buffered - 1u) : 0u;
+    const uint32_t to_write = count < free_space ? count : free_space;
+    for (uint32_t i = 0u; i < to_write; ++i)
+        sound_pcm_stream.data[(write_pos + i) & SOUND_PCM_RING_MASK] = samples[i];
+    atomic_thread_fence(memory_order_release);
+    sound_pcm_stream.write_pos = write_pos + to_write;
+    platform_irq_restore(irq);
+}
+
+ALWAYS_INLINE float ulaw_decode(uint8_t u) {
     u = (uint8_t)(~u);
     const int sign = (u & 0x80u) ? -1 : 1;
     const uint32_t exponent = (uint32_t)((u >> 4) & 0x07u);
@@ -90,15 +180,15 @@ static const float sine_table[257] = {
     -1.467304745e-01f, -1.224106752e-01f, -9.801714033e-02f, -7.356456360e-02f, -4.906767433e-02f,
     -2.454122852e-02f, -2.449293598e-16f};
 
-static float sine_lookup(uint32_t phase) {
+FAST_FUNC static float sine_lookup(uint32_t phase) {
     const uint32_t index = phase >> 24;
     const float fraction = (float)(phase & 0xffffffu) * (1.0f / 16777216.0f);
     return sine_table[index] + fraction * (sine_table[index + 1] - sine_table[index]);
 }
 
-static float oscillator_sample(uint32_t phase,
-                               const SoundOscillatorReference *reference,
-                               float *derivative_out) {
+FAST_FUNC static float oscillator_sample(uint32_t phase,
+                                         const SoundOscillatorReference *reference,
+                                         float *derivative_out) {
     const float s = sine_lookup(phase);
     const float c = sine_lookup(phase + 0x40000000u);
     if (reference->second == 0 && reference->third == 0 && reference->fifth == 0) {
@@ -125,7 +215,7 @@ static float oscillator_sample(uint32_t phase,
     return value;
 }
 
-static float soft_limit(float x, float limit) {
+ALWAYS_INLINE float soft_limit(float x, float limit) {
     if (limit <= 0.0f)
         return 0.0f;
     const float ax = fabsf(x);
@@ -138,7 +228,7 @@ static float soft_limit(float x, float limit) {
     return x < 0.0f ? -mag : mag;
 }
 
-static float drum_noise(SoundDrumState *d) {
+FAST_FUNC static float drum_noise(SoundDrumState *d) {
     uint32_t x = d->prng ? d->prng : 0x2468ace1u;
     x ^= x << 13;
     x ^= x >> 17;
@@ -213,13 +303,13 @@ static void drum_trigger(SoundDrumState *d,
     }
 }
 
-static void drum_step_split(SoundDrumState *d,
-                            float dt,
-                            float *out_low_q,
-                            float *out_high_d,
-                            float *di_dt_low_q,
-                            float *di_dt_high_d,
-                            float *peak_out) {
+FAST_FUNC static void drum_step_split(SoundDrumState *d,
+                                      float dt,
+                                      float *out_low_q,
+                                      float *out_high_d,
+                                      float *di_dt_low_q,
+                                      float *di_dt_high_d,
+                                      float *peak_out) {
     *out_low_q = 0.0f;
     *out_high_d = 0.0f;
     if (d->duck_gain <= 0.0f)
@@ -349,17 +439,24 @@ static float split_axis_q_power(float omega_rad_s) {
     return 1.0f - t * t * (3.0f - 2.0f * t);
 }
 
-void high_frequency_injection_step_axes(HighFrequencyInjection *state,
-                                        const SoundFrame *frame,
-                                        uint32_t now_us,
-                                        float current_limit_a,
-                                        float inductance_d_h,
-                                        float inductance_q_h,
-                                        float voltage_limit_v,
-                                        float *out_d_a,
-                                        float *out_q_a,
-                                        float *ff_d_v,
-                                        float *ff_q_v) {
+static void reset_hfi_synth(HighFrequencyInjection *state) {
+    if (!state)
+        return;
+    const SoundPcmPlayerState pcm = state->pcm;
+    *state = (HighFrequencyInjection){.pcm = pcm};
+}
+
+FAST_FUNC void high_frequency_injection_step_axes(HighFrequencyInjection *state,
+                                                  const SoundFrame *frame,
+                                                  uint32_t now_us,
+                                                  float current_limit_a,
+                                                  float inductance_d_h,
+                                                  float inductance_q_h,
+                                                  float voltage_limit_v,
+                                                  float *out_d_a,
+                                                  float *out_q_a,
+                                                  float *ff_d_v,
+                                                  float *ff_q_v) {
     if (out_d_a)
         *out_d_a = 0.0f;
     if (out_q_a)
@@ -370,8 +467,7 @@ void high_frequency_injection_step_axes(HighFrequencyInjection *state,
         *ff_q_v = 0.0f;
     if (!state || !frame || !isfinite(current_limit_a) || current_limit_a <= 0 ||
         !frame->duration_us) {
-        if (state)
-            *state = (HighFrequencyInjection){0};
+        reset_hfi_synth(state);
         return;
     }
     const bool expired = now_us - frame->received_us >= frame->duration_us;
@@ -379,7 +475,7 @@ void high_frequency_injection_step_axes(HighFrequencyInjection *state,
         if (!frame->ramp_samples || frame->ramp_samples > 10000u || !isfinite(frame->ramp_step) ||
             frame->ramp_step <= 0 || frame->ramp_step > 1 || frame->duration_us > 30000u ||
             frame->injection > 7u) {
-            *state = (HighFrequencyInjection){0};
+            reset_hfi_synth(state);
             return;
         }
         uint32_t prev_main_phase[SOUND_VOICE_COUNT];
@@ -399,6 +495,14 @@ void high_frequency_injection_step_axes(HighFrequencyInjection *state,
                 state->amplitude[i] = 0;
             const float target = expired ? 0 : voice->amplitude_a;
             state->amplitude_step[i] = (target - state->amplitude[i]) * frame->ramp_step;
+            if (voice->split_d > 0.0f || voice->split_q > 0.0f) {
+                state->split_d[i] = voice->split_d;
+                state->split_q[i] = voice->split_q;
+            } else {
+                const float qp = split_axis_q_power(voice->omega_rad_s);
+                state->split_q[i] = qp >= 1.0f ? 1.0f : (qp <= 0.0f ? 0.0f : sqrtf(qp));
+                state->split_d[i] = qp <= 0.0f ? 1.0f : (qp >= 1.0f ? 0.0f : sqrtf(1.0f - qp));
+            }
         }
         if (!expired)
             drum_trigger(&state->drum, &frame->drum, now_us, current_limit_a);
@@ -427,9 +531,8 @@ void high_frequency_injection_step_axes(HighFrequencyInjection *state,
         const float val = amplitude * sample;
         const float dv = amplitude * voice->omega_rad_s * deriv;
         if (split_axis) {
-            const float qp = split_axis_q_power(voice->omega_rad_s);
-            const float qw = qp >= 1.0f ? 1.0f : (qp <= 0.0f ? 0.0f : sqrtf(qp));
-            const float dw = qp <= 0.0f ? 1.0f : (qp >= 1.0f ? 0.0f : sqrtf(1.0f - qp));
+            const float qw = state->split_q[i];
+            const float dw = state->split_d[i];
             output_q += val * qw;
             output_d += val * dw;
             di_dt_q += dv * qw;
@@ -501,7 +604,7 @@ void high_frequency_injection_step_axes(HighFrequencyInjection *state,
 
     if (!isfinite(peak) || !isfinite(peak_sq) || !isfinite(output_d) || !isfinite(output_q) ||
         !isfinite(di_dt_d) || !isfinite(di_dt_q)) {
-        *state = (HighFrequencyInjection){0};
+        reset_hfi_synth(state);
         return;
     }
     const float rms_peak = sqrtf(peak_sq) * 1.41421356f;
@@ -546,13 +649,13 @@ void high_frequency_injection_step_axes(HighFrequencyInjection *state,
         *ff_q_v = v_q;
 }
 
-float high_frequency_injection_step_with_feedforward(HighFrequencyInjection *state,
-                                                     const SoundFrame *frame,
-                                                     uint32_t now_us,
-                                                     float current_limit_a,
-                                                     float inductance_h,
-                                                     float voltage_limit_v,
-                                                     float *feedforward_v) {
+FAST_FUNC float high_frequency_injection_step_with_feedforward(HighFrequencyInjection *state,
+                                                               const SoundFrame *frame,
+                                                               uint32_t now_us,
+                                                               float current_limit_a,
+                                                               float inductance_h,
+                                                               float voltage_limit_v,
+                                                               float *feedforward_v) {
     float out_d = 0.0f, out_q = 0.0f, ff_d = 0.0f, ff_q = 0.0f;
     high_frequency_injection_step_axes(state,
                                        frame,
@@ -570,16 +673,16 @@ float high_frequency_injection_step_with_feedforward(HighFrequencyInjection *sta
     return out_d + out_q;
 }
 
-void sound_pcm_step_axes(HighFrequencyInjection *state,
-                         float dt_s,
-                         float current_limit_a,
-                         float inductance_d_h,
-                         float inductance_q_h,
-                         float voltage_limit_v,
-                         float *out_d_a,
-                         float *out_q_a,
-                         float *ff_d_v,
-                         float *ff_q_v) {
+FAST_FUNC void sound_pcm_step_axes(HighFrequencyInjection *state,
+                                   float dt_s,
+                                   float current_limit_a,
+                                   float inductance_d_h,
+                                   float inductance_q_h,
+                                   float voltage_limit_v,
+                                   float *out_d_a,
+                                   float *out_q_a,
+                                   float *ff_d_v,
+                                   float *ff_q_v) {
     if (out_d_a)
         *out_d_a = 0.0f;
     if (out_q_a)
@@ -596,18 +699,44 @@ void sound_pcm_step_axes(HighFrequencyInjection *state,
         sound_pcm_stream_init();
 
     SoundPcmPlayerState *p = &state->pcm;
-    const uint32_t write_pos = sound_pcm_stream.write_pos;
-    atomic_thread_fence(memory_order_acquire);
     const uint32_t flags = sound_pcm_stream.flags;
+    atomic_thread_fence(memory_order_acquire);
     const uint32_t generation = sound_pcm_stream.generation;
+    const uint32_t write_pos = sound_pcm_stream.write_pos;
     const uint32_t sample_rate_hz = sound_pcm_stream.sample_rate_hz;
     const float amplitude_a = sound_pcm_stream.amplitude_a;
     const uint32_t seek_pos = sound_pcm_stream.seek_pos;
+    const uint32_t stream_read_pos = sound_pcm_stream.read_pos;
 
-    if (generation != p->generation) {
+    const bool want_active = (flags & SOUND_PCM_FLAG_ACTIVE) != 0u && sample_rate_hz >= 4000u &&
+                             sample_rate_hz <= 48000u && isfinite(amplitude_a) &&
+                             amplitude_a > 0.0f;
+
+    if (!want_active) {
+        p->stream_active = false;
+        if (p->fade_gain <= 1e-4f) {
+            p->generation = 0u;
+            p->fade_gain = 0.0f;
+            p->prev_out_a = 0.0f;
+            p->deriv_lpf = 0.0f;
+            p->xover_lp1 = 0.0f;
+            p->xover_lp2 = 0.0f;
+            p->prev_d_a = 0.0f;
+            p->prev_q_a = 0.0f;
+            p->deriv_d_lpf = 0.0f;
+            p->deriv_q_lpf = 0.0f;
+            state->output_amplitude_a = 0.0f;
+            state->output_feedforward_v = 0.0f;
+            return;
+        }
+    } else if (!p->stream_active || generation != p->generation ||
+               (stream_read_pos == 0u && p->read_pos != 0u)) {
         p->generation = generation;
+        p->stream_active = true;
         p->read_pos = seek_pos;
-        sound_pcm_stream.read_pos = seek_pos;
+        if (sound_pcm_stream.generation == generation &&
+            (sound_pcm_stream.flags & SOUND_PCM_FLAG_ACTIVE) != 0u)
+            sound_pcm_stream.read_pos = seek_pos;
         p->frac_q16 = 0u;
         p->prev_sample = 0.0f;
         p->curr_sample = 0.0f;
@@ -625,88 +754,84 @@ void sound_pcm_step_axes(HighFrequencyInjection *state,
         p->underrun_latched = false;
     }
 
-    const bool want_active = (flags & SOUND_PCM_FLAG_ACTIVE) != 0u && sample_rate_hz >= 4000u &&
-                             sample_rate_hz <= 48000u && isfinite(amplitude_a) &&
-                             amplitude_a > 0.0f;
-
-    if (!want_active && p->fade_gain <= 1e-4f) {
-        p->fade_gain = 0.0f;
-        p->prev_out_a = 0.0f;
-        p->deriv_lpf = 0.0f;
-        p->xover_lp1 = 0.0f;
-        p->xover_lp2 = 0.0f;
-        p->prev_d_a = 0.0f;
-        p->prev_q_a = 0.0f;
-        p->deriv_d_lpf = 0.0f;
-        p->deriv_q_lpf = 0.0f;
-        state->output_amplitude_a = 0.0f;
-        state->output_feedforward_v = 0.0f;
-        return;
-    }
-
-    uint32_t avail = write_pos - p->read_pos;
-    if (avail > SOUND_PCM_RING_SIZE) {
-        p->read_pos = write_pos;
-        sound_pcm_stream.read_pos = write_pos;
-        avail = 0u;
-    }
-
     float raw = p->curr_sample;
-    if (want_active && avail > 0u) {
-        p->underrun_latched = false;
-        p->fade_gain = fminf(1.0f, p->fade_gain + dt_s * 180.0f);
-        const float t = (float)p->frac_q16 * (1.0f / 65536.0f);
-        raw = p->prev_sample + (p->curr_sample - p->prev_sample) * t;
+    if (want_active) {
+        uint32_t avail = write_pos - p->read_pos;
+        if (avail > SOUND_PCM_RING_SIZE) {
+            p->read_pos = write_pos;
+            if (sound_pcm_stream.generation == p->generation &&
+                (sound_pcm_stream.flags & SOUND_PCM_FLAG_ACTIVE) != 0u)
+                sound_pcm_stream.read_pos = write_pos;
+            avail = 0u;
+        }
+        if (avail > 0u) {
+            p->underrun_latched = false;
+            p->fade_gain = fminf(1.0f, p->fade_gain + dt_s * 180.0f);
+            const float t = (float)p->frac_q16 * (1.0f / 65536.0f);
+            raw = p->prev_sample + (p->curr_sample - p->prev_sample) * t;
 
-        uint32_t step_q16 = (uint32_t)((float)sample_rate_hz * dt_s * 65536.0f + 0.5f);
-        if (step_q16 < 1u)
-            step_q16 = 1u;
-        if (step_q16 > 262144u)
-            step_q16 = 262144u;
-        p->frac_q16 += step_q16;
-        while (p->frac_q16 >= 65536u) {
-            p->frac_q16 -= 65536u;
-            if ((uint32_t)(write_pos - p->read_pos) > 0u) {
-                p->prev_sample = p->curr_sample;
-                p->curr_sample =
-                    ulaw_decode(sound_pcm_stream.data[p->read_pos & SOUND_PCM_RING_MASK]);
-                p->read_pos += 1u;
-            } else {
-                p->prev_sample = p->curr_sample;
-                p->curr_sample *= 0.85f;
-                if (!p->underrun_latched) {
-                    p->underrun_latched = true;
-                    sound_pcm_stream.underruns += 1u;
+            uint32_t step_q16 = (uint32_t)((float)sample_rate_hz * dt_s * 65536.0f + 0.5f);
+            if (step_q16 < 1u)
+                step_q16 = 1u;
+            if (step_q16 > 262144u)
+                step_q16 = 262144u;
+            p->frac_q16 += step_q16;
+            while (p->frac_q16 >= 65536u) {
+                p->frac_q16 -= 65536u;
+                if ((uint32_t)(write_pos - p->read_pos) > 0u) {
+                    p->prev_sample = p->curr_sample;
+                    p->curr_sample =
+                        ulaw_decode(sound_pcm_stream.data[p->read_pos & SOUND_PCM_RING_MASK]);
+                    p->read_pos += 1u;
+                } else {
+                    p->prev_sample = p->curr_sample;
+                    p->curr_sample *= 0.85f;
+                    if (!p->underrun_latched) {
+                        p->underrun_latched = true;
+                        if (sound_pcm_stream.generation == p->generation &&
+                            (sound_pcm_stream.flags & SOUND_PCM_FLAG_ACTIVE) != 0u)
+                            sound_pcm_stream.underruns += 1u;
+                    }
+                    break;
                 }
-                break;
             }
+            if (sound_pcm_stream.generation == p->generation &&
+                (sound_pcm_stream.flags & SOUND_PCM_FLAG_ACTIVE) != 0u) {
+                atomic_thread_fence(memory_order_release);
+                sound_pcm_stream.read_pos = p->read_pos;
+            }
+        } else {
+            if (!p->underrun_latched) {
+                p->underrun_latched = true;
+                if (sound_pcm_stream.generation == p->generation &&
+                    (sound_pcm_stream.flags & SOUND_PCM_FLAG_ACTIVE) != 0u)
+                    sound_pcm_stream.underruns += 1u;
+            }
+            p->fade_gain = fmaxf(0.0f, p->fade_gain - dt_s * 140.0f);
         }
-        atomic_thread_fence(memory_order_release);
-        sound_pcm_stream.read_pos = p->read_pos;
     } else {
-        if (want_active && avail == 0u && !p->underrun_latched) {
-            p->underrun_latched = true;
-            sound_pcm_stream.underruns += 1u;
-        }
         p->fade_gain = fmaxf(0.0f, p->fade_gain - dt_s * 140.0f);
     }
 
-    const float dc_alpha = fminf(0.5f, dt_s * 345.0f);
-    p->dc_est += (raw - p->dc_est) * dc_alpha;
-    const float ac = raw - p->dc_est;
-
-    const float w_dt = dt_s * 40840.0f;
-    const float lpf_alpha = w_dt / (1.0f + w_dt);
-    p->smooth_out += (ac - p->smooth_out) * lpf_alpha;
-
-    const float svf_g = fminf(0.45f, dt_s * 565.4867f);
     const float svf_k = 1.41421356f;
-    const float svf_a1 = 1.0f / (1.0f + svf_g * (svf_g + svf_k));
-    const float svf_a2 = svf_g * svf_a1;
-    const float svf_a3 = svf_g * svf_a2;
+    if (dt_s != p->cached_dt_s) {
+        p->cached_dt_s = dt_s;
+        p->inv_dt_s = 1.0f / dt_s;
+        p->dc_alpha = fminf(0.5f, dt_s * 345.0f);
+        const float w_dt = dt_s * 40840.0f;
+        p->lpf_alpha = w_dt / (1.0f + w_dt);
+        const float svf_g = fminf(0.45f, dt_s * 565.4867f);
+        p->svf_a1 = 1.0f / (1.0f + svf_g * (svf_g + svf_k));
+        p->svf_a2 = svf_g * p->svf_a1;
+        p->svf_a3 = svf_g * p->svf_a2;
+    }
+    p->dc_est += (raw - p->dc_est) * p->dc_alpha;
+    const float ac = raw - p->dc_est;
+    p->smooth_out += (ac - p->smooth_out) * p->lpf_alpha;
+
     const float svf_v3 = p->smooth_out - p->xover_lp2;
-    const float svf_v1 = svf_a1 * p->xover_lp1 + svf_a2 * svf_v3;
-    const float svf_v2 = p->xover_lp2 + svf_a2 * p->xover_lp1 + svf_a3 * svf_v3;
+    const float svf_v1 = p->svf_a1 * p->xover_lp1 + p->svf_a2 * svf_v3;
+    const float svf_v2 = p->xover_lp2 + p->svf_a2 * p->xover_lp1 + p->svf_a3 * svf_v3;
     p->xover_lp1 = 2.0f * svf_v1 - p->xover_lp1;
     p->xover_lp2 = 2.0f * svf_v2 - p->xover_lp2;
 
@@ -722,8 +847,8 @@ void sound_pcm_step_axes(HighFrequencyInjection *state,
         const float d_a = soft_limit(high_sig * gain_a, current_limit_a);
         const float q_a = soft_limit(low_sig * gain_a, current_limit_a);
 
-        const float raw_dd = (d_a - p->prev_d_a) / dt_s;
-        const float raw_dq = (q_a - p->prev_q_a) / dt_s;
+        const float raw_dd = (d_a - p->prev_d_a) * p->inv_dt_s;
+        const float raw_dq = (q_a - p->prev_q_a) * p->inv_dt_s;
         p->prev_d_a = d_a;
         p->prev_q_a = q_a;
         p->deriv_d_lpf += (raw_dd - p->deriv_d_lpf) * 0.62f;
@@ -748,7 +873,7 @@ void sound_pcm_step_axes(HighFrequencyInjection *state,
             *ff_q_v = vq;
     } else {
         const float out_a = soft_limit(p->smooth_out * gain_a, current_limit_a);
-        const float raw_di_dt = (out_a - p->prev_out_a) / dt_s;
+        const float raw_di_dt = (out_a - p->prev_out_a) * p->inv_dt_s;
         p->prev_out_a = out_a;
         p->deriv_lpf += (raw_di_dt - p->deriv_lpf) * 0.62f;
         p->prev_d_a = torque_axis ? 0.0f : out_a;
@@ -777,12 +902,12 @@ void sound_pcm_step_axes(HighFrequencyInjection *state,
     }
 }
 
-float sound_pcm_step(HighFrequencyInjection *state,
-                     float dt_s,
-                     float current_limit_a,
-                     float inductance_h,
-                     float voltage_limit_v,
-                     float *feedforward_v) {
+FAST_FUNC float sound_pcm_step(HighFrequencyInjection *state,
+                               float dt_s,
+                               float current_limit_a,
+                               float inductance_h,
+                               float voltage_limit_v,
+                               float *feedforward_v) {
     float out_d = 0.0f, out_q = 0.0f, ff_d = 0.0f, ff_q = 0.0f;
     sound_pcm_step_axes(state,
                         dt_s,
@@ -797,12 +922,4 @@ float sound_pcm_step(HighFrequencyInjection *state,
     if (feedforward_v)
         *feedforward_v = ff_d + ff_q;
     return out_d + out_q;
-}
-
-float high_frequency_injection_step(HighFrequencyInjection *state,
-                                    const SoundFrame *frame,
-                                    uint32_t now_us,
-                                    float current_limit_a) {
-    return high_frequency_injection_step_with_feedforward(
-        state, frame, now_us, current_limit_a, 0.0f, 0.0f, 0);
 }

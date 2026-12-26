@@ -2,7 +2,7 @@ use super::{array, text, write, write_json};
 use regex::Regex;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
 const DEVICE_GROUP: &str = "ABD-FOC";
 
 pub(crate) fn device_name(project: &Value) -> Result<String, String> {
@@ -81,10 +81,29 @@ fn category(data: &mut [u8], offset: &mut usize, id: u32, mut bytes: Vec<u8>) {
 fn sii() -> Vec<u8> {
     sii_for(protocol(), DEVICE_GROUP)
 }
+#[cfg(test)]
 fn sii_for(p: &Value, name: &str) -> Vec<u8> {
+    sii_for_pdi(p, name, 0x82)
+}
+fn sii_for_pdi(p: &Value, name: &str, pdi_control: u8) -> Vec<u8> {
     let mut data = vec![255u8; 2048];
     data[..128].fill(0);
-    data[..14].copy_from_slice(&[0x82, 2, 4, 0x44, 5, 0, 0xff, 0, 0, 0, 0x40, 0xc0, 0, 0]);
+    data[..14].copy_from_slice(&[
+        pdi_control,
+        2,
+        4,
+        0x44,
+        5,
+        0,
+        0xff,
+        0,
+        0,
+        0,
+        0x40,
+        0xc0,
+        0,
+        0,
+    ]);
     let mut crc = 255u8;
     for byte in &data[..14] {
         crc ^= byte;
@@ -160,7 +179,11 @@ fn sii_for(p: &Value, name: &str) -> Vec<u8> {
     data[offset..offset + 2].copy_from_slice(&[255, 255]);
     data
 }
+#[cfg(test)]
 fn esi_for(p: &Value, name: &str) -> String {
+    esi_for_pdi(p, name, 0x82)
+}
+fn esi_for_pdi(p: &Value, name: &str, pdi_control: u8) -> String {
     let pdos = |tag: &str, sm: u8, key: &str, groups_key: &str| {
         let entries = array(&p[key]);
         let mut result = String::new();
@@ -189,7 +212,7 @@ fn esi_for(p: &Value, name: &str) -> String {
         }
         result
     };
-    let config = sii_for(p, name)[..14]
+    let config = sii_for_pdi(p, name, pdi_control)[..14]
         .iter()
         .map(|byte| format!("{byte:02X}"))
         .collect::<String>();
@@ -205,12 +228,54 @@ fn esi_for(p: &Value, name: &str) -> String {
         pdos("TxPdo", 3, "tx", "txGroups")
     )
 }
-fn replace(source: String, pattern: &str, replacement: &str) -> Result<String, String> {
-    Ok(Regex::new(pattern)
-        .map_err(|e| e.to_string())?
-        .replace_all(&source, replacement)
-        .into_owned())
-}
+static BOOTSTRAP_CASE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"case INIT_2_BOOT\s*:").expect("valid regex"));
+static COE_SYNC_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\|\s*SYNCTYPE_(?:DCSYNC0SUPP|DCSYNC1SUPP|SUBCYCLESUPP)\b").expect("valid regex")
+});
+static MAILBOX_PATCHES: LazyLock<[(Regex, &'static str); 4]> = LazyLock::new(|| {
+    [
+        (
+            Regex::new(r"(?m)^\s*u16FoeMaxSendBlockSize\s*=.*;\r?$").expect("valid regex"),
+            "",
+        ),
+        (Regex::new(r"\bFOE_Init\(\);").expect("valid regex"), ""),
+        (
+            Regex::new(r"(?s)case MBX_TYPE_FOE:.*?break;").expect("valid regex"),
+            "case MBX_TYPE_FOE: result = MBXERR_UNSUPPORTEDPROTOCOL; break;",
+        ),
+        (
+            Regex::new(r"else\s+if\s*\(\s*u8MailboxSendReqStored & FOE_SERVICE\s*\)\s*\{[^}]*\}")
+                .expect("valid regex"),
+            "",
+        ),
+    ]
+});
+static ECAT_DEF_RES: LazyLock<std::collections::HashMap<&'static str, Regex>> =
+    LazyLock::new(|| {
+        [
+            "DC_SUPPORTED",
+            "FOE_SUPPORTED",
+            "BOOTSTRAPMODE_SUPPORTED",
+            "COMPLETE_ACCESS_SUPPORTED",
+            "ESC_SM_WD_SUPPORTED",
+            "DEVICE_NAME",
+            "DEVICE_NAME_LEN",
+            "PRODUCT_CODE",
+            "REVISION_NUMBER",
+            "PD_CYCLE_TIME",
+            "MAX_PD_INPUT_SIZE",
+            "MAX_PD_OUTPUT_SIZE",
+        ]
+        .into_iter()
+        .map(|key| {
+            (
+                key,
+                Regex::new(&format!(r"(#define\s+{key}\s+)[^\r\n]+")).expect("valid regex"),
+            )
+        })
+        .collect()
+    });
 fn dictionary_object(
     index: u32,
     kind: &str,
@@ -387,7 +452,6 @@ pub fn generate(root: &Path, ssc: &Path, build_id: &str, project: &Value) -> Res
         .join(",\n    ");
     let vendor = root.join("firmware/s4_application/communication/ethercat/vendor/ssc");
     std::fs::create_dir_all(&vendor).map_err(|e| e.to_string())?;
-    let bootstrap_case = Regex::new(r"case INIT_2_BOOT\s*:").unwrap();
     for name in [
         "ecat_def.h",
         "applInterface.h",
@@ -415,32 +479,17 @@ pub fn generate(root: &Path, ssc: &Path, build_id: &str, project: &Value) -> Res
             .replace("\"FSANeo.h\"", "\"ethercat_application.h\"")
             .replace("\"lan9253_ssc_port.h\"", "\"ethercat_ssc_port.h\"");
         if name == "ecatslv.c"
-            && let Some(start) = bootstrap_case.find(&source)
+            && let Some(start) = BOOTSTRAP_CASE_RE.find(&source)
             && let Some(tail) = source[start.end()..].find("case INIT_2_PREOP")
         {
             source.replace_range(start.start()..start.end()+tail,"case INIT_2_BOOT: case BOOT_2_INIT: result = ALSTATUSCODE_BOOTNOTSUPP; break;\n        ");
         }
         if name == "coeappl.c" {
-            source = replace(
-                source,
-                r"\|\s*SYNCTYPE_(?:DCSYNC0SUPP|DCSYNC1SUPP|SUBCYCLESUPP)\b",
-                "",
-            )?;
+            source = COE_SYNC_RE.replace_all(&source, "").into_owned();
         }
         if name == "mailbox.c" {
-            for (pattern, replacement) in [
-                (r"(?m)^\s*u16FoeMaxSendBlockSize\s*=.*;\r?$", ""),
-                (r"\bFOE_Init\(\);", ""),
-                (
-                    r"(?s)case MBX_TYPE_FOE:.*?break;",
-                    "case MBX_TYPE_FOE: result = MBXERR_UNSUPPORTEDPROTOCOL; break;",
-                ),
-                (
-                    r"else\s+if\s*\(\s*u8MailboxSendReqStored & FOE_SERVICE\s*\)\s*\{[^}]*\}",
-                    "",
-                ),
-            ] {
-                source = replace(source, pattern, replacement)?;
+            for (re, replacement) in MAILBOX_PATCHES.iter() {
+                source = re.replace_all(&source, *replacement).into_owned();
             }
         }
         if name == "ecat_def.h" {
@@ -470,11 +519,9 @@ pub fn generate(root: &Path, ssc: &Path, build_id: &str, project: &Value) -> Res
                     number(&protocol()["rxBytes"]).to_string(),
                 ),
             ] {
-                source = replace(
-                    source,
-                    &format!(r"(#define\s+{key}\s+)[^\r\n]+"),
-                    &format!("${{1}}{value}"),
-                )?;
+                source = ECAT_DEF_RES[key]
+                    .replace_all(&source, format!("${{1}}{value}").as_str())
+                    .into_owned();
             }
         }
         write(&vendor.join(name), source)?;
@@ -484,7 +531,12 @@ pub fn generate(root: &Path, ssc: &Path, build_id: &str, project: &Value) -> Res
         &root.join("firmware/s4_application/communication/ethercat/config/ethercat_dictionary.c"),
         source,
     )?;
-    let sii = sii_for(protocol(), &device);
+    let pdi_control = if crate::generator::hpm_board::is_target(project) {
+        0x80u8
+    } else {
+        0x82u8
+    };
+    let sii = sii_for_pdi(protocol(), &device, pdi_control);
     let bytes = sii
         .chunks(16)
         .map(|row| {
@@ -502,7 +554,7 @@ pub fn generate(root: &Path, ssc: &Path, build_id: &str, project: &Value) -> Res
         format!("unsigned char aEepromData[2048] = {{\n{bytes}}};\n"),
     )?;
     let [(_, xml_path), (_, sii_path), (_, schema_path)] = artifact_paths(root, &device);
-    write(&xml_path, esi_for(protocol(), &device))?;
+    write(&xml_path, esi_for_pdi(protocol(), &device, pdi_control))?;
     std::fs::write(sii_path, sii).map_err(|e| e.to_string())?;
     let mut schema = protocol().clone();
     schema["deviceName"] = device.into();
@@ -613,5 +665,17 @@ mod tests {
         assert!(dict.contains("uint8_t ethercat_mcu_uid[20];"));
         assert!(dict.contains("0x2003"));
         assert!(dict.contains("MCU UID"));
+    }
+
+    #[test]
+    fn hpm5e_sii_uses_on_chip_bus_pdi_control_and_updates_crc() {
+        let p = protocol();
+        let stm_sii = sii_for_pdi(p, "NEO_TEST", 0x82);
+        let hpm_sii = sii_for_pdi(p, "YITA_100P", 0x80);
+        assert_eq!(stm_sii[0], 0x82);
+        assert_eq!(hpm_sii[0], 0x80);
+        assert_ne!(stm_sii[14], hpm_sii[14]);
+        let hpm_xml = esi_for_pdi(p, "YITA_100P", 0x80);
+        assert!(hpm_xml.contains("<ConfigData>800204440500FF00000040C00000</ConfigData>"));
     }
 }

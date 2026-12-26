@@ -13,6 +13,8 @@ if (ref->sensorless) {
             fabsf(observer.velocity_rad_s) >= ref->sensorless_config.switch_rad_s * 0.85f) {
             realtime->sensorless.high_requested = true;
             realtime->sensorless.blend = 1.0f;
+            realtime->sensorless.hfi_fade = 0.0f;
+            realtime->sensorless.low_id_a = ref->sensorless_config.current_a;
             realtime->sensorless.low_angle_rad = observer.angle_rad;
             realtime->sensorless.low_velocity_rad_s = observer.velocity_rad_s;
             realtime->sensorless.last_angle_rad = observer.angle_rad;
@@ -27,12 +29,16 @@ if (ref->sensorless) {
             realtime->sensorless.hfi.initialized = true;
             realtime->sensorless.hfi.stage = 3;
             realtime->sensorless.hfi_active = true;
+            realtime->sensorless.hfi_fade = 1.0f;
         } else {
             realtime->sensorless.low_velocity_rad_s =
                 observer.valid && isfinite(observer.velocity_rad_s) ? observer.velocity_rad_s : 0.0f;
+            realtime->sensorless.low_id_a = ref->sensorless_config.current_a;
             realtime->sensorless.elapsed_us = 300000u;
         }
     }
+    realtime->sensorless.hfi.defer_update =
+        drive_config->sample_period_us < 40u && (observer_ran_this_tick || ref_updated);
     if (!sensorless_drive_step(&ref->sensorless_config,
                                &realtime->sensorless,
                                observer,

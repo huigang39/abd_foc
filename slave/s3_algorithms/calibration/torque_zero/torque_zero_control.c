@@ -57,6 +57,14 @@ static bool torque_zero_control_update(DriveState *drive, TorqueMotion motion, b
         state->zero_encoder_faults = frame->motor_encoder_faults | frame->output_encoder_faults;
         state->zero_invalid_flags = errors;
     }
+    TorqueZeroConfig active = config->zero;
+#ifdef VELOCITY_CONTROLLER_H
+    if (isfinite(drive->config.velocity.kp) && drive->config.velocity.kp > 0.0f &&
+        isfinite(drive->config.velocity.ki) && drive->config.velocity.ki >= 0.0f) {
+        active.velocity_kp = drive->config.velocity.kp;
+        active.velocity_ki = drive->config.velocity.ki;
+    }
+#endif
     if (state->zero_requested) {
         const uint64_t prepare =
             drive->config.offset_on_enable
@@ -64,15 +72,15 @@ static bool torque_zero_control_update(DriveState *drive, TorqueMotion motion, b
                       2ull * drive->config.task_period_us[TASK_CONTROL]
                 : 0;
         state->zero_prepare_us = prepare < 0x80000000ull ? (uint32_t)prepare : 0x7fffffffu;
-        torque_zero_begin(&config->zero, &state->zero, &input);
+        torque_zero_begin(&active, &state->zero, &input);
     }
     state->zero_requested = false;
     const uint32_t age = frame->now_us - state->zero.started_us;
     const bool preparing =
-        state->zero.active && age < state->zero_prepare_us && age < config->zero.timeout_us;
+        state->zero.active && age < state->zero_prepare_us && age < active.timeout_us;
     if (preparing)
         state->zero.previous_us = frame->now_us;
-    if (!preparing && torque_zero_step(&config->zero, &state->zero, &input, &config->zero_nm)) {
+    if (!preparing && torque_zero_step(&active, &state->zero, &input, &config->zero_nm)) {
         config->residual.model = state->zero.model;
         state->residual = (TorqueResidualState){.direction = -1};
         const TorqueResidualModel model = state->zero.model;

@@ -234,7 +234,7 @@ pub(crate) fn initial_workspace_states_with_view(
     }
 
     let persisted_raw = if use_persisted {
-        ToolPathsConfig::load_dock_layouts()
+        StudioPaths::load_dock_layouts()
     } else {
         json!({})
     };
@@ -359,7 +359,7 @@ pub fn persist_dock_layouts(layouts: &BTreeMap<String, DockAreaLayout>) {
             map.insert(ws_id.clone(), val);
         }
     }
-    ToolPathsConfig::save_dock_layouts(&Value::Object(map));
+    StudioPaths::save_dock_layouts(&Value::Object(map));
 }
 
 fn panel_placement(doc: &Value, ws_spec: Option<&Value>, panel_id: &str) -> DockPlacement {

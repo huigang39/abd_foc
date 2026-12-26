@@ -110,7 +110,7 @@ impl ProjectService {
                         "compiled": true,
                         "enabled": true,
                         "routing": { "source": "feedback.angle" },
-                        "parameters": { "delayCycles": 1.5, "delayUs": Value::Null }
+                        "parameters": { "delayCycles": 1.5 }
                     }),
                 );
             }
@@ -318,13 +318,11 @@ impl ProjectService {
 
         let mut has_friction_comp = false;
         let mut has_harmonic_comp = false;
+        let mut has_cogging_comp = false;
         if let Some(arr) =
             self.configuration["instances"]["algo-compensator"]["parameters"]["children"]
                 .as_array_mut()
         {
-            if !has_encoder {
-                arr.retain(|c| c["type"].as_str() != Some("friction"));
-            }
             if !has_torque {
                 arr.retain(|c| {
                     !matches!(
@@ -338,6 +336,7 @@ impl ProjectService {
                     match c["type"].as_str() {
                         Some("friction") => has_friction_comp = true,
                         Some("torque_harmonic") => has_harmonic_comp = true,
+                        Some("cogging") => has_cogging_comp = true,
                         _ => {}
                     }
                 }
@@ -352,7 +351,7 @@ impl ProjectService {
         }
 
         if let Some(loops) =
-            self.configuration["instances"]["app-control"]["parameters"]["controlLoops"]
+            self.configuration["instances"]["algo-control"]["parameters"]["controlLoops"]
                 .as_array_mut()
         {
             if !has_torque {
@@ -371,36 +370,59 @@ impl ProjectService {
         }
         crate::control_loops::reconcile_modes(&mut self.configuration);
 
+        let is_hfi_sensorless = !has_encoder
+            && crate::sensorless::selection(&self.configuration) != "none"
+            && self.configuration["instances"]["algo-observer"]["parameters"]["sensorlessStartup"]
+                .as_str()
+                == Some("hfi");
         for proc_key in ["procedures", "enabledProcedures"] {
-            if let Some(procs) = self.configuration["instances"]["app-calibration"]["parameters"]
+            if let Some(procs) = self.configuration["instances"]["algo-calibration"]["parameters"]
                 [proc_key]
                 .as_array_mut()
             {
-                procs.retain(|v| match v.as_str() {
-                    Some(
+                for item in procs.iter_mut() {
+                    if item.as_str() == Some("cogging") {
+                        *item = json!("friction");
+                    }
+                }
+                let mut seen = Vec::new();
+                procs.retain(|v| {
+                    let Some(name) = v.as_str() else {
+                        return false;
+                    };
+                    if seen.contains(&name.to_owned()) {
+                        return false;
+                    }
+                    let keep = match name {
                         "electrical_zero"
-                        | "nonlinear"
                         | "motor_encoder_nonlinear"
-                        | "output_encoder_nonlinear",
-                    ) => has_encoder,
-                    Some("friction") => has_encoder && has_friction_comp,
-                    Some("torque_ripple") => has_torque && has_encoder && has_harmonic_comp,
-                    _ => true,
+                        | "output_encoder_nonlinear" => has_encoder,
+                        "friction" => {
+                            (has_encoder || is_hfi_sensorless)
+                                && (has_friction_comp || has_cogging_comp)
+                        }
+                        "torque_ripple" => has_torque && has_encoder && has_harmonic_comp,
+                        _ => true,
+                    };
+                    if keep {
+                        seen.push(name.to_owned());
+                    }
+                    keep
                 });
             }
         }
         let has_any_cal =
-            self.configuration["instances"]["app-calibration"]["parameters"]["procedures"]
+            self.configuration["instances"]["algo-calibration"]["parameters"]["procedures"]
                 .as_array()
                 .is_some_and(|a| !a.is_empty());
-        self.configuration["instances"]["app-calibration"]["enabled"] = json!(has_any_cal);
+        self.configuration["instances"]["algo-calibration"]["enabled"] = json!(has_any_cal);
         let active_sl = crate::sensorless::selection(&self.configuration).to_owned();
-        if self.configuration["instances"]["app-calibration"]["parameters"]["nonlinearSource"]
+        if self.configuration["instances"]["algo-calibration"]["parameters"]["nonlinearSource"]
             .as_str()
             .is_some_and(|s| s == "observer" || s.starts_with("observer:"))
             && active_sl == "none"
         {
-            self.configuration["instances"]["app-calibration"]["parameters"]["nonlinearSource"] =
+            self.configuration["instances"]["algo-calibration"]["parameters"]["nonlinearSource"] =
                 json!("forced");
         }
 

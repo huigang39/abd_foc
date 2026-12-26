@@ -1,23 +1,35 @@
 use object::{Object, ObjectSection};
+use regex::Regex;
+use std::sync::LazyLock;
+
+static ARM_VECTORS_START: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^__Vectors\b").expect("valid regex"));
+static ARM_VECTORS_END: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^__Vectors_End\b").expect("valid regex"));
+static ARM_VECTORS_SIZE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^__Vectors_Size[ \t]+EQU[^\n]*").expect("valid regex"));
+static GCC_VECTORS_START: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^g_pfnVectors:").expect("valid regex"));
+static GCC_VECTORS_END: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^[ \t]*\.size[ \t]+g_pfnVectors,").expect("valid regex"));
 
 pub(super) fn mirror(source: &str, arm: bool) -> Result<String, String> {
-    let (start, end, header, footer) = if arm {
+    let (start, end, header, footer): (&Regex, &Regex, &str, &str) = if arm {
         (
-            r"(?m)^__Vectors\b",
-            r"(?m)^__Vectors_End\b",
+            &ARM_VECTORS_START,
+            &ARM_VECTORS_END,
             "\n                AREA    BOOT_VECTOR, DATA, READONLY\n                EXPORT  __BootVectors\n__BootVectors",
             "\n",
         )
     } else {
         (
-            r"(?m)^g_pfnVectors:",
-            r"(?m)^[ \t]*\.size[ \t]+g_pfnVectors,",
+            &GCC_VECTORS_START,
+            &GCC_VECTORS_END,
             "\n  .pushsection .boot_vector,\"a\",%progbits\n  .global __BootVectors\n__BootVectors:",
             "\n  .popsection\n",
         )
     };
-    let unique = |pattern: &str| {
-        let re = regex::Regex::new(pattern).unwrap();
+    let unique = |re: &Regex| {
         let mut markers = re.find_iter(source);
         markers.next().filter(|_| markers.next().is_none())
     };
@@ -32,9 +44,7 @@ pub(super) fn mirror(source: &str, arm: bool) -> Result<String, String> {
         .filter(|s| s.contains("Reset_Handler"))
         .ok_or("CM7 向量表缺少复位入口")?;
     let insertion = if arm {
-        unique(r"(?m)^__Vectors_Size[ \t]+EQU[^\n]*")
-            .ok_or("缺少向量表长度定义")?
-            .end()
+        unique(&ARM_VECTORS_SIZE).ok_or("缺少向量表长度定义")?.end()
     } else {
         limit
     };

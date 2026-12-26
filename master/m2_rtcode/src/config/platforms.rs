@@ -721,23 +721,51 @@ pub fn directory() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| crate::paths::data_directory().join("platforms"))
 }
-static REGISTRY: RwLock<Option<&'static Registry>> = RwLock::new(None);
+struct CachedRegistry {
+    registry: std::sync::Arc<Registry>,
+    platforms: Vec<std::sync::Arc<Platform>>,
+}
 
-pub fn registry() -> &'static Registry {
-    if let Some(cached) = *REGISTRY.read().unwrap() {
-        return cached;
+impl CachedRegistry {
+    fn load() -> Self {
+        let reg = Registry::load(&directory());
+        let platforms = reg
+            .platforms
+            .iter()
+            .cloned()
+            .map(std::sync::Arc::new)
+            .collect();
+        Self {
+            registry: std::sync::Arc::new(reg),
+            platforms,
+        }
     }
-    let mut guard = REGISTRY.write().unwrap();
-    guard.get_or_insert_with(|| Box::leak(Box::new(Registry::load(&directory()))))
+}
+
+static REGISTRY: RwLock<Option<CachedRegistry>> = RwLock::new(None);
+
+fn with_registry<R>(f: impl FnOnce(&CachedRegistry) -> R) -> R {
+    if let Some(cached) = REGISTRY.read().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        return f(cached);
+    }
+    let mut guard = REGISTRY.write().unwrap_or_else(|e| e.into_inner());
+    let cached = guard.get_or_insert_with(CachedRegistry::load);
+    f(cached)
+}
+
+pub fn registry() -> std::sync::Arc<Registry> {
+    with_registry(|c| std::sync::Arc::clone(&c.registry))
 }
 
 pub fn reload() {
-    let next: &'static Registry = Box::leak(Box::new(Registry::load(&directory())));
-    *REGISTRY.write().unwrap() = Some(next);
+    let next = CachedRegistry::load();
+    *REGISTRY.write().unwrap_or_else(|e| e.into_inner()) = Some(next);
 }
-pub fn for_mcu(mcu: &str) -> Option<&'static Platform> {
-    registry().for_mcu(mcu)
+
+pub fn for_mcu(mcu: &str) -> Option<std::sync::Arc<Platform>> {
+    with_registry(|c| c.platforms.iter().find(|p| p.matches(mcu)).cloned())
 }
-pub fn for_project(project: &Value) -> Option<&'static Platform> {
+
+pub fn for_project(project: &Value) -> Option<std::sync::Arc<Platform>> {
     for_mcu(project["target"]["mcu"].as_str().unwrap_or(""))
 }

@@ -1,7 +1,8 @@
 #include "report_harmonics.h"
+#include "angle_math.h"
 #include <math.h>
 
-#define TAU 6.28318530717958647692f
+#define INV_TAU 0.15915494309189533577f
 
 float report_harmonics_step(ReportHarmonics *state,
                             float phase,
@@ -9,13 +10,15 @@ float report_harmonics_step(ReportHarmonics *state,
                             float sample_dt,
                             float reported_raw_nm) {
     const float p2 = 2.0f * phase;
-    const float c2 = cosf(p2), s2 = sinf(p2);
+    float s2, c2;
+    angle_sincos(p2, &s2, &c2);
     const float c4 = c2 * c2 - s2 * s2, s4 = 2.0f * s2 * c2;
     const float abs_wm = fabsf(motor_velocity);
-    const float f2 = abs_wm / TAU * 2.0f * sample_dt;
-    const float f4 = abs_wm / TAU * 4.0f * sample_dt;
-    const float fade2 = fmaxf(0.0f, fminf(1.0f, (0.45f - f2) / 0.1f));
-    const float fade4 = fmaxf(0.0f, fminf(1.0f, (0.45f - f4) / 0.1f));
+    const float wm_cycles = abs_wm * INV_TAU * sample_dt;
+    const float f2 = wm_cycles * 2.0f;
+    const float f4 = wm_cycles * 4.0f;
+    const float fade2 = fmaxf(0.0f, fminf(1.0f, (0.45f - f2) * 10.0f));
+    const float fade4 = fmaxf(0.0f, fminf(1.0f, (0.45f - f4) * 10.0f));
     const float lms_corr = fade2 * (state->weight[0] * c2 + state->weight[1] * s2) +
                            fade4 * (state->weight[2] * c4 + state->weight[3] * s4);
     reported_raw_nm -= lms_corr;

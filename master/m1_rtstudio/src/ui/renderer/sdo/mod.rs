@@ -42,8 +42,9 @@ pub(super) fn render_sdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
         )
         .child(dynamic(move || {
             let current = source.get();
-            let (title, read) = match current.as_str() {
-                "pending" => ("正在读取 SDO...", false),
+            let pending = current == "pending";
+            let (title, show_read) = match current.as_str() {
+                "pending" => ("正在读取 SDO...", true),
                 "failed" => ("读取 SDO 失败", true),
                 "profile"
                     if !full.get()["sdoEntries"]
@@ -74,12 +75,12 @@ pub(super) fn render_sdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(pal::TEXT_PRIMARY),
                 )
-                .when(read, |v| {
+                .when(show_read, |v| {
                     v.child(action_btn(
                         "读取设备",
                         Some("refresh"),
                         BtnTone::Outline,
-                        false,
+                        pending,
                         move || c.call_rtlink("sdo.read", json!({}), None),
                     ))
                 })

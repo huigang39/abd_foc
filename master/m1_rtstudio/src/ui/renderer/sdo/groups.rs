@@ -40,7 +40,11 @@ pub(super) fn layout_entries(
                 continue;
             };
             let page_name = page["title"].as_str().unwrap_or_default();
-            let mut emit = |title: &str, kind: &str, field: &Value| {
+            let mut emit = |title: &str,
+                            toc_group: Option<&str>,
+                            toc_title: Option<&str>,
+                            kind: &str,
+                            field: &Value| {
                 if field["projectOnly"] == true {
                     return;
                 }
@@ -55,15 +59,26 @@ pub(super) fn layout_entries(
                         let mut row = device[pos].take();
                         if !row.is_null() {
                             if row["sdoHidden"] == true
-                                || (row["preview"] == true && field["disabled"] == true)
+                                || (row["preview"] == true
+                                    && field["disabled"] == true
+                                    && !(kind == "projectSchema"
+                                        && field["op"] == "set_peripheral_pin"
+                                        && field["group"] != "pwm"))
                             {
                                 continue;
                             }
                             row["group"] = json!(title);
+                            if let Some(tg) = toc_group {
+                                row["tocGroup"] = json!(tg);
+                            }
+                            if let Some(tt) = toc_title {
+                                row["tocTitle"] = json!(tt);
+                            }
                             if row["preview"] == true
                                 && (field["sdoEditOffline"] == true
                                     || (kind == "projectSchema"
-                                        && field["op"] == "set_peripheral_pin"))
+                                        && field["op"] == "set_peripheral_pin"
+                                        && field["disabled"] != true))
                             {
                                 row[kind] = field.clone();
                             }
@@ -89,6 +104,12 @@ pub(super) fn layout_entries(
                     "id":format!("project.{}.{}",page["id"].as_str().unwrap_or(""),rows.len()),
                     "page":page_name,"icon":page["icon"],"layer":layer,"label":label,"group":title
                 });
+                if let Some(tg) = toc_group {
+                    row["tocGroup"] = json!(tg);
+                }
+                if let Some(tt) = toc_title {
+                    row["tocTitle"] = json!(tt);
+                }
                 let mut editor = field.clone();
                 if let Some(obj) = editor.as_object_mut() {
                     obj.remove("sdoIndex");
@@ -170,6 +191,8 @@ pub(super) fn layout_entries(
                     continue;
                 }
                 let title = card["title"].as_str().unwrap_or(page_name);
+                let toc_group = card["tocGroup"].as_str().filter(|s| !s.is_empty());
+                let toc_title = card["tocTitle"].as_str().filter(|s| !s.is_empty());
                 if card["kind"] == "catalog_module" {
                     let Some(module) = list(&code["moduleCatalog"])
                         .iter()
@@ -188,7 +211,7 @@ pub(super) fn layout_entries(
                                 .as_str()
                                 .filter(|s| !s.is_empty())
                                 .unwrap_or(title);
-                            emit(label, "projectSelection", field);
+                            emit(label, None, None, "projectSelection", field);
                         }
                     }
                     let groups: Vec<_> = list(&card["groups"])
@@ -201,6 +224,8 @@ pub(super) fn layout_entries(
                         for field in section {
                             emit(
                                 group.title.as_deref().unwrap_or(title),
+                                None,
+                                None,
                                 "projectSchema",
                                 field,
                             );
@@ -208,7 +233,7 @@ pub(super) fn layout_entries(
                     }
                     if card["onlyGrouped"] != true {
                         for field in remaining {
-                            emit(title, "projectSchema", field);
+                            emit(title, toc_group, toc_title, "projectSchema", field);
                         }
                     }
                     for sub in list(&module["children"])
@@ -218,6 +243,8 @@ pub(super) fn layout_entries(
                         for field in list(&sub["fields"]).iter().filter(|f| shown(f)) {
                             emit(
                                 sub["title"].as_str().unwrap_or(title),
+                                None,
+                                None,
                                 "projectSchema",
                                 field,
                             );
@@ -230,6 +257,8 @@ pub(super) fn layout_entries(
                         for field in list(&sub["fields"]).iter().filter(|f| shown(f)) {
                             emit(
                                 sub["title"].as_str().unwrap_or(title),
+                                None,
+                                None,
                                 "projectSchema",
                                 field,
                             );
@@ -250,13 +279,33 @@ pub(super) fn layout_entries(
                         match field["kind"].as_str() {
                             Some("dynamic_fields") => {
                                 for row in project_schema_fields(code, field).filter(|f| shown(f)) {
-                                    emit(title, "projectSchema", row);
+                                    emit(title, toc_group, toc_title, "projectSchema", row);
                                 }
                             }
                             Some("field") if block["kind"] == "param_table" => {
-                                emit(title, "projectField", field);
+                                emit(title, toc_group, toc_title, "projectField", field);
                             }
-                            Some("field" | "data_table") => emit(title, "projectBlock", field),
+                            Some("field" | "data_table") => {
+                                emit(title, toc_group, toc_title, "projectBlock", field);
+                            }
+                            Some("actuator_torque_table") => {
+                                emit(
+                                    title,
+                                    toc_group,
+                                    toc_title,
+                                    "projectField",
+                                    &json!({"valuePath": "$act/torqueCalibration", "requiresSdo": true}),
+                                );
+                            }
+                            Some("actuator_stall_table") => {
+                                emit(
+                                    title,
+                                    toc_group,
+                                    toc_title,
+                                    "projectField",
+                                    &json!({"valuePath": "$act/stallCurve", "requiresSdo": true}),
+                                );
+                            }
                             _ => {}
                         }
                     }
@@ -468,6 +517,15 @@ pub(super) fn order_entries(
         .unwrap_or(1.0);
     let velocity_hz = torque_hz.map(|hz| hz / velocity_div);
     let pwm_timer = sdo_u32_value(rows, &metadata, 0x2403);
+    let hpm_pwm = metadata
+        .get(&0x2403)
+        .and_then(|d| d["options"]["0"].as_str())
+        == Some("PWM0");
+    let hpm_uart = metadata
+        .get(&0x2601)
+        .and_then(|d| d["options"]["0"].as_str())
+        == Some("UART0");
+    let enc_uart = sdo_u32_value(rows, &metadata, 0x2601);
     let gate_model = sdo_u32_value(rows, &metadata, 0x2501);
     for row in rows.iter_mut() {
         let Some(id) = row["sdoId"].as_u64() else {
@@ -499,7 +557,18 @@ pub(super) fn order_entries(
                 }
             }
             0x2404..=0x2409 => {
-                if let Some(timer) = pwm_timer
+                if hpm_pwm {
+                    let slot = (id - 0x2404) as usize;
+                    row["label"] = json!(format!("PWM0 P{slot}"));
+                    let code = 0xA0u32 + slot as u32;
+                    let mut opts = serde_json::Map::new();
+                    opts.insert(code.to_string(), json!(format!("PE0{slot}")));
+                    row["options"] = Value::Object(opts);
+                    if let Some(n) = row["value"].as_f64().filter(|n| n.fract() == 0.0) {
+                        row["value"] = json!(n as i64);
+                    }
+                    row["sdoHidden"] = json!(true);
+                } else if let Some(timer) = pwm_timer
                     && let Some((label, pins)) = pwm_pin_spec(timer, (id - 0x2404) as usize)
                 {
                     row["label"] = json!(label);
@@ -518,6 +587,28 @@ pub(super) fn order_entries(
             }
             0x2504..=0x2508 if gate_model == Some(0) => {
                 row["sdoHidden"] = json!(true);
+            }
+            0x2602..=0x2604 if hpm_uart => {
+                if let Some(inst) = enc_uart {
+                    let slot = (id - 0x2602) as u32;
+                    let pair = match (inst, slot) {
+                        (0, 0) => Some((0x60u32, "PC00")),
+                        (0, 1) => Some((0x61u32, "PC01")),
+                        (0, 2) => Some((0x62u32, "PC02")),
+                        (4, 0) => Some((0x70u32, "PC16")),
+                        (4, 1) => Some((0x71u32, "PC17")),
+                        (4, 2) => Some((0x72u32, "PC18")),
+                        _ => None,
+                    };
+                    if let Some((code, name)) = pair {
+                        let mut opts = serde_json::Map::new();
+                        opts.insert(code.to_string(), json!(name));
+                        row["options"] = Value::Object(opts);
+                        if let Some(n) = row["value"].as_f64().filter(|n| n.fract() == 0.0) {
+                            row["value"] = json!(n as i64);
+                        }
+                    }
+                }
             }
             _ => {}
         }
@@ -619,9 +710,9 @@ mod tests {
     fn selection_and_project_fields_share_the_configuration_order_with_device_rows() {
         let wb: Value = crate::ui::workbench::load_repo_workbench();
         let code = json!({"moduleCatalog":[
-            {"id":"app-control", "params":[
+            {"id":"algo-control", "params":[
                 {"key":"positionKp","sdoIndex":"0x4503"},
-                {"key":"torqueKt","sdoIndex":"0x4202"},
+                {"key":"torqueKt","sdoIndex":"0x4203"},
                 {"key":"velocityFeedbackMethod","label":"速度计算方式"},
                 {"key":"velocityFeedbackBandwidthHz","sdoIndex":"0x4102"}
             ]},
@@ -636,15 +727,15 @@ mod tests {
             ]}
         ]});
         let preview = json!([
-            {"sdoId":0x4503,"moduleId":"app-control","group":"位置环"},
-            {"sdoId":0x4202,"moduleId":"app-control","group":"力矩环"},
-            {"sdoId":0x4102,"moduleId":"app-control","group":"速度源"},
+            {"sdoId":0x4503,"moduleId":"algo-control","group":"位置环"},
+            {"sdoId":0x4203,"moduleId":"algo-control","group":"力矩环"},
+            {"sdoId":0x4102,"moduleId":"algo-control","group":"速度源"},
             {"sdoId":0x5102,"moduleId":"algo-modulation","group":"调制器"}
         ]);
         let mut rows = vec![
             json!({"index":"0x5102","sdoId":0x5102,"label":"最大占空比"}),
             json!({"index":"0x4102","sdoId":0x4102,"label":"带宽","value":11.0,"writable":true,"preview":false}),
-            json!({"index":"0x4202","sdoId":0x4202,"label":"Kt"}),
+            json!({"index":"0x4203","sdoId":0x4203,"label":"Kt"}),
             json!({"index":"0x4503","sdoId":0x4503,"label":"Kp"}),
         ];
         order_entries(&mut rows, &preview, &wb, "configure");
@@ -752,13 +843,13 @@ mod tests {
     #[test]
     fn project_only_editors_exclude_sensor_selection_and_respect_device_capabilities() {
         let wb: Value = crate::ui::workbench::load_repo_workbench();
-        let mut rows = vec![json!({"index":"0x1402"})];
+        let mut rows = vec![json!({"index":"0x1302"})];
         layout_entries(
             &mut rows,
             &wb,
             "configure",
             &json!({
-                "sdoFieldIndices":{"$code/driverDevices/encoderBitrate":"0x1402"},
+                "sdoFieldIndices":{"$code/driverDevices/encoderBitrate":"0x1302"},
                 "clockFields":[
                     {"key":"oscillatorHz","label":"外部晶振频率","type":"number"},
                     {"key":"clockHz","label":"Cortex-M7 主频","type":"number"},
@@ -837,12 +928,12 @@ mod tests {
     #[test]
     fn indexed_torque_sensor_replaces_the_project_selector_in_sdo() {
         let wb: Value = crate::ui::workbench::load_repo_workbench();
-        let code = json!({"sdoFieldIndices":{"$code/driverDevices/torqueDeviceId":"0x1207"}});
+        let code = json!({"sdoFieldIndices":{"$code/driverDevices/torqueDeviceId":"0x1401"}});
         for preview in [true, false] {
             let mut rows =
-                vec![json!({"index":"0x1207","label":"力矩传感器型号","preview":preview})];
+                vec![json!({"index":"0x1401","label":"力矩传感器型号","preview":preview})];
             layout_entries(&mut rows, &wb, "configure", &code, |_| true);
-            assert_eq!(rows.iter().filter(|r| r["index"] == "0x1207").count(), 1);
+            assert_eq!(rows.iter().filter(|r| r["index"] == "0x1401").count(), 1);
             assert!(!rows.iter().any(|r| r["projectField"]["valuePath"] == "$code/driverDevices/torqueDeviceId"));
         }
     }
@@ -852,10 +943,10 @@ mod tests {
         let wb: Value = crate::ui::workbench::load_repo_workbench();
         let paths = [
             ("$act/motor/ntcModel", "0x110B"),
-            ("$code/boardNtcModel", "0x2201"),
+            ("$code/boardNtcModel", "0x2301"),
         ];
         let code = json!({"sdoFieldIndices": {
-            "$act/motor/ntcModel": "0x110B", "$code/boardNtcModel": "0x2201"
+            "$act/motor/ntcModel": "0x110B", "$code/boardNtcModel": "0x2301"
         }});
         for offline in [true, false] {
             let mut rows = paths.map(|(_, index)| json!({
@@ -927,55 +1018,47 @@ mod tests {
     }
 
     #[test]
-    fn zero_readbacks_appear_once_under_calibration_with_their_original_indices() {
+    fn calibration_result_sdos_are_hidden_from_online_sdo_page() {
         let wb: Value = crate::ui::workbench::load_repo_workbench();
         let code = json!({"sdoFieldIndices":{
-            "$sdo/sdo.1204":"0x1204", "$sdo/sdo.1205":"0x1205",
-            "$code/configuration/instances/hw-drivers/parameters/torqueSensorResidualMode":"0x1203"
+            "$code/configuration/instances/hw-drivers/parameters/torqueSensorResidualMode":"0x1404"
         }});
         let preview = json!([
-            {"sdoId":0x1203,"moduleId":"actuator","group":"力矩传感器"},
-            {"sdoId":0x1204,"moduleId":"app-calibration","group":"力矩传感器零位校准","field":"$sdo/sdo.1204"},
-            {"sdoId":0x1205,"moduleId":"app-calibration","group":"力矩传感器零位校准","field":"$sdo/sdo.1205"}
+            {"sdoId":0x1404,"moduleId":"actuator","group":"力矩传感器","options":{"2":"动态滞回"}}
         ]);
-        for offline in [false, true] {
-            let mut rows = vec![
-                json!({"sdoId":0x1203,"writable":!offline,"preview":offline,"value":2}),
-                json!({"sdoId":0x1204,"writable":false,"preview":offline,"value":-0.41}),
-                json!({"sdoId":0x1205,"writable":false,"preview":offline,"value":206.6}),
-            ];
-            order_entries(&mut rows, &preview, &wb, "configure");
-            rows.retain(|row| visible_sdo_entry(row, offline));
-            layout_entries(&mut rows, &wb, "configure", &code, |_| true);
-            rows.retain(|row| row["sdoId"].is_number());
-            assert_eq!(rows.len(), 3);
-            assert_eq!(module(&rows[0]).1, "执行器");
-            assert_eq!(heading(&rows[0]), "力矩传感器");
-            for (row, id) in rows[1..].iter().zip([0x1204, 0x1205]) {
-                assert_eq!(row["sdoId"], id);
-                assert_eq!(heading(row), "力矩传感器零位校准");
-                assert!(matches_filter(row, "算法", "校准", "零位"));
-                assert!(!matches_filter(row, "全部", "执行器", ""));
-                assert!(!is_live_entry(row));
-            }
-        }
+        let mut rows = vec![
+            json!({"sdoId":0x1404,"integer":true,"writable":true,"preview":false,"value":2.0}),
+            json!({"sdoId":0xE401,"writable":false,"preview":false,"value":0.25}),
+            json!({"sdoId":0xE402,"writable":false,"preview":false,"value":-0.41}),
+            json!({"sdoId":0xE403,"writable":false,"preview":false,"value":206.6}),
+        ];
+        order_entries(&mut rows, &preview, &wb, "configure");
+        rows.retain(|row| visible_sdo_entry(row, false));
+        layout_entries(&mut rows, &wb, "configure", &code, |_| true);
+        rows.retain(|row| row["sdoId"].is_number());
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["sdoId"], 0x1404);
+        assert_eq!(rows[0]["options"]["2"], "动态滞回");
+        assert_eq!(rows[0]["value"], 2);
+        assert_eq!(module(&rows[0]).1, "执行器");
+        assert_eq!(heading(&rows[0]), "力矩传感器");
     }
 
     #[test]
-    fn live_calibration_values_are_visible_but_not_editable() {
+    fn explicit_readback_entries_stay_visible_but_not_editable() {
         let preview = json!([
-            {"sdoId":0x1203,"options":{"2":"动态滞回"}},
-            {"sdoId":0x1204,"field":"$sdo/sdo.1204","value":0}
+            {"sdoId":0x1404,"options":{"2":"动态滞回"}},
+            {"sdoId":0xE402,"field":"$sdo/sdo.E402","value":0}
         ]);
         let mut rows = vec![
-            json!({"sdoId":0x1203,"integer":true,"writable":true,"preview":false,"value":2.0}),
-            json!({"sdoId":0x1204,"writable":false,"preview":false,"value":-0.12}),
-            json!({"sdoId":0x1202,"writable":false,"preview":false}),
+            json!({"sdoId":0x1404,"integer":true,"writable":true,"preview":false,"value":2.0}),
+            json!({"sdoId":0xE402,"writable":false,"preview":false,"value":-0.12}),
+            json!({"sdoId":0xE401,"writable":false,"preview":false}),
         ];
         order_entries(&mut rows, &preview, &Value::Null, "");
-        assert!(!visible_sdo_entry(&rows[0], false));
-        assert_eq!(rows[1]["options"]["2"], "动态滞回");
-        assert_eq!(rows[1]["value"], 2);
+        assert!(!visible_sdo_entry(&rows[1], false));
+        assert_eq!(rows[0]["options"]["2"], "动态滞回");
+        assert_eq!(rows[0]["value"], 2);
         assert_eq!(rows[2]["value"], -0.12);
         assert!(visible_sdo_entry(&rows[2], false));
         assert!(!visible_sdo_entry(&rows[2], true));
@@ -994,11 +1077,11 @@ mod tests {
             {"sdoId":0x1101,"moduleId":"motor","group":"电机参数","value":0.2},
             {"sdoId":0x1201,"moduleId":"motor","group":"力矩传感器"},
             {"sdoId":0x4201,"moduleId":"control","group":"力矩环"},
-            {"sdoId":0x4202,"moduleId":"control","group":"力矩环"}
+            {"sdoId":0x4203,"moduleId":"control","group":"力矩环"}
         ]);
         let mut rows = vec![
             json!({"sdoId":0x1201,"group":"力矩传感器"}),
-            json!({"sdoId":0x4202,"label":"Kt"}),
+            json!({"sdoId":0x4203,"label":"Kt"}),
             json!({"sdoId":0x1101,"group":"执行器","value":0.6,"writable":true}),
             json!({"sdoId":0x4201,"label":"分频系数"}),
             json!({"sdoId":0xff00,"group":"扩展参数"}),
@@ -1073,9 +1156,19 @@ mod tests {
                 "故障字 2 · 软件",
                 "故障字 3 · 校准 · 编码器",
                 "故障字 4 · 校准 · 力矩传感器",
-                "故障字 5 · 校准 · 摩擦",
+                "故障字 5 · 校准 · 摩擦与齿槽",
             ]
         );
+        assert!(fault_rows[0]["tocGroup"].is_null());
+        assert!(fault_rows[1]["tocGroup"].is_null());
+        for (idx, row) in fault_rows[2..].iter().enumerate() {
+            assert_eq!(row["tocGroup"], "故障字");
+            assert!(
+                row["tocTitle"]
+                    .as_str()
+                    .is_some_and(|t| t.starts_with(&format!("字 {idx}")))
+            );
+        }
         let inline = fault_rows[1]["inlineSdoEntries"].as_array().unwrap();
         assert_eq!(inline.len(), 2);
         assert_eq!(inline[0]["index"], "0xD301");
@@ -1111,9 +1204,9 @@ mod tests {
             {"sdoId": 0x2504, "moduleId": "board", "group": "栅极驱动器", "label": "通信接口", "options": {"2": "SPI2"}},
             {"sdoId": 0x2505, "moduleId": "board", "group": "栅极驱动器", "label": "SPI2 SCK"},
             {"sdoId": 0x3101, "moduleId": "algo-current", "group": "电流环", "label": "PWM 分频系数"},
-            {"sdoId": 0x4201, "moduleId": "app-control", "group": "力矩环", "label": "控制任务分频系数"},
-            {"sdoId": 0x4401, "moduleId": "app-control", "group": "速度环", "label": "力矩环分频系数"},
-            {"sdoId": 0x4502, "moduleId": "app-control", "group": "位置环", "label": "速度环分频系数"},
+            {"sdoId": 0x4201, "moduleId": "algo-control", "group": "力矩环", "label": "控制任务分频系数"},
+            {"sdoId": 0x4401, "moduleId": "algo-control", "group": "速度环", "label": "力矩环分频系数"},
+            {"sdoId": 0x4502, "moduleId": "algo-control", "group": "位置环", "label": "速度环分频系数"},
             {"sdoId": 0xA303, "moduleId": "app-scheduler", "group": "调度任务频率", "label": "控制环", "value": 1000.0}
         ]);
         let code = json!({
@@ -1231,5 +1324,125 @@ mod tests {
         ] {
             assert_eq!(find(&tim8, id).unwrap()["label"], expected);
         }
+    }
+
+    #[test]
+    fn yita_board_sdo_hides_fixed_pwm_and_terminal_voltage_and_tracks_live_uart() {
+        let wb: Value = crate::ui::workbench::load_repo_workbench();
+        let preview = json!([
+            {"sdoId": 0x2107, "moduleId": "board", "group": "电流采样", "label": "U 相电流 ADC0", "options": {"1500": "PF28 · IN5"}},
+            {"sdoId": 0x2202, "moduleId": "board", "group": "电压采样", "label": "母线电压转换系数"},
+            {"sdoId": 0x2204, "moduleId": "board", "group": "电压采样", "label": "母线电压 ADC1", "options": {"2015": "PF31 · IN7"}},
+            {"sdoId": 0x2403, "moduleId": "board", "group": "PWM", "label": "定时器", "options": {"0": "PWM0"}, "value": 0},
+            {"sdoId": 0x2404, "moduleId": "board", "group": "PWM", "label": "PWM0 P0", "options": {"160": "PE00"}},
+            {"sdoId": 0x2405, "moduleId": "board", "group": "PWM", "label": "PWM0 P1", "options": {"161": "PE01"}},
+            {"sdoId": 0x2501, "moduleId": "board", "group": "栅极驱动器", "label": "驱动方案", "options": {"0": "分立驱动"}},
+            {"sdoId": 0x2502, "moduleId": "board", "group": "栅极驱动器", "label": "使能引脚", "options": {"198": "PF06"}},
+            {"sdoId": 0x2503, "moduleId": "board", "group": "栅极驱动器", "label": "有效电平", "options": {"0": "低电平", "1": "高电平"}},
+            {"sdoId": 0x2601, "moduleId": "board", "group": "编码器", "label": "通信接口", "options": {"0": "UART0", "4": "UART4"}},
+            {"sdoId": 0x2602, "moduleId": "board", "group": "编码器", "label": "TX", "options": {"96": "PC00"}},
+            {"sdoId": 0x2603, "moduleId": "board", "group": "编码器", "label": "RX", "options": {"97": "PC01"}},
+            {"sdoId": 0x2604, "moduleId": "board", "group": "编码器", "label": "DE", "options": {"98": "PC02"}}
+        ]);
+        let code = json!({
+            "hasTerminalVoltage": false,
+            "pwmTimer": "PWM0",
+            "driverDevices": {"hasEncoder": true, "hasTorque": false, "hasGateBus": false, "gateDeviceId": "discrete"},
+            "sdoFieldIndices": {
+                "$code/project/board/power/busVoltageScaleV": "0x2202",
+                "$code/pwmTimer": "0x2403",
+                "$code/driverDevices/gateDeviceId": "0x2501",
+                "$code/configuration/instances/hw-drivers/parameters/gateDriverEnablePin": "0x2502",
+                "$code/configuration/instances/hw-drivers/parameters/gateDriverEnableLevel": "0x2503",
+                "$code/driverDevices/encoderInterfaceValue": "0x2601"
+            },
+            "pinFields": [
+                {"group": "current", "label": "U 相电流 ADC0", "key": "iu/IN5", "op": "set_peripheral_pin", "disabled": true, "sdoIndex": "0x2107"},
+                {"group": "voltage", "label": "母线电压 ADC1", "key": "vbus/IN7", "op": "set_peripheral_pin", "disabled": true, "sdoIndex": "0x2204"},
+                {"group": "pwm", "label": "PWM0 P0", "key": "pwm/P0", "op": "set_peripheral_pin", "disabled": true, "sdoIndex": "0x2404"},
+                {"group": "pwm", "label": "PWM0 P1", "key": "pwm/P1", "op": "set_peripheral_pin", "disabled": true, "sdoIndex": "0x2405"},
+                {"group": "encoder", "label": "TX", "key": "gw-uart/TX", "op": "set_peripheral_pin", "disabled": true, "sdoIndex": "0x2602"},
+                {"group": "encoder", "label": "RX", "key": "gw-uart/RX", "op": "set_peripheral_pin", "disabled": true, "sdoIndex": "0x2603"},
+                {"group": "encoder", "label": "DE", "key": "gw-uart/DE", "op": "set_peripheral_pin", "disabled": true, "sdoIndex": "0x2604"}
+            ]
+        });
+        let visible = |when: &Value| {
+            let path = when["path"].as_str().unwrap_or("");
+            let actual = path
+                .strip_prefix("$code")
+                .and_then(|p| code.pointer(p))
+                .unwrap_or(&Value::Null);
+            if !when["eq"].is_null() {
+                actual == &when["eq"]
+            } else if !when["ne"].is_null() {
+                actual != &when["ne"]
+            } else {
+                true
+            }
+        };
+        let make_rows = |offline: bool, uart_inst: u32| {
+            let base = if uart_inst == 4 { 0x70 } else { 0x60 };
+            vec![
+                json!({"sdoId": 0x2107, "index": "0x2107", "integer": true, "value": 1500, "writable": !offline, "preview": offline}),
+                json!({"sdoId": 0x2202, "index": "0x2202", "value": 25.0, "writable": !offline, "preview": offline}),
+                json!({"sdoId": 0x2204, "index": "0x2204", "integer": true, "value": 2015, "writable": !offline, "preview": offline}),
+                json!({"sdoId": 0x2403, "index": "0x2403", "integer": true, "value": 0, "writable": !offline, "preview": offline}),
+                json!({"sdoId": 0x2404, "index": "0x2404", "integer": true, "value": 160, "writable": !offline, "preview": offline}),
+                json!({"sdoId": 0x2405, "index": "0x2405", "integer": true, "value": 161, "writable": !offline, "preview": offline}),
+                json!({"sdoId": 0x2501, "index": "0x2501", "integer": true, "value": 0, "writable": !offline, "preview": offline}),
+                json!({"sdoId": 0x2502, "index": "0x2502", "integer": true, "value": 198, "writable": !offline, "preview": offline}),
+                json!({"sdoId": 0x2503, "index": "0x2503", "integer": true, "value": 0, "writable": !offline, "preview": offline}),
+                json!({"sdoId": 0x2601, "index": "0x2601", "integer": true, "value": uart_inst, "writable": !offline, "preview": offline}),
+                json!({"sdoId": 0x2602, "index": "0x2602", "integer": true, "value": base, "writable": !offline, "preview": offline}),
+                json!({"sdoId": 0x2603, "index": "0x2603", "integer": true, "value": base + 1, "writable": !offline, "preview": offline}),
+                json!({"sdoId": 0x2604, "index": "0x2604", "integer": true, "value": base + 2, "writable": !offline, "preview": offline}),
+            ]
+        };
+
+        let mut offline_rows = make_rows(true, 0);
+        order_entries(&mut offline_rows, &preview, &wb, "configure");
+        layout_entries(&mut offline_rows, &wb, "configure", &code, visible);
+        fn find(rows: &[Value], id: u64) -> Option<&Value> {
+            rows.iter().find(|r| r["sdoId"] == id)
+        }
+        assert!(find(&offline_rows, 0x2403).is_some());
+        assert!(find(&offline_rows, 0x2404).is_none());
+        assert!(find(&offline_rows, 0x2405).is_none());
+        for id in [
+            0x2107, 0x2202, 0x2204, 0x2501, 0x2502, 0x2503, 0x2601, 0x2602, 0x2603, 0x2604,
+        ] {
+            assert!(find(&offline_rows, id).is_some(), "missing 0x{id:04X}");
+        }
+        assert!(
+            find(&offline_rows, 0x2107)
+                .unwrap()
+                .get("projectSchema")
+                .is_none()
+        );
+        assert!(
+            find(&offline_rows, 0x2602)
+                .unwrap()
+                .get("projectSchema")
+                .is_none()
+        );
+        assert!(find(&offline_rows, 0x2601).unwrap()["projectField"]["sdoEditOffline"] == true);
+        assert!(!offline_rows.iter().any(|r| r["label"] == "端电压转换系数"));
+
+        let mut live_uart4 = make_rows(false, 4);
+        order_entries(&mut live_uart4, &preview, &wb, "configure");
+        layout_entries(&mut live_uart4, &wb, "configure", &code, visible);
+        assert!(find(&live_uart4, 0x2404).is_none());
+        assert_eq!(
+            find(&live_uart4, 0x2602).unwrap()["options"],
+            json!({"112": "PC16"})
+        );
+        assert_eq!(
+            find(&live_uart4, 0x2603).unwrap()["options"],
+            json!({"113": "PC17"})
+        );
+        assert_eq!(
+            find(&live_uart4, 0x2604).unwrap()["options"],
+            json!({"114": "PC18"})
+        );
     }
 }

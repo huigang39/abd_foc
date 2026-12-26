@@ -483,7 +483,8 @@ mod tests {
     use super::*;
 
     fn project(mcu: &str) -> Value {
-        let memory = &configuration::mcu_definition(mcu)["memory"];
+        let def = configuration::mcu_definition(mcu);
+        let memory = &def["memory"];
         json!({"target":{"mcu":mcu, "board":memory["layout"]["board"]}, "memory":memory})
     }
 

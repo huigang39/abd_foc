@@ -3,79 +3,36 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-import socket
 import subprocess
 import sys
-import threading
 import time
 from typing import Any, Callable, Dict, Optional
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT / "test") not in sys.path:
+    sys.path.insert(0, str(ROOT / "test"))
+
+from shm_support import ShmClient
+
 EXE_SUFFIX = ".exe" if os.name == "nt" else ""
-MAX_LINE_BYTES = 32 * 1024 * 1024
 
 
 class StudioClient:
-    def __init__(self, port: int, pid: int, timeout: float = 15.0) -> None:
-        self.port = port
+    def __init__(self, shm_path: Path, pid: int, timeout: float = 15.0) -> None:
+        self.shm_path = Path(shm_path)
         self.pid = pid
         self.timeout = timeout
-        self._lock = threading.Lock()
-        self._sock: Optional[socket.socket] = None
-        self._buf = bytearray()
-
-    def _ensure_connected(self) -> socket.socket:
-        if self._sock is None:
-            sock = socket.create_connection(("127.0.0.1", self.port), timeout=self.timeout)
-            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            self._sock = sock
-            self._buf.clear()
-        return self._sock
+        self._shm = ShmClient(self.shm_path, timeout=timeout)
 
     def close(self) -> None:
-        with self._lock:
-            if self._sock is not None:
-                try:
-                    self._sock.close()
-                except OSError:
-                    pass
-                self._sock = None
-                self._buf.clear()
+        self._shm.close()
 
-    def raw_line(self, text: str, *, timeout: Optional[float] = None) -> Dict[str, Any]:
-        limit = self.timeout if timeout is None else timeout
-        deadline = time.monotonic() + limit
-        payload = (text.rstrip("\r\n") + "\n").encode("utf-8")
-        with self._lock:
-            sock = self._ensure_connected()
-            try:
-                sock.settimeout(max(0.05, deadline - time.monotonic()))
-                sock.sendall(payload)
-                while True:
-                    nl = self._buf.find(b"\n")
-                    if nl != -1:
-                        line = bytes(self._buf[:nl])
-                        del self._buf[: nl + 1]
-                        return json.loads(line.decode("utf-8"))
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        raise TimeoutError("RTStudio automation reply timed out")
-                    sock.settimeout(remaining)
-                    chunk = sock.recv(65536)
-                    if not chunk:
-                        raise RuntimeError("RTStudio automation socket closed")
-                    self._buf.extend(chunk)
-                    if len(self._buf) > MAX_LINE_BYTES:
-                        raise RuntimeError("RTStudio automation reply exceeded limit")
-            except Exception:
-                try:
-                    sock.close()
-                except OSError:
-                    pass
-                self._sock = None
-                self._buf.clear()
-                raise
+    def raw_payload(self, raw_bytes: bytes, *, timeout: Optional[float] = None) -> Dict[str, Any]:
+        is_err, out = self._shm.call_raw(raw_bytes, timeout=timeout)
+        if is_err:
+            return {"ok": False, "error": out.decode("utf-8", errors="replace")}
+        return json.loads(out.decode("utf-8"))
 
     def send(
         self,
@@ -88,7 +45,8 @@ class StudioClient:
         body = dict(payload)
         if include_pid and "pid" not in body:
             body["pid"] = self.pid
-        reply = self.raw_line(json.dumps(body, ensure_ascii=False, allow_nan=False), timeout=timeout)
+        raw = json.dumps(body, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        reply = self.raw_payload(raw, timeout=timeout)
         if not allow_error and reply.get("ok") is not True:
             raise RuntimeError(f"RTStudio command {payload} failed: {reply}")
         return reply
@@ -96,9 +54,16 @@ class StudioClient:
     def inspect(self) -> Dict[str, Any]:
         return self.send({"cmd": "inspect"})
 
-    def rpc(self, service: str, method: str, params: Optional[Dict[str, Any]] = None, *, allow_error: bool = False) -> Any:
+    def invoke(
+        self,
+        service: str,
+        method: str,
+        params: Optional[Dict[str, Any]] = None,
+        *,
+        allow_error: bool = False,
+    ) -> Any:
         res = self.send(
-            {"cmd": "rpc", "service": service, "method": method, "params": params or {}},
+            {"cmd": "invoke", "service": service, "method": method, "params": params or {}},
             allow_error=allow_error,
         )
         if allow_error and res.get("ok") is not True:
@@ -134,19 +99,17 @@ class StudioSession:
         self.developer_mode = developer_mode
         self.smoke_seconds = smoke_seconds
         self.proc: Optional[subprocess.Popen] = None
-        self.port: int = 0
         self.pid: int = 0
         self.client: Optional[StudioClient] = None
-        self.endpoint = work / "rtstudio" / "rtstudio-ui.json"
+        self.endpoint = work / "rtstudio" / "rtstudio-ui.shm"
 
     def new_client(self, timeout: float = 15.0) -> StudioClient:
-        return StudioClient(self.port, self.pid, timeout=timeout)
+        return StudioClient(self.endpoint, self.pid, timeout=timeout)
 
     def __enter__(self) -> "StudioSession":
-        for tool in ("rtstudio", "rtlink", "rtcode", "rtscope"):
-            if not (self.bin_dir / f"{tool}{EXE_SUFFIX}").is_file():
-                raise FileNotFoundError(self.bin_dir / f"{tool}{EXE_SUFFIX}")
         studio = self.bin_dir / f"rtstudio{EXE_SUFFIX}"
+        if not studio.is_file():
+            raise FileNotFoundError(studio)
         target = self.work / self.project.name
         target.write_bytes(self.project.read_bytes())
 
@@ -166,17 +129,6 @@ class StudioSession:
         cfg_dir.mkdir(parents=True, exist_ok=True)
         (cfg_dir / "preferences.json").write_text(
             json.dumps({"developerMode": self.developer_mode}),
-            encoding="utf-8",
-        )
-        (cfg_dir / "tools.json").write_text(
-            json.dumps(
-                {
-                    "rtcode": str(self.bin_dir / f"rtcode{EXE_SUFFIX}"),
-                    "rtlink": str(self.bin_dir / f"rtlink{EXE_SUFFIX}"),
-                    "rtscope": str(self.bin_dir / f"rtscope{EXE_SUFFIX}"),
-                },
-                ensure_ascii=False,
-            ),
             encoding="utf-8",
         )
 
@@ -199,17 +151,18 @@ class StudioSession:
         while time.monotonic() < deadline and self.proc.poll() is None:
             if self.endpoint.is_file() and self.endpoint.stat().st_size > 0:
                 try:
-                    info = json.loads(self.endpoint.read_bytes())
-                    if info.get("pid") == self.pid and isinstance(info.get("port"), int):
-                        self.port = info["port"]
+                    probe = ShmClient(self.endpoint, timeout=5.0)
+                    if probe.is_alive() and probe.server_pid() == self.pid:
+                        probe.close()
                         self.client = self.new_client()
                         break
+                    probe.close()
                 except Exception:
                     pass
-            time.sleep(0.1)
+            time.sleep(0.05)
         if self.client is None:
             self.shutdown(force_kill=True)
-            raise RuntimeError("RTStudio failed to publish automation endpoint")
+            raise RuntimeError("RTStudio failed to publish shared-memory automation endpoint")
 
         expected_name = self.project.name.removesuffix(".rtcode.json")
         self.until(
@@ -224,7 +177,7 @@ class StudioSession:
         pred: Callable[[Dict[str, Any]], bool],
         *,
         timeout: float = 15.0,
-        interval: float = 0.1,
+        interval: float = 0.08,
         desc: str = "state",
     ) -> Dict[str, Any]:
         assert self.client is not None and self.proc is not None
@@ -239,16 +192,23 @@ class StudioSession:
 
     def shutdown(self, *, force_kill: bool = False) -> Optional[int]:
         if self.client is not None:
-            if not force_kill and self.proc is not None and self.proc.poll() is None:
+            if self.proc is not None and self.proc.poll() is None:
                 try:
-                    self.client.send({"cmd": "quit"}, allow_error=True, timeout=5.0)
+                    self.client.send(
+                        {"cmd": "quit", "discard": force_kill},
+                        allow_error=True,
+                        timeout=1.5 if force_kill else 5.0,
+                    )
                 except Exception:
                     pass
             self.client.close()
             self.client = None
         if self.proc is not None:
             if force_kill and self.proc.poll() is None:
-                self.proc.kill()
+                try:
+                    self.proc.wait(timeout=2.0)
+                except subprocess.TimeoutExpired:
+                    self.proc.kill()
             if self.proc.poll() is None:
                 try:
                     self.proc.wait(timeout=15)

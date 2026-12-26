@@ -9,8 +9,16 @@
 
 #define CANFD_SDO_PENDING_TIMEOUT_US 500000u
 
-static void
-publish_request(CanFdTransport *state, const uint8_t *data, unsigned words, uint32_t now_us) {
+static bool single_frame_sdo_op(uint32_t op_code) {
+    return op_code == 2u || op_code == 3u || op_code == 4u || op_code == 5u || op_code == 6u ||
+           op_code == 12u;
+}
+
+static void publish_request(CanFdTransport *state,
+                            const SdoService *sdo,
+                            const uint8_t *data,
+                            unsigned words,
+                            uint32_t now_us) {
     uint32_t request[16] = {0};
     for (unsigned i = 0; i < words; ++i)
         request[i] = byte_order_read_u32_le(data + 4u * i);
@@ -19,6 +27,23 @@ publish_request(CanFdTransport *state, const uint8_t *data, unsigned words, uint
     if (state->sdo_reply_pending &&
         (uint32_t)(now_us - state->sdo_req_us) < CANFD_SDO_PENDING_TIMEOUT_US)
         return;
+    if (!single_frame_sdo_op(request[2])) {
+        state->sdo_mailbox.response[0] = 0u;
+        atomic_thread_fence(memory_order_release);
+        state->sdo_mailbox.response[1] = 2u;
+        state->sdo_mailbox.response[2] = sdo->boot;
+        state->sdo_mailbox.response[3] = sdo->revision;
+        state->sdo_mailbox.response[4] = sdo->saved_revision;
+        state->sdo_mailbox.response[5] = sdo->count;
+        for (unsigned i = 6u; i < 44u; ++i)
+            state->sdo_mailbox.response[i] = 0u;
+        atomic_thread_fence(memory_order_release);
+        state->sdo_mailbox.response[0] = request[0];
+        state->sdo_req_seq = request[0];
+        state->sdo_req_us = now_us;
+        state->sdo_reply_pending = true;
+        return;
+    }
     request[15] = checksum_crc32(request, sizeof(request) - sizeof(request[15]));
     state->sdo_mailbox.request[0] = 0;
     atomic_thread_fence(memory_order_release);
@@ -266,7 +291,7 @@ void canfd_sdo_receive(CanFdTransport *state,
     }
 
     if (op == 0x20u && sdo && len >= 40u) {
-        publish_request(state, data + 4, (len - 4u) / 4u, now_us);
+        publish_request(state, sdo, data + 4, (len - 4u) / 4u, now_us);
         return;
     }
 
@@ -293,9 +318,31 @@ void canfd_sdo_respond(CanFdTransport *state, uint32_t now_us) {
         return;
     }
     atomic_thread_fence(memory_order_acquire);
+    uint32_t words[15];
+    for (unsigned i = 0; i < 15u; ++i)
+        words[i] = state->sdo_mailbox.response[i];
+    if (words[1] == 1u) {
+        if ((words[9] & 0xffffff00u) == 0x31544600u) {
+            for (unsigned i = 9u; i < 15u; ++i)
+                words[i] = 0u;
+        } else {
+            bool overflow = false;
+            for (unsigned i = 15u; i < 44u; ++i) {
+                if (state->sdo_mailbox.response[i] != 0u) {
+                    overflow = true;
+                    break;
+                }
+            }
+            if (overflow) {
+                words[1] = 2u;
+                for (unsigned i = 7u; i < 15u; ++i)
+                    words[i] = 0u;
+            }
+        }
+    }
     uint8_t resp[64] = {0xa0u, state->node_id};
     for (unsigned i = 0; i < 15u; ++i)
-        byte_order_write_u32_le(resp + 4u + i * 4u, state->sdo_mailbox.response[i]);
+        byte_order_write_u32_le(resp + 4u + i * 4u, words[i]);
     if (canfd_port_send((uint16_t)(0x580u + state->node_id), resp, sizeof(resp), state->use_brs))
         state->sdo_reply_pending = false;
 }

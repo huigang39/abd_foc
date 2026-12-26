@@ -153,6 +153,10 @@ impl TchlSdoState {
         if spec.requires_disabled && enabled {
             return Err(format!("请先失能后再修改 {}", spec.label));
         }
+        if id == "tchl.3C01" && value >= 0.5 && self.value_of("tchl.3C00").is_some_and(|v| v < 0.5)
+        {
+            return Err("请先开启外置力矩传感器开关 (PrC.00) 后再启用力矩闭环".into());
+        }
         if !value.is_finite() {
             return Err("参数须为有效数值".into());
         }

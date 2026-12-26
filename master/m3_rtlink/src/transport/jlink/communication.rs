@@ -96,7 +96,7 @@ pub fn parse_rtt_format(
         trimmed
     };
     if body.is_empty() {
-        return Err("RTT 通道名缺少格式描述(例如 JScope_t4i4f4)".into());
+        return Err("RTT 通道名缺少格式描述 (例如 JScope_t4i4f4)".into());
     }
     let bytes = body.as_bytes();
     let mut pos = 0usize;
@@ -138,7 +138,7 @@ pub fn parse_rtt_format(
         };
         total_items += 1;
         if total_items > 12 {
-            return Err("RTT 单通道最多支持 12 个变量(含时间戳)".into());
+            return Err("RTT 单通道最多支持 12 个变量 (含时间戳)".into());
         }
         let idx = fields.len();
         let name = custom_names
@@ -158,7 +158,7 @@ pub fn parse_rtt_format(
 
 pub fn encode_rtt_plus_config(watches: &[WatchTarget]) -> Result<Vec<u8>, String> {
     if watches.is_empty() {
-        return Err("RTT-Plus 模式需要至少选择 1 个监控变量(--elf + --watch 或 --var)".into());
+        return Err("RTT-Plus 模式需要至少选择 1 个监控变量 (--elf + --watch 或 --var)".into());
     }
     if watches.len() > 12 {
         return Err("RTT-Plus 模式单次最多监控 12 个变量".into());
@@ -175,7 +175,7 @@ pub fn encode_rtt_plus_config(watches: &[WatchTarget]) -> Result<Vec<u8>, String
 pub fn decode_rtt_plus_ack(ack: &[u8]) -> Result<(), String> {
     if ack.len() < 256 {
         return Err(format!(
-            "RTT-Plus 握手响应不足 256 字节(仅收到 {} 字节)",
+            "RTT-Plus 握手响应不足 256 字节 (仅收到 {} 字节)",
             ack.len()
         ));
     }
@@ -485,7 +485,7 @@ fn capture_dmr_shared(
 ) -> Result<Value, String> {
     if cfg.watches.is_empty() {
         return Err(
-            "DMR 模式需要指定监控变量(--elf <fw.elf> --watch <sym>... 或 --var <name=0xADDR:type>)"
+            "DMR 模式需要指定监控变量 (--elf <fw.elf> --watch <sym>... 或 --var <name=0xADDR:type>)"
                 .into(),
         );
     }
@@ -572,7 +572,7 @@ fn capture_dmr_with_jlink(
 ) -> Result<Value, String> {
     if cfg.watches.is_empty() {
         return Err(
-            "DMR 模式需要指定监控变量(--elf <fw.elf> --watch <sym>... 或 --var <name=0xADDR:type>)"
+            "DMR 模式需要指定监控变量 (--elf <fw.elf> --watch <sym>... 或 --var <name=0xADDR:type>)"
                 .into(),
         );
     }
@@ -649,7 +649,7 @@ fn capture_hss(
 ) -> Result<Value, String> {
     if cfg.watches.is_empty() {
         return Err(
-            "HSS 模式需要指定监控变量(--elf <fw.elf> --watch <sym>... 或 --var <name=0xADDR:type>)"
+            "HSS 模式需要指定监控变量 (--elf <fw.elf> --watch <sym>... 或 --var <name=0xADDR:type>)"
                 .into(),
         );
     }
@@ -912,7 +912,7 @@ fn capture_rtt(
             })
             .map(|buffer| (buffer.index, buffer.name))
             .ok_or_else(|| {
-                "目标 RTT Up 缓冲区中未找到 JScope_<FORMAT> 通道(例如 JScope_t4i4f4); 若固件使用 JScope_Data / JScope_Config, 请改用 --mode rtt-plus"
+                "目标 RTT Up 缓冲区中未找到 JScope_<FORMAT> 通道 (例如 JScope_t4i4f4); 若固件使用 JScope_Data / JScope_Config, 请改用 --mode rtt-plus"
                     .to_owned()
             })?
     };
@@ -1031,7 +1031,7 @@ fn capture_rtt_plus(
         } else if Instant::now() >= ack_deadline {
             let _ = jlink.rtt_stop();
             return Err(format!(
-                "等待目标固件 RTT-Plus 256 字节握手应答超时(已收到 {} 字节)",
+                "等待目标固件 RTT-Plus 256 字节握手应答超时 (已收到 {} 字节)",
                 ack_buf.len()
             ));
         } else {

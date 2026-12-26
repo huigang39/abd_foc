@@ -1,5 +1,5 @@
 use super::table::LoadedColumns;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 pub(super) fn parse_csv_line(line: &str) -> Vec<String> {
     let mut fields = Vec::new();
@@ -33,7 +33,9 @@ pub(super) fn parse_csv_line(line: &str) -> Vec<String> {
 
 pub(super) fn load_csv_columns(text: &str) -> Result<LoadedColumns, String> {
     let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
-    let header_line = lines.next().ok_or("CSV 文件为空")?;
+    let header_line = lines
+        .next()
+        .ok_or_else(|| crate::tr("CSV file is empty", "CSV 文件为空").to_owned())?;
     let headers: Vec<String> = parse_csv_line(header_line.trim_start_matches('\u{feff}'))
         .into_iter()
         .enumerate()
@@ -45,7 +47,21 @@ pub(super) fn load_csv_columns(text: &str) -> Result<LoadedColumns, String> {
             }
         })
         .collect();
-    let mut columns: Vec<Vec<f64>> = vec![Vec::new(); headers.len()];
+
+    let mut seen = HashSet::with_capacity(headers.len());
+    for header in &headers {
+        if !seen.insert(header.as_str()) {
+            return Err(crate::tr_format!(
+                "Duplicate column header \"{header}\" in CSV",
+                "CSV 中存在重复的列名 \"{header}\""
+            ));
+        }
+    }
+
+    let est_rows = text.as_bytes().iter().filter(|&&b| b == b'\n').count();
+    let mut columns: Vec<Vec<f64>> = (0..headers.len())
+        .map(|_| Vec::with_capacity(est_rows))
+        .collect();
     for line in lines {
         if line.contains('"') {
             let cells = parse_csv_line(line);
@@ -55,13 +71,11 @@ pub(super) fn load_csv_columns(text: &str) -> Result<LoadedColumns, String> {
         }
     }
     let mut map = BTreeMap::new();
-    let mut kept_headers = Vec::new();
+    let mut kept_headers = Vec::with_capacity(headers.len());
     for (header, values) in headers.into_iter().zip(columns) {
         if values.iter().any(|v| v.is_finite()) {
             kept_headers.push(header.clone());
-            if map.insert(header.clone(), values).is_some() {
-                return Err(format!("CSV 中存在重复的列名 {header}"));
-            }
+            map.insert(header, values);
         }
     }
     Ok((kept_headers, map))
@@ -88,6 +102,7 @@ fn quoted_and_plain_csv_agree_on_missing_and_extra_fields() {
     assert_eq!(&columns["column_3"][..2], &[-3., -3.]);
     assert!(columns["column_3"][2].is_nan());
     assert!(load_csv_columns("a,a\n1,2").is_err());
+    assert!(load_csv_columns("a,a\n1,").is_err());
 }
 
 #[test]

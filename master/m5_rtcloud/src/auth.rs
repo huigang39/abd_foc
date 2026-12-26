@@ -19,6 +19,17 @@ pub fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
+pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    let max_len = a.len().max(b.len());
+    let mut diff = a.len() ^ b.len();
+    for i in 0..max_len {
+        let x = if i < a.len() { a[i] } else { 0 };
+        let y = if i < b.len() { b[i] } else { 0 };
+        diff |= usize::from(x ^ y);
+    }
+    std::hint::black_box(diff) == 0
+}
+
 pub fn hex_encode(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() * 2);
     for b in bytes {
@@ -89,6 +100,12 @@ pub fn hash_password(password: &str) -> Result<String, String> {
     ))
 }
 
+pub async fn hash_password_async(password: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || hash_password(&password))
+        .await
+        .map_err(|e| format!("密码哈希任务异常: {e}"))?
+}
+
 pub fn verify_password(password: &str, stored: &str) -> bool {
     let parts: Vec<&str> = stored.split('$').collect();
     if parts.len() != 4 || parts[0] != "pbkdf2" {
@@ -114,6 +131,12 @@ pub fn verify_password(password: &str, stored: &str) -> bool {
         &expected,
     )
     .is_ok()
+}
+
+pub async fn verify_password_async(password: String, stored: String) -> Result<bool, String> {
+    tokio::task::spawn_blocking(move || verify_password(&password, &stored))
+        .await
+        .map_err(|e| format!("密码校验任务异常: {e}"))
 }
 
 pub fn generate_token() -> Result<(String, String), String> {
@@ -142,5 +165,14 @@ mod tests {
         assert_eq!(normalize_username(" Zhang.San_1 ").unwrap(), "zhang.san_1");
         assert!(normalize_username("a").is_err());
         assert!(normalize_username("bad/name").is_err());
+    }
+
+    #[test]
+    fn compares_bytes_in_constant_time() {
+        assert!(constant_time_eq(b"TEAM-2026", b"TEAM-2026"));
+        assert!(constant_time_eq(b"", b""));
+        assert!(!constant_time_eq(b"TEAM-2026", b"TEAM-2027"));
+        assert!(!constant_time_eq(b"TEAM-2026", b"TEAM-202"));
+        assert!(!constant_time_eq(b"", b"TEAM-2026"));
     }
 }

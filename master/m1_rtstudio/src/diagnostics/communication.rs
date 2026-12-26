@@ -85,9 +85,14 @@ pub(super) fn append(
 
     let rt_mode = comm["realtimeMode"].as_str().unwrap_or("normal");
     let rt_core = comm["realtimeCore"].as_u64();
-    let sched_val = match (rt_mode == "high_performance", rt_core) {
-        (true, Some(core)) => format!("高性能 · 核 #{core}"),
-        (true, None) => "高性能".to_owned(),
+    let rt_elevated = comm["realtimeElevated"].as_bool().unwrap_or(false);
+    let sched_val = match (rt_mode, rt_core) {
+        ("extreme", Some(core)) if rt_elevated => format!("顶级 (提权) · 核 #{core}"),
+        ("extreme", Some(core)) => format!("顶级 · 核 #{core}"),
+        ("extreme", None) if rt_elevated => "顶级 (提权)".to_owned(),
+        ("extreme", None) => "顶级".to_owned(),
+        ("high_performance", Some(core)) => format!("性能 · 核 #{core}"),
+        ("high_performance", None) => "性能".to_owned(),
         _ => "普通".to_owned(),
     };
 

@@ -27,7 +27,7 @@ pub fn check_connect() -> Result<(), String> {
         "{}",
         crate::transport::tr(
             "\x1b[33m[WARN] Connecting to J-Link: the probe may halt the target core and interrupt real-time control. Confirm target hardware is in a safe state first.\x1b[0m",
-            "\x1b[33m[警告] 即将连接 J-Link: 调试器可能暂停目标核(halt), 正在运行的实时控制或采样可能中断. 请先确认目标设备已处于安全状态\x1b[0m"
+            "\x1b[33m[警告] 即将连接 J-Link: 调试器可能暂停目标核 (halt), 正在运行的实时控制或采样可能中断. 请先确认目标设备已处于安全状态\x1b[0m"
         )
     );
     if ACKNOWLEDGED.load(Ordering::Acquire) {

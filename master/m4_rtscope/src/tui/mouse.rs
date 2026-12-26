@@ -71,7 +71,12 @@ pub(super) fn handle_scope_mouse(app: &mut ScopeTuiApp, mouse: MouseEvent) {
             {
                 app.pan_end_s = Some(end_t.max(app.window_s));
             }
-            app.set_status(format!("时间窗缩放至 {:.3} s", app.window_s), false);
+            let msg = if app.zh {
+                format!("时间窗缩放至 {:.3} s", app.window_s)
+            } else {
+                format!("Time window zoomed to {:.3} s", app.window_s)
+            };
+            app.set_status(msg, false);
         }
         MouseEventKind::ScrollDown => {
             if row == 1 {
@@ -104,7 +109,12 @@ pub(super) fn handle_scope_mouse(app: &mut ScopeTuiApp, mouse: MouseEvent) {
             {
                 app.pan_end_s = Some(end_t.max(app.window_s));
             }
-            app.set_status(format!("时间窗缩放至 {:.3} s", app.window_s), false);
+            let msg = if app.zh {
+                format!("时间窗缩放至 {:.3} s", app.window_s)
+            } else {
+                format!("Time window zoomed to {:.3} s", app.window_s)
+            };
+            app.set_status(msg, false);
         }
         MouseEventKind::Down(MouseButton::Right) => {
             if let Some(tbl) = app.hits.stats_table_rect

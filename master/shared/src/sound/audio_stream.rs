@@ -1,3 +1,4 @@
+use super::acoustic::AcousticCompFilter;
 use super::drums::DrumKind;
 use super::tone::{SoundEffect, ToneProcessor, ToneSettings};
 use std::collections::VecDeque;
@@ -646,6 +647,10 @@ impl LiveVoiceProcessor {
         self.tone.update(settings);
     }
 
+    pub fn set_acoustic_comp(&mut self, filter: Option<&AcousticCompFilter>) {
+        self.tone.set_acoustic_comp(filter);
+    }
+
     pub fn process_i16(
         &mut self,
         pcm: &[i16],
@@ -884,6 +889,10 @@ impl LiveKeyboardPcmSynth {
 
     pub fn set_tone(&mut self, settings: ToneSettings) {
         self.tone.update(settings);
+    }
+
+    pub fn set_acoustic_comp(&mut self, filter: Option<&AcousticCompFilter>) {
+        self.tone.set_acoustic_comp(filter);
     }
 
     pub fn is_active(&self) -> bool {
@@ -1409,6 +1418,10 @@ impl MidiPcmSynth {
         self.tone.update(settings);
     }
 
+    pub fn set_acoustic_comp(&mut self, filter: Option<&AcousticCompFilter>) {
+        self.tone.set_acoustic_comp(filter);
+    }
+
     pub fn is_active(&self) -> bool {
         self.active_song
             || !self.voices.is_empty()
@@ -1627,62 +1640,24 @@ pub const SPECTRUM_BANDS: usize = 32;
 pub const SPECTRUM_FFT_SIZE: usize = 512;
 
 pub fn compute_pcm_spectrum(samples: &[f32], sample_rate_hz: u32) -> [u8; SPECTRUM_BANDS] {
+    static HANN_512: std::sync::OnceLock<[f64; SPECTRUM_FFT_SIZE]> = std::sync::OnceLock::new();
     if samples.is_empty() || sample_rate_hz == 0 {
         return [0u8; SPECTRUM_BANDS];
     }
-    let mut re = [0.0f32; SPECTRUM_FFT_SIZE];
-    let mut im = [0.0f32; SPECTRUM_FFT_SIZE];
+    let hann = HANN_512.get_or_init(|| {
+        let inv_n = 1.0 / (SPECTRUM_FFT_SIZE - 1) as f64;
+        std::array::from_fn(|idx| 0.5 * (1.0 - (std::f64::consts::TAU * idx as f64 * inv_n).cos()))
+    });
+    let mut re = [0.0f64; SPECTRUM_FFT_SIZE];
+    let mut im = [0.0f64; SPECTRUM_FFT_SIZE];
     let take = samples.len().min(SPECTRUM_FFT_SIZE);
     let start = samples.len() - take;
     let offset = SPECTRUM_FFT_SIZE - take;
-    let inv_n = 1.0 / (SPECTRUM_FFT_SIZE - 1) as f32;
     for i in 0..take {
         let idx = offset + i;
-        let hann = 0.5 * (1.0 - (std::f32::consts::TAU * idx as f32 * inv_n).cos());
-        re[idx] = samples[start + i] * hann;
+        re[idx] = f64::from(samples[start + i]) * hann[idx];
     }
-
-    let mut j = 0usize;
-    for i in 1..SPECTRUM_FFT_SIZE {
-        let mut bit = SPECTRUM_FFT_SIZE >> 1;
-        while (j & bit) != 0 {
-            j ^= bit;
-            bit >>= 1;
-        }
-        j ^= bit;
-        if i < j {
-            re.swap(i, j);
-            im.swap(i, j);
-        }
-    }
-
-    let mut len = 2usize;
-    while len <= SPECTRUM_FFT_SIZE {
-        let half = len >> 1;
-        let angle = -std::f32::consts::TAU / len as f32;
-        let wlen_re = angle.cos();
-        let wlen_im = angle.sin();
-        let mut i = 0usize;
-        while i < SPECTRUM_FFT_SIZE {
-            let mut w_re = 1.0f32;
-            let mut w_im = 0.0f32;
-            for k in 0..half {
-                let u_re = re[i + k];
-                let u_im = im[i + k];
-                let v_re = re[i + k + half] * w_re - im[i + k + half] * w_im;
-                let v_im = re[i + k + half] * w_im + im[i + k + half] * w_re;
-                re[i + k] = u_re + v_re;
-                im[i + k] = u_im + v_im;
-                re[i + k + half] = u_re - v_re;
-                im[i + k + half] = u_im - v_im;
-                let next_re = w_re * wlen_re - w_im * wlen_im;
-                w_im = w_re * wlen_im + w_im * wlen_re;
-                w_re = next_re;
-            }
-            i += len;
-        }
-        len <<= 1;
-    }
+    crate::spectrum_math::transform(&mut re, &mut im);
 
     let half_bins = SPECTRUM_FFT_SIZE / 2;
     let sr = sample_rate_hz as f32;
@@ -1690,7 +1665,7 @@ pub fn compute_pcm_spectrum(samples: &[f32], sample_rate_hz: u32) -> [u8; SPECTR
     let f_min = 60.0f32;
     let f_max = (sr * 0.47).clamp(f_min + 100.0, 7600.0);
     let log_ratio = (f_max / f_min).ln();
-    let norm = 2.0 / (SPECTRUM_FFT_SIZE as f32 * 0.5);
+    let norm_sq = (2.0 / (SPECTRUM_FFT_SIZE as f64 * 0.5)).powi(2);
 
     let mut out = [0u8; SPECTRUM_BANDS];
     let mut prev_bin = 1usize;
@@ -1705,13 +1680,14 @@ pub fn compute_pcm_spectrum(samples: &[f32], sample_rate_hz: u32) -> [u8; SPECTR
         hi = hi.max(lo + 1).min(half_bins);
         prev_bin = lo;
 
-        let mut peak_mag = 0.0f32;
+        let mut peak_power = 0.0f64;
         for bin in lo..hi {
-            let mag = (re[bin] * re[bin] + im[bin] * im[bin]).sqrt() * norm;
-            if mag > peak_mag {
-                peak_mag = mag;
+            let pwr = re[bin] * re[bin] + im[bin] * im[bin];
+            if pwr > peak_power {
+                peak_power = pwr;
             }
         }
+        let peak_mag = (peak_power * norm_sq).sqrt() as f32;
         let db = 20.0 * (peak_mag + 1e-6).log10();
         let scaled = ((db + 54.0) / 50.0).clamp(0.0, 1.0);
         *slot = (scaled * 255.0).round() as u8;

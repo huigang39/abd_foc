@@ -1,19 +1,8 @@
 #include "boot_handoff.h"
 #include <stddef.h>
 
-static uint32_t handoff_crc32(const void *data, size_t bytes) {
-    const uint8_t *p = data;
-    uint32_t crc = 0xffffffffu;
-    for (size_t i = 0u; i < bytes; ++i) {
-        crc ^= p[i];
-        for (unsigned bit = 0u; bit < 8u; ++bit)
-            crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
-    }
-    return ~crc;
-}
-
 static uint32_t handoff_checksum(const BootHandoff *handoff) {
-    return handoff_crc32(handoff, offsetof(BootHandoff, crc32));
+    return boot_fast_crc32(handoff, offsetof(BootHandoff, crc32));
 }
 
 void boot_handoff_write(BootHandoff *handoff,

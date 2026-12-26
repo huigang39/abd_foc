@@ -2,7 +2,7 @@ pub fn decimate_minmax(points: &[[f64; 2]], max_buckets: usize) -> Vec<[f64; 2]>
     envelope(points.iter().copied(), points.len(), max_buckets)
 }
 
-pub(super) fn envelope(
+fn envelope(
     mut points: impl Iterator<Item = [f64; 2]>,
     count: usize,
     buckets: usize,

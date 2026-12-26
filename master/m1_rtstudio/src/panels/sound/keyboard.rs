@@ -4,7 +4,10 @@ use super::*;
 use crate::ui::{
     canvas_plot::{rect_bounds, rgb_c, rgba_c},
     theme::{dark, pal},
-    widgets::{compact_btn, compact_btn_with_icon, status_badge},
+    widgets::{
+        compact_btn, compact_btn_stateful, compact_btn_with_icon_fixed, estimate_compact_btn_width,
+        status_badge,
+    },
 };
 use nsh_core::{
     KeyEvent,
@@ -242,26 +245,18 @@ fn paint_piano_keyboard(
     } else {
         [198, 203, 212]
     };
-    let wk_press = if is_dark {
-        [186, 232, 92]
-    } else {
-        [154, 210, 42]
-    };
+    let wk_press = if is_dark { [34, 235, 78] } else { [0, 180, 36] };
     let wk_sust = if is_dark {
-        [132, 186, 94]
+        [68, 204, 96]
     } else {
-        [204, 235, 138]
+        [123, 227, 146]
     };
     let bk_fill = if is_dark { [26, 30, 38] } else { [34, 38, 46] };
-    let bk_press = if is_dark {
-        [162, 218, 56]
-    } else {
-        [124, 178, 20]
-    };
+    let bk_press = if is_dark { [0, 220, 48] } else { [0, 158, 32] };
     let bk_sust = if is_dark {
-        [96, 148, 62]
+        [24, 158, 52]
     } else {
-        [112, 160, 58]
+        [34, 168, 60]
     };
     let wk_txt = [82, 88, 100];
     let wk_cap = [42, 48, 60];
@@ -373,6 +368,44 @@ fn dispatch_live_note(
     on: bool,
     sustain_fade: bool,
 ) {
+    let band_val = ctx.link_full.get_untracked()["sound"]["band"].clone();
+    if band_val["active"] == true {
+        let role = band_val["activeTrack"]
+            .as_str()
+            .and_then(rt_shared::sound::BandRole::parse)
+            .unwrap_or(rt_shared::sound::BandRole::Keys);
+        let vowel = band_val["activeVowel"]
+            .as_str()
+            .and_then(rt_shared::sound::VocalVowel::parse)
+            .unwrap_or(rt_shared::sound::VocalVowel::A);
+        if role == rt_shared::sound::BandRole::Drums {
+            if on {
+                let code = ((pitch % 8) + 1) as u8;
+                if let Some(kind) = rt_shared::sound::DrumKind::from_code(code) {
+                    super::band::audition_band_drum(ctx, local, is_conn, kind);
+                }
+            }
+            return;
+        }
+        if is_conn {
+            let orch = ctx.orch.clone();
+            let role_s = role.as_str().to_owned();
+            let vowel_s = vowel.as_str().to_owned();
+            ctx.spawn_task(async move {
+                let _ = nsh_core::element::blocking(move || {
+                    orch.call(
+                        "rtlink",
+                        "band.live_note",
+                        json!({"role": role_s, "pitch": pitch, "on": on, "velocity": 108, "vowel": vowel_s}),
+                    )
+                })
+                .await;
+            });
+        } else {
+            local.band_live_note(ctx, role, pitch, on, 108, vowel);
+        }
+        return;
+    }
     if is_conn {
         let orch = ctx.orch.clone();
         ctx.spawn_task(async move {
@@ -654,84 +687,108 @@ pub(super) fn render(
     let l_rec = local.clone();
     let clear_fn = on_clear_notes.clone();
 
+    let rec_btn_w = estimate_compact_btn_width(&["录谱", "完成录谱"], true);
     let header = view()
         .flex()
         .flex_row()
-        .flex_wrap()
         .items_center()
         .justify_between()
         .w_full()
+        .h(px(34.0))
         .flex_shrink_0()
         .px_2p5()
-        .py_1()
         .gap_2()
         .bg(pal::card_subtle())
         .border_b_1()
         .border_color(pal::BORDER)
-        .child(dynamic(move || {
-            let _ = fade_tick.get();
-            let rec_on = rec_hdr.active.get();
-            if rec_on {
-                let _ = rec_hdr.tick.get();
-                let s = rec_hdr.elapsed_s();
-                let mins = (s / 60.0).floor() as u64;
-                let secs = s - (mins as f64) * 60.0;
-                let cnt = rec_hdr.recorded.with(|v| v.len()) + rec_hdr.held.with(|v| v.len());
-                return view()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .child(status_badge("录谱中", "danger"))
-                    .child(
-                        text(format!("{mins}:{secs:04.1} · {cnt} 音符"))
-                            .app_class("tabular-nums")
-                            .text_size(px(11.0))
-                            .font_family(pal::FONT_MONO)
-                            .text_color(pal::TEXT_PRIMARY),
-                    )
-                    .into_element();
-            }
-            let mut active = pressed.get();
-            let now = Instant::now();
-            for (&p, &started) in &fading.get() {
-                if now.duration_since(started).as_secs_f64() < SUSTAIN_FADE_S {
-                    active.insert(p);
-                }
-            }
-            if active.is_empty() {
-                return view().into_element();
-            }
-            let txt = active
-                .iter()
-                .map(|&p| note_label(p))
-                .collect::<Vec<_>>()
-                .join(" · ");
-            text(txt)
-                .app_class("tabular-nums")
-                .text_size(px(11.0))
-                .font_family(pal::FONT_MONO)
-                .text_color(pal::TEXT_PRIMARY)
-                .into_element()
-        }))
         .child(
             view()
                 .flex()
                 .flex_row()
                 .items_center()
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .child(dynamic(move || {
+                    let _ = fade_tick.get();
+                    let rec_on = rec_hdr.active.get();
+                    if rec_on {
+                        let _ = rec_hdr.tick.get();
+                        let s = rec_hdr.elapsed_s();
+                        let mins = (s / 60.0).floor() as u64;
+                        let secs = s - (mins as f64) * 60.0;
+                        let cnt =
+                            rec_hdr.recorded.with(|v| v.len()) + rec_hdr.held.with(|v| v.len());
+                        return view()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .min_w(px(0.0))
+                            .gap_2()
+                            .child(status_badge("录谱中", "danger"))
+                            .child(
+                                text(format!("{mins}:{secs:04.1} · {cnt} 音符"))
+                                    .app_class("tabular-nums")
+                                    .min_w(px(0.0))
+                                    .truncate()
+                                    .text_size(px(11.0))
+                                    .font_family(pal::FONT_MONO)
+                                    .text_color(pal::TEXT_PRIMARY),
+                            )
+                            .into_element();
+                    }
+                    let mut active = pressed.get();
+                    let now = Instant::now();
+                    for (&p, &started) in &fading.get() {
+                        if now.duration_since(started).as_secs_f64() < SUSTAIN_FADE_S {
+                            active.insert(p);
+                        }
+                    }
+                    if active.is_empty() {
+                        return view().into_element();
+                    }
+                    let txt = active
+                        .iter()
+                        .map(|&p| note_label(p))
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                    text(txt)
+                        .app_class("tabular-nums")
+                        .min_w(px(0.0))
+                        .truncate()
+                        .text_size(px(11.0))
+                        .font_family(pal::FONT_MONO)
+                        .text_color(pal::TEXT_PRIMARY)
+                        .into_element()
+                })),
+        )
+        .child(
+            view()
+                .flex()
+                .flex_row()
+                .flex_shrink_0()
+                .items_center()
                 .gap_1p5()
                 .child(compact_btn("−", false, move || {
                     octave.set((octave.get_untracked() - 1).clamp(MIN_OCTAVE, MAX_OCTAVE));
                 }))
-                .child(dynamic(move || {
-                    let oct = octave.get();
-                    text(format!("C{oct}–G{}", oct + 2))
-                        .app_class("tabular-nums")
-                        .text_size(px(11.0))
-                        .font_family(pal::FONT_MONO)
-                        .text_color(pal::TEXT_SECONDARY)
-                        .into_element()
-                }))
+                .child(
+                    view()
+                        .w(px(46.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .flex_shrink_0()
+                        .child(dynamic(move || {
+                            let oct = octave.get();
+                            text(format!("C{oct}–G{}", oct + 2))
+                                .app_class("tabular-nums")
+                                .text_size(px(11.0))
+                                .font_family(pal::FONT_MONO)
+                                .text_color(pal::TEXT_SECONDARY)
+                                .into_element()
+                        })),
+                )
                 .child(compact_btn("+", false, move || {
                     octave.set((octave.get_untracked() + 1).clamp(MIN_OCTAVE, MAX_OCTAVE));
                 }))
@@ -751,7 +808,8 @@ pub(super) fn render(
                     let rs = rec_btn_state.clone();
                     let cr = c_rec.clone();
                     let lr = l_rec.clone();
-                    compact_btn_with_icon(
+                    compact_btn_with_icon_fixed(
+                        rec_btn_w,
                         if on { "完成录谱" } else { "录谱" },
                         Some(if on { "check" } else { "music" }),
                         on,
@@ -765,11 +823,9 @@ pub(super) fn render(
                     )
                 }))
                 .child(dynamic(move || {
-                    if midi_rec.active.get() {
-                        return view().into_element();
-                    }
+                    let rec_on = midi_rec.active.get();
                     let cf = clear_fn.clone();
-                    compact_btn("清空", false, move || cf())
+                    compact_btn_stateful(None, "清空", None, false, rec_on, move || cf())
                 })),
         );
 

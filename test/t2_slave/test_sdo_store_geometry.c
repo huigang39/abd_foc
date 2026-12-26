@@ -70,8 +70,8 @@ run_geometry_case(uint32_t capacity_bytes, uint32_t slot_bytes, uint32_t expecte
         uint32_t size = 0;
         float v1 = (float)round * 1.25f;
         float v2 = -(float)round * 0.5f;
-        assert(sdo_record_set(records, &size, 0x8203u, 0u, 1u, &v1, sizeof(v1), round));
-        assert(sdo_record_set(records, &size, 0x8204u, 0u, 1u, &v2, sizeof(v2), round));
+        assert(sdo_record_set(records, &size, 0xE201u, 0u, 1u, &v1, sizeof(v1), round));
+        assert(sdo_record_set(records, &size, 0xE202u, 0u, 1u, &v2, sizeof(v2), round));
         assert(sdo_store_begin_tagged(&store, records, size, SDO_CAL_STORE_TAG, 0x12345678u, 3u));
         int status = 0;
         for (unsigned step = 0; step < 256u && status == 0; ++step)
@@ -116,12 +116,12 @@ static void check_project_sdo_commit(uint32_t capacity_bytes) {
         sdo_store_init(&store, io);
         assert(store.available && store.generation == project);
         if (project) {
-            const uint8_t *previous = sdo_record(store.data, store.length, 0x1201u, 0);
+            const uint8_t *previous = sdo_record(store.data, store.length, 0x1403u, 0);
             assert(previous && !memcmp(previous + SDO_RECORD_HEADER, defaults, sizeof(float)));
         }
         assert(sdo_record_set(records,
                               &size,
-                              0x1201u,
+                              0x1403u,
                               0,
                               1,
                               &defaults[project],

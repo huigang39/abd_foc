@@ -37,21 +37,23 @@ fn definition(live: &ScopeSampleBuffer, id: &str, custom_label: Option<&str>) ->
         return def.clone();
     }
     let (label, unit) = match id {
-        "bus_voltage_v" => ("母线电压", "V"),
-        "iq_a" => ("q 轴电流", "A"),
-        "id_a" => ("d 轴电流", "A"),
-        "iq_ref_a" => ("q 轴目标电流", "A"),
-        "id_ref_a" => ("d 轴目标电流", "A"),
-        "electrical_angle_rad" => ("电角度", "rad"),
-        "motor_position_rad" => ("电机轴位置", "rad"),
-        "motor_velocity_rad_s" => ("电机轴速度", "rad/s"),
+        "bus_voltage_v" => ("Tx 母线电压", "V"),
+        "iq_a" => ("Tx q 轴电流", "A"),
+        "id_a" => ("Tx d 轴电流", "A"),
+        "iq_ref_a" => ("Rx q 轴电流", "A"),
+        "id_ref_a" => ("Rx d 轴电流", "A"),
+        "electrical_angle_rad" => ("Tx 电角度", "rad"),
+        "motor_position_rad" => ("Tx 电机轴位置", "rad"),
+        "motor_velocity_rad_s" => ("Tx 电机轴速度", "rad/s"),
         "warning_bits" => ("警告字", ""),
-        "output_position_rad" => ("输出轴位置", "rad"),
-        "output_velocity_rad_s" => ("输出轴速度", "rad/s"),
-        "load_torque_nm" => ("负载力矩", "N·m"),
+        "output_position_rad" => ("Tx 输出轴位置", "rad"),
+        "output_velocity_rad_s" => ("Tx 输出轴速度", "rad/s"),
+        "load_torque_nm" => ("Tx 负载力矩", "N·m"),
+        "em_torque_nm" => ("Tx 电磁力矩", "N·m"),
         _ => (id, ""),
     };
-    json!({"id":id,"label":label,"unit":unit})
+    let dashed = rt_shared::contracts::is_default_dashed_channel(id, None, Some(label));
+    json!({"id":id,"label":label,"unit":unit,"dashed":dashed})
 }
 
 impl HistoryPlot {
@@ -93,7 +95,7 @@ impl HistoryPlot {
         let mut delta = json!({"channels":channels,"channelDefs":defs,"seq":count});
         delta["rows"] = rows;
         let mut buf = ScopeSampleBuffer::default();
-        if !buf.ingest_delta(&delta) || buf.rows.len() != count || buf.rows[count - 1][0] <= 0. {
+        if !buf.ingest_delta(&delta) || buf.len() != count || buf.time_at(count - 1) <= 0. {
             return Err("历史采样时间异常".into());
         }
         let sn = match data["sn"].as_str() {
@@ -113,20 +115,18 @@ impl HistoryPlot {
                 .map(|i| i + 1)
         };
         if let Some(col) = column("bus_voltage_v") {
-            let mut baseline: Vec<_> = buf
-                .rows
-                .iter()
-                .take((count / 20).clamp(3, 1000))
-                .map(|r| r[col])
+            let mut baseline: Vec<_> = (0..(count / 20).clamp(3, 1000).min(count))
+                .filter_map(|i| buf.raw_value_at(i, col))
                 .filter(|v| v.is_finite())
                 .collect();
             baseline.sort_by(f64::total_cmp);
             if let Some(&v) = baseline.get(baseline.len() / 2).filter(|&&v| v > 0.) {
                 let mut run = 0;
-                for (i, row) in buf.rows.iter().enumerate() {
-                    run = if row[col] <= v * 0.95 { run + 1 } else { 0 };
+                for i in 0..count {
+                    let cur_v = buf.raw_value_at(i, col).unwrap_or(f64::NAN);
+                    run = if cur_v <= v * 0.95 { run + 1 } else { 0 };
                     if run == 3 {
-                        let t = buf.rows[i - 2][0];
+                        let t = buf.time_at(i - 2);
                         cursors[0] = Some(t);
                         captions.push(format!("A   母线较初段 {v:.2} V 下降 5%   {t:.4} s"));
                         markers.push(json!({"cursor":"A","event":"busVoltageDown5Percent","baselineV":v,"consecutive":3,"timeS":t}));
@@ -136,9 +136,11 @@ impl HistoryPlot {
             }
         }
         if let Some(col) = column("fault_bits") {
-            for (prev, row) in buf.rows.iter().zip(buf.rows.iter().skip(1)) {
-                if prev[col].is_finite() && row[col].is_finite() && prev[col] != row[col] {
-                    let (before, after, t) = (prev[col] as u32, row[col] as u32, row[0]);
+            for i in 1..count {
+                let prev_v = buf.raw_value_at(i - 1, col).unwrap_or(f64::NAN);
+                let cur_v = buf.raw_value_at(i, col).unwrap_or(f64::NAN);
+                if prev_v.is_finite() && cur_v.is_finite() && prev_v != cur_v {
+                    let (before, after, t) = (prev_v as u32, cur_v as u32, buf.time_at(i));
                     cursors[1] = Some(t);
                     captions.push(format!(
                         "B   故障字 0x{before:04X} → 0x{after:04X}   {t:.4} s"
@@ -223,6 +225,6 @@ mod tests {
         assert_eq!(data["markers"][1]["to"], 8);
         assert!((plot.cursors[0].unwrap() - 0.4).abs() < 1e-9);
         assert!((plot.cursors[1].unwrap() - 0.41).abs() < 1e-9);
-        assert!((plot.buf.rows[6][0] - 0.8).abs() < 1e-9);
+        assert!((plot.buf.time_at(6) - 0.8).abs() < 1e-9);
     }
 }

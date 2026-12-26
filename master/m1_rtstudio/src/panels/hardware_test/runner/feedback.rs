@@ -129,6 +129,38 @@ impl<'a> Drive<'a> {
         Ok(channel(&fast, "statusword")? as u16)
     }
 
+    pub(super) fn session_id(&self) -> i64 {
+        self.session
+    }
+
+    pub(super) fn raw_feedback(&self) -> Result<Value, String> {
+        self.feedback()
+    }
+
+    pub(super) fn set_id_target(&self, value: f64) -> Result<(), String> {
+        let mode = self.mode.ok_or("驱动尚未使能")?;
+        if mode != 10 {
+            return Err("d 轴电流给定仅支持 CST(10) 模式".into());
+        }
+        let _ = self.feedback()?;
+        if !(value as f32).is_finite() {
+            return Err("d 轴电流目标无效".into());
+        }
+        rpc_ok(
+            self.orch,
+            "rtlink",
+            "pdo.write",
+            json!({
+                "expectedConnected": true,
+                "expectedSessionId": self.session,
+                "expectedMode": mode,
+                "expectedEnabled": true,
+                "writes": {"rxpdo.id_target": value}
+            }),
+        )?;
+        Ok(())
+    }
+
     pub(super) fn position(&self) -> Result<f64, String> {
         position(&self.feedback()?)
     }

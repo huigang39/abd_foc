@@ -1,5 +1,3 @@
-use crate::generator::{array, text, write};
-use serde_json::Value;
 use std::path::Path;
 
 pub(crate) fn header_spacing(source: &str) -> String {
@@ -38,6 +36,27 @@ pub(crate) fn header_spacing(source: &str) -> String {
     let mut result = lines.join("\n");
     result.push('\n');
     result
+}
+
+pub(crate) fn format_for_write(
+    path: &Path,
+    content: &[u8],
+) -> Result<(Option<String>, Vec<String>), String> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default();
+    if matches!(ext, "c" | "h" | "hpp" | "inc" | "ld" | "sct") {
+        let source = std::str::from_utf8(content).map_err(|e| e.to_string())?;
+        let (mut rendered, notices) =
+            render(source).map_err(|e| format!("{}: {e}", path.display()))?;
+        if matches!(ext, "h" | "hpp") {
+            rendered = header_spacing(&rendered);
+        }
+        Ok((Some(rendered), notices))
+    } else {
+        Ok((None, Vec::new()))
+    }
 }
 
 fn render(source: &str) -> Result<(String, Vec<String>), String> {
@@ -127,25 +146,4 @@ fn without_comments(source: &str) -> Result<(String, Vec<String>), String> {
         String::from_utf8(output).map_err(|e| e.to_string())?,
         notices,
     ))
-}
-
-pub(crate) fn finish(files: &mut [Value]) -> Result<(), String> {
-    for file in files
-        .iter_mut()
-        .filter(|file| matches!(text(&file["kind"]), "c" | "h" | "inc" | "ld" | "sct"))
-    {
-        let path = Path::new(text(&file["path"]));
-        let source = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-        let (rendered, notices) =
-            render(&source).map_err(|e| format!("{}: {e}", path.display()))?;
-        if rendered != source {
-            write(path, rendered)?;
-        }
-        if !notices.is_empty() {
-            let mut all = array(&file["notices"]).to_vec();
-            all.extend(notices.into_iter().map(Value::String));
-            file["notices"] = Value::Array(all);
-        }
-    }
-    Ok(())
 }

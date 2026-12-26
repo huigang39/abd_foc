@@ -63,7 +63,8 @@ impl ProjectService {
                 let val = params.get("value").cloned().unwrap_or(Value::Null);
                 if let Some(tail) = ptr.strip_prefix("/extensions/") {
                     let (id, key) = tail.split_once('/').ok_or("扩展字段路径无效")?;
-                    let field = crate::config::catalog::extensions()
+                    let exts = crate::config::catalog::extensions();
+                    let field = exts
                         .iter()
                         .find(|d| d["id"] == id)
                         .and_then(|d| d["fields"].as_array())
@@ -433,7 +434,7 @@ impl ProjectService {
                         "compiled": true,
                         "enabled": true,
                         "routing": { "source": "feedback.angle" },
-                        "parameters": { "delayCycles": 1.5, "delayUs": Value::Null }
+                        "parameters": { "delayCycles": 1.5 }
                     })
                 });
                 if let Some(en) = params["enabled"].as_bool() {
@@ -704,6 +705,8 @@ impl ProjectService {
             }
             "set_calibration_features" => {
                 if let Some(arr) = params["features"].as_array() {
+                    let prev_defaults =
+                        crate::project_schema::build_default_faults(&self.configuration);
                     let mut procs = Vec::new();
                     for item in arr.iter().filter_map(Value::as_str) {
                         match item {
@@ -718,56 +721,65 @@ impl ProjectService {
                     let has_nonlinear = procs.iter().any(|p| {
                         matches!(
                             p.as_str(),
-                            Some(
-                                "motor_encoder_nonlinear"
-                                    | "output_encoder_nonlinear"
-                                    | "nonlinear"
-                            )
+                            Some("motor_encoder_nonlinear" | "output_encoder_nonlinear")
                         )
                     });
                     if has_elec_zero
-                        && self.configuration["instances"]["app-calibration"]["parameters"]
+                        && self.configuration["instances"]["algo-calibration"]["parameters"]
                             ["electricalZeroCurrentA"]
                             .as_f64()
                             .filter(|v| *v > 0.0)
                             .is_none()
                     {
-                        self.configuration["instances"]["app-calibration"]["parameters"]
+                        self.configuration["instances"]["algo-calibration"]["parameters"]
                             ["electricalZeroCurrentA"] = json!(2.0);
                     }
                     if has_nonlinear
-                        && self.configuration["instances"]["app-calibration"]["parameters"]
+                        && self.configuration["instances"]["algo-calibration"]["parameters"]
                             ["nonlinearCurrentA"]
                             .as_f64()
                             .filter(|v| *v > 0.0)
                             .is_none()
                     {
-                        let fallback_cur = self.configuration["instances"]["app-calibration"]
+                        let fallback_cur = self.configuration["instances"]["algo-calibration"]
                             ["parameters"]["electricalZeroCurrentA"]
                             .as_f64()
                             .filter(|v| *v > 0.0)
                             .unwrap_or(2.0);
-                        self.configuration["instances"]["app-calibration"]["parameters"]
+                        self.configuration["instances"]["algo-calibration"]["parameters"]
                             ["nonlinearCurrentA"] = json!(fallback_cur);
                     }
-                    if procs.iter().any(|p| p.as_str() == Some("friction"))
-                        && !matches!(
-                            self.configuration["instances"]["app-calibration"]["parameters"]
+                    if procs.iter().any(|p| p.as_str() == Some("friction")) {
+                        if !matches!(
+                            self.configuration["instances"]["algo-calibration"]["parameters"]
                                 ["frictionModel"]
                                 .as_str(),
                             Some("coulomb_viscous" | "stribeck" | "lugre")
-                        )
-                    {
-                        self.configuration["instances"]["app-calibration"]["parameters"]["frictionModel"] =
-                            json!("lugre");
+                        ) {
+                            self.configuration["instances"]["algo-calibration"]["parameters"]["frictionModel"] =
+                                json!("lugre");
+                        }
+                        if self.configuration["instances"]["algo-calibration"]["parameters"]
+                            ["coggingCurrentA"]
+                            .as_f64()
+                            .filter(|v| *v > 0.0)
+                            .is_none()
+                        {
+                            self.configuration["instances"]["algo-calibration"]["parameters"]
+                                ["coggingCurrentA"] = json!(2.0);
+                        }
                     }
-                    self.configuration["instances"]["app-calibration"]["parameters"]["procedures"] =
+                    self.configuration["instances"]["algo-calibration"]["parameters"]["procedures"] =
                         Value::Array(procs.clone());
-                    self.configuration["instances"]["app-calibration"]["parameters"]["enabledProcedures"] =
+                    self.configuration["instances"]["algo-calibration"]["parameters"]["enabledProcedures"] =
                         Value::Array(procs);
-                    self.configuration["instances"]["app-calibration"]["enabled"] = json!(has_any);
-                    self.configuration["instances"]["app-calibration"]["runtimeEnabled"] =
+                    self.configuration["instances"]["algo-calibration"]["enabled"] = json!(has_any);
+                    self.configuration["instances"]["algo-calibration"]["runtimeEnabled"] =
                         json!(has_any);
+                    crate::project_schema::sync_default_faults(
+                        &mut self.configuration,
+                        &prev_defaults,
+                    );
                     self.normalize_current();
                 }
             }
@@ -962,16 +974,19 @@ impl ProjectService {
             _ => return Err(format!("不支持的工程修改操作: {op}")),
         }
 
-        if let Some(before) = indexed_before {
+        let precomputed_compact = if let Some(before) = indexed_before {
             let after = crate::project_schema::compact_project(&self.configuration);
             changes::accept_indexed_edit(&mut self.build_baseline, &before, &after);
             self.build_baseline_fingerprint = changes::fingerprint(&self.build_baseline);
-        }
+            Some(after)
+        } else {
+            None
+        };
         self.revision += 1;
         if op != "reload_schemas" || params["syncProfiles"] != false {
             self.sync_local_daemons();
         }
-        let mut snapshot = self.build_project_state();
+        let mut snapshot = self.build_project_state_with_compact(precomputed_compact);
         if op == "recheck" {
             let errors = snapshot["validation"]["totalErrors"].as_u64().unwrap_or(0);
             let status = if errors == 0 {

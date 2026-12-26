@@ -22,7 +22,9 @@ class ModuleBoundaries(TestCase):
             "m2": set(),
             "m3": set(),
             "m4": set(),
+            "m5": set(),
         }
+        cls.unclassified = set()
         for name, package in cls.packages.items():
             manifest = Path(package["manifest_path"])
             if manifest.is_relative_to(ROOT / "master" / "shared"):
@@ -35,6 +37,10 @@ class ModuleBoundaries(TestCase):
                 cls.by_group["m3"].add(name)
             elif manifest.is_relative_to(ROOT / "master" / "m4_rtscope"):
                 cls.by_group["m4"].add(name)
+            elif manifest.is_relative_to(ROOT / "master" / "m5_rtcloud"):
+                cls.by_group["m5"].add(name)
+            else:
+                cls.unclassified.add(name)
 
     def reachable(self, root, disable_optional=False):
         reached = set()
@@ -58,6 +64,8 @@ class ModuleBoundaries(TestCase):
         self.assertEqual(self.by_group["m2"], {"rtcode"})
         self.assertEqual(self.by_group["m3"], {"rtlink"})
         self.assertEqual(self.by_group["m4"], {"rtscope"})
+        self.assertEqual(self.by_group["m5"], {"rtcloud"})
+        self.assertEqual(self.unclassified, set(), f"Unclassified workspace packages: {self.unclassified}")
         for legacy in ("applications", "tools", "codebase", "catalog", "tests", "scripts", "assets"):
             self.assertFalse((ROOT / legacy).exists(), f"Legacy top-level directory still exists: {legacy}")
 
@@ -69,17 +77,22 @@ class ModuleBoundaries(TestCase):
 
     def test_master_modules_have_no_runtime_cross_dependencies(self):
         shared = self.by_group["shared"]
-        for group in ("m1", "m2", "m3", "m4"):
+        studio_allowed = shared | self.by_group["m1"] | self.by_group["m2"] | self.by_group["m3"] | self.by_group["m4"]
+        for name in self.by_group["m1"]:
+            with self.subTest(group="m1", package=name):
+                self.assertLessEqual(self.reachable(name), studio_allowed)
+        for group in ("m2", "m3", "m4", "m5"):
             allowed = shared | self.by_group[group]
             for name in self.by_group[group]:
                 with self.subTest(group=group, package=name):
                     self.assertLessEqual(self.reachable(name), allowed)
 
     def test_entrypoints_assemble_expected_internal_crates(self):
-        self.assertEqual(self.reachable("rtstudio"), {"rt-shared"})
+        self.assertEqual(self.reachable("rtstudio"), {"rt-shared", "rtcode", "rtlink", "rtscope"})
         self.assertEqual(self.reachable("rtcode"), {"rt-shared"})
         self.assertEqual(self.reachable("rtlink"), {"rt-shared"})
         self.assertEqual(self.reachable("rtscope"), {"rt-shared"})
+        self.assertEqual(self.reachable("rtcloud"), {"rt-shared"})
 
     def test_slave_inventory_is_complete_and_four_layered(self):
         root = ROOT / "slave"
@@ -102,11 +115,29 @@ class ModuleBoundaries(TestCase):
         for record in inventory["files"]:
             path = record["path"]
             layer = record["layer"]
+            module_id = record["moduleId"]
+            norm = {"algo": "algorithm", "hw": "hardware", "app": "application"}.get(layer, layer)
             with self.subTest(path=path):
                 self.assertIn(layer, layer_prefixes)
                 self.assertTrue(path.startswith(layer_prefixes[layer]))
-                if record["moduleId"] == "common":
-                    norm = {"algo": "algorithm", "hw": "hardware"}.get(layer, layer)
+                if norm == "boot":
+                    self.assertEqual(module_id, "bootloader", f"{path}: S1 boot source must use moduleId 'bootloader', got '{module_id}'")
+                elif norm == "hardware":
+                    self.assertTrue(
+                        module_id.startswith("hw-") or module_id in {"actuator", "common"},
+                        f"{path}: S2 hardware source must use hw-* / actuator / common moduleId, got '{module_id}'",
+                    )
+                elif norm == "algorithm":
+                    self.assertTrue(
+                        module_id.startswith("algo-") or module_id == "common",
+                        f"{path}: S3 algorithm source must use algo-* / common moduleId, got '{module_id}'",
+                    )
+                elif norm == "application":
+                    self.assertTrue(
+                        module_id.startswith("app-"),
+                        f"{path}: S4 application source must use app-* moduleId, got '{module_id}'",
+                    )
+                if module_id == "common":
                     self.assertIn(norm, common_roots)
                     self.assertTrue(path.startswith(common_roots[norm]))
         self.assertEqual(
@@ -118,6 +149,81 @@ class ModuleBoundaries(TestCase):
                 if p.is_file()
             },
         )
+
+    def test_module_id_prefixes_match_catalog_and_workbench_layers(self):
+        project_options = json.loads(
+            (ROOT / "master" / "m2_rtcode" / "catalog" / "project_options.json").read_bytes()
+        )
+        for module in project_options.get("modules", []):
+            mod_id = module["id"]
+            layer = module["layer"]
+            with self.subTest(catalog_module=mod_id):
+                self.assertIn(layer, {"hw", "algo", "app"})
+                self.assertTrue(
+                    mod_id.startswith(f"{layer}-"),
+                    f"project_options.json module '{mod_id}' is in layer '{layer}' and must start with '{layer}-'",
+                )
+        workbench = json.loads(
+            (ROOT / "master" / "workbench" / "workbench.rtstudio.json").read_bytes()
+        )
+        expected_sdo_pages = [
+            "actuator",
+            "board",
+            "algo-current",
+            "algo-control",
+            "algo-modulation",
+            "algo-observer",
+            "algo-compensator",
+            "algo-filter",
+            "algo-calibration",
+            "app-scheduler",
+            "app-state",
+            "app-communication",
+            "app-fault",
+        ]
+        section_prefixes = {"算法": "algo-", "应用": "app-"}
+        for ws in workbench.get("workspaces", []):
+            if ws.get("id") != "configure":
+                continue
+            groups = ws.get("groups", ws.get("sections", []))
+            nav_pages = [
+                item["id"]
+                for group in groups[1:]
+                for item in group.get("items", [])
+            ]
+            self.assertEqual(
+                nav_pages,
+                expected_sdo_pages,
+                "workbench.rtstudio.json configure navigation must strictly match SDO 0x1xxx..0xDxxx page order",
+            )
+            for section in groups:
+                prefix = section_prefixes.get(section.get("title", ""))
+                if not prefix:
+                    continue
+                for item in section.get("items", []):
+                    page_id = item["id"]
+                    with self.subTest(workbench_page=page_id):
+                        self.assertTrue(
+                            page_id.startswith(prefix),
+                            f"workbench.rtstudio.json configure section '{section['title']}' item '{page_id}' must start with '{prefix}'",
+                        )
+        sdo_sections = json.loads(
+            (ROOT / "master" / "shared" / "catalog" / "sdo.json").read_bytes()
+        )
+        prev_index = 0
+        for sec in sdo_sections:
+            page = sec["page"]
+            for item in sec.get("items", []):
+                code = int(item["index"], 16)
+                self.assertGreater(code, prev_index, f"sdo.json index {code:04X} must be monotonic")
+                prev_index = code
+                if page in expected_sdo_pages:
+                    expected_prefix = (expected_sdo_pages.index(page) + 1) << 12
+                    self.assertEqual(
+                        code & 0xF000,
+                        expected_prefix,
+                        f"sdo.json index {code:04X} in page '{page}' must use prefix 0x{expected_prefix:04X}",
+                    )
 
     def test_slave_layer_include_boundaries(self):
         root = ROOT / "slave"

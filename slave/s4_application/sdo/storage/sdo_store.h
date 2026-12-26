@@ -42,7 +42,8 @@ typedef struct {
     FlashStorage io;
     void *access_context;
     uint32_t capacity_bytes, slot_bytes, slot_count;
-    uint8_t data[SDO_DATA_MAX], pending[SDO_DATA_MAX];
+    _Alignas(4) uint8_t data[SDO_DATA_MAX];
+    _Alignas(4) uint8_t pending[SDO_DATA_MAX];
     uint32_t length, pending_length, slot, cursor, crc;
     uint64_t generation;
     uint32_t tag, context, flags, pending_tag, pending_context, pending_flags;
@@ -63,12 +64,6 @@ bool sdo_store_begin(SdoStore *store, const uint8_t *data, uint32_t size);
 bool sdo_store_begin_tagged(
     SdoStore *, const uint8_t *, uint32_t size, uint32_t tag, uint32_t context, uint32_t flags);
 int sdo_store_poll(SdoStore *store);
-bool sdo_store_snapshot(const SdoStore *,
-                        unsigned slot,
-                        uint64_t *sequence,
-                        uint8_t *data,
-                        uint32_t *length,
-                        uint32_t *written);
 const SdoSnapshot *sdo_store_snapshot_info(const SdoStore *, unsigned slot);
 bool sdo_store_snapshot_read(const SdoStore *,
                              unsigned slot,

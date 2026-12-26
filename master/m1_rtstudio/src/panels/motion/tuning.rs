@@ -177,17 +177,26 @@ fn gain_row(
         .flex()
         .flex_row()
         .items_center()
+        .min_h(px(36.0))
         .gap_2()
         .w_full()
         .child(
             view()
                 .flex()
                 .flex_col()
+                .justify_center()
                 .w(px(92.))
+                .h(px(36.0))
+                .overflow_hidden()
                 .flex_shrink_0()
                 .child(dynamic(move || {
                     let original = live_value.get();
-                    let mut label = text(name.clone()).text_xs().font_weight(FontWeight::MEDIUM);
+                    let mut label = text(name.clone())
+                        .w_full()
+                        .min_w(px(0.0))
+                        .truncate()
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM);
                     label = label.text_color(if dirty.get() {
                         pal::ACCENT_BLUE
                     } else {
@@ -197,11 +206,15 @@ fn gain_row(
                         .flex()
                         .flex_col()
                         .items_start()
+                        .w_full()
                         .child(label)
                         .when(dirty.get(), |v| {
                             v.child(
                                 text(format!("原 {original}"))
-                                    .text_xs()
+                                    .w_full()
+                                    .min_w(px(0.0))
+                                    .truncate()
+                                    .text_size(px(10.5))
                                     .text_color(pal::TEXT_MUTED),
                             )
                         })
@@ -456,31 +469,32 @@ pub(super) fn panel(ctx: &StudioCtx, settings: &Value) -> AnyElement {
         }
         let reader = c.clone();
         let pdo_avail = pdo_supported.get();
-        let header = (!preview && (has_sdo || read_failed || pdo_avail)).then(|| {
-            dynamic(move || {
-                let reader = reader.clone();
-                action_btn_flex(
-                    "读取",
-                    Some("refresh"),
-                    BtnTone::Outline,
-                    pending.get().is_some() || connecting.get(),
-                    false,
-                    true,
-                    move || {
-                        if source.get_untracked() != Some(src) {
-                            return;
-                        }
-                        if has_sdo || read_failed {
-                            reader.call_rtlink("sdo.read", json!({}), Some("PDO 已读取"));
-                        } else {
-                            reader.call_rtlink("device.query", json!({}), Some("PDO 已读取"));
-                        }
-                        reload_rev.set(reload_rev.get_untracked().wrapping_add(1));
-                    },
-                )
-            })
-            .into_element()
-        });
+        let header =
+            (!preview && (has_sdo || read_failed || read_pending || pdo_avail)).then(|| {
+                dynamic(move || {
+                    let reader = reader.clone();
+                    action_btn_flex(
+                        "读取",
+                        Some("refresh"),
+                        BtnTone::Outline,
+                        read_pending || pending.get().is_some() || connecting.get(),
+                        false,
+                        true,
+                        move || {
+                            if source.get_untracked() != Some(src) {
+                                return;
+                            }
+                            if has_sdo || read_failed {
+                                reader.call_rtlink("sdo.read", json!({}), Some("参数已读取"));
+                            } else {
+                                reader.call_rtlink("device.query", json!({}), Some("PDO 已读取"));
+                            }
+                            reload_rev.set(reload_rev.get_untracked().wrapping_add(1));
+                        },
+                    )
+                })
+                .into_element()
+            });
         let mut body = view().flex().flex_col().gap_3().w_full();
         if read_failed {
             body = body.child(

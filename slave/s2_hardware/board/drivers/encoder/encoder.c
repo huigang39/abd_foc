@@ -229,15 +229,23 @@ PLATFORM_RAMFUNC static uint32_t read_le24(const uint8_t *bytes) {
 }
 
 PLATFORM_RAMFUNC static float angle(uint32_t count, float scale, float offset) {
+    static const float tau_hi = 6.283203125f;
+    static const float tau_lo = -1.78178204135e-5f;
     float phase = (float)count * scale + offset;
+    if (!isfinite(phase))
+        return NAN;
     if (phase < 0.0f || phase >= ENCODER_TAU) {
-        const float inv_tau = 1.0f / ENCODER_TAU;
-        int32_t turns = (int32_t)(phase * inv_tau);
-        phase -= (float)turns * ENCODER_TAU;
+        if (fabsf(phase) < 131072.0f) {
+            const int32_t turns = (int32_t)(phase * (1.0f / ENCODER_TAU));
+            const float tf = (float)turns;
+            phase = (phase - tf * tau_hi) - tf * tau_lo;
+        } else {
+            phase = fmodf(phase, ENCODER_TAU);
+        }
         if (phase < 0.0f)
             phase += ENCODER_TAU;
-        else if (phase >= ENCODER_TAU)
-            phase -= ENCODER_TAU;
+        if (phase >= ENCODER_TAU || phase < 0.0f)
+            phase = 0.0f;
     }
     return phase;
 }
@@ -382,12 +390,21 @@ bool encoder_calibration_start(uint8_t target, uint32_t now_us) {
     if (!uart_ready || calibration_owned || target > 2u || !driver || !driver->calibration_start ||
         !driver->calibration_service || !driver->calibration_status || !driver->calibration_cancel)
         return false;
+    const uint32_t irq_state = platform_irq_save();
+    calibration_owned = true;
+    cell.waiting = false;
+    cell.used = 0u;
+    platform_irq_restore(irq_state);
     uart_cancel(uart_instance);
     uart_recover(uart_instance);
-    calibration_owned = driver->calibration_start(target, now_us);
-    calibration_handoff = calibration_owned;
+    const bool started = driver->calibration_start(target, now_us);
+    if (!started) {
+        calibration_owned = false;
+        return false;
+    }
+    calibration_handoff = true;
     calibration_handoff_us = now_us;
-    return calibration_owned;
+    return true;
 }
 
 void encoder_calibration_cancel(void) {

@@ -246,14 +246,14 @@ fn readonly_fault_fields(config: &Value, fid: &str, kind: &str, rule: &Value) ->
                 out.push(readonly_fault_field(
                     fid,
                     "effectiveMaxCurrentA",
-                    "峰值电流",
+                    "峰值相电流",
                     "number",
                     "A",
                     json!(round_display(limit)),
                     if adc_limited {
-                        "min(电机峰值电流, 驱动板峰值电流, ADC 量程)"
+                        "min(电机峰值相电流, 驱动板峰值相电流, ADC 量程)"
                     } else {
-                        "min(电机峰值电流, 驱动板峰值电流)"
+                        "min(电机峰值相电流, 驱动板峰值相电流)"
                     },
                 ));
                 out.push(readonly_fault_field(
@@ -264,9 +264,9 @@ fn readonly_fault_fields(config: &Value, fid: &str, kind: &str, rule: &Value) ->
                     "A",
                     json!(round_display(trip)),
                     if trip_adc_limited {
-                        "min(1.25 × 峰值电流, ADC 线性上限)"
+                        "min(1.25 × 峰值相电流, ADC 线性上限)"
                     } else {
-                        "1.25 × 峰值电流"
+                        "1.25 × 峰值相电流"
                     },
                 ));
             }
@@ -414,22 +414,32 @@ fn readonly_fault_fields(config: &Value, fid: &str, kind: &str, rule: &Value) ->
             }
         }
         "calibration_0603" => {
-            let cal_p = &config["instances"]["app-calibration"]["parameters"];
-            if let Some(cur_a) = cal_p["frictionCurrentA"]
-                .as_f64()
-                .filter(|v| v.is_finite() && *v > 0.0)
+            let cal_p = &config["instances"]["algo-calibration"]["parameters"];
+            let drv = crate::model::active_equipment(config, "drivers");
+            let act = crate::actuator::selected(config);
+            let mut rated = f64::INFINITY;
+            for candidate in [
+                drv["ratedCurrentA"].as_f64(),
+                act["motor"]["ratedCurrentA"].as_f64(),
+            ] {
+                if let Some(v) = candidate.filter(|v| v.is_finite() && *v > 0.0) {
+                    rated = rated.min(v);
+                }
+            }
+            if let Some((lim, _)) =
+                effective_phase_current_limit(config, offset_tol_pct, adc_rail_pct)
             {
-                let effective_cur =
-                    effective_phase_current_limit(config, offset_tol_pct, adc_rail_pct)
-                        .map_or(cur_a, |(lim, _)| cur_a.min(lim));
+                rated = rated.min(lim);
+            }
+            if rated.is_finite() && rated > 0.0 {
                 out.push(readonly_fault_field(
                     fid,
                     "frictionCurrentLimitA",
-                    "辨识电流上限",
+                    "辨识相电流上限",
                     "number",
                     "A",
-                    json!(round_display(effective_cur)),
-                    "min(校准电流, 峰值电流)",
+                    json!(round_display(rated)),
+                    "min(额定相电流, 峰值相电流)",
                 ));
             }
             if let Some(velocity) = cal_p["frictionVelocityRadS"]
@@ -467,7 +477,7 @@ fn readonly_fault_fields(config: &Value, fid: &str, kind: &str, rule: &Value) ->
             ));
         }
         "calibration_050f" => {
-            let cal_p = &config["instances"]["app-calibration"]["parameters"];
+            let cal_p = &config["instances"]["algo-calibration"]["parameters"];
             if let Some(velocity) = cal_p["rippleVelocityRadS"]
                 .as_f64()
                 .filter(|v| v.is_finite() && *v > 0.0)
@@ -483,11 +493,11 @@ fn readonly_fault_fields(config: &Value, fid: &str, kind: &str, rule: &Value) ->
                 out.push(readonly_fault_field(
                     fid,
                     "rippleVelocityLimitRadS",
-                    "扫描速度上限",
+                    "辨识速度上限",
                     "number",
                     "rad/s",
                     json!(round_display((velocity * factor).max(min_lim))),
-                    "max(扫描速度 × 倍数, 下限)",
+                    "max(辨识速度 × 倍数, 下限)",
                 ));
             }
         }
@@ -500,10 +510,9 @@ pub(super) fn build_fault_views(
     config: &Value,
     options: &Value,
 ) -> (Vec<Value>, Vec<Value>, Vec<Value>) {
-    let catalog_faults = configuration::catalog()["faults"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
+    let cat = configuration::catalog();
+    let catalog_faults = configuration::items(&cat["faults"]);
+    let slots = deployment::fault_codes::fault_word_slots(config);
     let mut selected_kinds = Vec::new();
     let mut rows = Vec::new();
     let mut threshold_cards = Vec::new();
@@ -546,8 +555,12 @@ pub(super) fn build_fault_views(
             let code = deployment::fault_codes::default_code(kind)
                 .map(u64::from)
                 .unwrap_or(0x2001);
-            let (word_index, bit_index) = deployment::fault_codes::wire_word_bit(config, kind)
-                .map_or((None, None), |(w, b)| (Some(w), Some(b)));
+            let (word_index, bit_index) = deployment::fault_codes::canonical_index(kind)
+                .map(|idx| {
+                    let s = slots[idx];
+                    (Some((s / 32) as u8), Some((s % 32) as u8))
+                })
+                .unwrap_or((None, None));
             let bit_label = match (word_index, bit_index) {
                 (Some(w), Some(b)) => format!(
                     "{} · bit{b}",
@@ -557,7 +570,7 @@ pub(super) fn build_fault_views(
             };
             let explanation = match kind {
                 "phase_current" => {
-                    "相电流超过过流保护阈值 (1.25 倍有效电流上限, 且不超过 ADC 线性上限)"
+                    "相电流超过过流保护阈值 (1.25 倍峰值相电流, 且不超过 ADC 线性上限)"
                 }
                 "phase_current_offset" => "静态零偏偏离 ADC 中点超过设定的满量程百分比",
                 "adc" => "相电流采样进入 ADC 上下量程边界或采样无效",
@@ -685,7 +698,7 @@ pub(super) fn build_fault_word_rows(config: &Value) -> (Vec<Value>, bool) {
     let word_options: Vec<Value> = rt_shared::drive_error::FAULT_WORD_TITLES
         .iter()
         .enumerate()
-        .map(|(w, title)| json!({ "value": w, "label": format!("字{w} · {title}") }))
+        .map(|(w, title)| json!({ "value": w, "label": format!("字 {w} · {title}") }))
         .collect();
     let bit_options: Vec<Value> = (0u8..32)
         .map(|b| json!({ "value": b, "label": format!("bit{b}") }))
@@ -715,7 +728,7 @@ pub(super) fn build_fault_word_rows(config: &Value) -> (Vec<Value>, bool) {
                     "kind": cf.kind,
                     "slot": slot,
                     "wordIndex": word,
-                    "wordLabel": format!("字{word} · {word_title}"),
+                    "wordLabel": format!("字 {word} · {word_title}"),
                     "bitIndex": bit,
                     "bitLabel": format!("bit{bit}"),
                     "maskHex": format!("0x{mask:08X}"),

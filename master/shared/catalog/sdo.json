@@ -3,14 +3,14 @@
     "page": "actuator",
     "title": "电机参数",
     "items": [
-      {"index": "1101", "profile": "actuator.resistanceOhm", "field": "$act/motor/resistanceOhm"},
-      {"index": "1102", "profile": "actuator.inductanceDH", "field": "$act/motor/inductanceDH"},
-      {"index": "1103", "profile": "actuator.inductanceQH", "field": "$act/motor/inductanceQH"},
-      {"index": "1104", "profile": "actuator.fluxWb", "field": "$act/motor/fluxWb"},
-      {"index": "1105", "profile": "actuator.inertiaKgM2", "field": "$act/motor/inertiaKgM2"},
-      {"index": "1106", "profile": "actuator.maxCurrentA", "field": "$act/motor/maxCurrentA"},
-      {"index": "1107", "profile": "actuator.polePairs", "field": "$act/motor/polePairs"},
-      {"index": "1108", "profile": "actuator.ratedCurrentA", "field": "$act/motor/ratedCurrentA"},
+      {"index": "1101", "profile": "actuator.polePairs", "field": "$act/motor/polePairs"},
+      {"index": "1102", "profile": "actuator.resistanceOhm", "field": "$act/motor/resistanceOhm"},
+      {"index": "1103", "profile": "actuator.inductanceDH", "field": "$act/motor/inductanceDH"},
+      {"index": "1104", "profile": "actuator.inductanceQH", "field": "$act/motor/inductanceQH"},
+      {"index": "1105", "profile": "actuator.fluxWb", "field": "$act/motor/fluxWb"},
+      {"index": "1106", "profile": "actuator.inertiaKgM2", "field": "$act/motor/inertiaKgM2"},
+      {"index": "1107", "profile": "actuator.ratedCurrentA", "field": "$act/motor/ratedCurrentA"},
+      {"index": "1108", "profile": "actuator.maxCurrentA", "field": "$act/motor/maxCurrentA"},
       {"index": "1109", "profile": "actuator.ratedVelocityRpm", "field": "$act/motor/ratedVelocityRpm"},
       {"index": "110A", "profile": "actuator.maxVelocityRpm", "field": "$act/motor/maxVelocityRpm"},
       {"index": "110B", "field": "$act/motor/ntcModel"}
@@ -18,54 +18,52 @@
   },
   {
     "page": "actuator",
-    "title": "力矩传感器",
-    "items": [
-      {"index": "1201", "profile": "hw-drivers.torqueSensorGain", "field": "$code/configuration/instances/hw-drivers/parameters/torqueSensorGain"},
-      {"index": "1202"},
-      {"index": "1203", "field": "$code/configuration/instances/hw-drivers/parameters/torqueSensorResidualMode"}
-    ]
-  },
-  {
-    "page": "actuator",
-    "displayPage": "app-calibration",
-    "title": "力矩传感器零位校准",
-    "items": [
-      {"index": "1204", "field": "$sdo/sdo.1204"},
-      {"index": "1205", "field": "$sdo/sdo.1205"}
-    ]
-  },
-  {
-    "page": "actuator",
-    "title": "力矩传感器",
-    "items": [
-      {"index": "1206", "field": "$code/configuration/instances/hw-drivers/parameters/torqueSensorResidualNoiseNm"},
-      {"index": "1207", "field": "$code/driverDevices/torqueDeviceId"},
-      {"index": "1208", "field": "$code/driverDevices/torqueBitrate"}
-    ]
-  },
-  {
-    "page": "actuator",
     "title": "减速器参数",
     "items": [
-      {"index": "1301", "profile": "actuator.reducerRatio", "field": "$act/reducer/ratio"},
-      {"index": "1302", "profile": "actuator.ratedOutputTorqueNm", "field": "$code/project/actuator/reducer/ratedOutputTorqueNm"},
-      {"index": "1303", "profile": "actuator.maxOutputTorqueNm", "field": "$code/project/actuator/reducer/maxOutputTorqueNm"}
+      {"index": "1201", "profile": "actuator.reducerRatio", "field": "$act/reducer/ratio"},
+      {"index": "1202", "profile": "actuator.ratedOutputTorqueNm", "field": "$code/project/actuator/reducer/ratedOutputTorqueNm"},
+      {"index": "1203", "profile": "actuator.maxOutputTorqueNm", "field": "$code/project/actuator/reducer/maxOutputTorqueNm"}
     ]
   },
   {
     "page": "actuator",
     "title": "编码器",
     "items": [
-      {"index": "1401", "field": "$code/driverDevices/encoderDeviceId"},
-      {"index": "1402", "field": "$code/driverDevices/encoderBitrate"}
+      {"index": "1301", "field": "$code/driverDevices/encoderDeviceId"},
+      {"index": "1302", "field": "$code/driverDevices/encoderBitrate"}
+    ]
+  },
+  {
+    "page": "actuator",
+    "title": "力矩传感器",
+    "items": [
+      {"index": "1401", "field": "$code/driverDevices/torqueDeviceId"},
+      {"index": "1402", "field": "$code/driverDevices/torqueBitrate"},
+      {"index": "1403", "profile": "hw-drivers.torqueSensorGain", "field": "$code/configuration/instances/hw-drivers/parameters/torqueSensorGain"},
+      {"index": "1404", "field": "$code/configuration/instances/hw-drivers/parameters/torqueSensorResidualMode"},
+      {"index": "1405", "field": "$code/configuration/instances/hw-drivers/parameters/torqueSensorResidualNoiseNm"}
+    ]
+  },
+  {
+    "page": "actuator",
+    "title": "电流力矩数据",
+    "items": [
+      {"index": "1501", "field": "$act/torqueCalibration"}
+    ]
+  },
+  {
+    "page": "actuator",
+    "title": "堵转数据",
+    "items": [
+      {"index": "1601", "field": "$act/stallCurve"}
     ]
   },
   {
     "page": "board",
     "title": "电流采样",
     "items": [
-      {"index": "2101", "profile": "board.maxCurrentA", "field": "$code/project/board/power/maxCurrentA"},
-      {"index": "2102"},
+      {"index": "2101", "field": "$code/project/board/power/ratedCurrentA"},
+      {"index": "2102", "profile": "board.maxCurrentA", "field": "$code/project/board/power/maxCurrentA"},
       {"index": "2103", "profile": "board.shuntResistanceOhm", "field": "$code/project/board/power/shuntResistanceOhm"},
       {"index": "2104", "profile": "board.currentAmplifierGain", "field": "$code/project/board/power/currentAmplifierGain"},
       {"index": "2105", "profile": "board.phaseCurrentScaleA", "field": "$code/project/board/power/phaseCurrentScaleA"},
@@ -73,33 +71,32 @@
       {"index": "2107", "field": "$pin/current/0"},
       {"index": "2108", "field": "$pin/current/1"},
       {"index": "2109", "field": "$pin/current/2"},
-      {"index": "210A", "profile": "board.adcOffsetDurationMs", "field": "$code/currentSamplingExtras/offsetDurationMs"},
-      {"index": "210B", "field": "$code/project/board/power/ratedCurrentA"},
-      {"index": "210C", "field": "$code/currentSamplingExtras/captureOnEnable"},
-      {"index": "210D", "field": "$code/currentSamplingExtras/pwmEnabled"},
-      {"index": "210E", "field": "$code/currentSamplingExtras/pwmDutyPercent"}
-    ]
-  },
-  {
-    "page": "board",
-    "title": "温度采样",
-    "items": [
-      {"index": "2201", "field": "$code/boardNtcModel"},
-      {"index": "2202", "field": "$pin/temperature/0"},
-      {"index": "2203", "field": "$pin/temperature/1"}
+      {"index": "210A", "field": "$code/currentSamplingExtras/captureOnEnable"},
+      {"index": "210B", "profile": "board.adcOffsetDurationMs", "field": "$code/currentSamplingExtras/offsetDurationMs"},
+      {"index": "210C", "field": "$code/currentSamplingExtras/pwmEnabled"},
+      {"index": "210D", "field": "$code/currentSamplingExtras/pwmDutyPercent"}
     ]
   },
   {
     "page": "board",
     "title": "电压采样",
     "items": [
-      {"index": "2301", "profile": "board.busVoltageV", "field": "$code/project/board/power/busVoltageV"},
-      {"index": "2302", "profile": "board.busVoltageScale", "field": "$code/project/board/power/busVoltageScaleV"},
-      {"index": "2303", "profile": "board.terminalVoltageScale", "field": "$code/project/board/power/terminalVoltageScaleV"},
-      {"index": "2304", "field": "$pin/voltage/bus"},
-      {"index": "2305", "field": "$pin/voltage/u"},
-      {"index": "2306", "field": "$pin/voltage/v"},
-      {"index": "2307", "field": "$pin/voltage/w"}
+      {"index": "2201", "profile": "board.busVoltageV", "field": "$code/project/board/power/busVoltageV"},
+      {"index": "2202", "profile": "board.busVoltageScale", "field": "$code/project/board/power/busVoltageScaleV"},
+      {"index": "2203", "profile": "board.terminalVoltageScale", "field": "$code/project/board/power/terminalVoltageScaleV"},
+      {"index": "2204", "field": "$pin/voltage/bus"},
+      {"index": "2205", "field": "$pin/voltage/u"},
+      {"index": "2206", "field": "$pin/voltage/v"},
+      {"index": "2207", "field": "$pin/voltage/w"}
+    ]
+  },
+  {
+    "page": "board",
+    "title": "温度采样",
+    "items": [
+      {"index": "2301", "field": "$code/boardNtcModel"},
+      {"index": "2302", "field": "$pin/temperature/0"},
+      {"index": "2303", "field": "$pin/temperature/1"}
     ]
   },
   {
@@ -163,7 +160,7 @@
     ]
   },
   {
-    "page": "app-control",
+    "page": "algo-control",
     "title": "速度源",
     "items": [
       {"index": "4101", "field": "velocityFeedbackMethod"},
@@ -172,25 +169,25 @@
     ]
   },
   {
-    "page": "app-control",
+    "page": "algo-control",
     "title": "力矩环",
     "items": [
       {"index": "4201", "field": "torqueDivider"},
-      {"index": "4202", "field": "torqueKt"},
-      {"index": "4203", "field": "torqueKs"},
-      {"index": "4204", "field": "torqueKv"},
-      {"index": "4205", "field": "torqueLimitNm"},
+      {"index": "4202", "field": "torqueClosedLoop"},
+      {"index": "4203", "field": "torqueKt"},
+      {"index": "4204", "field": "torqueKs"},
+      {"index": "4205", "field": "torqueKv"},
       {"index": "4206", "field": "torqueSlewNmS"},
       {"index": "4207", "field": "torqueReferenceCutoffHz"},
       {"index": "4208", "field": "torqueMeasurementCutoffHz"},
       {"index": "4209", "field": "torqueRateCutoffHz"},
       {"index": "420A", "field": "torqueVelocityCutoffHz"},
       {"index": "420B", "field": "torqueOutputVelocityCutoffHz"},
-      {"index": "420C", "field": "torqueClosedLoop"}
+      {"index": "420C", "field": "torqueLimitNm"}
     ]
   },
   {
-    "page": "app-control",
+    "page": "algo-control",
     "title": "PD 环",
     "items": [
       {"index": "4301", "field": "pdDivider"},
@@ -201,7 +198,7 @@
     ]
   },
   {
-    "page": "app-control",
+    "page": "algo-control",
     "title": "速度环",
     "items": [
       {"index": "4401", "field": "velocityDivider"},
@@ -212,22 +209,12 @@
     ]
   },
   {
-    "page": "app-control",
+    "page": "algo-control",
     "title": "位置环",
     "items": [
       {"index": "4501", "field": "positionFullClosedLoop"},
       {"index": "4502", "field": "positionDivider"},
       {"index": "4503", "field": "positionKp"}
-    ]
-  },
-  {
-    "page": "app-control",
-    "title": "开环调试",
-    "items": [
-      {"index": "4601", "field": "ifCurrentA"},
-      {"index": "4602", "field": "vfVoltsPerHz"},
-      {"index": "4603", "field": "vfBoostV"},
-      {"index": "4604", "field": "openLoopAccelerationRadS2"}
     ]
   },
   {
@@ -262,92 +249,78 @@
     "items": [
       {"index": "6201", "field": "torque_dob.cutoffHz"},
       {"index": "6202", "field": "torque_dob.gain"},
-      {"index": "6203", "field": "torque_dob.limitNm"},
-      {"index": "6204", "field": "torque_dob.slewNmS"}
-    ]
-  },
-  {
-    "page": "algo-filter",
-    "title": "负载力矩低通滤波器",
-    "items": [
-      {"index": "7101", "field": "load_torque_low_pass.cutoffHz"}
-    ]
-  },
-  {
-    "page": "algo-filter",
-    "title": "负载力矩动态陷波器",
-    "items": [
-      {"index": "7201", "field": "load_torque_motor_velocity_notch.multiplier1"},
-      {"index": "7202", "field": "load_torque_motor_velocity_notch.multiplier2"},
-      {"index": "7203", "field": "load_torque_motor_velocity_notch.multiplier3"},
-      {"index": "7204", "field": "load_torque_motor_velocity_notch.multiplier4"},
-      {"index": "7205", "field": "load_torque_motor_velocity_notch.multiplier5"},
-      {"index": "7206", "field": "load_torque_motor_velocity_notch.multiplier6"},
-      {"index": "7207", "field": "load_torque_motor_velocity_notch.multiplier7"},
-      {"index": "7208", "field": "load_torque_motor_velocity_notch.multiplier8"},
-      {"index": "7209", "field": "load_torque_motor_velocity_notch.q"}
-    ]
-  },
-  {
-    "page": "algo-filter",
-    "title": "温度低通滤波器",
-    "items": [
-      {"index": "7301", "field": "temperature_low_pass.motorCutoffHz"},
-      {"index": "7302", "field": "temperature_low_pass.boardCutoffHz"}
+      {"index": "6203", "field": "torque_dob.slewNmS"},
+      {"index": "6204", "field": "torque_dob.limitNm"}
     ]
   },
   {
     "page": "algo-compensator",
     "title": "负载力矩倍频补偿",
     "items": [
-      {"index": "8101", "field": "torque_harmonic.gain"},
-      {"index": "8102", "field": "torque_harmonic.limitNm"},
-      {"index": "8103"},
-      {"index": "8104"},
-      {"index": "8105"},
-      {"index": "8106"},
-      {"index": "8107"},
-      {"index": "8108"},
-      {"index": "8109"},
-      {"index": "810A"},
-      {"index": "810B"},
-      {"index": "810C"},
-      {"index": "810D"},
-      {"index": "810E"},
-      {"index": "810F"}
+      {"index": "7101", "field": "torque_harmonic.gain"},
+      {"index": "7102", "field": "torque_harmonic.limitNm"}
     ]
   },
   {
     "page": "algo-compensator",
     "title": "摩擦补偿",
     "items": [
-      {"index": "8201", "field": "friction.gain"},
-      {"index": "8202", "field": "friction.limitA"},
-      {"index": "8203"},
-      {"index": "8204"},
-      {"index": "8205"},
-      {"index": "8206"},
-      {"index": "8207"},
-      {"index": "8208"},
-      {"index": "8209"},
-      {"index": "820A"},
-      {"index": "820B"}
+      {"index": "7201", "field": "friction.gain"},
+      {"index": "7202", "field": "friction.limitA"}
     ]
   },
   {
     "page": "algo-compensator",
     "title": "振动抑制",
     "items": [
-      {"index": "8301", "field": "vibration_damping.gain"},
-      {"index": "8302", "field": "vibration_damping.rateGain"},
-      {"index": "8303", "field": "vibration_damping.velocityGain"},
-      {"index": "8304", "field": "vibration_damping.highpassHz"},
-      {"index": "8305", "field": "vibration_damping.lowpassHz"},
-      {"index": "8306", "field": "vibration_damping.limitNm"}
+      {"index": "7301", "field": "vibration_damping.gain"},
+      {"index": "7302", "field": "vibration_damping.rateGain"},
+      {"index": "7303", "field": "vibration_damping.velocityGain"},
+      {"index": "7304", "field": "vibration_damping.highpassHz"},
+      {"index": "7305", "field": "vibration_damping.lowpassHz"},
+      {"index": "7306", "field": "vibration_damping.limitNm"}
     ]
   },
   {
-    "page": "app-calibration",
+    "page": "algo-compensator",
+    "title": "齿槽转矩补偿",
+    "items": [
+      {"index": "7401", "field": "cogging.gain"},
+      {"index": "7402", "field": "cogging.limitA"}
+    ]
+  },
+  {
+    "page": "algo-filter",
+    "title": "负载力矩低通滤波器",
+    "items": [
+      {"index": "8101", "field": "load_torque_low_pass.cutoffHz"}
+    ]
+  },
+  {
+    "page": "algo-filter",
+    "title": "负载力矩动态陷波器",
+    "items": [
+      {"index": "8201", "field": "load_torque_motor_velocity_notch.multiplier1"},
+      {"index": "8202", "field": "load_torque_motor_velocity_notch.multiplier2"},
+      {"index": "8203", "field": "load_torque_motor_velocity_notch.multiplier3"},
+      {"index": "8204", "field": "load_torque_motor_velocity_notch.multiplier4"},
+      {"index": "8205", "field": "load_torque_motor_velocity_notch.multiplier5"},
+      {"index": "8206", "field": "load_torque_motor_velocity_notch.multiplier6"},
+      {"index": "8207", "field": "load_torque_motor_velocity_notch.multiplier7"},
+      {"index": "8208", "field": "load_torque_motor_velocity_notch.multiplier8"},
+      {"index": "8209", "field": "load_torque_motor_velocity_notch.q"}
+    ]
+  },
+  {
+    "page": "algo-filter",
+    "title": "温度低通滤波器",
+    "items": [
+      {"index": "8301", "field": "temperature_low_pass.motorCutoffHz"},
+      {"index": "8302", "field": "temperature_low_pass.boardCutoffHz"}
+    ]
+  },
+  {
+    "page": "algo-calibration",
     "title": "编码器校准",
     "items": [
       {"index": "9101", "field": "nonlinearSource"},
@@ -356,50 +329,36 @@
     ]
   },
   {
-    "page": "app-calibration",
+    "page": "algo-calibration",
     "title": "电角度零位校准",
     "items": [
       {"index": "9201", "field": "electricalZeroCurrentA"},
-      {"index": "9202"}
+      {"index": "9202", "field": "electricalZeroVelocityRadS"}
     ]
   },
   {
-    "page": "app-calibration",
-    "title": "摩擦辨识",
+    "page": "algo-calibration",
+    "title": "摩擦与齿槽辨识",
     "items": [
       {"index": "9301", "field": "frictionModel"},
-      {"index": "9302", "field": "frictionCurrentA"},
-      {"index": "9303", "field": "frictionVelocityRadS"},
-      {"index": "9304"},
-      {"index": "9305"},
-      {"index": "9306"},
-      {"index": "9307"}
+      {"index": "9302", "field": "frictionVelocityRadS"},
+      {"index": "9303", "field": "frictionHeatRate"},
+      {"index": "9304", "field": "frictionHeatLimitA"}
     ]
   },
   {
-    "page": "app-calibration",
+    "page": "algo-calibration",
     "title": "负载力矩倍频辨识",
     "items": [
-      {"index": "9401", "field": "rippleCurrentA"},
-      {"index": "9402", "field": "rippleVelocityRadS"},
-      {"index": "9403"},
-      {"index": "9404"}
+      {"index": "9401", "field": "rippleVelocityRadS"},
+      {"index": "9402", "field": "rippleCurrentA"}
     ]
   },
   {
-    "page": "app-calibration",
-    "title": "力矩传感器零位校准",
+    "page": "algo-calibration",
+    "title": "摩擦与齿槽辨识",
     "items": [
-      {"index": "9501"},
-      {"index": "9502"}
-    ]
-  },
-  {
-    "page": "app-calibration",
-    "title": "输出轴零位",
-    "items": [
-      {"index": "9601"},
-      {"index": "9602"}
+      {"index": "9501", "field": "coggingCurrentA"}
     ]
   },
   {
@@ -582,7 +541,8 @@
     "title": "时序保护",
     "items": [
       {"index": "D603", "field": "timing.marginPercent"},
-      {"index": "D604", "field": "timing.controlIrqIntervalLimitPercent"}
+      {"index": "D604", "field": "timing.controlIrqIntervalLimitPercent"},
+      {"index": "D605", "field": "timing.focMaxOverruns"}
     ]
   },
   {
@@ -631,7 +591,7 @@
   },
   {
     "page": "app-fault",
-    "title": "摩擦辨识",
+    "title": "摩擦与齿槽辨识",
     "items": [
       {"index": "DA01", "field": "calibration_0601.frictionReadyMs"},
       {"index": "DA02", "field": "calibration_0601.frictionIdleVelocity"},
@@ -706,6 +666,56 @@
       {"index": "DC0D", "field": "calibration_050a.zeroCurrent"},
       {"index": "DC0E", "field": "calibration_050a.zeroCurrentPeak"},
       {"index": "DC0F", "field": "calibration_050b.zeroRecoil"}
+    ]
+  },
+  {
+    "page": "other",
+    "title": "其他",
+    "items": [
+      {"index": "DF01"}
+    ]
+  },
+  {
+    "page": "calibration-data",
+    "title": "摩擦辨识",
+    "items": [
+      {"index": "E201"},
+      {"index": "E202"},
+      {"index": "E203"},
+      {"index": "E204"},
+      {"index": "E205"},
+      {"index": "E206"},
+      {"index": "E207"},
+      {"index": "E208"},
+      {"index": "E209"}
+    ]
+  },
+  {
+    "page": "calibration-data",
+    "title": "负载力矩倍频辨识",
+    "items": [
+      {"index": "E301"},
+      {"index": "E302"},
+      {"index": "E303"},
+      {"index": "E304"},
+      {"index": "E305"},
+      {"index": "E306"},
+      {"index": "E307"},
+      {"index": "E308"},
+      {"index": "E309"},
+      {"index": "E30A"},
+      {"index": "E30B"},
+      {"index": "E30C"},
+      {"index": "E30D"}
+    ]
+  },
+  {
+    "page": "calibration-data",
+    "title": "力矩传感器零位校准",
+    "items": [
+      {"index": "E401"},
+      {"index": "E402"},
+      {"index": "E403"}
     ]
   }
 ]

@@ -82,6 +82,7 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
     config["task_period_us"] = json!(periods);
     crate::generator::foc_torque_control::configure_friction(project, config)?;
     crate::generator::foc_torque_control::configure_ripple(project, config)?;
+    crate::generator::foc_torque_control::configure_cogging(project, config)?;
     let tasks = crate::generator::schedule::scheduled_tasks(project)?;
     let priorities = crate::schedule::BACKGROUND_TASKS
         .iter()
@@ -107,7 +108,7 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
                 && child["parameters"]["captureOnEnable"] == true)
     );
     crate::control_loops::rates(project)?;
-    let motion = &project["instances"]["app-control"]["parameters"];
+    let motion = &project["instances"]["algo-control"]["parameters"];
     let mut dividers = json!({});
     for key in ["torque", "velocity", "position", "pd"] {
         dividers[key] = motion[format!("{key}Divider")].clone();
@@ -134,6 +135,7 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
             .filter(|v| v.is_finite() && (0.0..=90.0).contains(v))
             .unwrap_or(20.0)
     );
+    config["foc_max_overruns"] = json!(3u32);
     config["adc_rail"] = json!(p("adcRailPercent") * 0.01);
     config["motor_temperature"] = crate::temperature::limits(project, "motor_overtemperature")?;
     config["inverter_temperature"] =
@@ -152,16 +154,37 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
     if timeout != 0 && config["task_period_us"][0].as_u64().unwrap_or(0) >= u64::from(timeout) {
         return Err("通信频率过低: 任务间隔必须短于指令超时".into());
     }
+    let calibration = &project["instances"]["algo-calibration"];
+    let pole_pairs = config["pole_pairs"].as_f64().unwrap_or(0.0);
+    let ratio = config["ratio"].as_f64().unwrap_or(0.0);
+    let max_output_velocity = crate::model::max_output_velocity_rad_s(project)?;
+    let sweep_s =
+        if crate::deployment::calibration_faults::procedure_enabled(project, "electrical_zero")
+            && let Some(vel) = calibration["parameters"]["electricalZeroVelocityRadS"]
+                .as_f64()
+                .filter(|v| v.is_finite() && *v > 0.0)
+        {
+            let scale = 3.0 * std::f64::consts::PI / (pole_pairs * ratio);
+            if pole_pairs <= 0.0 || ratio <= 0.0 || vel > max_output_velocity {
+                return Err("电角度零位校准速度须大于零, 且不能超过执行器最高输出转速".into());
+            }
+            let s = scale / vel;
+            if !(0.01..=30.0).contains(&s) {
+                return Err("电角度零位校准速度超出允许范围".into());
+            }
+            s
+        } else {
+            p("calibrationSweepS")
+        };
     config["calibration"] = json!({
         "start_s":p("calibrationStartS"), "ramp_s":p("calibrationRampS"),
-        "sweep_s":p("calibrationSweepS"), "hold_s":p("calibrationHoldS"),
+        "sweep_s":sweep_s, "hold_s":p("calibrationHoldS"),
         "repeat_tolerance_rad":p("calibrationRepeatDeg").to_radians(),
         "reverse_tolerance_rad":p("calibrationReverseDeg").to_radians(),
         "output_min_ratio":p("calibrationOutputMinRatio"),
         "output_max_ratio":p("calibrationOutputMaxRatio"),
         "coherence_min":p("calibrationCoherence")
     });
-    let calibration = &project["instances"]["app-calibration"];
     use crate::deployment::calibration_faults::procedure_enabled;
     config["calibration_enabled"] = json!(procedure_enabled(project, "electrical_zero"));
     let nonlinear = procedure_enabled(project, "motor_encoder_nonlinear");
@@ -239,8 +262,6 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
         ("pt", 4),
         ("hm", 6),
         ("csp", 8),
-        ("if", -126),
-        ("vf", -125),
         ("asc", -124),
     ];
     config["supported_modes"] = json!(definitions.iter().enumerate().fold(
@@ -268,7 +289,7 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
     }
     let has = |keys: &[&str]| modes.iter().any(|m| keys.iter().any(|key| m == key));
     let state = &project["instances"]["app-state"]["parameters"];
-    let control = &project["instances"]["app-control"]["parameters"];
+    let control = &project["instances"]["algo-control"]["parameters"];
     let number = |module: &str,
                   params: &Value,
                   key: &str,
@@ -349,20 +370,12 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
         return Err("位置环全闭环需要已启用的输出轴编码器驱动".into());
     }
     config["position"] = json!({
-        "kp":number("app-control",control,"positionKp",position,false)?,
+        "kp":number("algo-control",control,"positionKp",position,false)?,
         "ki":0.0,
         "kd":0.0,
         "full_closed_loop":full_closed_loop
     });
-    let current = number("app-control", control, "ifCurrentA", has(&["if"]), true)?;
-    if current > config["current"]["current_limit_a"].as_f64().unwrap_or(0.0) {
-        return Err("I/F 励磁电流超过相电流上限".into());
-    }
-    let open = has(&["if", "vf"]);
-    config["open_loop"] = json!({"current_a":current,
-        "volts_per_hz":number("app-control",control,"vfVoltsPerHz",has(&["vf"]),true)?,
-        "boost_v":number("app-control",control,"vfBoostV",has(&["vf"]),false)?,
-        "acceleration":number("app-control",control,"openLoopAccelerationRadS2",open,true)?,
+    config["open_loop"] = json!({
         "velocity_limit_rad_s":crate::model::max_output_velocity_rad_s(project)?
     });
     crate::deployment::fault_limits::Overrides::read(project)?.apply(config)?;
@@ -371,6 +384,13 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
 }
 
 pub fn report(project: &Value, config: &Value, policy: &Value) -> Value {
+    let slots = crate::deployment::fault_codes::fault_word_slots(project);
+    let wire_wb = |kind: &str| {
+        crate::deployment::fault_codes::canonical_index(kind).map(|idx| {
+            let slot = slots[idx];
+            ((slot / 32) as u8, (slot % 32) as u8)
+        })
+    };
     let mut faults: Vec<_> = crate::firmware_policy::FAULTS
         .iter()
         .filter(|(_, kind, _)| crate::firmware_policy::fault_unavailable_reason(kind).is_none())
@@ -382,8 +402,7 @@ pub fn report(project: &Value, config: &Value, policy: &Value) -> Value {
                 config["fault_enabled_mask"].as_u64().unwrap_or(0) & u64::from(*mask) != 0;
             let latched = entry.is_some_and(|f| f["latched"] == true);
             let (wire_word, wire_bit) =
-                crate::deployment::fault_codes::wire_word_bit(project, kind)
-                    .map_or((None, None), |(w, b)| (Some(w), Some(b)));
+                wire_wb(kind).map_or((None, None), |(w, b)| (Some(w), Some(b)));
             let wire_mask = wire_bit.map(|b| 1u32 << b);
             json!({
                 "kind": kind,
@@ -413,8 +432,7 @@ pub fn report(project: &Value, config: &Value, policy: &Value) -> Value {
             .iter()
             .find(|f| f["detection"]["kind"] == reason.kind);
         let (wire_word, wire_bit) =
-            crate::deployment::fault_codes::wire_word_bit(project, &reason.kind)
-                .map_or((None, None), |(w, b)| (Some(w), Some(b)));
+            wire_wb(&reason.kind).map_or((None, None), |(w, b)| (Some(w), Some(b)));
         let wire_mask = wire_bit.map(|b| 1u32 << b);
         faults.push(json!({
             "kind": reason.kind,
@@ -621,7 +639,7 @@ pub fn unsupported(project: &Value) -> Vec<(String, String)> {
         "execution.ipc",
         "当前板卡使用固定共享邮箱, 不支持自定义 IPC 布局",
     );
-    let calibration = &project["instances"]["app-calibration"];
+    let calibration = &project["instances"]["algo-calibration"];
     reject(
         calibration["enabled"] == true
             && calibration["runtimeEnabled"] == true
@@ -633,8 +651,8 @@ pub fn unsupported(project: &Value) -> Vec<(String, String)> {
                         && v != "friction"
                         && v != "torque_ripple"
                 }),
-        "app-calibration.enabledProcedures",
-        "当前固件支持电角度零位, 弓望标定和摩擦辨识",
+        "algo-calibration.enabledProcedures",
+        "当前固件支持电角度零位, 弓望标定, 摩擦与齿槽辨识和倍频辨识",
     );
     reject(
         calibration["enabled"] == true
@@ -643,7 +661,7 @@ pub fn unsupported(project: &Value) -> Vec<(String, String)> {
                 .iter()
                 .any(|v| v == "motor_encoder_nonlinear")
             && project["instances"]["hw-drivers"]["parameters"]["motorEncoderVendor"] != "gongwang",
-        "app-calibration.enabledProcedures",
+        "algo-calibration.enabledProcedures",
         "弓望标定需要配置弓望编码器驱动",
     );
     reject(

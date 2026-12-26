@@ -19,7 +19,7 @@
               "optionsPath": "$code/presets/actuators",
               "maxWidth": 280,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -34,7 +34,7 @@
               "label": "名称",
               "valuePath": "$act/name",
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -52,28 +52,25 @@
       "kind": "kpi_grid",
       "items": [
         {
-          "label": "额定/峰值转速",
-          "prefix": "额定",
+          "prefix": "额定转速",
           "formula": "{{$act/motor/ratedVelocityRpm}} / max(1, {{$act/reducer/ratio}})",
-          "subPrefix": "峰值",
+          "subPrefix": "峰值转速",
           "subFormula": "{{$act/motor/maxVelocityRpm}} / max(1, {{$act/reducer/ratio}})",
           "decimals": 1,
           "unit": "rpm"
         },
         {
-          "label": "额定/峰值力矩",
-          "prefix": "额定",
+          "prefix": "额定力矩",
           "valuePath": "$code/project/actuator/reducer/ratedOutputTorqueNm",
-          "subPrefix": "峰值",
+          "subPrefix": "峰值力矩",
           "subValuePath": "$code/project/actuator/reducer/maxOutputTorqueNm",
           "decimals": 1,
           "unit": "N·m"
         },
         {
-          "label": "额定/峰值电流",
-          "prefix": "额定",
+          "prefix": "额定相电流",
           "valuePath": "$act/motor/ratedCurrentA",
-          "subPrefix": "峰值",
+          "subPrefix": "峰值相电流",
           "subValuePath": "$act/motor/maxCurrentA",
           "decimals": 1,
           "unit": "A"
@@ -95,7 +92,7 @@
               "unit": "对",
               "min": 1,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -114,7 +111,7 @@
               "min": 0,
               "exclusiveMin": true,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -133,7 +130,7 @@
               "min": 0,
               "exclusiveMin": true,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -152,7 +149,7 @@
               "min": 0,
               "exclusiveMin": true,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -171,7 +168,7 @@
               "min": 0,
               "exclusiveMin": true,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -184,12 +181,12 @@
             {
               "kind": "field",
               "control": "number",
-              "label": "转子转动惯量",
+              "label": "转子惯量",
               "valuePath": "$act/motor/inertiaKgM2",
               "unit": "kg·m²",
               "min": 0,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -202,13 +199,13 @@
             {
               "kind": "field",
               "control": "number",
-              "label": "额定电流",
+              "label": "额定相电流",
               "valuePath": "$act/motor/ratedCurrentA",
               "unit": "A",
               "min": 0,
               "exclusiveMin": true,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -221,13 +218,13 @@
             {
               "kind": "field",
               "control": "number",
-              "label": "峰值电流",
+              "label": "峰值相电流",
               "valuePath": "$act/motor/maxCurrentA",
               "unit": "A",
               "min": 0,
               "exclusiveMin": true,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -246,7 +243,7 @@
               "min": 0,
               "exclusiveMin": true,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -265,7 +262,7 @@
               "min": 0,
               "exclusiveMin": true,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -285,8 +282,12 @@
               "maxWidth": 220,
               "options": [
                 {
+                  "value": "",
+                  "label": "未接"
+                },
+                {
                   "value": "B3900_100K",
-                  "label": "100kΩ B3900"
+                  "label": "100 kΩ B3900"
                 },
                 {
                   "value": "NCP15XV103J03RC",
@@ -302,7 +303,7 @@
                 }
               ],
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -313,15 +314,6 @@
               }
             }
           ]
-        }
-      ]
-    },
-    {
-      "kind": "card",
-      "title": "电流—力矩数据",
-      "children": [
-        {
-          "kind": "actuator_torque_table"
         }
       ]
     },
@@ -341,7 +333,7 @@
               "unit": ":1",
               "min": 1,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -359,7 +351,7 @@
               "unit": "N·m",
               "min": 0,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -377,7 +369,7 @@
               "unit": "N·m",
               "min": 0,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -411,7 +403,7 @@
             }
           ],
           "onChange": {
-            "action": "rpc",
+            "action": "invoke",
             "service": "rtcode",
             "method": "project.mutate",
             "params": {
@@ -442,7 +434,7 @@
               "optionsPath": "$code/driverDevices/encoderOptions",
               "maxWidth": 260,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -465,7 +457,7 @@
               "unit": "bps",
               "min": 9600,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -498,7 +490,7 @@
               "optionsPath": "$code/driverDevices/torqueOptions",
               "maxWidth": 260,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -521,7 +513,7 @@
               "unit": "bps",
               "min": 9600,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -538,7 +530,7 @@
               "min": -1000,
               "max": 1000,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -569,7 +561,7 @@
                 }
               ],
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -589,7 +581,7 @@
               "min": 0,
               "max": 0.1,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -600,6 +592,15 @@
               }
             }
           ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "电流力矩数据",
+      "children": [
+        {
+          "kind": "actuator_torque_table"
         }
       ]
     },

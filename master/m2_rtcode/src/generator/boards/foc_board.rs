@@ -8,14 +8,13 @@ pub fn effective_core_configs(project: &Value) -> Value {
     cores
 }
 pub fn effective_memory_policy(project: &Value) -> Value {
-    match platforms::for_project(project).map(|p| p.backend) {
-        Some(Backend::Stm32h7) => crate::generator::stm32_board::effective_memory_policy(project),
-        Some(Backend::Hpm5e) => crate::generator::hpm_board::memory_policy(project),
-        Some(Backend::Generic) => platforms::for_project(project)
-            .unwrap()
-            .memory_policy
-            .clone(),
-        None => Value::Null,
+    let Some(platform) = platforms::for_project(project) else {
+        return Value::Null;
+    };
+    match platform.backend {
+        Backend::Stm32h7 => crate::generator::stm32_board::effective_memory_policy(project),
+        Backend::Hpm5e => crate::generator::hpm_board::memory_policy(project),
+        Backend::Generic => platform.memory_policy.clone(),
     }
 }
 pub fn inspect(project: &Value) -> Value {
@@ -25,7 +24,7 @@ pub fn inspect(project: &Value) -> Value {
     let mut report = match platform.backend {
         Backend::Stm32h7 => crate::generator::stm32_board::inspect(project),
         Backend::Hpm5e => crate::generator::hpm_board::inspect(project),
-        Backend::Generic => crate::generator::generic_board::inspect(project, platform),
+        Backend::Generic => crate::generator::generic_board::inspect(project, &platform),
     };
     let mut issues = array(&report["issues"]).to_vec();
     if report["encoder"].is_object() {

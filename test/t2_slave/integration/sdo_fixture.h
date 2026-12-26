@@ -4,7 +4,7 @@
 #include "checksum.h"
 #include "current_loop.h"
 #include "drive_state.h"
-#include "fault_flags.h"
+#include "fault_bits.h"
 #include "sdo_internal.h"
 #include "torque_sensor.h"
 #include <assert.h>

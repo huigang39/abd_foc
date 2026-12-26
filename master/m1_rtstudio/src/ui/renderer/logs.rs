@@ -13,17 +13,129 @@ pub(super) fn render_log_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
         })
     });
 
+    let level_filter = signal("all".to_owned());
+    let search_query = signal(String::new());
+    let filtered_logs = computed(move || {
+        let all = logs.get();
+        let lvl = level_filter.get();
+        let q = search_query.get().trim().to_ascii_lowercase();
+        if lvl == "all" && q.is_empty() {
+            return all;
+        }
+        let filtered: Vec<Value> = all
+            .iter()
+            .filter(|row| {
+                let r_lvl = row["level"].as_str().unwrap_or("info");
+                let level_ok = match lvl.as_str() {
+                    "error" => matches!(r_lvl.to_ascii_lowercase().as_str(), "error" | "danger"),
+                    "warn" => matches!(
+                        r_lvl.to_ascii_lowercase().as_str(),
+                        "error" | "danger" | "warn" | "warning"
+                    ),
+                    _ => true,
+                };
+                if !level_ok {
+                    return false;
+                }
+                if q.is_empty() {
+                    return true;
+                }
+                let src = row["source"].as_str().unwrap_or("");
+                let src_zh = log_source_label(src);
+                let msg = row["message"].as_str().unwrap_or("");
+                src.to_ascii_lowercase().contains(&q)
+                    || src_zh.to_ascii_lowercase().contains(&q)
+                    || msg.to_ascii_lowercase().contains(&q)
+            })
+            .cloned()
+            .collect();
+        Rc::from(filtered)
+    });
+
     let selection = signal(LogSelection::None);
-    let menu = signal(None::<Point<Points>>);
+    let search_focused = signal(false);
+    let panel_focused = signal(false);
+    let panel_hovered = signal(false);
     let focus = element_ref();
-    let panel = ctx.clone();
+    let hdr_focus = focus;
+    let body_focus = focus;
+    let copy_ctx = ctx.clone();
+    let btn_copy_ctx = ctx.clone();
+    let clear_ctx = ctx.clone();
     let keyboard = ctx.clone();
+    {
+        let prev_q = RefCell::new(String::new());
+        effect(move || {
+            let cur = search_query.get();
+            let mut prev = prev_q.borrow_mut();
+            if *prev != cur {
+                *prev = cur;
+                selection.set(LogSelection::None);
+            }
+        });
+    }
+    {
+        let active = computed(move || panel_focused.get() || panel_hovered.get());
+        let k_ctx = ctx.clone();
+        effect(move || {
+            if !active.get() || k_ctx.has_blocking_modal() {
+                return;
+            }
+            on_key_with(
+                "mod+a",
+                KeyOptions {
+                    when: nsh_core::keymap::When::NotEditing,
+                    over_focused: nsh_core::keymap::OverFocused::Pointer,
+                    ..Default::default()
+                },
+                move |_| {
+                    focus.focus();
+                    selection.set(LogSelection::All);
+                },
+            );
+            let c_copy = k_ctx.clone();
+            on_key_with(
+                "mod+c",
+                KeyOptions {
+                    when: nsh_core::keymap::When::NotEditing,
+                    over_focused: nsh_core::keymap::OverFocused::Pointer,
+                    ..Default::default()
+                },
+                move |_| {
+                    if selection.get_untracked() != LogSelection::None {
+                        copy_logs(
+                            &c_copy,
+                            &filtered_logs.get_untracked(),
+                            &selection.get_untracked(),
+                        );
+                    }
+                },
+            );
+            on_key_with(
+                "escape",
+                KeyOptions {
+                    when: nsh_core::keymap::When::NotEditing,
+                    over_focused: nsh_core::keymap::OverFocused::Pointer,
+                    ..Default::default()
+                },
+                move |_| {
+                    selection.set(LogSelection::None);
+                },
+            );
+        });
+    }
     view()
         .element_ref(&focus)
         .focusable(true)
+        .on_focus(move || panel_focused.set(true))
+        .on_blur(move || panel_focused.set(false))
+        .on_mouse_enter(move |_: &MouseEvent| panel_hovered.set(true))
+        .on_mouse_leave(move |_: &MouseEvent| panel_hovered.set(false))
         .on_key_down(move |e: &KeyEvent| {
+            if e.default_prevented || search_focused.get_untracked() {
+                return;
+            }
             if e.key.as_ref() == "Escape" {
-                menu.set(None);
                 selection.set(LogSelection::None);
             }
             if !(e.modifiers.ctrl || e.modifiers.cmd) || e.modifiers.alt || e.repeat {
@@ -32,8 +144,11 @@ pub(super) fn render_log_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
             if e.key.eq_ignore_ascii_case("a") {
                 selection.set(LogSelection::All);
             } else if e.key.eq_ignore_ascii_case("c") {
-                copy_logs(&keyboard, &logs.get_untracked(), &selection.get_untracked());
-                menu.set(None);
+                copy_logs(
+                    &keyboard,
+                    &filtered_logs.get_untracked(),
+                    &selection.get_untracked(),
+                );
             }
         })
         .flex()
@@ -42,7 +157,116 @@ pub(super) fn render_log_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
         .h_full()
         .min_h(px(0.0))
         .bg(pal::card_bg())
-        .child(log_table_header())
+        .child(
+            view()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .flex_shrink_0()
+                .items_center()
+                .justify_between()
+                .w_full()
+                .px_3()
+                .py_1p5()
+                .gap_2()
+                .bg(pal::card_bg())
+                .border_b_1()
+                .border_color(pal::BORDER)
+                .child(choice_bar_reactive(
+                    move || level_filter.get(),
+                    &[("all", "全部"), ("warn", "警告与错误"), ("error", "仅错误")],
+                    true,
+                    false,
+                    move |next| {
+                        selection.set(LogSelection::None);
+                        level_filter.set(next);
+                    },
+                ))
+                .child(
+                    view()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_end()
+                        .gap_1p5()
+                        .flex_1()
+                        .min_w(px(180.0))
+                        .child(
+                            view()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .flex_1()
+                                .min_w(px(96.0))
+                                .max_w(px(240.0))
+                                .h(px(28.0))
+                                .px_2()
+                                .gap_1p5()
+                                .rounded(px(7.0))
+                                .bg(pal::field_bg())
+                                .border_1()
+                                .border_color(pal::FIELD_BORDER)
+                                .hover(|h| h.border_color(pal::BORDER_STRONG))
+                                .child(icon_svg("search", 12.5).text_color(pal::TEXT_FAINT))
+                                .child(
+                                    crate::ui::widgets::editable_input(
+                                        search_query,
+                                        nsh_core::element::element_ref(),
+                                    )
+                                    .on_focus(move || search_focused.set(true))
+                                    .on_blur(move || search_focused.set(false))
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .text_xs()
+                                    .text_color(pal::TEXT_PRIMARY)
+                                    .bg(AdaptiveColor::TRANSPARENT)
+                                    .placeholder("搜索来源或消息"),
+                                ),
+                        )
+                        .child(dynamic(move || {
+                            let sel = selection.get();
+                            let rows = filtered_logs.get();
+                            let cnt = sel.count(rows.len());
+                            if cnt <= 1 {
+                                return view().into_element();
+                            }
+                            let c_cp = btn_copy_ctx.clone();
+                            action_btn(
+                                format!("复制 ({cnt})"),
+                                Some("copy"),
+                                BtnTone::Outline,
+                                false,
+                                move || {
+                                    copy_logs(
+                                        &c_cp,
+                                        &filtered_logs.get_untracked(),
+                                        &selection.get_untracked(),
+                                    );
+                                },
+                            )
+                        }))
+                        .child(dynamic(move || {
+                            let c_clr = clear_ctx.clone();
+                            let empty = logs.get().is_empty();
+                            action_btn(
+                                "清空",
+                                Some("trash"),
+                                BtnTone::Outline,
+                                empty,
+                                move || {
+                                    selection.set(LogSelection::None);
+                                    c_clr.call_rtlink("logs.clear", json!({}), None);
+                                },
+                            )
+                        })),
+                ),
+        )
+        .child(
+            view()
+                .w_full()
+                .on_press_down(move |_: &PressEvent| hdr_focus.focus())
+                .child(log_table_header()),
+        )
         .child(
             view()
                 .flex()
@@ -51,72 +275,25 @@ pub(super) fn render_log_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                 .w_full()
                 .min_h(px(0.0))
                 .overflow_hidden()
+                .on_press_down(move |_: &PressEvent| body_focus.focus())
                 .child(dynamic(move || {
-                    let items = logs.get();
+                    let items = filtered_logs.get();
                     if items.is_empty() {
-                        return empty_state("logs", "暂无日志记录");
+                        let msg = if logs.get().is_empty() {
+                            "暂无日志记录"
+                        } else {
+                            "无匹配的日志记录"
+                        };
+                        return empty_state("logs", msg);
                     }
                     scroll()
                         .flex_1()
                         .w_full()
                         .min_h(px(0.0))
-                        .child(log_rows(items, selection, menu, focus))
+                        .child(log_rows(items, selection, focus, &copy_ctx))
                         .into_element()
                 })),
         )
-        .child(dynamic(move || {
-            let Some(at) = menu.get() else {
-                return view().into_element();
-            };
-            let target = panel.clone();
-            let clipboard = panel.clone();
-            overlay()
-                .anchor_point(move || at)
-                .placement(Placement::Bottom)
-                .align(Align::Start)
-                .margin(px(4.))
-                .on_cancel(move || menu.set(None))
-                .on_press_outside(move |_: &Point<Points>| menu.set(None))
-                .child(
-                    view()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .p_1()
-                        .w(px(116.))
-                        .test_id("log-context-menu")
-                        .rounded_md()
-                        .bg(pal::POPOVER_BG)
-                        .border_1()
-                        .border_color(pal::BORDER)
-                        .child(action_btn(
-                            "复制",
-                            Some("copy"),
-                            BtnTone::Ghost,
-                            false,
-                            move || {
-                                copy_logs(
-                                    &clipboard,
-                                    &logs.get_untracked(),
-                                    &selection.get_untracked(),
-                                );
-                                menu.set(None);
-                            },
-                        ))
-                        .child(action_btn(
-                            "清空",
-                            Some("trash"),
-                            BtnTone::Danger,
-                            false,
-                            move || {
-                                selection.set(LogSelection::None);
-                                menu.set(None);
-                                target.call_rtlink("logs.clear", json!({}), None);
-                            },
-                        )),
-                )
-                .into_element()
-        }))
         .into_element()
 }
 
@@ -127,39 +304,90 @@ fn log_snapshot(previous: &mut Rc<[Value]>, rows: &[Value]) -> Rc<[Value]> {
     Rc::clone(previous)
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Eq)]
 enum LogSelection {
     None,
-    One(String),
+    Range(usize, usize),
+    Set(std::collections::BTreeSet<usize>),
     All,
+}
+
+impl LogSelection {
+    fn contains(&self, idx: usize) -> bool {
+        match self {
+            Self::None => false,
+            Self::Range(lo, hi) => (*lo..=*hi).contains(&idx),
+            Self::Set(set) => set.contains(&idx),
+            Self::All => true,
+        }
+    }
+
+    fn count(&self, total: usize) -> usize {
+        match self {
+            Self::None => 0,
+            Self::Range(lo, hi) => {
+                if total == 0 || *lo >= total {
+                    0
+                } else {
+                    (*hi).min(total - 1) - *lo + 1
+                }
+            }
+            Self::Set(set) => set.iter().filter(|&&i| i < total).count(),
+            Self::All => total,
+        }
+    }
+
+    fn to_set(&self, total: usize) -> std::collections::BTreeSet<usize> {
+        match self {
+            Self::None => std::collections::BTreeSet::new(),
+            Self::Range(lo, hi) => {
+                if total == 0 || *lo >= total {
+                    std::collections::BTreeSet::new()
+                } else {
+                    (*lo..=(*hi).min(total - 1)).collect()
+                }
+            }
+            Self::Set(set) => set.iter().copied().filter(|&i| i < total).collect(),
+            Self::All => (0..total).collect(),
+        }
+    }
+}
+
+fn sanitize_tsv_cell(raw: &str) -> String {
+    if raw.contains(['\t', '\r', '\n']) {
+        raw.split(['\t', '\r', '\n'])
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    } else {
+        raw.to_owned()
+    }
 }
 
 fn log_line(row: &Value) -> String {
     ["date", "timestamp", "level", "source", "message"]
-        .map(|k| row[k].as_str().unwrap_or_default())
+        .map(|k| sanitize_tsv_cell(row[k].as_str().unwrap_or_default()))
         .join("\t")
 }
 
-fn selected_text(rows: &[Value], selected: &LogSelection) -> String {
-    match selected {
-        LogSelection::None => String::new(),
-        LogSelection::One(line) => line.clone(),
-        LogSelection::All => rows.iter().map(log_line).collect::<Vec<_>>().join("\r\n"),
+fn selected_text(rows: &[Value], selected: &LogSelection) -> (usize, String) {
+    let mut lines = Vec::new();
+    for (idx, row) in rows.iter().enumerate() {
+        if selected.contains(idx) {
+            lines.push(log_line(row));
+        }
     }
+    (lines.len(), lines.join("\r\n"))
 }
 
 fn copy_logs(ctx: &StudioCtx, rows: &[Value], selected: &LogSelection) {
-    let data = selected_text(rows, selected);
-    if data.is_empty() {
+    let (count, data) = selected_text(rows, selected);
+    if count == 0 || data.is_empty() {
         ctx.push_toast("warning", "请先选择日志", "");
         return;
     }
     let owner = ctx.clone();
-    let count = if matches!(selected, LogSelection::All) {
-        rows.len()
-    } else {
-        1
-    };
     ctx.spawn_task(async move {
         use nsh_core::element::ClipboardWrite;
         for attempt in 0..3 {
@@ -224,13 +452,56 @@ fn log_table_header() -> AnyElement {
         .into_element()
 }
 
-fn log_level_tone(level: &str) -> &'static str {
+pub(crate) fn log_level_tone(level: &str) -> &'static str {
     match level.to_ascii_lowercase().as_str() {
         "error" | "danger" => "danger",
         "warn" | "warning" => "warning",
         "success" => "success",
         _ => "info",
     }
+}
+
+pub(crate) fn log_level_label(level: &str) -> &'static str {
+    match level.to_ascii_lowercase().as_str() {
+        "error" | "danger" => "错误",
+        "warn" | "warning" => "警告",
+        "success" => "成功",
+        _ => "信息",
+    }
+}
+
+pub(crate) fn log_source_label(src: &str) -> &str {
+    match src.trim() {
+        "" => "-",
+        "rtlink" => "通信服务",
+        "rtcode" => "代码生成",
+        "rtscope" => "示波器",
+        "connect" => "连接",
+        "device" => "设备",
+        "control" => "运动控制",
+        "waveform" => "波形发生",
+        "gravity" => "重力辨识",
+        "sysid" => "系统辨识",
+        "calibration" | "workflow" => "校准流程",
+        "sdo" => "参数",
+        "pdo" => "过程数据",
+        "flash" | "update" => "固件烧录",
+        "backup" => "备份",
+        "sound" | "audio" | "acoustic" | "band" => "音效",
+        "drive" => "驱动器",
+        "jlink" => "J-Link",
+        "ethercat" => "EtherCAT",
+        "canfd" => "CAN-FD",
+        "serial" => "串口",
+        other => other,
+    }
+}
+
+fn log_message_summary(msg: &str) -> &str {
+    msg.lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("")
 }
 
 fn format_log_timestamp(entry: &Value) -> String {
@@ -244,51 +515,220 @@ fn format_log_timestamp(entry: &Value) -> String {
     }
     let t = entry["timeS"].as_f64().unwrap_or(0.0);
     if !date_s.is_empty() {
-        format!("{date_s} {t:6.2}s")
+        format!("{date_s} {t:6.2} s")
     } else {
-        format!("{t:6.2}s")
+        format!("{t:6.2} s")
     }
+}
+
+fn row_index_at_y(spans: &[(f32, f32)], y: f32) -> Option<usize> {
+    if spans.is_empty() {
+        return None;
+    }
+    if y <= spans[0].0 {
+        return Some(0);
+    }
+    for (i, &(top, bot)) in spans.iter().enumerate() {
+        if y >= top && y <= bot {
+            return Some(i);
+        }
+    }
+    if y >= spans[spans.len() - 1].1 {
+        return Some(spans.len() - 1);
+    }
+    spans
+        .iter()
+        .enumerate()
+        .min_by(|(_, a), (_, b)| {
+            let da = ((a.0 + a.1) * 0.5 - y).abs();
+            let db = ((b.0 + b.1) * 0.5 - y).abs();
+            da.total_cmp(&db)
+        })
+        .map(|(i, _)| i)
 }
 
 fn log_rows(
     logs: Rc<[Value]>,
     selection: Signal<LogSelection>,
-    menu: Signal<Option<Point<Points>>>,
     focus: ElementRef,
+    ctx: &StudioCtx,
 ) -> AnyElement {
     if logs.is_empty() {
         return empty_state("logs", "暂无日志记录");
     }
-    let mut list = view().flex().flex_col().w_full();
     let shown_len = logs.len();
+    let last_click: Rc<RefCell<Option<(usize, Instant)>>> = Rc::new(RefCell::new(None));
+    let anchor_row: Rc<std::cell::Cell<Option<usize>>> = Rc::new(std::cell::Cell::new(None));
+    let drag_anchor: Rc<std::cell::Cell<Option<usize>>> = Rc::new(std::cell::Cell::new(None));
+    let dragged_multi: Rc<std::cell::Cell<bool>> = Rc::new(std::cell::Cell::new(false));
+    let row_spans: Rc<RefCell<Vec<(f32, f32)>>> =
+        Rc::new(RefCell::new(vec![(0.0, 0.0); shown_len]));
+
+    let da_list_mv = Rc::clone(&drag_anchor);
+    let dm_list_mv = Rc::clone(&dragged_multi);
+    let rs_list_mv = Rc::clone(&row_spans);
+    let da_list_up = Rc::clone(&drag_anchor);
+
+    let mut list = view()
+        .flex()
+        .flex_col()
+        .w_full()
+        .on_mouse_move(move |e: &MouseEvent| {
+            if e.pressed_button == Some(MouseButton::Left) {
+                if let Some(anc) = da_list_mv.get()
+                    && let Some(hit) = row_index_at_y(&rs_list_mv.borrow(), e.position.y.0)
+                {
+                    if hit != anc {
+                        dm_list_mv.set(true);
+                    }
+                    let next = LogSelection::Range(anc.min(hit), anc.max(hit));
+                    if selection.get_untracked() != next {
+                        selection.set(next);
+                    }
+                }
+            } else if da_list_mv.get().is_some() {
+                da_list_mv.set(None);
+            }
+        })
+        .on_mouse_up(move |_: &MouseEvent| {
+            da_list_up.set(None);
+        });
+
     for (idx, entry) in logs.iter().enumerate() {
         let ts_txt = format_log_timestamp(entry);
         let lvl = entry["level"].as_str().unwrap_or("info");
         let src = entry["source"].as_str().unwrap_or("-");
         let msg = entry["message"].as_str().unwrap_or("");
-        let line = log_line(entry);
-        let selected = line.clone();
-        let context = line.clone();
+        let msg_summary = log_message_summary(msg);
         let zebra = idx % 2 == 1;
+
+        let click_track = Rc::clone(&last_click);
+        let anc_down = Rc::clone(&anchor_row);
+        let da_down = Rc::clone(&drag_anchor);
+        let dm_down = Rc::clone(&dragged_multi);
+        let da_enter = Rc::clone(&drag_anchor);
+        let dm_enter = Rc::clone(&dragged_multi);
+        let da_move = Rc::clone(&drag_anchor);
+        let dm_move = Rc::clone(&dragged_multi);
+        let da_press = Rc::clone(&drag_anchor);
+        let dm_press = Rc::clone(&dragged_multi);
+        let da_up = Rc::clone(&drag_anchor);
+        let rs_lay = Rc::clone(&row_spans);
+        let row_ctx = ctx.clone();
+        let rows_for_copy = Rc::clone(&logs);
+
         list = list.child(
             view()
-                .on_press(move |_: &PressEvent| {
+                .cursor(Cursor::Pointer)
+                .on_layout(
+                    move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
+                        if let Some(slot) = rs_lay.borrow_mut().get_mut(idx) {
+                            *slot = (b.origin.y.0, b.origin.y.0 + b.size.height.0);
+                        }
+                    },
+                )
+                .on_press_down(move |e: &PressEvent| {
                     focus.focus();
-                    menu.set(None);
-                    selection.set(LogSelection::One(line.clone()));
-                })
-                .on_context_menu(move |event: &ContextMenuEvent| {
-                    focus.focus();
-                    if selection.get_untracked() != LogSelection::All {
-                        selection.set(LogSelection::One(context.clone()));
+                    dm_down.set(false);
+                    if e.modifiers.shift {
+                        da_down.set(None);
+                        let anc = anc_down
+                            .get()
+                            .unwrap_or(idx)
+                            .min(shown_len.saturating_sub(1));
+                        selection.set(LogSelection::Range(anc.min(idx), anc.max(idx)));
+                    } else if e.modifiers.ctrl || e.modifiers.cmd {
+                        da_down.set(None);
+                        let mut set = selection.get_untracked().to_set(shown_len);
+                        if !set.remove(&idx) {
+                            set.insert(idx);
+                        }
+                        anc_down.set(Some(idx));
+                        if set.is_empty() {
+                            selection.set(LogSelection::None);
+                        } else {
+                            selection.set(LogSelection::Set(set));
+                        }
+                    } else {
+                        anc_down.set(Some(idx));
+                        da_down.set(Some(idx));
+                        selection.set(LogSelection::Range(idx, idx));
                     }
-                    menu.set(Some(event.page_position));
                 })
-                .bg(move || match selection.get() {
-                    LogSelection::All => pal::SUCCESS_SOFT,
-                    LogSelection::One(row) if row == selected => pal::SUCCESS_SOFT,
-                    _ if zebra => pal::TABLE_ZEBRA,
-                    _ => AdaptiveColor::TRANSPARENT,
+                .on_mouse_enter(move |e: &MouseEvent| {
+                    if e.pressed_button == Some(MouseButton::Left)
+                        && let Some(anc) = da_enter.get()
+                    {
+                        if anc != idx {
+                            dm_enter.set(true);
+                        }
+                        let next = LogSelection::Range(anc.min(idx), anc.max(idx));
+                        if selection.get_untracked() != next {
+                            selection.set(next);
+                        }
+                    }
+                })
+                .on_mouse_move(move |e: &MouseEvent| {
+                    if e.pressed_button == Some(MouseButton::Left) {
+                        if let Some(anc) = da_move.get() {
+                            if anc != idx {
+                                dm_move.set(true);
+                            }
+                            let next = LogSelection::Range(anc.min(idx), anc.max(idx));
+                            if selection.get_untracked() != next {
+                                selection.set(next);
+                            }
+                        }
+                    } else if da_move.get().is_some() {
+                        da_move.set(None);
+                    }
+                })
+                .on_mouse_up(move |_: &MouseEvent| {
+                    da_up.set(None);
+                })
+                .on_press(move |e: &PressEvent| {
+                    da_press.set(None);
+                    if dm_press.replace(false) {
+                        *click_track.borrow_mut() = None;
+                        return;
+                    }
+                    if e.modifiers.shift || e.modifiers.ctrl || e.modifiers.cmd {
+                        *click_track.borrow_mut() = None;
+                        return;
+                    }
+                    let now = Instant::now();
+                    let double = {
+                        let prev = click_track.borrow();
+                        let same_row = prev.as_ref().is_none_or(|(i, _)| *i == idx);
+                        (e.clicks >= 2 && same_row)
+                            || prev.as_ref().is_some_and(|(i, at)| {
+                                *i == idx && now.duration_since(*at) <= Duration::from_millis(400)
+                            })
+                    };
+                    if double {
+                        *click_track.borrow_mut() = None;
+                        copy_logs(&row_ctx, &rows_for_copy, &LogSelection::Range(idx, idx));
+                    } else {
+                        *click_track.borrow_mut() = Some((idx, now));
+                    }
+                })
+                .bg(move || {
+                    if selection.get().contains(idx) {
+                        pal::SUCCESS_SOFT
+                    } else if zebra {
+                        pal::TABLE_ZEBRA
+                    } else {
+                        AdaptiveColor::TRANSPARENT
+                    }
+                })
+                .hover(move |h| {
+                    h.bg(move || {
+                        if selection.get().contains(idx) {
+                            pal::SUCCESS_SOFT
+                        } else {
+                            pal::HOVER_WHISPER
+                        }
+                    })
                 })
                 .flex()
                 .flex_row()
@@ -318,22 +758,25 @@ fn log_rows(
                         .flex_row()
                         .items_center()
                         .justify_center()
-                        .child(status_badge(lvl.to_owned(), log_level_tone(lvl))),
+                        .child(status_badge(
+                            log_level_label(lvl).to_owned(),
+                            log_level_tone(lvl),
+                        )),
                 )
                 .child(
                     view().w(px(88.0)).flex_shrink_0().child(
-                        text(src.to_owned())
+                        text(log_source_label(src).to_owned())
                             .truncate()
                             .text_xs()
-                            .font_family(pal::FONT_MONO)
                             .text_color(pal::TEXT_MUTED),
                     ),
                 )
                 .child(
-                    view()
-                        .flex_1()
-                        .min_w(px(140.0))
-                        .child(text(msg.to_owned()).text_xs().text_color(pal::TEXT_PRIMARY)),
+                    view().flex_1().min_w(px(140.0)).child(
+                        text(msg_summary.to_owned())
+                            .text_xs()
+                            .text_color(pal::TEXT_PRIMARY),
+                    ),
                 ),
         );
     }
@@ -345,21 +788,43 @@ mod tests {
     use super::*;
 
     #[test]
-    fn copy_uses_the_clicked_row_or_the_entire_selection_in_display_order() {
+    fn copy_uses_single_row_drag_range_disjoint_set_or_all_in_display_order() {
         let rows = [
             json!({"date":"今天","timestamp":"15:51","level":"warn","source":"jlink","message":"中断"}),
             json!({"message":"启动 20 °C"}),
+            json!({"level":"info","source":"sdo","message":"完成"}),
         ];
-        let line = "今天\t15:51\twarn\tjlink\t中断";
+        let line0 = "今天\t15:51\twarn\tjlink\t中断";
+        let line1 = "\t\t\t\t启动 20 °C";
+        let line2 = "\t\tinfo\tsdo\t完成";
         assert_eq!(
-            selected_text(&rows, &LogSelection::One(log_line(&rows[0]))),
-            line
+            selected_text(&rows, &LogSelection::Range(0, 0)),
+            (1, line0.to_owned())
+        );
+        assert_eq!(
+            selected_text(&rows, &LogSelection::Range(0, 1)),
+            (2, format!("{line0}\r\n{line1}"))
+        );
+        let set = std::collections::BTreeSet::from([0usize, 2usize]);
+        assert_eq!(
+            selected_text(&rows, &LogSelection::Set(set)),
+            (2, format!("{line0}\r\n{line2}"))
         );
         assert_eq!(
             selected_text(&rows, &LogSelection::All),
-            format!("{line}\r\n\t\t\t\t启动 20 °C")
+            (3, format!("{line0}\r\n{line1}\r\n{line2}"))
         );
-        assert!(selected_text(&rows, &LogSelection::None).is_empty());
+        assert_eq!(
+            selected_text(&rows, &LogSelection::None),
+            (0, String::new())
+        );
+        assert_eq!(
+            log_line(&json!({"level":"error","source":"sdo","message":"第一行\n\n详细原因"})),
+            "\t\terror\tsdo\t第一行 详细原因"
+        );
+        assert_eq!(row_index_at_y(&[(0.0, 28.0), (28.0, 56.0)], -5.0), Some(0));
+        assert_eq!(row_index_at_y(&[(0.0, 28.0), (28.0, 56.0)], 42.0), Some(1));
+        assert_eq!(row_index_at_y(&[(0.0, 28.0), (28.0, 56.0)], 99.0), Some(1));
     }
 
     #[test]
@@ -379,7 +844,7 @@ mod tests {
     }
 
     #[test]
-    fn log_timestamp_combines_date_and_time_without_duplication() {
+    fn log_timestamp_and_localization_follow_unified_style() {
         assert_eq!(
             format_log_timestamp(&json!({"date": "2026-12-21", "timestamp": "22:01:41.015"})),
             "2026-12-21 22:01:41.015"
@@ -390,9 +855,12 @@ mod tests {
             ),
             "2026-12-21 22:01:41"
         );
+        assert_eq!(format_log_timestamp(&json!({"timeS": 12.5})), " 12.50 s");
         assert_eq!(log_level_tone("info"), "info");
         assert_eq!(log_level_tone("warn"), "warning");
         assert_eq!(log_level_tone("error"), "danger");
         assert_eq!(log_level_tone("success"), "success");
+        assert_eq!(log_level_label("warn"), "警告");
+        assert_eq!(log_source_label("rtlink"), "通信服务");
     }
 }

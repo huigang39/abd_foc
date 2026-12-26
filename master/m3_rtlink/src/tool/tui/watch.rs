@@ -55,10 +55,15 @@ impl WatchItem {
             }
             None => self
                 .entry
-                .address
-                .clone()
-                .or_else(|| self.entry.symbol.clone())
-                .or_else(|| self.entry.index.clone())
+                .effective_address()
+                .map(str::to_owned)
+                .or_else(|| self.entry.effective_symbol().map(str::to_owned))
+                .or_else(|| self.entry.effective_index().map(str::to_owned))
+                .or_else(|| {
+                    self.entry
+                        .effective_mailbox_offset()
+                        .map(|off| format!("mbox+0x{off:02X}"))
+                })
                 .unwrap_or_else(|| "-".into()),
         }
     }
@@ -96,9 +101,11 @@ pub(super) fn make_entry_from_spec(
     raw: &str,
     transport: Option<TransportKind>,
     symbols: &[Arc<MemoryVariable>],
+    mailbox_base: Option<u32>,
 ) -> Result<(ObjectEntry, Option<ResolvedBinding>), String> {
     let entry = ObjectEntry::parse_adhoc(raw, transport, Some(symbols))?;
-    let binding = entry.resolve_for_transport(transport, Some(symbols))?;
+    let binding =
+        entry.resolve_for_transport_with_mailbox(transport, Some(symbols), mailbox_base)?;
     Ok((entry, Some(binding)))
 }
 
@@ -178,7 +185,7 @@ impl AppState {
                 self.write_selected(next);
             } else {
                 self.input_buf = if sel.latest.is_finite() {
-                    format!("{}", (sel.latest * 1e6).round() / 1e6)
+                    format!("{}", sel.entry.clean_physical_float(sel.latest))
                 } else {
                     String::new()
                 };

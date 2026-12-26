@@ -1,6 +1,6 @@
 use super::{
     collect_options, ethercat_cli, explicit_jlink_probe, find_option, has_flag, jlink_cli,
-    parse_f64, parse_u8, parse_u16, parse_u32, required_option,
+    parse_f64, parse_u8, parse_u16, parse_u32, parse_u64, required_option,
 };
 use crate::tool::{
     DebugInterface, TransportKind,
@@ -120,7 +120,11 @@ impl ObjectConnection<'_> {
             let mut io = self.open(entries)?;
             for &entry in entries {
                 let binding = entry
-                    .resolve_for_transport(io.transport, io.symbols.as_deref())
+                    .resolve_for_transport_with_mailbox(
+                        io.transport,
+                        io.symbols.as_deref(),
+                        io.mailbox_base,
+                    )
                     .ok();
                 let val = io.read_entry(entry)?;
                 rows.push(entry_json(entry, val, binding.as_ref()));
@@ -222,10 +226,15 @@ fn binding_label(binding: Option<&ResolvedBinding>, entry: &ObjectEntry) -> Stri
             index, subindex, ..
         }) => format!("0x{index:04X}:0x{subindex:02X}"),
         None => entry
-            .address
-            .clone()
-            .or_else(|| entry.index.clone())
-            .or_else(|| entry.symbol.clone())
+            .effective_address()
+            .map(str::to_owned)
+            .or_else(|| entry.effective_index().map(str::to_owned))
+            .or_else(|| entry.effective_symbol().map(str::to_owned))
+            .or_else(|| {
+                entry
+                    .effective_mailbox_offset()
+                    .map(|off| format!("mbox+0x{off:02X}"))
+            })
             .unwrap_or_else(|| "-".into()),
     }
 }
@@ -238,7 +247,7 @@ fn entry_json(entry: &ObjectEntry, physical: f64, binding: Option<&ResolvedBindi
         "binding": binding_label(binding, entry),
         "type": entry.data_type,
         "value": entry.format_value(physical),
-        "rawNumber": if physical.is_finite() { json!((physical * 1e6).round() / 1e6) } else { Value::Null },
+        "rawNumber": if physical.is_finite() { json!(entry.clean_physical_float(physical)) } else { Value::Null },
         "enumLabel": entry.enum_text(physical),
         "unit": entry.unit,
         "min": entry.min,
@@ -302,7 +311,7 @@ pub(crate) fn run_sdo(
             } else {
                 return Err(crate::tool::tr(
                     "sdo list requires --profile <profile.json> or --elf <fw.elf> (use `rtlink sdo read` / `rtlink sdo write` for ad-hoc access)",
-                    "sdo list 需要提供 --profile <profile.json> 或 --elf <fw.elf>(单次读写可直接用 `rtlink sdo read` / `rtlink sdo write`)",
+                    "sdo list 需要提供 --profile <profile.json> 或 --elf <fw.elf> (单次读写可直接用 `rtlink sdo read` / `rtlink sdo write`)",
                 )
                 .into());
             };
@@ -337,7 +346,7 @@ pub(crate) fn run_sdo(
             if ids.is_empty() {
                 return Err(crate::tool::tr(
                     "Specify target SDO object(s) via --id <id|symbol|0xADDR:type|0xINDEX:0xSUB:type> (or --index <0xHEX>)",
-                    "请通过 --id <对象ID|符号|0xADDR:type|0xINDEX:0xSUB:type>(或 --index <0xHEX>)指定要读取的 SDO 对象",
+                    "请通过 --id <对象ID|符号|0xADDR:type|0xINDEX:0xSUB:type> (或 --index <0xHEX>) 指定要读取的 SDO 对象",
                 )
                 .into());
             }
@@ -393,7 +402,7 @@ pub(crate) fn run_sdo(
             for spec in collect_options(rest, "--set") {
                 let (k, v) = spec
                     .rsplit_once('=')
-                    .ok_or_else(|| format!("无效的 --set 表达式\"{spec}\"(应为 target=value)"))?;
+                    .ok_or_else(|| format!("无效的 --set 表达式 \"{spec}\" (应为 target=value)"))?;
                 pairs.push((k.trim().to_owned(), v.trim().to_owned()));
             }
             if pairs.is_empty() {
@@ -418,7 +427,11 @@ pub(crate) fn run_sdo(
                 io.write_entry(entry, *physical, "rtlink sdo write")?;
                 let readback = io.read_entry(entry).unwrap_or(*physical);
                 let b = entry
-                    .resolve_for_transport(io.transport, io.symbols.as_deref())
+                    .resolve_for_transport_with_mailbox(
+                        io.transport,
+                        io.symbols.as_deref(),
+                        io.mailbox_base,
+                    )
                     .ok();
                 applied.push(entry_json(entry, readback, b.as_ref()));
             }
@@ -508,12 +521,17 @@ pub(crate) fn run_pdo(
             })?;
             let loaded = conn.symbols()?;
             let loaded_syms = loaded.as_ref().map(|s| s.variables.as_slice());
+            let mbox_base = prof.mailbox_base_address();
             let describe_list = |items: &[ObjectEntry]| -> Vec<Value> {
                 items
                     .iter()
                     .map(|e| {
                         let jlink_b = e
-                            .resolve_for_transport(Some(TransportKind::Jlink), loaded_syms)
+                            .resolve_for_transport_with_mailbox(
+                                Some(TransportKind::Jlink),
+                                loaded_syms,
+                                mbox_base,
+                            )
                             .ok();
                         let bus_b = e
                             .resolve_for_transport(Some(TransportKind::Ethercat), None)
@@ -566,7 +584,7 @@ pub(crate) fn run_pdo(
             let refs: Vec<&ObjectEntry> = entries.iter().collect();
             conn.read(&refs, "txpdo", "adhoc")
         }
-        "run" => run_pdo_stream(rest, false, progress),
+        "run" => run_pdo_stream(rest, progress),
         _ => Err(if crate::tool::is_zh() {
             format!("未知 pdo 子命令\"{sub}\". 可选: map, read, run")
         } else {
@@ -575,19 +593,17 @@ pub(crate) fn run_pdo(
     }
 }
 
-pub(crate) fn run_gui(
-    args: &[String],
-    progress: Option<&(dyn Fn(&str) + Send + Sync)>,
-) -> Result<Value, String> {
-    run_pdo_stream(args, true, progress)
-}
-
 fn run_pdo_stream(
     args: &[String],
-    force_gui: bool,
     progress: Option<&(dyn Fn(&str) + Send + Sync)>,
 ) -> Result<Value, String> {
-    let use_gui = force_gui || has_flag(args, "--gui");
+    if has_flag(args, "--gui") {
+        return crate::tool::terminal::launch_studio(
+            rt_shared::gui::find_rtstudio_executable(),
+            "operate",
+            args,
+        );
+    }
     let mut plan_json = Value::Null;
     if let Some(plan_path) = find_option(args, "--plan") {
         let bytes = std::fs::read(&plan_path)
@@ -609,11 +625,11 @@ fn run_pdo_stream(
 
     let transport = resolve_transport(args, profile.as_ref());
     let duration_ms = match find_option(args, "--duration-ms") {
-        Some(raw) => u64::from(parse_u32(&raw, "--duration-ms")?),
+        Some(raw) => parse_u64(&raw, "--duration-ms")?,
         None => plan_json
             .get("durationMs")
             .and_then(Value::as_u64)
-            .unwrap_or(if use_gui { 0 } else { 2000 }),
+            .unwrap_or(2000),
     };
     let default_hz = match find_option(args, "--hz") {
         Some(raw) => parse_f64(&raw, "--hz")?,
@@ -675,50 +691,10 @@ fn run_pdo_stream(
         }
     }
 
-    let mut auto_widget_seeded = false;
-    let mut gui_controls = Vec::new();
-    if use_gui {
-        if let Some(ctrl_path) = find_option(args, "--controls") {
-            let text = std::fs::read_to_string(&ctrl_path)
-                .map_err(|e| format!("无法读取 --controls 文件 {ctrl_path}: {e}"))?;
-            let parsed: Value = serde_json::from_str(&text)
-                .map_err(|e| format!("--controls JSON 格式错误: {e}"))?;
-            gui_controls.extend(crate::tool::gui_bridge::normalize_controls_json(&parsed)?);
-        }
-        for spec in collect_options(args, "--widget") {
-            gui_controls.push(crate::tool::gui_bridge::parse_widget_spec(&spec)?);
-        }
-        if let Some(prof) = &profile {
-            let existing: std::collections::HashSet<String> = gui_controls
-                .iter()
-                .filter_map(|c| c.get("key").and_then(Value::as_str).map(str::to_owned))
-                .collect();
-            for ctrl in crate::tool::gui_bridge::controls_from_profile(prof) {
-                if let Some(k) = ctrl.get("key").and_then(Value::as_str)
-                    && !existing.contains(k)
-                {
-                    gui_controls.push(ctrl);
-                }
-            }
-        }
-        if rx_specs.is_empty() && tx_specs.is_empty() {
-            for ctrl in gui_controls.iter().take(12) {
-                if let Some(k) = ctrl.get("key").and_then(Value::as_str) {
-                    rx_specs.push(RxSpec::Auto {
-                        name: k.to_owned(),
-                        raw_target: k.to_owned(),
-                        hz: 50.0,
-                    });
-                    auto_widget_seeded = true;
-                }
-            }
-        }
-    }
-
     if rx_specs.is_empty() && tx_specs.is_empty() {
         return Err(crate::tool::tr(
-            "Specify at least one PDO channel via --txpdo <target[@hz]>, --rxpdo <target[@hz]=signal>, --profile <profile.json>, --widget <spec>, or --plan <plan.json>",
-            "请通过 --txpdo <目标[@hz]>, --rxpdo <目标[@hz]=信号>, --profile <profile.json>, --widget <控件> 或 --plan <plan.json> 指定至少一个通道",
+            "Specify at least one PDO channel via --txpdo <target[@hz]>, --rxpdo <target[@hz]=signal>, --profile <profile.json>, or --plan <plan.json>",
+            "请通过 --txpdo <目标[@hz]>, --rxpdo <目标[@hz]=信号>, --profile <profile.json> 或 --plan <plan.json> 指定至少一个通道",
         )
         .into());
     }
@@ -775,7 +751,7 @@ fn run_pdo_stream(
         None => None,
     };
     let timestamp_hz = match find_option(args, "--timestamp-hz") {
-        Some(raw) => u64::from(parse_u32(&raw, "--timestamp-hz")?),
+        Some(raw) => parse_u64(&raw, "--timestamp-hz")?,
         None => plan_json
             .get("timestampHz")
             .and_then(Value::as_u64)
@@ -847,7 +823,6 @@ fn run_pdo_stream(
     };
 
     let force_dmr = has_flag(args, "--dmr")
-        || auto_widget_seeded
         || plan_json
             .get("mode")
             .and_then(Value::as_str)
@@ -896,53 +871,6 @@ fn run_pdo_stream(
         None
     };
 
-    let gui = if use_gui {
-        let explicit_gui_port = match find_option(args, "--gui-port") {
-            Some(raw) => Some(parse_u16(&raw, "--gui-port")?),
-            None => None,
-        };
-        let port = crate::tool::gui_bridge::ensure_gui_running(
-            !has_flag(args, "--no-open"),
-            explicit_gui_port,
-        )?;
-        let panels: Vec<Vec<String>> = collect_options(args, "--panel")
-            .into_iter()
-            .map(|spec| {
-                spec.split(',')
-                    .map(|s| s.split(':').next().unwrap_or(s).trim().to_owned())
-                    .filter(|s| !s.is_empty())
-                    .collect::<Vec<_>>()
-            })
-            .filter(|list| !list.is_empty())
-            .collect();
-        let window_s = match find_option(args, "--window-s") {
-            Some(raw) => parse_f64(&raw, "--window-s")?,
-            None => 10.0,
-        };
-        let source = if let Some(title) = find_option(args, "--title") {
-            title
-        } else if let Some(prof) = &profile
-            && !prof.name.is_empty()
-        {
-            format!("rtlink | {}", prof.name)
-        } else if let Some(dev) = &device {
-            format!("rtlink | {dev}")
-        } else if let Some(nic) = &ethercat_interface {
-            format!("rtlink | {nic}#{ethercat_slave}")
-        } else {
-            "rtlink gui".into()
-        };
-        Some(crate::tool::gui_bridge::GuiStreamConfig {
-            port,
-            source,
-            panels,
-            controls: gui_controls,
-            window_s,
-        })
-    } else {
-        None
-    };
-
     execute_stream(
         StreamConfig {
             transport,
@@ -963,13 +891,11 @@ fn run_pdo_stream(
             ethercat_slave,
             esi_files,
             csv_path,
-            hold_values: use_gui
-                || has_flag(args, "--hold")
+            hold_values: has_flag(args, "--hold")
                 || plan_json.get("holdValues").and_then(Value::as_bool) == Some(true),
             udp_target,
             listen_udp_port,
             profile,
-            gui,
             force_dmr,
             shared_jlink,
         },

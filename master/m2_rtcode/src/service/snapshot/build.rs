@@ -124,12 +124,12 @@ impl ProjectService {
             deployment::BootMode::External => match flash_plan["imageBase"].as_u64() {
                 Some(base) => {
                     if let Some(vector) = flash_plan["bootVectorAddress"].as_u64() {
-                        format!("镜像基址 0x{base:08X}  ·  引导向量表 0x{vector:08X}")
+                        format!("镜像基址 0x{base:08X} · 引导向量表 0x{vector:08X}")
                     } else if flash_plan["expectedEntry"].is_number() {
                         let offset = crate::generator::hpm_board::APP_ENTRY_OFFSET;
-                        format!("镜像基址 0x{base:08X}  ·  入口偏移 +0x{offset:X}")
+                        format!("镜像基址 0x{base:08X} · 入口偏移 +0x{offset:X}")
                     } else if let Some(entry) = flash_plan["entry"].as_u64() {
-                        format!("向量表 0x{base:08X}  ·  复位入口 0x{entry:08X}")
+                        format!("向量表 0x{base:08X} · 复位入口 0x{entry:08X}")
                     } else {
                         format!("应用向量表 0x{base:08X}")
                     }

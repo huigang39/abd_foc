@@ -1,4 +1,3 @@
-pub mod drivers;
 pub mod foc;
 pub(crate) mod generic;
 pub(crate) mod hpm;
@@ -21,32 +20,48 @@ pub(crate) struct ElfLoadSegment {
 }
 
 pub(crate) fn elf32_load_segments(elf_bytes: &[u8]) -> Result<Vec<ElfLoadSegment>, String> {
+    if elf_bytes.get(..6) != Some(&[0x7f, b'E', b'L', b'F', 1, 1]) {
+        return Err(crate::terminal::tr(
+            "Expected a 32-bit little-endian ELF image",
+            "需要 ELF32 小端固件",
+        )
+        .into());
+    }
     let u16_at = |offset: usize| -> Result<usize, String> {
-        let end = offset.checked_add(2).ok_or("ELF header truncated")?;
-        let slice = elf_bytes.get(offset..end).ok_or("ELF header truncated")?;
+        let end = offset.checked_add(2).ok_or_else(|| {
+            crate::terminal::tr("ELF header truncated", "ELF 文件头不完整").to_owned()
+        })?;
+        let slice = elf_bytes.get(offset..end).ok_or_else(|| {
+            crate::terminal::tr("ELF header truncated", "ELF 文件头不完整").to_owned()
+        })?;
         Ok(u16::from_le_bytes([slice[0], slice[1]]) as usize)
     };
     let u32_at = |offset: usize| -> Result<u64, String> {
-        let end = offset
-            .checked_add(4)
-            .ok_or("ELF program header truncated")?;
-        let slice = elf_bytes
-            .get(offset..end)
-            .ok_or("ELF program header truncated")?;
+        let end = offset.checked_add(4).ok_or_else(|| {
+            crate::terminal::tr("ELF program header truncated", "ELF 程序头越界").to_owned()
+        })?;
+        let slice = elf_bytes.get(offset..end).ok_or_else(|| {
+            crate::terminal::tr("ELF program header truncated", "ELF 程序头越界").to_owned()
+        })?;
         Ok(u32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]) as u64)
     };
     let phoff = u32_at(28)? as usize;
     let phsize = u16_at(42)?;
     let phcount = u16_at(44)?;
     if phsize < 32 {
-        return Err("ELF program header size invalid".into());
+        return Err(
+            crate::terminal::tr("Invalid ELF program header size", "ELF 程序头大小无效").into(),
+        );
     }
     let mut segments = Vec::with_capacity(phcount);
     for index in 0..phcount {
         let start = index
             .checked_mul(phsize)
             .and_then(|n| phoff.checked_add(n))
-            .ok_or("ELF program header offset overflow")?;
+            .ok_or_else(|| {
+                crate::terminal::tr("ELF program header offset overflow", "ELF 程序头偏移溢出")
+                    .to_owned()
+            })?;
         if u32_at(start)? != 1 {
             continue;
         }

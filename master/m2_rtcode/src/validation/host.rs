@@ -73,7 +73,8 @@ pub(super) fn build(value: &Value) -> Result<(), String> {
         }
     }
     if let Some(map) = value.get("moduleOptimizations") {
-        let modules = array(&catalog()["modules"])
+        let cat = catalog();
+        let modules = array(&cat["modules"])
             .iter()
             .map(|m| text(&m["id"]))
             .collect::<Vec<_>>();
@@ -272,96 +273,6 @@ fn operation(value: &Value) -> Result<(), String> {
     }
     Ok(())
 }
-fn compatibility(value: &Value) -> Result<(), String> {
-    super::shape::exact(value, &["focSafety", "driverClockPolicy"], "compatibility")?;
-    if value
-        .get("driverClockPolicy")
-        .is_some_and(|policy| policy != "driver-profile-v1")
-    {
-        return Err("compatibility.driverClockPolicy 无效".into());
-    }
-    if let Some(rows) = value.get("focSafety") {
-        let rows = rows.as_array().ok_or("兼容保护记录必须是数组")?;
-        for row in rows {
-            super::shape::exact(
-                row,
-                &[
-                    "instance",
-                    "provenance",
-                    "optimization",
-                    "core",
-                    "conflicts",
-                ],
-                "兼容保护记录",
-            )?;
-            if let Some(instance) = row.get("instance") {
-                super::shape::exact(
-                    instance,
-                    &["enabled", "runtimeEnabled", "parameters"],
-                    "旧保护模块",
-                )?;
-                if !instance["enabled"].is_boolean()
-                    || instance
-                        .get("runtimeEnabled")
-                        .is_some_and(|v| !v.is_boolean())
-                {
-                    return Err("旧保护开关无效".into());
-                }
-                super::shape::exact(
-                    &instance["parameters"],
-                    &["referenceTimeoutMs", "maxCurrentA"],
-                    "旧保护参数",
-                )?;
-                if instance["parameters"]
-                    .as_object()
-                    .unwrap()
-                    .values()
-                    .any(|v| !v.is_null() && v.as_f64().is_none())
-                {
-                    return Err("旧保护数值参数无效".into());
-                }
-            }
-            super::shape::exact(
-                &row["provenance"],
-                &["referenceTimeoutMs", "maxCurrentA"],
-                "旧保护来源",
-            )?;
-            if row["provenance"]
-                .as_object()
-                .unwrap()
-                .values()
-                .any(|v| v != "user" && v != "example")
-            {
-                return Err("旧保护参数来源无效".into());
-            }
-            if let Some(optimization) = row.get("optimization") {
-                choice(optimization, OPTIMIZATIONS, "旧优化等级")?;
-            }
-            if row.get("core").is_some_and(|v| !v.is_string()) {
-                return Err("旧内核标识无效".into());
-            }
-            let conflicts = row["conflicts"].as_array().ok_or("旧保护冲突必须是数组")?;
-            for (index, c) in conflicts.iter().enumerate() {
-                if conflicts[..index].contains(c)
-                    || !matches!(
-                        text(c),
-                        "enabled"
-                            | "runtimeEnabled"
-                            | "optimization"
-                            | "core"
-                            | "parameters.referenceTimeoutMs"
-                            | "parameters.maxCurrentA"
-                            | "provenance.referenceTimeoutMs"
-                            | "provenance.maxCurrentA"
-                    )
-                {
-                    return Err("旧保护冲突名称无效或重复".into());
-                }
-            }
-        }
-    }
-    Ok(())
-}
 fn performance(value: &Value) -> Result<(), String> {
     fn visit(v: &Value, depth: usize, count: &mut usize) -> Result<(), String> {
         *count += 1;
@@ -514,6 +425,7 @@ fn performance(value: &Value) -> Result<(), String> {
             super::shape::parameter(&snapshot["target"][text(&field["key"])], field, "快照目标")?;
         }
         required(&snapshot["layers"], &["hw", "algo", "app"], "快照层")?;
+        let cat = catalog();
         for layer in ["hw", "algo", "app"] {
             let entry = &snapshot["layers"][layer];
             required(
@@ -526,7 +438,7 @@ fn performance(value: &Value) -> Result<(), String> {
                     return Err("快照版本标签无效".into());
                 }
             }
-            let modules = array(&catalog()["modules"])
+            let modules = array(&cat["modules"])
                 .iter()
                 .filter(|m| m["layer"] == layer)
                 .collect::<Vec<_>>();
@@ -575,9 +487,6 @@ pub(super) fn check(project: &Value) -> Result<(), String> {
     }
     for bench in array(&project["catalog"]["benches"]) {
         self::bench(&bench["connection"])?;
-    }
-    if let Some(value) = project.get("compatibility") {
-        compatibility(value)?;
     }
     if let Some(value) = project.get("performance") {
         performance(value)?;

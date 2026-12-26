@@ -18,7 +18,6 @@ typedef struct {
 } CurrentAngleFeedback;
 
 typedef enum {
-    ANGLE_FORCED = 0,
     ANGLE_ENCODER = 1,
     ANGLE_SENSORLESS = 2
 } AngleSource;

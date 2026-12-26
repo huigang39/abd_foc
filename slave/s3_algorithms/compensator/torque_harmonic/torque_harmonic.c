@@ -15,7 +15,8 @@ bool torque_harmonic_correction(const TorqueHarmonicConfig *config,
     if (!isfinite(phase_rad) || !isfinite(motor_velocity_rad_s) || !isfinite(sample_dt) ||
         sample_dt <= 0)
         return false;
-    float sum = 0, amplitude = 0;
+    float sum = 0.0f, sum_sq = 0.0f;
+    unsigned active_count = 0u;
     const float delay_s = config->delay_us * 1e-6f;
     const float phase = angle_wrap_signed(phase_rad - motor_velocity_rad_s * delay_s);
     const bool output_valid = isfinite(output_phase_rad) && isfinite(output_velocity_rad_s) &&
@@ -30,7 +31,8 @@ bool torque_harmonic_correction(const TorqueHarmonicConfig *config,
         const float c = config->cosine_nm[i], s = config->sine_nm[i];
         if (c == 0.0f && s == 0.0f)
             continue;
-        amplitude += angle_vector_norm(c, s);
+        ++active_count;
+        sum_sq += c * c + s * s;
         if (i == TORQUE_OUTPUT_SECOND && !output_valid)
             continue;
         const float velocity =
@@ -39,7 +41,22 @@ bool torque_harmonic_correction(const TorqueHarmonicConfig *config,
         const float fade = fmaxf(0.0f, fminf(1.0f, (0.45f - frequency) * 10.0f));
         sum += fade * (c * basis[2 * i] + s * basis[2 * i + 1]);
     }
-    const float gain = amplitude > 0 ? fminf(config->gain, config->limit_nm / amplitude) : 0;
+    if (!active_count) {
+        *correction_nm = 0.0f;
+        return true;
+    }
+    float gain = config->gain;
+    if (!(config->gain > 0.0f && config->limit_nm >= 0.0f &&
+          (float)active_count * sum_sq * (config->gain * config->gain) <=
+              0.999999f * (config->limit_nm * config->limit_nm))) {
+        float amplitude = 0.0f;
+        for (unsigned i = 0; i < TORQUE_HARMONIC_ORDERS; ++i) {
+            const float c = config->cosine_nm[i], s = config->sine_nm[i];
+            if (c != 0.0f || s != 0.0f)
+                amplitude += angle_vector_norm(c, s);
+        }
+        gain = amplitude > 0.0f ? fminf(config->gain, config->limit_nm / amplitude) : 0.0f;
+    }
     *correction_nm = sum * gain;
     return isfinite(*correction_nm);
 }

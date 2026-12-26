@@ -14,7 +14,7 @@ use std::{
     sync::Mutex,
 };
 fn write(path: &Path, v: &Value) -> Result<(), String> {
-    fs::write(path, serde_json::to_vec_pretty(v).unwrap()).map_err(|e| e.to_string())
+    crate::generator::write_json(path, v)
 }
 fn file(root: &Path, relative: &str) -> Result<PathBuf, String> {
     if Path::new(relative)
@@ -120,8 +120,17 @@ fn fast_source(module: &str, source: &Path, layered: bool) -> bool {
         .and_then(|v| v.to_str())
         .unwrap_or_default();
     match module {
-        "algo-current" | "algo-modulation" | "algo-observer" | "app-control" | "app-state"
-        | "actuator" | "common" => true,
+        "algo-current" | "algo-observer" => !matches!(
+            name,
+            "high_frequency_injection.c"
+                | "hfi_observer.c"
+                | "sensorless_drive.c"
+                | "current_controller_config.c"
+                | "torque_dob.c"
+                | "torque_dob_config.c"
+        ),
+        "algo-modulation" | "algo-control" | "app-state" | "actuator" => true,
+        "common" => name != "checksum.c",
         "app-fault" => name != "fault_selftest.c",
         "hw-drivers" => !matches!(
             name,
@@ -191,9 +200,6 @@ pub(crate) fn compile(
     full: bool,
     progress: &(dyn Fn(&str) + Sync),
 ) -> Result<Value, String> {
-    if !array(&spec["driverModules"]).is_empty() {
-        return Err("HPM 自定义驱动链接尚未验证".into());
-    }
     let selected = toolchains::resolve(workspace, project)?;
     if selected["driver"] != "gcc" || !text(&selected["target"]).starts_with("riscv32") {
         return Err(crate::terminal::tr(
@@ -204,14 +210,25 @@ pub(crate) fn compile(
     }
     let sdk = sdk(workspace)?;
     let compiler = PathBuf::from(text(&selected["executable"]));
+    let objcopy_stem = format!(
+        "{}objcopy",
+        compiler
+            .file_stem()
+            .unwrap()
+            .to_string_lossy()
+            .trim_end_matches("gcc")
+    );
+    let objcopy = toolchains::sibling(&compiler, &objcopy_stem);
     let build = root.join("build");
     fs::create_dir_all(build.join("obj-rv32")).map_err(|e| e.to_string())?;
     let host_libs = compiler
         .parent()
         .and_then(Path::parent)
-        .unwrap()
-        .join("host-libs");
-    let environment = if cfg!(target_os = "macos") && host_libs.is_dir() {
+        .map(|p| p.join("host-libs"));
+    let environment = if cfg!(target_os = "macos")
+        && let Some(ref host_libs) = host_libs
+        && host_libs.is_dir()
+    {
         vec![("DYLD_LIBRARY_PATH".into(), host_libs.display().to_string())]
     } else {
         vec![]
@@ -238,8 +255,17 @@ pub(crate) fn compile(
     .iter()
     .map(|p| format!("{soc}/{p}"))
     .collect();
+    let ethercat = crate::generator::foc_policy::ethercat_enabled(project);
+    let ssc = if ethercat {
+        Some(super::sdk::ssc_sdk(workspace)?)
+    } else {
+        None
+    };
     for driver in ["adc16", "pwmv2", "pllctlv2", "uart", "ewdg", "pmp", "mcan"] {
         sdk_sources.push(format!("drivers/src/hpm_{driver}_drv.c"));
+    }
+    if ethercat {
+        sdk_sources.push("drivers/src/hpm_esc_drv.c".into());
     }
     sdk_sources.push("arch/riscv/l1c/hpm_l1c_drv.c".into());
     let mut includes = Vec::new();
@@ -257,6 +283,10 @@ pub(crate) fn compile(
     for rel in array(&spec["includeDirs"]) {
         includes.push(file(root, text(rel))?);
     }
+    if ethercat {
+        includes.push(root.join("firmware/s4_application/communication/ethercat/vendor/ssc"));
+        includes.push(root.join("firmware/s4_application/communication/ethercat/config"));
+    }
     let layout = crate::generator::hpm_board::flash(project)?;
     let boot_config = crate::bootloader::resolve(project)?;
     let managed_bootloader = boot_config.is_some();
@@ -265,39 +295,6 @@ pub(crate) fn compile(
     let mut hashes = BTreeMap::new();
     for directory in includes.iter().filter(|p| p.starts_with(&sdk)) {
         hash_headers(&sdk, directory, &mut hashes)?;
-    }
-    for (i, unit) in array(&spec["modules"]).iter().enumerate() {
-        if unit["core"] != "rv32" {
-            return Err("HPM 固件包含非 RV32 模块".into());
-        }
-        let src = file(root, text(&unit["source"]))?;
-        hashes.insert(
-            text(&unit["source"]).to_owned(),
-            sha256(&fs::read(&src).map_err(|e| e.to_string())?),
-        );
-        let module = text(&unit["moduleId"]);
-        let layer = crate::layer_packages::module_layer(module);
-        let fast = fast_source(
-            unit["executionModule"].as_str().unwrap_or(module),
-            &src,
-            layered,
-        );
-        sources.push((
-            src,
-            format!("module_{i}_{layer}"),
-            text(&unit["optimization"]).to_owned(),
-            true,
-            layer,
-            fast,
-        ));
-    }
-    for (i, rel) in sdk_sources.iter().enumerate() {
-        let src = file(&sdk, rel)?;
-        hashes.insert(
-            format!("sdk/{rel}"),
-            sha256(&fs::read(&src).map_err(|e| e.to_string())?),
-        );
-        sources.push((src, format!("sdk_{i}"), "O2".into(), false, "hw", false));
     }
     let flash_base = layout["rv32"]["address"]
         .as_u64()
@@ -311,17 +308,122 @@ pub(crate) fn compile(
             "Missing firmware flash capacity.",
             "缺少固件 Flash 分区容量",
         ))?;
+    let constrained_flash = layered || flash_bytes <= 512 * 1024;
+    for (i, unit) in array(&spec["modules"]).iter().enumerate() {
+        if unit["core"] != "rv32" {
+            return Err("HPM 固件包含非 RV32 模块".into());
+        }
+        let src = file(root, text(&unit["source"]))?;
+        hashes.insert(
+            text(&unit["source"]).to_owned(),
+            sha256(&fs::read(&src).map_err(|e| e.to_string())?),
+        );
+        let module = text(&unit["moduleId"]);
+        let exec_module = unit["executionModule"].as_str().unwrap_or(module);
+        let layer = crate::layer_packages::module_layer(module);
+        let raw_opt = text(&unit["optimization"]);
+        let explicit_mod_opt = project["build"]["moduleOptimizations"]
+            .get(module)
+            .is_some();
+        let base_fast = fast_source(exec_module, &src, layered);
+        let fast = if raw_opt == "O0" {
+            base_fast && matches!(exec_module, "algo-current" | "algo-modulation")
+        } else if raw_opt == "Og" {
+            base_fast
+                && matches!(
+                    exec_module,
+                    "algo-current" | "algo-modulation" | "hw-peripherals" | "hw-platform"
+                )
+        } else {
+            base_fast
+        };
+        let effective_opt = if !explicit_mod_opt
+            && constrained_flash
+            && !fast
+            && matches!(raw_opt, "O0" | "Og" | "O3")
+        {
+            "Os"
+        } else {
+            raw_opt
+        };
+        sources.push((
+            src,
+            format!("module_{i}_{layer}"),
+            effective_opt.to_owned(),
+            true,
+            layer,
+            fast,
+        ));
+    }
+    for (i, rel) in sdk_sources.iter().enumerate() {
+        let src = file(&sdk, rel)?;
+        hashes.insert(
+            format!("sdk/{rel}"),
+            sha256(&fs::read(&src).map_err(|e| e.to_string())?),
+        );
+        sources.push((src, format!("sdk_{i}"), "Os".into(), false, "hw", false));
+    }
     let linker = file(root, "firmware/s2_hardware/board/platform/hpm5e/rv32.ld")?;
     hashes.insert(
         "linker".into(),
         sha256(&fs::read(&linker).map_err(|e| e.to_string())?),
     );
-    let inputs = json!({"schema":"hpm5e3y-build-v1","project":manifest["projectFingerprint"],"library":manifest["codeLibrary"],"compiler":selected,"sources":hashes});
-    let build_id = sha256(&serde_json::to_vec(&inputs).unwrap());
+    let mut inputs = json!({"schema":"hpm5e3y-build-v1","project":manifest["projectFingerprint"],"library":manifest["codeLibrary"],"compiler":selected,"sources":hashes});
+    if let Some(ssc) = &ssc {
+        let mut paths = fs::read_dir(ssc)
+            .map_err(|e| format!("SSC read_dir {ssc:?}: {e}"))?
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|p| p.is_file())
+            .collect::<Vec<_>>();
+        paths.sort();
+        let mut bytes = include_bytes!("../generator/ethercat.rs").to_vec();
+        bytes.extend(include_bytes!(
+            "../generator/schemas/ethercat_protocol.json"
+        ));
+        for path in paths {
+            let name = path
+                .file_name()
+                .ok_or("SSC 文件名称无效")?
+                .to_string_lossy();
+            bytes.extend(name.as_bytes());
+            bytes.extend(fs::read(path).map_err(|e| e.to_string())?);
+        }
+        inputs["ethercatStack"] = json!(sha256(&bytes));
+        inputs["ethercatDeviceName"] = crate::generator::ethercat::device_name(project)?.into();
+    }
+    let build_id = sha256(&serde_json::to_vec(&inputs).map_err(|e| e.to_string())?);
+    if let Some(ssc) = &ssc {
+        crate::generator::ethercat::generate(root, ssc, &build_id, project)?;
+        for name in [
+            "ecatslv", "ecatappl", "coeappl", "objdef", "sdoserv", "mailbox", "ecatcoe",
+        ] {
+            sources.push((
+                root.join(format!(
+                    "firmware/s4_application/communication/ethercat/vendor/ssc/{name}.c"
+                )),
+                format!("ssc_{name}"),
+                "Os".into(),
+                false,
+                "app",
+                false,
+            ));
+        }
+        sources.push((
+            root.join(
+                "firmware/s4_application/communication/ethercat/config/ethercat_dictionary.c",
+            ),
+            "ethercat_dictionary".into(),
+            "Os".into(),
+            false,
+            "app",
+            false,
+        ));
+    }
     sources.push((
         crate::layer_packages::write_identity(root, &build_id)?,
         "build_identity".into(),
-        "O2".into(),
+        "Os".into(),
         true,
         "hw",
         false,
@@ -370,7 +472,15 @@ pub(crate) fn compile(
         }
         let obj = obj_dir.join(format!("{name}.o"));
         let mut args = base.clone();
-        if lto && *strict {
+        if !*fast || text(&spec["optimization"]) == "O0" {
+            args.push("-DCOLD_ITCM_UNIT".into());
+        }
+        let unit_lto = lto
+            && *strict
+            && (*fast
+                || !constrained_flash
+                || !matches!(text(&spec["optimization"]), "O0" | "Og" | "O3"));
+        if unit_lto {
             args.push("-flto=auto".into());
         }
         args.push(format!("-{opt}"));
@@ -482,6 +592,17 @@ pub(crate) fn compile(
             } else {
                 crate::incremental::invalidate(&combined_sig)?;
                 runner.run(&compiler, args.clone())?;
+                if let Some(ref objcopy) = objcopy {
+                    runner.run(
+                        objcopy,
+                        vec![
+                            "-w".into(),
+                            "-L".into(),
+                            "*.lto_priv.*".into(),
+                            external(&combined),
+                        ],
+                    )?;
+                }
                 crate::incremental::save_link_signature(
                     &file_cache,
                     &combined_sig,
@@ -624,7 +745,7 @@ pub(crate) fn compile(
             }
         }
         let path = build.join("rv32_realtime.ld");
-        fs::write(&path, optimized).map_err(|e| e.to_string())?;
+        crate::generator::write(&path, optimized)?;
         path
     };
     let elf = build.join("rv32.elf");
@@ -649,6 +770,7 @@ pub(crate) fn compile(
         .map(str::to_owned),
     );
     args.push(external(&elf));
+    let mut linked_fresh = false;
     if !full
         && crate::incremental::is_link_up_to_date(
             &file_cache,
@@ -665,14 +787,7 @@ pub(crate) fn compile(
     } else {
         crate::incremental::invalidate(&link_sig)?;
         runner.run(&compiler, args.clone())?;
-        crate::incremental::save_link_signature(
-            &file_cache,
-            &link_sig,
-            &compiler_key,
-            &args,
-            &linker,
-            &objects,
-        );
+        linked_fresh = true;
     }
     let elf_bytes = fs::read(&elf).map_err(|e| e.to_string())?;
     let obj = object::File::parse(elf_bytes.as_slice()).map_err(|e| e.to_string())?;
@@ -777,6 +892,16 @@ pub(crate) fn compile(
         }
     }
     fs::write(&bin, &binary).map_err(|e| e.to_string())?;
+    if linked_fresh {
+        crate::incremental::save_link_signature(
+            &file_cache,
+            &link_sig,
+            &compiler_key,
+            &args,
+            &linker,
+            &objects,
+        );
+    }
     let segments = super::elf32_load_segments(&elf_bytes)?;
     let flash_ranges = super::elf32_flash_ranges(&segments, &obj, flash_base, flash_bytes);
     let mut hex_segments = Vec::new();
@@ -860,52 +985,81 @@ pub(crate) fn compile(
             "drivers/src/hpm_pmp_drv.c".to_owned(),
             "arch/riscv/l1c/hpm_l1c_drv.c".to_owned(),
         ];
-        let mut b_objs = Vec::new();
+        let mut b_units: Vec<(PathBuf, String, bool)> = Vec::new();
         for src_rel in b_sources {
-            let src_path = boot_dir.join(src_rel);
-            let obj_path = boot_dir.join(format!("loader_{}.o", src_rel.replace(['/', '.'], "_")));
-            let mut c_args = b_flags.clone();
-            c_args.extend([
-                "-std=gnu11".into(),
-                "-Wall".into(),
-                "-Wextra".into(),
-                "-Werror".into(),
-            ]);
-            for inc in &b_includes {
-                c_args.push(format!("-I{}", external(inc)));
-            }
-            c_args.extend([
-                "-c".into(),
-                external(&src_path),
-                "-o".into(),
-                external(&obj_path),
-            ]);
-            runner.run(&compiler, c_args)?;
-            b_objs.push(obj_path);
+            b_units.push((
+                boot_dir.join(src_rel),
+                format!("loader_{}", src_rel.replace(['/', '.'], "_")),
+                true,
+            ));
         }
         for (idx, rel) in b_sdk_sources.iter().enumerate() {
-            let src_path = file(&sdk, rel)?;
-            let obj_path = boot_dir.join(format!("loader_sdk_{idx}.o"));
-            let mut c_args = b_flags.clone();
-            if src_path.extension().is_some_and(|e| e == "c") {
-                c_args.push("-std=gnu11".into());
-            }
-            for inc in &b_includes {
-                c_args.push(format!("-I{}", external(inc)));
-            }
-            c_args.extend([
-                "-c".into(),
-                external(&src_path),
-                "-o".into(),
-                external(&obj_path),
-            ]);
-            runner.run(&compiler, c_args)?;
-            b_objs.push(obj_path);
+            b_units.push((file(&sdk, rel)?, format!("loader_sdk_{idx}"), false));
         }
+        let b_cache_dir = boot_dir.join("obj-cache");
+        fs::create_dir_all(&b_cache_dir).map_err(|e| e.to_string())?;
+        let b_objs = super::workers::compile(
+            &b_units,
+            |(src_path, unit_name, strict)| {
+                let obj_path = boot_dir.join(format!("{unit_name}.o"));
+                let mut c_args = b_flags.clone();
+                if src_path.extension().is_some_and(|e| e == "c") {
+                    c_args.push("-std=gnu11".into());
+                    if *strict {
+                        c_args.extend(["-Wall".into(), "-Wextra".into(), "-Werror".into()]);
+                    }
+                }
+                for inc in &b_includes {
+                    c_args.push(format!("-I{}", external(inc)));
+                }
+                c_args.extend([
+                    "-c".into(),
+                    external(src_path),
+                    "-o".into(),
+                    external(&obj_path),
+                ]);
+                let uses_depfile = src_path.extension().is_some_and(|e| e == "c" || e == "S");
+                let (dep_path, sig_path) =
+                    crate::incremental::dep_and_sig_paths(&b_cache_dir, unit_name);
+                if !full
+                    && crate::incremental::is_up_to_date(
+                        &file_cache,
+                        &obj_path,
+                        uses_depfile.then_some(dep_path.as_path()),
+                        &sig_path,
+                        &compiler_key,
+                        &c_args,
+                        src_path,
+                        &[],
+                    )
+                {
+                    runner.record(&compiler, &c_args);
+                    return Ok(obj_path);
+                }
+                crate::incremental::invalidate(&sig_path)?;
+                let mut run_args = c_args.clone();
+                if uses_depfile {
+                    run_args.extend(["-MD".into(), "-MF".into(), external(&dep_path)]);
+                }
+                runner.run(&compiler, run_args)?;
+                crate::incremental::save_signature(
+                    &file_cache,
+                    uses_depfile.then_some(dep_path.as_path()),
+                    &sig_path,
+                    &compiler_key,
+                    &c_args,
+                    src_path,
+                    &[],
+                );
+                Ok(obj_path)
+            },
+            |_| {},
+        )?;
         let b_elf = boot_dir.join("boot_loader.elf");
         let b_bin = boot_dir.join("boot_loader.bin");
         let b_map = boot_dir.join("boot_loader.map");
         let b_ld = boot_dir.join(text(&info["gccLinker"]));
+        let b_link_sig = b_cache_dir.join("boot_loader.link.sig");
         let mut l_args = b_flags;
         l_args.extend([
             "-nostartfiles".into(),
@@ -922,28 +1076,57 @@ pub(crate) fn compile(
             ["-Wl,--start-group", "-lc", "-lgcc", "-Wl,--end-group", "-o"].map(str::to_owned),
         );
         l_args.push(external(&b_elf));
-        runner.run(&compiler, l_args)?;
-        let b_elf_bytes = fs::read(&b_elf).map_err(|e| e.to_string())?;
-        let b_obj = object::File::parse(b_elf_bytes.as_slice()).map_err(|e| e.to_string())?;
-        if b_obj.architecture() != object::Architecture::Riscv32
-            || b_obj.entry() != u64::from(b_addr) + crate::generator::hpm_board::APP_ENTRY_OFFSET
-            || b_obj
-                .section_by_name(".boot_header")
-                .is_none_or(|s| s.address() != u64::from(b_addr) + 0x1000)
-            || b_obj
-                .section_by_name(".nor_cfg_option")
-                .is_none_or(|s| s.address() != u64::from(b_addr) + 0x400)
-        {
-            return Err("HPM Bootloader ELF 启动头或入口不符".into());
-        }
-        let b_bytes = flash_image(&b_elf_bytes, b_addr, b_max)?;
-        if b_bytes.len() < 8 || b_bytes.len() as u64 > b_max {
-            return Err(format!(
-                "Bootloader 大小 {} 超出分区容量 {b_max}",
-                b_bytes.len()
-            ));
-        }
-        fs::write(&b_bin, &b_bytes).map_err(|e| e.to_string())?;
+        let (b_elf_bytes, b_bytes) = if !full
+            && crate::incremental::is_link_up_to_date(
+                &file_cache,
+                &b_elf,
+                &b_bin,
+                &b_link_sig,
+                &compiler_key,
+                &l_args,
+                &b_ld,
+                &b_objs,
+            ) {
+            runner.record(&compiler, &l_args);
+            (
+                fs::read(&b_elf).map_err(|e| e.to_string())?,
+                fs::read(&b_bin).map_err(|e| e.to_string())?,
+            )
+        } else {
+            crate::incremental::invalidate(&b_link_sig)?;
+            runner.run(&compiler, l_args.clone())?;
+            let b_elf_bytes = fs::read(&b_elf).map_err(|e| e.to_string())?;
+            let b_obj = object::File::parse(b_elf_bytes.as_slice()).map_err(|e| e.to_string())?;
+            if b_obj.architecture() != object::Architecture::Riscv32
+                || b_obj.entry()
+                    != u64::from(b_addr) + crate::generator::hpm_board::APP_ENTRY_OFFSET
+                || b_obj
+                    .section_by_name(".boot_header")
+                    .is_none_or(|s| s.address() != u64::from(b_addr) + 0x1000)
+                || b_obj
+                    .section_by_name(".nor_cfg_option")
+                    .is_none_or(|s| s.address() != u64::from(b_addr) + 0x400)
+            {
+                return Err("HPM Bootloader ELF 启动头或入口不符".into());
+            }
+            let b_bytes = flash_image(&b_elf_bytes, b_addr, b_max)?;
+            if b_bytes.len() < 8 || b_bytes.len() as u64 > b_max {
+                return Err(format!(
+                    "Bootloader 大小 {} 超出分区容量 {b_max}",
+                    b_bytes.len()
+                ));
+            }
+            crate::generator::write(&b_bin, &b_bytes)?;
+            crate::incremental::save_link_signature(
+                &file_cache,
+                &b_link_sig,
+                &compiler_key,
+                &l_args,
+                &b_ld,
+                &b_objs,
+            );
+            (b_elf_bytes, b_bytes)
+        };
         for seg in super::elf32_load_segments(&b_elf_bytes)? {
             if seg.file_size == 0 {
                 continue;
@@ -968,7 +1151,7 @@ pub(crate) fn compile(
         }));
         let pkg = crate::bootloader::package(boot_cfg, 1, &[("rv32", binary.as_slice())])?;
         let slave_bin = build.join(rt_shared::project::SLAVE_BIN_FILE);
-        fs::write(&slave_bin, &pkg.bytes).map_err(|e| e.to_string())?;
+        crate::generator::write(&slave_bin, &pkg.bytes)?;
         artifacts.push(json!({
             "kind": "slave-image",
             "format": "ota-package",
@@ -978,7 +1161,7 @@ pub(crate) fn compile(
         }));
     } else {
         let slave_bin = build.join(rt_shared::project::SLAVE_BIN_FILE);
-        fs::write(&slave_bin, &binary).map_err(|e| e.to_string())?;
+        crate::generator::write(&slave_bin, &binary)?;
         artifacts.push(json!({
             "kind": "slave-image",
             "format": "raw-binary",
@@ -991,8 +1174,8 @@ pub(crate) fn compile(
     }
     hex_segments.sort_by_key(|(addr, _)| *addr);
     let hex = encode_hex(&hex_segments)?;
-    let hex_path = build.join("foc.hex");
-    fs::write(&hex_path, &hex).map_err(|e| e.to_string())?;
+    let hex_path = build.join(rt_shared::project::SLAVE_HEX_FILE);
+    crate::generator::write(&hex_path, &hex)?;
     for (kind, path) in [
         ("bin", &bin),
         ("elf", &elf),
@@ -1001,6 +1184,14 @@ pub(crate) fn compile(
     ] {
         let data = fs::read(path).map_err(|e| e.to_string())?;
         artifacts.push(json!({"kind":kind,"core":"rv32","path":path,"size":data.len(),"sha256":sha256(&data),"loadAddress":flash_base as u32}));
+    }
+    if ethercat {
+        let name = crate::generator::ethercat::device_name(project)?;
+        for (kind, path) in crate::generator::ethercat::artifact_paths(root, &name) {
+            let data = fs::read(&path).map_err(|e| e.to_string())?;
+            artifacts
+                .push(json!({"kind":kind,"path":path,"size":data.len(),"sha256":sha256(&data)}));
+        }
     }
     let used_total: usize = hex_segments.iter().map(|(_, data)| data.len()).sum();
     let images = json!([{"core":"rv32","address":flash_base as u32,"bytes":binary.len(),"bin":bin,"elf":elf,"entry":obj.entry(),"resetVector":obj.entry(),"flashRanges":flash_ranges}]);
@@ -1024,7 +1215,11 @@ pub(crate) fn compile(
         0
     };
     let canfd = crate::generator::foc_policy::canfd_enabled(project);
-    let updates = json!({"status":"built","profile":project["name"],"artifactKind":"firmware","firmwareReady":true,"artifacts":artifacts,"images":images,"flashaddresses":{"rv32":flash_base as u32},"flashLayout":layout,"toolchain":selected["label"],"toolchainId":selected["id"],"memoryPolicy":spec["memoryPolicy"],"effectiveCoreConfigs":spec["coreConfigs"],"identity":{"buildId":build_id,"mailboxAddress":0xF0201FC0u32,"imageAddress":flash_base as u32,"resetHandler":obj.entry()},"operationJlink":{"version":1,"address":0xF0200000u32,"size":256,"interface":"JTAG"},"operationParameters":{"revision":1,"groups":if velocity {63} else {51}},"operationPolicy":{"controlDeadlineUs":config["command_timeout_us"],"currentLimitA":config["current"]["current_limit_a"],"allowedModes":config["supported_modes"],"modeMaskSchema":"cst-csv-pd-pp-pv-pt-hm-csp-if-vf-asc","requiredSensorMask":required_sensors,"outputZeroEnabled":config["output_zero_enabled"],"torqueZeroEnabled":config["torque"]["zero_enabled"],"encoderNonlinearityEnabled":false,"velocityFeedbackEnabled":velocity,"dynamicPidEnabled":false,"electricalOffsetRecovery":false},"operationTransports":{"jlink":true,"ethercat":false,"canfd":canfd,"exclusiveControl":true,"revision":1},"firmwarePolicy":report["parameters"]["policy"],"target":{"adapter":"hpm5e3y-ytd","protocol":"min-foc-jlink-v1"},"trace":{},"unsupported":["ethercat-esc","usb-protocol"],"hardwareVerified":true,"compiledAt":chrono::Utc::now().to_rfc3339()});
+    let mut updates = json!({"status":"built","profile":project["name"],"artifactKind":"firmware","firmwareReady":true,"artifacts":artifacts,"images":images,"flashaddresses":{"rv32":flash_base as u32},"flashLayout":layout,"toolchain":selected["label"],"toolchainId":selected["id"],"memoryPolicy":spec["memoryPolicy"],"effectiveCoreConfigs":spec["coreConfigs"],"identity":{"buildId":build_id,"mailboxAddress":0xF0201FC0u32,"imageAddress":flash_base as u32,"resetHandler":obj.entry()},"operationJlink":{"version":1,"address":0xF0200000u32,"size":256,"interface":"JTAG"},"operationParameters":{"revision":1,"groups":if velocity {63} else {51}},"operationPolicy":{"controlDeadlineUs":config["command_timeout_us"],"currentLimitA":config["current"]["current_limit_a"],"allowedModes":config["supported_modes"],"modeMaskSchema":"cst-csv-pd-pp-pv-pt-hm-csp-asc","requiredSensorMask":required_sensors,"outputZeroEnabled":config["output_zero_enabled"],"torqueZeroEnabled":config["torque"]["zero_enabled"],"encoderNonlinearityEnabled":false,"velocityFeedbackEnabled":velocity,"dynamicPidEnabled":false,"electricalOffsetRecovery":false},"operationTransports":{"jlink":true,"ethercat":ethercat,"canfd":canfd,"exclusiveControl":true,"revision":1},"firmwarePolicy":report["parameters"]["policy"],"target":{"adapter":"hpm5e3y-ytd","protocol":"min-foc-jlink-v1"},"trace":{},"unsupported":["usb-protocol"],"hardwareVerified":true,"compiledAt":chrono::Utc::now().to_rfc3339()});
+    if ethercat {
+        let protocol = crate::generator::ethercat::protocol();
+        updates["operationEthercat"] = json!({"revision":protocol["revision"],"rxBytes":protocol["rxBytes"],"txBytes":protocol["txBytes"],"synchronization":"SM2","singleSlave":true});
+    }
     for (k, v) in updates.as_object().unwrap() {
         manifest[k] = v.clone();
     }
@@ -1048,13 +1243,13 @@ mod tests {
     fn fast_placement_uses_module_ownership_in_both_layouts() {
         let source = Path::new("custom/control.c");
         for layered in [false, true] {
-            assert!(fast_source("app-control", source, layered));
-            assert!(!fast_source("app-calibration", source, layered));
+            assert!(fast_source("algo-control", source, layered));
+            assert!(!fast_source("algo-calibration", source, layered));
             assert_eq!(fast_source("algo-filter", source, layered), !layered);
             assert_eq!(fast_source("algo-compensator", source, layered), !layered);
             for name in ["vibration_damping.c", "vibration_damping_config.c"] {
                 assert!(fast_source("algo-compensator", Path::new(name), layered));
-                assert!(!fast_source("app-calibration", Path::new(name), layered));
+                assert!(!fast_source("algo-calibration", Path::new(name), layered));
             }
         }
     }

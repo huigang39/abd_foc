@@ -23,7 +23,7 @@ fn classify_sdo_entry(
         "algo-compensator" => ("算法", "补偿器".into(), None),
         "app-scheduler" => ("应用", "调度器".into(), None),
         "app-state" => ("应用", "状态机".into(), None),
-        "app-control" => {
+        "algo-control" => {
             let sec = if key.starts_with("position") && key != "positionFeedback" {
                 Some("位置环")
             } else if key.starts_with("velocity") && key != "velocityFeedback" {
@@ -32,24 +32,19 @@ fn classify_sdo_entry(
                 Some("力矩环")
             } else if key.starts_with("pd") {
                 Some("PD 环")
-            } else if matches!(
-                key,
-                "ifCurrentA" | "vfVoltsPerHz" | "vfBoostV" | "openLoopAccelerationRadS2"
-            ) {
-                Some("开环调试")
             } else {
                 Some("速度源")
             };
             ("算法", "控制环".into(), sec)
         }
         "app-communication" => ("应用", "通信".into(), None),
-        "app-calibration" => {
+        "algo-calibration" => {
             let sec = if key.starts_with("nonlinear") {
                 Some("编码器校准")
             } else if key.starts_with("electricalZero") {
                 Some("电角度零位校准")
-            } else if key.starts_with("friction") {
-                Some("摩擦辨识")
+            } else if key.starts_with("friction") || key.starts_with("cogging") {
+                Some("摩擦与齿槽辨识")
             } else if key.starts_with("ripple") {
                 Some("负载力矩倍频辨识")
             } else {
@@ -104,7 +99,7 @@ pub(super) fn build_entries(
     let mut sdo_offset: u32 = 0;
     let catalog = crate::configuration::catalog();
     let control_loops: Vec<&str> =
-        project["instances"]["app-control"]["parameters"]["controlLoops"]
+        project["instances"]["algo-control"]["parameters"]["controlLoops"]
             .as_array()
             .into_iter()
             .flatten()
@@ -174,7 +169,7 @@ pub(super) fn build_entries(
                         if startup == "forced" {
                             sl_specs.push((
                                 "startupCurrentA",
-                                "强拖电流",
+                                "强拖 d 轴电流",
                                 "A",
                                 inst_params["startupCurrentA"].as_f64().unwrap_or(1.2),
                                 true,
@@ -364,6 +359,33 @@ pub(super) fn build_entries(
                                     entry_obj["exclusiveMin"] = json!(true);
                                 }
                                 sdo_entries.push(entry_obj);
+                                if mod_id == "algo-observer"
+                                    && kind == "torque_dob"
+                                    && f_key == "gain"
+                                {
+                                    let slew_offset = sdo_offset;
+                                    sdo_offset += 4;
+                                    sdo_entries.push(json!({
+                                        "id": "algo-observer.torque_dob.slewNmS",
+                                        "name": "slewNmS",
+                                        "label": "变化率限幅",
+                                        "layer": "算法",
+                                        "group": canon_group,
+                                        "section": card_title,
+                                        "type": "f32",
+                                        "unit": "N·m/s",
+                                        "min": 0.0,
+                                        "max": 1000.0,
+                                        "writable": true,
+                                        "defaultValue": 0.0,
+                                        "options": {},
+                                        "binding": {
+                                            "symbol": "g_sdo.algo_observer.torque_dob.slewNmS",
+                                            "mailboxOffset": 512 + slew_offset,
+                                            "index": 0x6203u16
+                                        }
+                                    }));
+                                }
                             }
                         }
                     }
@@ -402,7 +424,7 @@ pub(super) fn build_entries(
                             continue;
                         }
                     }
-                    if mod_id == "app-control" {
+                    if mod_id == "algo-control" {
                         if key.starts_with("torque") && !control_loops.contains(&"torque") {
                             continue;
                         }
@@ -422,18 +444,31 @@ pub(super) fn build_entries(
                             continue;
                         }
                     }
-                    if mod_id == "app-calibration" {
+                    if mod_id == "algo-calibration" {
+                        let comp_on = |ty: &str| {
+                            project["instances"]["algo-compensator"]["enabled"] == json!(true)
+                                && project["instances"]["algo-compensator"]["parameters"]
+                                    ["children"]
+                                    .as_array()
+                                    .is_some_and(|arr| {
+                                        arr.iter().any(|c| {
+                                            c["type"].as_str() == Some(ty)
+                                                && c["compiled"].as_bool() != Some(false)
+                                        })
+                                    })
+                        };
                         let keep_cal = if key.starts_with("electricalZero") {
-                            key == "electricalZeroCurrentA"
+                            matches!(key, "electricalZeroCurrentA" | "electricalZeroVelocityRadS")
                                 && cal_procs.contains(&"electrical_zero")
                         } else if key.starts_with("nonlinear") {
-                            cal_procs.contains(&"nonlinear")
-                                || cal_procs.contains(&"motor_encoder_nonlinear")
+                            cal_procs.contains(&"motor_encoder_nonlinear")
                                 || cal_procs.contains(&"output_encoder_nonlinear")
                         } else if key.starts_with("friction") {
-                            cal_procs.contains(&"friction")
+                            cal_procs.contains(&"friction") && comp_on("friction")
                         } else if key.starts_with("ripple") {
                             cal_procs.contains(&"torque_ripple")
+                        } else if key.starts_with("cogging") {
+                            cal_procs.contains(&"friction") && comp_on("cogging")
                         } else {
                             false
                         };
@@ -451,6 +486,29 @@ pub(super) fn build_entries(
                         .cloned()
                         .or_else(|| param.get("defaultValue").cloned())
                         .unwrap_or(Value::Null);
+                    if mod_id == "algo-calibration"
+                        && key == "electricalZeroVelocityRadS"
+                        && raw_default.is_null()
+                    {
+                        let act = crate::actuator::selected(project);
+                        if let (Some(pp), Some(ratio)) = (
+                            act["motor"]["polePairs"]
+                                .as_f64()
+                                .filter(|v| v.is_finite() && *v > 0.0),
+                            act["reducer"]["ratio"]
+                                .as_f64()
+                                .filter(|v| v.is_finite() && *v > 0.0),
+                        ) {
+                            let sweep = project["firmwarePolicy"]["calibrationSweepS"]
+                                .as_f64()
+                                .or_else(|| {
+                                    project["firmware"]["policy"]["calibrationSweepS"].as_f64()
+                                })
+                                .filter(|v| v.is_finite() && (0.01..=30.0).contains(v))
+                                .unwrap_or(1.0);
+                            raw_default = json!(3.0 * std::f64::consts::PI / (pp * ratio * sweep));
+                        }
+                    }
                     if raw_default.is_null()
                         || matches!(raw_default.as_str(), Some("unselected" | "unconfirmed"))
                     {
@@ -590,7 +648,7 @@ pub(super) fn build_entries(
     let act = crate::model::active_equipment(project, "actuators");
     for (idx, id, ptr, label, section, ty, unit, min_v, excl) in [
         (
-            0x1107u16,
+            0x1101u16,
             "actuator.polePairs",
             "/motor/polePairs",
             "极对数",
@@ -601,7 +659,7 @@ pub(super) fn build_entries(
             false,
         ),
         (
-            0x1101u16,
+            0x1102u16,
             "actuator.resistanceOhm",
             "/motor/resistanceOhm",
             "相电阻",
@@ -612,21 +670,10 @@ pub(super) fn build_entries(
             true,
         ),
         (
-            0x1102u16,
+            0x1103u16,
             "actuator.inductanceDH",
             "/motor/inductanceDH",
-            "直轴电感 Ld",
-            "电机参数",
-            "f32",
-            "H",
-            Some(0.0),
-            true,
-        ),
-        (
-            0x1103u16,
-            "actuator.inductanceQH",
-            "/motor/inductanceQH",
-            "交轴电感 Lq",
+            "d 轴电感 Ld",
             "电机参数",
             "f32",
             "H",
@@ -635,6 +682,17 @@ pub(super) fn build_entries(
         ),
         (
             0x1104u16,
+            "actuator.inductanceQH",
+            "/motor/inductanceQH",
+            "q 轴电感 Lq",
+            "电机参数",
+            "f32",
+            "H",
+            Some(0.0),
+            true,
+        ),
+        (
+            0x1105u16,
             "actuator.fluxWb",
             "/motor/fluxWb",
             "永磁磁链",
@@ -645,10 +703,10 @@ pub(super) fn build_entries(
             true,
         ),
         (
-            0x1105u16,
+            0x1106u16,
             "actuator.inertiaKgM2",
             "/motor/inertiaKgM2",
-            "转子转动惯量",
+            "转子惯量",
             "电机参数",
             "f32",
             "kg·m²",
@@ -656,10 +714,10 @@ pub(super) fn build_entries(
             false,
         ),
         (
-            0x1108u16,
+            0x1107u16,
             "actuator.ratedCurrentA",
             "/motor/ratedCurrentA",
-            "额定电流",
+            "额定相电流",
             "电机参数",
             "f32",
             "A",
@@ -667,10 +725,10 @@ pub(super) fn build_entries(
             true,
         ),
         (
-            0x1106u16,
+            0x1108u16,
             "actuator.maxCurrentA",
             "/motor/maxCurrentA",
-            "峰值电流",
+            "峰值相电流",
             "电机参数",
             "f32",
             "A",
@@ -700,7 +758,7 @@ pub(super) fn build_entries(
             true,
         ),
         (
-            0x1301u16,
+            0x1201u16,
             "actuator.reducerRatio",
             "/reducer/ratio",
             "减速比",
@@ -711,7 +769,7 @@ pub(super) fn build_entries(
             false,
         ),
         (
-            0x1302u16,
+            0x1202u16,
             "actuator.ratedOutputTorqueNm",
             "/reducer/ratedOutputTorqueNm",
             "额定输出力矩",
@@ -722,7 +780,7 @@ pub(super) fn build_entries(
             false,
         ),
         (
-            0x1303u16,
+            0x1203u16,
             "actuator.maxOutputTorqueNm",
             "/reducer/maxOutputTorqueNm",
             "峰值输出力矩",
@@ -733,8 +791,10 @@ pub(super) fn build_entries(
             false,
         ),
     ] {
-        let Some(def_val) = act.pointer(ptr).filter(|v| !v.is_null()).cloned() else {
-            continue;
+        let def_val = match act.pointer(ptr).filter(|v| !v.is_null()).cloned() {
+            Some(v) => v,
+            None if matches!(idx, 0x1106 | 0x1202 | 0x1203) => json!(0.0),
+            None => continue,
         };
         let cur_offset = sdo_offset;
         sdo_offset += 4;
@@ -768,11 +828,11 @@ pub(super) fn build_entries(
     let hw_periph = &project["instances"]["hw-peripherals"]["parameters"];
     for (idx, id, drv_ptr, periph_key, label, section, ty, unit, min_v, excl) in [
         (
-            0x2101u16,
+            0x2102u16,
             "board.maxCurrentA",
             "/maxCurrentA",
             None,
-            "最大采样电流",
+            "峰值相电流",
             "电流采样",
             "f32",
             "A",
@@ -828,7 +888,7 @@ pub(super) fn build_entries(
             false,
         ),
         (
-            0x2301u16,
+            0x2201u16,
             "board.busVoltageV",
             "/busVoltageV",
             Some("busVoltageV"),
@@ -840,7 +900,7 @@ pub(super) fn build_entries(
             true,
         ),
         (
-            0x2302u16,
+            0x2202u16,
             "board.busVoltageScale",
             "/busVoltageScale",
             None,
@@ -852,7 +912,7 @@ pub(super) fn build_entries(
             true,
         ),
         (
-            0x2303u16,
+            0x2203u16,
             "board.terminalVoltageScale",
             "/terminalVoltageScale",
             None,
@@ -956,7 +1016,7 @@ pub(super) fn build_entries(
             "binding": {
                 "symbol": "g_sdo.board.adcOffsetDurationMs",
                 "mailboxOffset": 512 + cur_offset,
-                "index": 0x210Au16
+                "index": 0x210Bu16
             }
         }));
     }

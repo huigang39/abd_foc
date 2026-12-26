@@ -32,10 +32,10 @@ pub(super) fn pdo_key(key: &str) -> Option<&'static str> {
         "sdo.4402" | "sdo.4404" => Some("velocity_kp"),
         "sdo.4403" | "sdo.4405" => Some("velocity_ki"),
         "sdo.4503" => Some("position_kp"),
-        "sdo.4202" => Some("torque_kt"),
-        "sdo.4203" => Some("torque_ks"),
-        "sdo.4204" => Some("torque_kv"),
-        "sdo.4205" => Some("torque_limit"),
+        "sdo.4203" => Some("torque_kt"),
+        "sdo.4204" => Some("torque_ks"),
+        "sdo.4205" => Some("torque_kv"),
+        "sdo.420C" => Some("torque_limit"),
         _ => None,
     }
 }
@@ -324,15 +324,15 @@ mod tests {
             "sdoEntries":[], "rxpdoValues":{}
         });
         for (id, label, value) in [
-            (0x4202, "Kt", 1.),
-            (0x4203, "Ks", 0.006),
-            (0x4204, "Kv", 30.),
+            (0x4203, "Kt", 1.),
+            (0x4204, "Ks", 0.006),
+            (0x4205, "Kv", 30.),
             (0x4404, "Kp", 5.),
             (0x4405, "Ki", 10.),
             (0x4503, "Kp", 4.),
             (0x4302, "Kp", 20.),
             (0x4303, "Kd", 0.1),
-            (0x4205, "力矩限幅", 50.),
+            (0x420C, "力矩限幅", 50.),
         ] {
             state["sdoEntries"].as_array_mut().unwrap().push(json!({
                 "sdoId":id,"id":format!("sdo.{id:04X}"),"label":label,
@@ -341,7 +341,7 @@ mod tests {
             }));
         }
         state["sdoEntries"].as_array_mut().unwrap().push(json!({
-            "id":"sdo.420C", "type":"bool", "value":1, "writable":true, "preview":false
+            "id":"sdo.4202", "type":"bool", "value":1, "writable":true, "preview":false
         }));
         state
     }
@@ -421,7 +421,7 @@ mod tests {
         let source = Source::resolve(&fast, &full).unwrap();
         assert_eq!(source, Source::Project(9));
         for kp in [7.25, 3.5] {
-            let params = &mut raw["firmware"]["modules"]["app-control"]["parameters"];
+            let params = &mut raw["firmware"]["modules"]["algo-control"]["parameters"];
             params["velocityKp"] = json!(kp);
             params["velocityKi"] = json!(10.);
             project.configuration = rtcode::project_schema::expand_project(&raw);
@@ -593,7 +593,7 @@ mod tests {
         assert_eq!(
             edits[0].request(session),
             json!({
-                "key":"sdo.4204","value":0.0,"expectedSessionId":1234,"expectedMode":9,"expectedValue":30.0,"temporary":true
+                "key":"sdo.4205","value":0.0,"expectedSessionId":1234,"expectedMode":9,"expectedValue":30.0,"temporary":true
             })
         );
         assert!(!edits[0].confirmed(&state, session));

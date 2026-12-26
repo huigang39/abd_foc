@@ -138,12 +138,19 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
             let id1 = wf_id.clone();
             let id2 = wf_id.clone();
 
+            let primary_btn_w =
+                estimate_action_btn_width(&[&action_lbl, &re_action_lbl, "中止"], false, false);
             let actions = match phase {
-                "running" => {
-                    action_btn("中止", None, BtnTone::Danger, !is_connected, move || {
+                "running" => action_btn_fixed(
+                    primary_btn_w,
+                    "中止",
+                    None,
+                    BtnTone::Danger,
+                    !is_connected,
+                    move || {
                         c1.call_rtlink("workflow.discard", json!({"id": id1}), None);
-                    })
-                }
+                    },
+                ),
                 "pending_confirm" if wf["requiresConfirm"] != true => view().into_element(),
                 "pending_confirm" => view()
                     .flex()
@@ -159,7 +166,7 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
                             c1.call_rtlink(
                                 "workflow.confirm",
                                 json!({"id": id1}),
-                                Some("结果已保存"),
+                                Some("校准结果已写入"),
                             );
                         },
                     ))
@@ -180,7 +187,8 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
                     } else {
                         action_lbl
                     };
-                    action_btn(
+                    action_btn_fixed(
+                        primary_btn_w,
                         lbl,
                         None,
                         calibration_tone(is_committed),
@@ -208,7 +216,7 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
                         let label = full.get()["electricalZeroRad"].as_f64()
                             .filter(|v| v.is_finite())
                             .map(|v| format!("{v:.5} rad"))
-                            .unwrap_or_else(|| "—".to_owned());
+                            .unwrap_or_else(|| "-".to_owned());
                         text(label).text_xs().text_color(pal::TEXT_SECONDARY).into_element()
                     }))
                 })
@@ -237,19 +245,22 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
                             .flex_row()
                             .items_center()
                             .justify_between()
-                            .flex_wrap()
                             .gap_2()
                             .child(
                                 view()
                                     .flex()
                                     .flex_row()
                                     .items_center()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .overflow_hidden()
                                     .gap_2()
                                     .child(
                                         view()
                                             .flex()
                                             .items_center()
                                             .justify_center()
+                                            .flex_shrink_0()
                                             .size(px(20.0))
                                             .rounded_full()
                                             .bg(if is_committed {
@@ -270,6 +281,8 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
                                     )
                                     .child(
                                         text(display_title)
+                                            .min_w(px(0.0))
+                                            .truncate()
                                             .text_xs()
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(pal::TEXT_PRIMARY),
@@ -277,6 +290,7 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
                                     .when(has_result, |row| {
                                         row.child(
                                             view()
+                                                .flex_shrink_0()
                                                 .px_1p5()
                                                 .py_0p5()
                                                 .rounded(px(4.0))
@@ -290,10 +304,15 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
                                         )
                                     }),
                             )
-                            .child(actions),
+                            .child(view().flex_shrink_0().child(actions)),
                     )
-                    .when_some(wf["compatibility"].as_str().filter(|_| is_connected && !busy), |card, reason| {
-                        card.child(text(reason.to_owned()).text_xs().text_color(pal::WARNING))
+                    .when_some(wf["compatibility"].as_str().filter(|_| is_connected), |card, reason| {
+                        card.child(
+                            text(reason.to_owned())
+                                .text_xs()
+                                .text_color(pal::WARNING)
+                                .opacity(if busy { 0.55 } else { 1.0 }),
+                        )
                     })
                     .when(is_connected && phase == "running", |card| {
                         card.child(progress::workflow_steps(&c, wf))

@@ -3,12 +3,12 @@ use crate::ui::{
     canvas_plot::{CurvePattern, ScopeCurve, ScopePlot, characteristic_view},
     state::with_tracked_data,
     theme::pal,
-    widgets::{BtnTone, action_btn, compact_icon_btn, num_input_box},
+    widgets::{BtnTone, action_btn, compact_icon_btn, empty_state_compact, num_input_box},
 };
 use nsh_core::element::scroll;
 
 const MAX_TORQUE_POINTS: usize = 32;
-const MAX_STALL_POINTS: usize = 16;
+const MAX_STALL_POINTS: usize = 32;
 
 fn round_clean(v: f64) -> f64 {
     (v * 1000.0).round() / 1000.0
@@ -60,7 +60,7 @@ fn validate_stall_rows(rows: &[Value]) -> Option<&'static str> {
         return None;
     }
     if rows.len() > MAX_STALL_POINTS {
-        return Some("最多填写 16 组堵转数据");
+        return Some("最多填写 32 组堵转数据");
     }
     let mut parsed = Vec::with_capacity(rows.len());
     for r in rows {
@@ -143,22 +143,47 @@ fn error_banner(message: &str) -> AnyElement {
         .into_element()
 }
 
+fn index_badge(index: Option<&str>) -> AnyElement {
+    let Some(idx) = index.filter(|s| !s.is_empty()) else {
+        return view().into_element();
+    };
+    view()
+        .px_2()
+        .py_0p5()
+        .rounded(px(5.0))
+        .bg(pal::card_subtle())
+        .border_1()
+        .border_color(pal::BORDER)
+        .child(
+            text(idx.to_owned())
+                .app_class("tabular-nums")
+                .text_xs()
+                .font_family(pal::FONT_MONO)
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(pal::TEXT_SECONDARY),
+        )
+        .into_element()
+}
+
 pub(super) fn render_torque(ctx: &StudioCtx, _block: &Value) -> AnyElement {
     let c_data = ctx.clone();
     let state = computed(move || {
         with_tracked_data(&c_data, false, false, |dc| {
             let ptr = dc.interpolate("{{$actPtr}}");
+            let index = dc.code["sdoFieldIndices"]["$act/torqueCalibration"]
+                .as_str()
+                .map(str::to_owned);
             let rows = dc
                 .resolve("$act/torqueCalibration")
                 .as_array()
                 .cloned()
                 .unwrap_or_default();
-            (ptr, rows)
+            (ptr, index, rows)
         })
     });
     let ctx = ctx.clone();
     dynamic(move || {
-        let (act_ptr, rows) = state.get();
+        let (act_ptr, sdo_index, rows) = state.get();
         let target_ptr = format!("{act_ptr}/torqueCalibration");
         let count_txt = format!("{} / {} 组数据点", rows.len(), MAX_TORQUE_POINTS);
 
@@ -193,33 +218,39 @@ pub(super) fn render_torque(ctx: &StudioCtx, _block: &Value) -> AnyElement {
                 .justify_between()
                 .w_full()
                 .child(
-                    text(count_txt)
-                        .app_class("tabular-nums")
-                        .text_xs()
-                        .text_color(pal::TEXT_MUTED),
+                    view()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(index_badge(sdo_index.as_deref()))
+                        .child(
+                            text(count_txt)
+                                .app_class("tabular-nums")
+                                .text_xs()
+                                .text_color(pal::TEXT_MUTED),
+                        ),
                 )
                 .child(add_btn),
         );
 
-        if let Some(err) = validate_torque_rows(&rows) {
-            root = root.child(error_banner(err));
-        }
+        let validation_err = validate_torque_rows(&rows);
 
         if rows.is_empty() {
+            if let Some(err) = validation_err {
+                root = root.child(error_banner(err));
+            }
             root = root.child(
                 view()
                     .w_full()
-                    .px_3p5()
-                    .py_3()
                     .rounded(px(8.0))
                     .bg(pal::card_subtle())
                     .border_1()
                     .border_color(pal::BORDER)
-                    .child(
-                        text("暂无电流—力矩数据, 未配置时将使用电机 Kt 与减速比换算")
-                            .text_xs()
-                            .text_color(pal::TEXT_MUTED),
-                    ),
+                    .child(empty_state_compact(
+                        "table",
+                        "暂无电流力矩数据, 未配置时将使用电机 Kt 与减速比换算",
+                    )),
             );
             return root.into_element();
         }
@@ -231,18 +262,7 @@ pub(super) fn render_torque(ctx: &StudioCtx, _block: &Value) -> AnyElement {
                 (i.is_finite() && t.is_finite()).then_some([i, t])
             })
             .collect();
-        if let Some(plot) = build_curve_plot(plot_pts, "输出轴力矩", "N·m", [45, 138, 245]) {
-            root = root.child(
-                view()
-                    .w_full()
-                    .h(px(200.0))
-                    .rounded(px(8.0))
-                    .overflow_hidden()
-                    .border_1()
-                    .border_color(pal::BORDER)
-                    .child(characteristic_view(plot, "actuator-torque-curve")),
-            );
-        }
+        let torque_plot = build_curve_plot(plot_pts, "输出轴力矩", "N·m", [45, 138, 245]);
 
         let header = view()
             .flex()
@@ -387,7 +407,23 @@ pub(super) fn render_torque(ctx: &StudioCtx, _block: &Value) -> AnyElement {
             .child(header)
             .child(body_el);
 
-        root.child(table).into_element()
+        root = root.child(table);
+        if let Some(err) = validation_err {
+            root = root.child(error_banner(err));
+        }
+        if let Some(plot) = torque_plot {
+            root = root.child(
+                view()
+                    .w_full()
+                    .h(px(200.0))
+                    .rounded(px(8.0))
+                    .overflow_hidden()
+                    .border_1()
+                    .border_color(pal::BORDER)
+                    .child(characteristic_view(plot, "actuator-torque-curve")),
+            );
+        }
+        root.into_element()
     })
     .into_element()
 }
@@ -397,6 +433,9 @@ pub(super) fn render_stall(ctx: &StudioCtx, _block: &Value) -> AnyElement {
     let state = computed(move || {
         with_tracked_data(&c_data, false, false, |dc| {
             let ptr = dc.interpolate("{{$actPtr}}");
+            let index = dc.code["sdoFieldIndices"]["$act/stallCurve"]
+                .as_str()
+                .map(str::to_owned);
             let rated_a = dc
                 .resolve("$act/motor/ratedCurrentA")
                 .as_f64()
@@ -407,12 +446,12 @@ pub(super) fn render_stall(ctx: &StudioCtx, _block: &Value) -> AnyElement {
                 .as_array()
                 .cloned()
                 .unwrap_or_default();
-            (ptr, rated_a, rows)
+            (ptr, index, rated_a, rows)
         })
     });
     let ctx = ctx.clone();
     dynamic(move || {
-        let (act_ptr, rated_a, rows) = state.get();
+        let (act_ptr, sdo_index, rated_a, rows) = state.get();
         let target_ptr = format!("{act_ptr}/stallCurve");
         let count_txt = format!("{} / {} 组数据点", rows.len(), MAX_STALL_POINTS);
 
@@ -452,33 +491,39 @@ pub(super) fn render_stall(ctx: &StudioCtx, _block: &Value) -> AnyElement {
                     .justify_between()
                     .w_full()
                     .child(
-                        text(count_txt)
-                            .app_class("tabular-nums")
-                            .text_xs()
-                            .text_color(pal::TEXT_MUTED),
+                        view()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(index_badge(sdo_index.as_deref()))
+                            .child(
+                                text(count_txt)
+                                    .app_class("tabular-nums")
+                                    .text_xs()
+                                    .text_color(pal::TEXT_MUTED),
+                            ),
                     )
                     .child(add_btn),
             );
 
-        if let Some(err) = validate_stall_rows(&rows) {
-            root = root.child(error_banner(err));
-        }
+        let stall_err = validate_stall_rows(&rows);
 
         if rows.is_empty() {
+            if let Some(err) = stall_err {
+                root = root.child(error_banner(err));
+            }
             root = root.child(
                 view()
                     .w_full()
-                    .px_3p5()
-                    .py_3()
                     .rounded(px(8.0))
                     .bg(pal::card_subtle())
                     .border_1()
                     .border_color(pal::BORDER)
-                    .child(
-                        text("暂未配置堵转数据. 实测后点击 [添加数据点] 录入电流与允许持续时间, 再前往 应用 -> 故障 开启堵转保护")
-                            .text_xs()
-                            .text_color(pal::TEXT_MUTED),
-                    ),
+                    .child(empty_state_compact(
+                        "shield",
+                        "暂未配置堵转数据, 实测后点击\"添加数据点\"录入电流与允许持续时间, 再前往 应用 → 故障 开启堵转保护",
+                    )),
             );
             return root.into_element();
         }
@@ -490,18 +535,7 @@ pub(super) fn render_stall(ctx: &StudioCtx, _block: &Value) -> AnyElement {
                 (i.is_finite() && i > 0.0 && s.is_finite() && s > 0.0).then_some([i, s])
             })
             .collect();
-        if let Some(plot) = build_curve_plot(plot_pts, "允许持续时间", "s", [244, 125, 48]) {
-            root = root.child(
-                view()
-                    .w_full()
-                    .h(px(180.0))
-                    .rounded(px(8.0))
-                    .overflow_hidden()
-                    .border_1()
-                    .border_color(pal::BORDER)
-                    .child(characteristic_view(plot, "actuator-stall-curve")),
-            );
-        }
+        let stall_plot = build_curve_plot(plot_pts, "允许持续时间", "s", [244, 125, 48]);
 
         let header = view()
             .flex()
@@ -624,7 +658,412 @@ pub(super) fn render_stall(ctx: &StudioCtx, _block: &Value) -> AnyElement {
             .child(header)
             .child(body_el);
 
-        root.child(table).into_element()
+        root = root.child(table);
+        if let Some(err) = stall_err {
+            root = root.child(error_banner(err));
+        }
+        if let Some(plot) = stall_plot {
+            root = root.child(
+                view()
+                    .w_full()
+                    .h(px(180.0))
+                    .rounded(px(8.0))
+                    .overflow_hidden()
+                    .border_1()
+                    .border_color(pal::BORDER)
+                    .child(characteristic_view(plot, "actuator-stall-curve")),
+            );
+        }
+        root.into_element()
+    })
+    .into_element()
+}
+
+fn parse_sdo_curve_points(entry: &Value) -> Vec<[f64; 2]> {
+    entry["points"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|pt| {
+            let arr = pt.as_array()?;
+            let x = arr.first()?.as_f64()?;
+            let y = arr.get(1)?.as_f64()?;
+            (x.is_finite() && y.is_finite()).then_some([x, y])
+        })
+        .collect()
+}
+
+fn curve_points_equal(a: &[[f64; 2]], b: &[[f64; 2]]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(p, q)| {
+            (p[0] as f32).to_bits() == (q[0] as f32).to_bits()
+                && (p[1] as f32).to_bits() == (q[1] as f32).to_bits()
+        })
+}
+
+pub(crate) fn render_sdo_curve(
+    ctx: &StudioCtx,
+    entry: &Value,
+    offline: bool,
+    motor_enabled: bool,
+) -> AnyElement {
+    let is_torque = entry["sdoId"].as_u64() == Some(0x1501);
+    let max_points = if is_torque {
+        MAX_TORQUE_POINTS
+    } else {
+        MAX_STALL_POINTS
+    };
+    let sdo_key = entry["id"]
+        .as_str()
+        .unwrap_or(if is_torque { "sdo.1501" } else { "sdo.1601" })
+        .to_owned();
+    let index_txt = entry["index"]
+        .as_str()
+        .unwrap_or(if is_torque { "0x1501" } else { "0x1601" })
+        .to_owned();
+    let device_pts = Rc::new(parse_sdo_curve_points(entry));
+    let staged_modified = !offline && entry["modified"] == true;
+    let writable = !offline && entry["writable"] == true;
+    let readonly = !writable || motor_enabled;
+    let draft = signal((*device_pts).clone());
+    let ctx = ctx.clone();
+
+    dynamic(move || {
+        let rows = draft.get();
+        let dirty = !curve_points_equal(&rows, &device_pts);
+        let row_values: Vec<Value> = rows
+            .iter()
+            .map(|p| {
+                if is_torque {
+                    json!({"currentA": p[0], "torqueNm": p[1]})
+                } else {
+                    json!({"currentA": p[0], "durationS": p[1]})
+                }
+            })
+            .collect();
+        let validation_err = if is_torque {
+            validate_torque_rows(&row_values)
+        } else {
+            validate_stall_rows(&row_values)
+        };
+        let count_txt = format!("{} / {} 组数据点", rows.len(), max_points);
+
+        let mut left = view()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .child(index_badge(Some(&index_txt)))
+            .child(
+                text(count_txt)
+                    .app_class("tabular-nums")
+                    .text_xs()
+                    .text_color(pal::TEXT_MUTED),
+            );
+        if staged_modified {
+            left = left.child(
+                text("已暂存")
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(pal::WARNING),
+            );
+        }
+        if dirty {
+            left = left.child(
+                text("待应用")
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(pal::ACCENT_BLUE),
+            );
+        }
+        if writable && motor_enabled {
+            left = left.child(text("需停机修改").text_xs().text_color(pal::TEXT_MUTED));
+        }
+
+        let mut actions = view().flex().flex_row().items_center().gap_1p5();
+        if writable {
+            if dirty {
+                let d_reset = draft;
+                let base_pts = Rc::clone(&device_pts);
+                actions = actions.child(action_btn(
+                    "撤销",
+                    None,
+                    BtnTone::Outline,
+                    false,
+                    move || {
+                        d_reset.set((*base_pts).clone());
+                    },
+                ));
+                let c_apply = ctx.clone();
+                let key_apply = sdo_key.clone();
+                let pts_apply = rows.clone();
+                actions = actions.child(action_btn(
+                    "应用",
+                    None,
+                    BtnTone::Primary,
+                    readonly || validation_err.is_some(),
+                    move || {
+                        let pts_json: Vec<Value> =
+                            pts_apply.iter().map(|p| json!([p[0], p[1]])).collect();
+                        crate::ui::state::sdo::SdoAction::Stage
+                            .send(&c_apply, json!({"key": key_apply, "points": pts_json}));
+                    },
+                ));
+            }
+            let d_add = draft;
+            let rows_add = rows.clone();
+            actions = actions.child(action_btn(
+                "添加数据点",
+                Some("plus"),
+                BtnTone::Outline,
+                readonly || rows.len() >= max_points,
+                move || {
+                    let mut next = rows_add.clone();
+                    let pt = match next.last() {
+                        Some(&[i, y]) if is_torque => [round_clean(i + 1.0), round_clean(y + 1.0)],
+                        Some(&[i, y]) => [round_clean(i + 5.0), round_clean((y * 0.5).max(0.5))],
+                        None if is_torque => [0.0, 0.0],
+                        None => [10.0, 60.0],
+                    };
+                    next.push(pt);
+                    d_add.set(next);
+                },
+            ));
+        }
+
+        let mut root = view().flex().flex_col().w_full().gap_2p5().child(
+            view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .w_full()
+                .child(left)
+                .child(actions),
+        );
+
+        if rows.is_empty() {
+            if let Some(err) = validation_err {
+                root = root.child(error_banner(err));
+            }
+            let empty_msg = if is_torque {
+                "暂无电流力矩数据, 未配置时将使用电机 Kt 与减速比换算"
+            } else {
+                "暂未配置堵转数据"
+            };
+            root = root.child(
+                view()
+                    .w_full()
+                    .rounded(px(8.0))
+                    .bg(pal::card_subtle())
+                    .border_1()
+                    .border_color(pal::BORDER)
+                    .child(empty_state_compact(
+                        if is_torque { "table" } else { "shield" },
+                        empty_msg,
+                    )),
+            );
+            return root.into_element();
+        }
+
+        let plot_pts: Vec<[f64; 2]> = rows
+            .iter()
+            .copied()
+            .filter(|p| is_torque || (p[0] > 0.0 && p[1] > 0.0))
+            .collect();
+        let plot = if is_torque {
+            build_curve_plot(plot_pts, "输出轴力矩", "N·m", [45, 138, 245])
+        } else {
+            build_curve_plot(plot_pts, "允许持续时间", "s", [244, 125, 48])
+        };
+
+        let mut header = view()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .py_1p5()
+            .bg(pal::card_subtle())
+            .border_b_1()
+            .border_color(pal::BORDER)
+            .child(
+                text("#")
+                    .w(px(28.0))
+                    .flex_shrink_0()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(pal::TEXT_MUTED),
+            )
+            .child(
+                text("电流")
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(pal::TEXT_MUTED),
+            )
+            .child(
+                text(if is_torque {
+                    "输出轴力矩"
+                } else {
+                    "允许时间"
+                })
+                .flex_1()
+                .min_w(px(0.0))
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(pal::TEXT_MUTED),
+            );
+        if is_torque {
+            header = header.child(
+                text("Kt (N·m/A)")
+                    .w(px(76.0))
+                    .flex_shrink_0()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(pal::TEXT_MUTED),
+            );
+        }
+        if writable {
+            header = header.child(view().w(px(28.0)).flex_shrink_0());
+        }
+
+        let mut list = view().flex().flex_col().w_full();
+        for (idx, &[cur_a, val_y]) in rows.iter().enumerate() {
+            let d_x = draft;
+            let rows_x = rows.clone();
+            let input_x = num_input_box(
+                Some(cur_a),
+                "A",
+                if is_torque { None } else { Some(0.0) },
+                !is_torque,
+                None,
+                readonly,
+                move |v| {
+                    let mut next = rows_x.clone();
+                    if let Some(pt) = next.get_mut(idx) {
+                        pt[0] = v;
+                    }
+                    d_x.set(next);
+                },
+            );
+
+            let d_y = draft;
+            let rows_y = rows.clone();
+            let input_y = num_input_box(
+                Some(val_y),
+                if is_torque { "N·m" } else { "s" },
+                if is_torque { None } else { Some(0.0) },
+                !is_torque,
+                None,
+                readonly,
+                move |v| {
+                    let mut next = rows_y.clone();
+                    if let Some(pt) = next.get_mut(idx) {
+                        pt[1] = v;
+                    }
+                    d_y.set(next);
+                },
+            );
+
+            let mut r_el = view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .px_3()
+                .py_1p5()
+                .when(idx > 0, |v| v.border_t_1().border_color(pal::BORDER))
+                .child(
+                    text(format!("{}", idx + 1))
+                        .app_class("tabular-nums")
+                        .w(px(28.0))
+                        .flex_shrink_0()
+                        .text_xs()
+                        .font_family(pal::FONT_MONO)
+                        .text_color(pal::TEXT_MUTED),
+                )
+                .child(view().flex_1().min_w(px(0.0)).child(input_x))
+                .child(view().flex_1().min_w(px(0.0)).child(input_y));
+
+            if is_torque {
+                let kt_txt = if cur_a.abs() > 1e-9 {
+                    format!("{:.3}", val_y / cur_a)
+                } else {
+                    "-".into()
+                };
+                r_el = r_el.child(
+                    text(kt_txt)
+                        .app_class("tabular-nums")
+                        .w(px(76.0))
+                        .flex_shrink_0()
+                        .text_xs()
+                        .font_family(pal::FONT_MONO)
+                        .text_color(pal::TEXT_SECONDARY),
+                );
+            }
+            if writable {
+                let d_del = draft;
+                let rows_del = rows.clone();
+                let del_cell = compact_icon_btn("trash", "删除数据点", readonly, move || {
+                    let mut next = rows_del.clone();
+                    if idx < next.len() {
+                        next.remove(idx);
+                        d_del.set(next);
+                    }
+                });
+                r_el = r_el.child(
+                    view()
+                        .w(px(28.0))
+                        .flex_shrink_0()
+                        .flex()
+                        .justify_end()
+                        .child(del_cell),
+                );
+            }
+            list = list.child(r_el);
+        }
+
+        let body_el = if rows.len() > 8 {
+            scroll().w_full().h(px(336.0)).child(list).into_element()
+        } else {
+            list.into_element()
+        };
+
+        let table = view()
+            .flex()
+            .flex_col()
+            .w_full()
+            .rounded(px(8.0))
+            .overflow_hidden()
+            .border_1()
+            .border_color(pal::BORDER)
+            .child(header)
+            .child(body_el);
+
+        root = root.child(table);
+        if let Some(err) = validation_err {
+            root = root.child(error_banner(err));
+        }
+        if let Some(plot) = plot {
+            let plot_id = if is_torque {
+                "sdo-actuator-torque-curve"
+            } else {
+                "sdo-actuator-stall-curve"
+            };
+            root = root.child(
+                view()
+                    .w_full()
+                    .h(px(180.0))
+                    .rounded(px(8.0))
+                    .overflow_hidden()
+                    .border_1()
+                    .border_color(pal::BORDER)
+                    .child(characteristic_view(plot, plot_id)),
+            );
+        }
+        root.into_element()
     })
     .into_element()
 }

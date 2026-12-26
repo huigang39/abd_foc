@@ -24,7 +24,8 @@ static inline bool observer_qualified(bool qualified,
         else if (*stable_us < acquisition_us)
             *stable_us = *stable_us > elapsed_us * 2u ? *stable_us - elapsed_us * 2u : 0u;
     }
-    return qualified && *stable_us >= acquisition_us;
+    return (qualified && *stable_us >= acquisition_us) ||
+           (acquisition_us > 0u && *stable_us >= acquisition_us && *invalid_us < 2000u);
 }
 
 static inline __attribute__((always_inline)) float observer_atan2(float y, float x) {
@@ -52,6 +53,19 @@ static inline __attribute__((always_inline)) float observer_atan2(float y, float
     if (x < 0)
         angle = 3.1415926535897932f - angle;
     return copysignf(angle, y);
+}
+
+static inline __attribute__((always_inline)) float observer_asin(float x) {
+    const float ax = fabsf(x);
+    if (ax >= 1.0f)
+        return copysignf(1.5707963267948966f, x);
+    const bool high = ax > 0.5f;
+    const float u = high ? sqrtf(0.5f * (1.0f - ax)) : ax;
+    const float u2 = u * u;
+    const float poly =
+        u * (1.0f + u2 * (0.16666667f + u2 * (0.075f + u2 * (0.044642857f + u2 * 0.030381944f))));
+    const float res = high ? (1.5707963267948966f - 2.0f * poly) : poly;
+    return copysignf(res, x);
 }
 
 static inline __attribute__((always_inline)) float observer_decay_delta(float step) {

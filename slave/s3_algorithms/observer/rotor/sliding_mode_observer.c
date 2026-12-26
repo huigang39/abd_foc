@@ -1,10 +1,11 @@
 #include "sliding_mode_observer.h"
 #include "observer_math.h"
+#include <stddef.h>
 #include <string.h>
 
 static const float tau = 6.28318530717958647692f;
 
-bool sliding_mode_observer_validate(const SlidingModeObserverConfig *config) {
+COLD_FUNC bool sliding_mode_observer_validate(const SlidingModeObserverConfig *config) {
     return config && isfinite(config->resistance_ohm) && config->resistance_ohm >= 0 &&
            isfinite(config->inductance_d_h) && config->inductance_d_h > 0 &&
            isfinite(config->inductance_q_h) && config->inductance_q_h > 0 &&
@@ -18,40 +19,13 @@ bool sliding_mode_observer_validate(const SlidingModeObserverConfig *config) {
              config->velocity_filter_hz > 0));
 }
 
-void sliding_mode_observer_reset(SlidingModeObserverState *state) {
+COLD_FUNC void sliding_mode_observer_reset(SlidingModeObserverState *state) {
     if (state)
         memset(state, 0, sizeof(*state));
 }
 
-bool sliding_mode_observer_seed(const SlidingModeObserverConfig *config,
-                                SlidingModeObserverState *state,
-                                float alpha_a,
-                                float beta_a,
-                                float angle_rad,
-                                float velocity_rad_s) {
-    sliding_mode_observer_reset(state);
-    if (!state || !sliding_mode_observer_validate(config) || !isfinite(alpha_a) ||
-        !isfinite(beta_a) || !isfinite(angle_rad) || !isfinite(velocity_rad_s))
-        return false;
-    state->current_alpha_a = state->previous_alpha_a = alpha_a;
-    state->current_beta_a = state->previous_beta_a = beta_a;
-    state->angle_rad = state->previous_angle_rad = observer_wrap_angle(angle_rad);
-    state->direction = velocity_rad_s < 0 ? -1 : 1;
-    state->initialized = true;
-    state->configuration = *config;
-    state->configuration_valid = true;
-    return true;
-}
-
-static bool invalid(SlidingModeObserverState *state, SlidingModeObserverOutput *output) {
-    sliding_mode_observer_reset(state);
-    if (output)
-        *output = (SlidingModeObserverOutput){0};
-    return false;
-}
-
-static inline bool smo_config_equal(const SlidingModeObserverConfig *a,
-                                    const SlidingModeObserverConfig *b) {
+static bool smo_config_equal(const SlidingModeObserverConfig *a,
+                             const SlidingModeObserverConfig *b) {
     return a->resistance_ohm == b->resistance_ohm && a->inductance_d_h == b->inductance_d_h &&
            a->inductance_q_h == b->inductance_q_h && a->gain_v == b->gain_v &&
            a->boundary_a == b->boundary_a && a->emf_filter_hz == b->emf_filter_hz &&
@@ -59,6 +33,47 @@ static inline bool smo_config_equal(const SlidingModeObserverConfig *a,
            a->velocity_filter_hz == b->velocity_filter_hz &&
            a->signal_floor_v == b->signal_floor_v && a->valid_time_us == b->valid_time_us &&
            a->extraction == b->extraction;
+}
+
+COLD_FUNC bool sliding_mode_observer_seed(const SlidingModeObserverConfig *config,
+                                          SlidingModeObserverState *state,
+                                          float alpha_a,
+                                          float beta_a,
+                                          float angle_rad,
+                                          float velocity_rad_s) {
+    if (!state)
+        return false;
+    const bool config_cached =
+        config && state->configuration_valid &&
+        (config == &state->configuration || smo_config_equal(config, &state->configuration));
+    if (config_cached)
+        memset(state, 0, offsetof(SlidingModeObserverState, configuration_valid));
+    else
+        sliding_mode_observer_reset(state);
+    if ((!config_cached && !sliding_mode_observer_validate(config)) || !isfinite(alpha_a) ||
+        !isfinite(beta_a) || !isfinite(angle_rad) || !isfinite(velocity_rad_s)) {
+        if (config_cached)
+            sliding_mode_observer_reset(state);
+        return false;
+    }
+    state->current_alpha_a = state->previous_alpha_a = alpha_a;
+    state->current_beta_a = state->previous_beta_a = beta_a;
+    state->angle_rad = state->previous_angle_rad = observer_wrap_angle(angle_rad);
+    state->velocity_rad_s = velocity_rad_s;
+    state->direction = velocity_rad_s < 0 ? -1 : 1;
+    state->initialized = true;
+    if (!config_cached) {
+        state->configuration = *config;
+        state->configuration_valid = true;
+    }
+    return true;
+}
+
+COLD_FUNC static bool invalid(SlidingModeObserverState *state, SlidingModeObserverOutput *output) {
+    sliding_mode_observer_reset(state);
+    if (output)
+        *output = (SlidingModeObserverOutput){0};
+    return false;
 }
 
 FAST_FUNC bool sliding_mode_observer_step(const SlidingModeObserverConfig *config,
@@ -69,7 +84,8 @@ FAST_FUNC bool sliding_mode_observer_step(const SlidingModeObserverConfig *confi
         !isfinite(input->current_beta_a) || !isfinite(input->voltage_alpha_v) ||
         !isfinite(input->voltage_beta_v) || !input->elapsed_us || input->elapsed_us > 1000000u)
         return invalid(state, output);
-    if (!state->configuration_valid || !smo_config_equal(config, &state->configuration)) {
+    if (!state->configuration_valid ||
+        (config != &state->configuration && !smo_config_equal(config, &state->configuration))) {
         if (!sliding_mode_observer_validate(config))
             return invalid(state, output);
         state->configuration = *config;
@@ -162,25 +178,39 @@ FAST_FUNC bool sliding_mode_observer_step(const SlidingModeObserverConfig *confi
     state->previous_angle_rad = angle;
     if (!isfinite(state->angle_rad) || !isfinite(state->velocity_rad_s))
         return invalid(state, output);
-    if (magnitude >= config->signal_floor_v && state->velocity_rad_s * state->direction < -1 &&
-        fabsf(phase_error) < 0.35f) {
+    if (magnitude >= config->signal_floor_v && state->velocity_rad_s * state->direction < -2.0f &&
+        fabsf(phase_error) < 0.85f) {
         state->direction_elapsed_us += input->elapsed_us;
-        if (state->direction_elapsed_us >= 50000u) {
+        const uint32_t flip_us = fabsf(state->velocity_rad_s) > 80.0f ? 8000u : 20000u;
+        if (state->direction_elapsed_us >= flip_us) {
             state->direction = -state->direction;
             state->angle_rad = observer_wrap_angle(state->angle_rad + tau * 0.5f);
             state->previous_angle_rad = observer_wrap_angle(state->previous_angle_rad + tau * 0.5f);
             state->valid_elapsed_us = state->invalid_elapsed_us = state->direction_elapsed_us = 0;
         }
+    } else if (magnitude < config->signal_floor_v) {
+        state->direction_elapsed_us = 0;
+    } else if (state->direction_elapsed_us > input->elapsed_us) {
+        state->direction_elapsed_us -= input->elapsed_us;
     } else {
         state->direction_elapsed_us = 0;
     }
     const bool qualified =
         magnitude >= config->signal_floor_v && magnitude < config->gain_v * 0.95f &&
-        fabsf(phase_error) < 0.35f && state->velocity_rad_s * state->direction > 0 &&
+        fabsf(phase_error) < 0.45f && state->velocity_rad_s * state->direction > 0 &&
         fabsf(state->current_alpha_a - input->current_alpha_a) < config->boundary_a * 1.25f &&
         fabsf(state->current_beta_a - input->current_beta_a) < config->boundary_a * 1.25f;
+    const uint32_t lock_step_us =
+        !qualified ? input->elapsed_us
+        : (fabsf(state->velocity_rad_s) > 180.0f && fabsf(phase_error) < 0.30f &&
+           magnitude >= config->signal_floor_v * 3.0f)
+            ? input->elapsed_us * 8u
+        : (fabsf(state->velocity_rad_s) > 80.0f && fabsf(phase_error) < 0.35f &&
+           magnitude >= config->signal_floor_v * 2.0f)
+            ? input->elapsed_us * 4u
+            : input->elapsed_us;
     const bool valid = observer_qualified(qualified,
-                                          input->elapsed_us,
+                                          lock_step_us,
                                           config->valid_time_us,
                                           &state->valid_elapsed_us,
                                           &state->invalid_elapsed_us);

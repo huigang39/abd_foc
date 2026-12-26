@@ -376,8 +376,8 @@ fn render_catalog_summary(p: Palette, value: &Value) -> String {
                 "ID",
                 tr("Name", "名称"),
                 tr("Gear ratio", "减速比"),
-                tr("Rated current", "额定电流"),
-                tr("Peak current", "峰值电流"),
+                tr("Rated current", "额定相电流"),
+                tr("Peak current", "峰值相电流"),
                 tr("Peak torque", "峰值力矩"),
             ],
             &rows,
@@ -612,7 +612,7 @@ fn render_catalog_array(p: Palette, arr: &[Value]) -> String {
                 tr("Name", "名称"),
                 tr("Pole pairs", "极对数"),
                 tr("Gear ratio", "减速比"),
-                tr("Rated/peak current", "额定/峰值电流"),
+                tr("Rated/peak current", "额定/峰值相电流"),
                 tr("Rated velocity", "电机额定速度"),
                 tr("Rated/peak torque", "额定/峰值输出力矩"),
             ],
@@ -658,7 +658,7 @@ fn render_catalog_array(p: Palette, arr: &[Value]) -> String {
                 tr("Name", "名称"),
                 "MCU",
                 tr("Nominal bus", "标称母线"),
-                tr("Rated/peak current", "额定/峰值电流"),
+                tr("Rated/peak current", "额定/峰值相电流"),
                 tr("Shunt", "采样电阻"),
             ],
             &rows,
@@ -906,7 +906,7 @@ fn render_generic_object(p: Palette, obj: &serde_json::Map<String, Value>) -> St
 pub fn render_cli_output(_tool: &str, value: &Value, palette: Palette) -> String {
     if value["ok"] == Value::Bool(false) && value.get("error").is_some() {
         let error = crate::terminal::build_diagnostics::explain(value, crate::terminal::lang());
-        return format!("{} {}", palette.red(tr("[Error]", "[错误]")), error);
+        return format!("{} {}", palette.red(tr("[ERROR]", "[错误]")), error);
     }
     if value.get("commands").is_some_and(Value::is_array)
         && value.get("globalFlags").is_some_and(Value::is_array)

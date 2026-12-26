@@ -2,7 +2,7 @@ use super::*;
 
 pub(super) fn loop_rates(config: &Value) -> Value {
     let pwm = &config["instances"]["hw-peripherals"]["parameters"];
-    let control = &config["instances"]["app-control"]["parameters"];
+    let control = &config["instances"]["algo-control"]["parameters"];
     let divider = |value: &Value| value.as_f64().unwrap_or(1.0).max(1.0);
     let current_hz =
         pwm["pwmHz"].as_f64().unwrap_or(20_000.0) / divider(&pwm["currentLoopDivider"]);
@@ -92,17 +92,14 @@ pub(super) fn compiled_children(config: &Value) -> Value {
 }
 
 pub(super) fn calibration_features(config: &Value) -> Value {
-    let procs: Vec<&str> = config["instances"]["app-calibration"]["parameters"]["procedures"]
+    let procs: Vec<&str> = config["instances"]["algo-calibration"]["parameters"]["procedures"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
         .collect();
     let mut feats = Vec::new();
-    if procs.contains(&"motor_encoder_nonlinear")
-        || procs.contains(&"output_encoder_nonlinear")
-        || procs.contains(&"nonlinear")
-    {
+    if procs.contains(&"motor_encoder_nonlinear") || procs.contains(&"output_encoder_nonlinear") {
         feats.push(json!("nonlinear"));
     }
     if procs.contains(&"electrical_zero") {

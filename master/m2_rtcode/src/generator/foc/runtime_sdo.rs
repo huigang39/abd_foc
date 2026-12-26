@@ -32,16 +32,16 @@ struct Field {
 fn is_reboot_field(id: u32) -> bool {
     matches!(
         id,
-        0x1107
+        0x1101
             | 0x110B
-            | 0x1207
-            | 0x1208
+            | 0x1201
             | 0x1301
+            | 0x1302
             | 0x1401
             | 0x1402
             | 0x2106..=0x2109
-            | 0x2201..=0x2203
-            | 0x2302..=0x2307
+            | 0x2202..=0x2207
+            | 0x2301..=0x2303
             | 0x2401..=0x2409
             | 0x2501..=0x2508
             | 0x2601..=0x2604
@@ -52,6 +52,7 @@ fn is_reboot_field(id: u32) -> bool {
             | 0xC101..=0xC103
             | 0xD603
             | 0xD604
+            | 0xD605
     )
 }
 
@@ -122,7 +123,6 @@ fn fields(values: &Value) -> Vec<Field> {
     let max_velocity = config["open_loop"]["velocity_limit_rad_s"]
         .as_f64()
         .unwrap_or(0.);
-    let current = config["current"]["current_limit_a"].as_f64().unwrap_or(0.);
     let mut rows = Vec::new();
     let mut custom_rows = Vec::new();
     let mut add = |id, path: &str, group, name, unit, min: f64, max: f64, encoding| {
@@ -158,22 +158,8 @@ fn fields(values: &Value) -> Vec<Field> {
                 requires_reboot: reboot,
             });
         };
-    for (id, path, label, unit) in [
-        (0x1101, "current.resistance_ohm", "相电阻", "Ω"),
-        (0x1102, "current.inductance_d_h", "直轴电感 Ld", "H"),
-        (0x1103, "current.inductance_q_h", "交轴电感 Lq", "H"),
-        (0x1104, "current.flux_wb", "永磁磁链", "Wb"),
-    ] {
-        if id != 0x1104
-            || config["current"]["flux_wb"]
-                .as_f64()
-                .is_some_and(|n| n > 0.)
-        {
-            add(id, path, "电机参数", label, unit, 1e-10, 1e6, Float);
-        }
-    }
     add(
-        0x1107,
+        0x1101,
         "pole_pairs",
         "电机参数",
         "极对数",
@@ -183,14 +169,38 @@ fn fields(values: &Value) -> Vec<Field> {
         Integer,
     );
     for (id, path, label, unit) in [
-        (0x1108, "actuator_rated_current_a", "额定电流", "A"),
-        (0x1109, "motor_rated_velocity_rpm", "额定速度", "rpm"),
-        (0x110A, "motor_max_velocity_rpm", "峰值速度", "rpm"),
+        (0x1102, "current.resistance_ohm", "相电阻", "Ω"),
+        (0x1103, "current.inductance_d_h", "d 轴电感 Ld", "H"),
+        (0x1104, "current.inductance_q_h", "q 轴电感 Lq", "H"),
+        (0x1105, "current.flux_wb", "永磁磁链", "Wb"),
+    ] {
+        if id != 0x1105
+            || config["current"]["flux_wb"]
+                .as_f64()
+                .is_some_and(|n| n > 0.)
+        {
+            add(id, path, "电机参数", label, unit, 1e-10, 1e6, Float);
+        }
+    }
+    add(
+        0x1106,
+        "motor_inertia_kg_m2",
+        "电机参数",
+        "转子惯量",
+        "kg·m²",
+        0.,
+        1e6,
+        Float,
+    );
+    for (id, path, label, unit) in [
+        (0x1107, "actuator_rated_current_a", "额定相电流", "A"),
+        (0x1109, "motor_rated_velocity_rpm", "额定转速", "rpm"),
+        (0x110A, "motor_max_velocity_rpm", "峰值转速", "rpm"),
     ] {
         add(id, path, "电机参数", label, unit, 1e-6, 1e6, Float);
     }
     add(
-        0x1301,
+        0x1201,
         "ratio",
         "减速器参数",
         "减速比",
@@ -200,43 +210,36 @@ fn fields(values: &Value) -> Vec<Field> {
         Float,
     );
     for (id, path, label) in [
-        (0x1302, "rated_output_torque_nm", "额定输出力矩"),
-        (0x1303, "max_output_torque_nm", "峰值输出力矩"),
+        (0x1202, "rated_output_torque_nm", "额定输出力矩"),
+        (0x1203, "max_output_torque_nm", "峰值输出力矩"),
     ] {
         add(id, path, "减速器参数", label, "N·m", 0., 1e6, Float);
     }
+    let hpm = config["board_hardware_profile"].as_u64() == Some(1);
+    let (pin_min, pin_max) = if hpm { (32., 223.) } else { (16., 143.) };
+    let (adc_min, adc_max) = if hpm { (32., 4063.) } else { (16., 5007.) };
     add(
-        0x2106,
-        "board_adc_bits",
-        "电流采样",
-        "ADC 有效位数",
-        "bit",
-        8.,
-        16.,
-        Integer,
-    );
-    add(
-        0x210B,
+        0x2101,
         "board_rated_current_a",
         "电流采样",
-        "额定电流",
+        "额定相电流",
         "A",
         0.001,
         100000.,
         Float,
     );
     add(
-        0x2201,
-        "board_ntc_model",
-        "驱动板选型",
-        "NTC 型号",
-        "",
-        1.,
-        4.,
+        0x2106,
+        "board_adc_bits",
+        "电流采样",
+        "ADC 有效位数",
+        "bit",
+        if hpm { 16. } else { 8. },
+        16.,
         Integer,
     );
     add(
-        0x2301,
+        0x2201,
         "board_bus_nominal_v",
         "电压采样",
         "母线标称电压",
@@ -246,7 +249,7 @@ fn fields(values: &Value) -> Vec<Field> {
         Float,
     );
     add(
-        0x2302,
+        0x2202,
         "board_bus_scale",
         "电压采样",
         "母线电压转换系数",
@@ -260,7 +263,7 @@ fn fields(values: &Value) -> Vec<Field> {
         .is_some_and(|v| v > 0.)
     {
         add(
-            0x2303,
+            0x2203,
             "board_terminal_scale",
             "电压采样",
             "端电压转换系数",
@@ -270,6 +273,16 @@ fn fields(values: &Value) -> Vec<Field> {
             Float,
         );
     }
+    add(
+        0x2301,
+        "board_ntc_model",
+        "温度采样",
+        "NTC 型号",
+        "",
+        1.,
+        4.,
+        Integer,
+    );
     if let Some(pwm_hz) = config["board_pwm_hz"].as_f64().filter(|v| *v > 0.) {
         add_custom(
             0x2401,
@@ -278,7 +291,7 @@ fn fields(values: &Value) -> Vec<Field> {
             "Hz",
             pwm_hz,
             10000.,
-            100000.,
+            if hpm { 40000. } else { 100000. },
             CustomInteger,
             true,
         );
@@ -290,8 +303,8 @@ fn fields(values: &Value) -> Vec<Field> {
             "死区时间",
             "ns",
             dt_ns,
-            0.,
-            2555.,
+            if hpm { 100. } else { 0. },
+            if hpm { 2000. } else { 2555. },
             CustomInteger,
             true,
         );
@@ -305,7 +318,7 @@ fn fields(values: &Value) -> Vec<Field> {
                 "",
                 timer,
                 0.,
-                8.,
+                if hpm { 0. } else { 8. },
                 CustomInteger,
                 true,
             );
@@ -327,20 +340,32 @@ fn fields(values: &Value) -> Vec<Field> {
                 "PWM",
                 label,
                 "",
-                16.,
-                143.,
+                pin_min,
+                pin_max,
                 Integer,
             );
         }
     }
-    for (id, idx, group, label) in [
-        (0x2107, 0usize, "电流采样", "U相电流 ADC1"),
-        (0x2108, 1, "电流采样", "V相电流 ADC2"),
-        (0x2109, 2, "电流采样", "W相电流 ADC3"),
-        (0x2304, 3, "电压采样", "母线电压 ADC3"),
-        (0x2202, 4, "温度采样", "驱动板温度 ADC2"),
-        (0x2203, 5, "温度采样", "电机温度 UV 相 ADC1"),
-    ] {
+    let adc_specs: [(u32, usize, &str, &str); 6] = if hpm {
+        [
+            (0x2107, 0, "电流采样", "U 相电流 ADC0"),
+            (0x2108, 1, "电流采样", "V 相电流 ADC1"),
+            (0x2109, 2, "电流采样", "W 相电流 ADC0"),
+            (0x2204, 3, "电压采样", "母线电压 ADC1"),
+            (0x2302, 4, "温度采样", "驱动板温度 ADC0"),
+            (0x2303, 5, "温度采样", "电机温度 ADC1"),
+        ]
+    } else {
+        [
+            (0x2107, 0, "电流采样", "U相电流 ADC1"),
+            (0x2108, 1, "电流采样", "V相电流 ADC2"),
+            (0x2109, 2, "电流采样", "W相电流 ADC3"),
+            (0x2204, 3, "电压采样", "母线电压 ADC3"),
+            (0x2302, 4, "温度采样", "驱动板温度 ADC2"),
+            (0x2303, 5, "温度采样", "电机温度 UV 相 ADC1"),
+        ]
+    };
+    for (id, idx, group, label) in adc_specs {
         if config["board_adc_pins"][idx].as_u64().unwrap_or(0) > 0 {
             add(
                 id,
@@ -348,16 +373,16 @@ fn fields(values: &Value) -> Vec<Field> {
                 group,
                 label,
                 "",
-                16.,
-                5007.,
+                adc_min,
+                adc_max,
                 Integer,
             );
         }
     }
     for (id, idx, label) in [
-        (0x2305, 0usize, "U相端电压 ADC3"),
-        (0x2306, 1, "V相端电压 ADC1"),
-        (0x2307, 2, "W相端电压 ADC2"),
+        (0x2205, 0usize, "U相端电压 ADC3"),
+        (0x2206, 1, "V相端电压 ADC1"),
+        (0x2207, 2, "W相端电压 ADC2"),
     ] {
         if config["board_terminal_adc_pins"][idx].as_u64().unwrap_or(0) > 0 {
             add(
@@ -366,8 +391,8 @@ fn fields(values: &Value) -> Vec<Field> {
                 "电压采样",
                 label,
                 "",
-                16.,
-                5007.,
+                adc_min,
+                adc_max,
                 Integer,
             );
         }
@@ -381,7 +406,7 @@ fn fields(values: &Value) -> Vec<Field> {
                 "",
                 model,
                 0.,
-                1.,
+                if hpm { 0. } else { 1. },
                 CustomInteger,
                 true,
             );
@@ -392,8 +417,8 @@ fn fields(values: &Value) -> Vec<Field> {
             "栅极驱动器",
             "使能引脚",
             "",
-            16.,
-            143.,
+            pin_min,
+            pin_max,
             Integer,
         );
         add(
@@ -423,19 +448,21 @@ fn fields(values: &Value) -> Vec<Field> {
                 (0x2507, "gate_driver_spi_mosi", "SPI2 MOSI"),
                 (0x2508, "gate_driver_spi_miso", "SPI2 MISO"),
             ] {
-                add(id, path, "栅极驱动器", label, "", 16., 143., Integer);
+                add(id, path, "栅极驱动器", label, "", pin_min, pin_max, Integer);
             }
         }
     }
-    if config["encoder_uart_instance"].as_u64().unwrap_or(0) > 0 {
+    if config["encoder_uart_tx"].as_u64().unwrap_or(0) > 0
+        || config["encoder_uart_instance"].as_u64().unwrap_or(0) > 0
+    {
         add(
             0x2601,
             "encoder_uart_instance",
             "编码器",
             "通信接口",
             "",
-            2.,
-            2.,
+            if hpm { 0. } else { 2. },
+            if hpm { 4. } else { 2. },
             Integer,
         );
         for (id, path, label) in [
@@ -443,7 +470,7 @@ fn fields(values: &Value) -> Vec<Field> {
             (0x2603, "encoder_uart_rx", "RX"),
             (0x2604, "encoder_uart_de", "DE"),
         ] {
-            add(id, path, "编码器", label, "", 16., 143., Integer);
+            add(id, path, "编码器", label, "", pin_min, pin_max, Integer);
         }
     }
     if config["torque_uart_instance"].as_u64().unwrap_or(0) > 0 {
@@ -528,12 +555,12 @@ fn fields(values: &Value) -> Vec<Field> {
         "电机参数",
         "NTC 型号",
         "",
-        1.,
+        0.,
         4.,
         Integer,
     );
     add(
-        0x1401,
+        0x1301,
         "encoder_model",
         "编码器",
         "型号",
@@ -543,7 +570,7 @@ fn fields(values: &Value) -> Vec<Field> {
         Integer,
     );
     add(
-        0x1402,
+        0x1302,
         "encoder_baud",
         "编码器",
         "编码器波特率",
@@ -553,7 +580,7 @@ fn fields(values: &Value) -> Vec<Field> {
         Integer,
     );
     add(
-        0x1207,
+        0x1401,
         "torque_sensor_model",
         "力矩传感器",
         "力矩传感器型号",
@@ -563,7 +590,7 @@ fn fields(values: &Value) -> Vec<Field> {
         Integer,
     );
     add(
-        0x1208,
+        0x1402,
         "torque_sensor_baud",
         "力矩传感器",
         "力矩传感器波特率",
@@ -616,52 +643,6 @@ fn fields(values: &Value) -> Vec<Field> {
             Integer,
         );
     }
-    if mode(8) {
-        add(
-            0x4601,
-            "open_loop.current_a",
-            "开环调试",
-            "I/F 励磁电流",
-            "A",
-            0.001,
-            current,
-            Float,
-        );
-    }
-    if mode(9) {
-        add(
-            0x4602,
-            "open_loop.volts_per_hz",
-            "开环调试",
-            "V/F 电压频率比",
-            "V/Hz",
-            0.000001,
-            1e6,
-            Float,
-        );
-        add(
-            0x4603,
-            "open_loop.boost_v",
-            "开环调试",
-            "V/F 零速补偿电压",
-            "V",
-            0.,
-            config["bus_max_v"].as_f64().unwrap_or(0.),
-            Float,
-        );
-    }
-    if mode(8) || mode(9) {
-        add(
-            0x4604,
-            "open_loop.acceleration",
-            "开环调试",
-            "开环加减速度",
-            "rad/s²",
-            0.000001,
-            1e6,
-            Float,
-        );
-    }
     if config["torque"]["controller"]["configured"] == true {
         add(
             0x4201,
@@ -674,14 +655,14 @@ fn fields(values: &Value) -> Vec<Field> {
             Integer,
         );
     }
-    if (pp || pv || pt) && config["profile"]["smoothing_us"].as_u64().unwrap_or(0) > 0 {
+    if pp || pv || pt {
         add(
             0xB104,
             "profile.smoothing_us",
             "状态机",
             "平滑时间",
             "ms",
-            0.001,
+            0.,
             2147483.,
             Milliseconds,
         );
@@ -691,7 +672,7 @@ fn fields(values: &Value) -> Vec<Field> {
             0xB10E,
             "profile.velocity_limit",
             "状态机",
-            "速度上限",
+            "速度限幅",
             "rad/s",
             0.000001,
             max_velocity,

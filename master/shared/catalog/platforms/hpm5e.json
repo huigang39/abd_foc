@@ -27,7 +27,8 @@
   "capabilities": [
     "encoder",
     "sdoStorage",
-    "canfd"
+    "canfd",
+    "ethercat"
   ],
   "debug": {
     "device": "HPM5E3YxGNx",

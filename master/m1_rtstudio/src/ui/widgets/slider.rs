@@ -208,6 +208,12 @@ fn slider_impl(
     cleanup(move || {
         interacting_sig.try_set(false);
     });
+    let bipolar_cap = default_max
+        .zip(min_bound)
+        .zip(max_bound)
+        .and_then(|((dm, lo), hi)| {
+            (lo < 0.0 && hi > 0.0 && hi > lo).then(|| (dm.max(1e-6), hi.max(-lo)))
+        });
     let fixed_bounds = if default_max.is_none() {
         min_bound.zip(max_bound).filter(|(lo, hi)| hi > lo)
     } else {
@@ -262,6 +268,19 @@ fn slider_impl(
     let active_span = computed(move || {
         if let Some((lo, hi)) = fixed_bounds {
             (hi - lo).max(1e-6)
+        } else if let Some((dm, cap)) = bipolar_cap {
+            let v = val_sig.get().abs();
+            let base = nice_slider_span(dm.max(v * 1.25)).min(cap).max(1e-6);
+            if let Some(sp) = locked_span.get() {
+                let next = if v > sp {
+                    nice_slider_span(v * 1.15)
+                } else {
+                    sp
+                };
+                next.min(cap).max(1e-6)
+            } else {
+                base
+            }
         } else if let Some(dm) = default_max {
             let lo = min_bound.unwrap_or(0.0);
             let min_sp = (dm - lo).max(1e-6);
@@ -306,14 +325,12 @@ fn slider_impl(
         .when(disabled, |s| {
             s.opacity(0.46).pointer_events(PointerEvents::None)
         });
-    let commit_outside = commit_edit.clone();
     let initial_draft_rel = Rc::clone(&initial_draft);
     outer
         .child(dynamic(move || {
             if !disabled && editing.get() {
                 let u_txt = edit_unit_disp.get();
                 let commit_sub = commit_edit.clone();
-                let commit_blur = commit_edit.clone();
                 return view()
                     .focusable(false)
                     .flex()
@@ -348,7 +365,7 @@ fn slider_impl(
                                 commit_sub(s);
                             })
                             .on_blur(move || {
-                                commit_blur(&draft.get_untracked());
+                                cancel_edit();
                             }),
                     )
                     .when(!u_txt.is_empty(), |r| {
@@ -385,6 +402,10 @@ fn slider_impl(
                     let cur_v = val_sig.get_untracked();
                     let sp = if let Some((lo, hi)) = fixed_bounds {
                         (hi - lo).max(1e-6)
+                    } else if let Some((dm, cap)) = bipolar_cap {
+                        nice_slider_span(dm.max(cur_v.abs() * 1.25))
+                            .min(cap)
+                            .max(1e-6)
                     } else if let Some(dm) = default_max {
                         let lo = min_bound.unwrap_or(0.0);
                         (dm.max(cur_v) - lo).max(1e-6)
@@ -427,7 +448,9 @@ fn slider_impl(
                     }
                     st.last_x = gx;
                     let w = f64::from((box_w.get_untracked() - 4.0).max(48.0));
-                    let full_range = if fixed_bounds.is_some() || min_bound.is_some() {
+                    let full_range = if fixed_bounds.is_some()
+                        || (min_bound.is_some() && bipolar_cap.is_none())
+                    {
                         st.visual_span.max(1e-6)
                     } else {
                         (st.visual_span * 2.0).max(1e-6)
@@ -435,6 +458,7 @@ fn slider_impl(
                     let scale = if e.modifiers.shift { 0.1 } else { 1.0 };
                     st.raw_val = clamp_slider_val(st.raw_val + (dx / w) * full_range * scale);
                     if fixed_bounds.is_none()
+                        && bipolar_cap.is_none()
                         && let Some(lo) = min_bound
                     {
                         let min_sp = default_max
@@ -454,7 +478,14 @@ fn slider_impl(
                     let visual_span = st.visual_span;
                     drop(st);
                     if fixed_bounds.is_none() {
-                        if min_bound.is_some() {
+                        if let Some((_, cap)) = bipolar_cap {
+                            if next.abs() > visual_span {
+                                let next_span = nice_slider_span(next.abs() * 1.15).min(cap);
+                                if locked_span.get_untracked() != Some(next_span) {
+                                    locked_span.set(Some(next_span));
+                                }
+                            }
+                        } else if min_bound.is_some() {
                             if locked_span.get_untracked() != Some(visual_span) {
                                 locked_span.set(Some(visual_span));
                             }
@@ -519,8 +550,13 @@ fn slider_impl(
                 .child(
                     canvas(move || {
                         let sp = active_span.get();
-                        let vis_bounds =
-                            fixed_bounds.or_else(|| min_bound.map(|lo| (lo, lo + sp.max(1e-6))));
+                        let vis_bounds = fixed_bounds.or_else(|| {
+                            if bipolar_cap.is_some() {
+                                None
+                            } else {
+                                min_bound.map(|lo| (lo, lo + sp.max(1e-6)))
+                            }
+                        });
                         let value = clamp_slider_val(val_sig.get());
                         paint_value_slider_canvas(
                             box_w.get(),
@@ -550,7 +586,6 @@ fn slider_impl(
         .child(when(
             move || !disabled && editing.get(),
             move || {
-                let commit_out = commit_outside.clone();
                 overlay()
                     .test_id("value-slider-outside-watch")
                     .anchor(&outer_ref)
@@ -562,7 +597,7 @@ fn slider_impl(
                         cancel_edit();
                     })
                     .on_press_outside(move |_: &Point<Points>| {
-                        commit_out(&draft.get_untracked());
+                        cancel_edit();
                     })
             },
         ))
@@ -868,6 +903,59 @@ mod tests {
         );
         let drag_id_3 =
             find_test_id(&batches, "value-slider-drag").expect("edited input must exit on click");
+        assert!((VAL.with(|c| c.get()) - 10.0).abs() < 1e-9);
+        assert!(COMMITS.with(|c| c.borrow().is_empty()));
+        assert!(!INTERACTING.with(|c| c.get()));
+
+        batches.clear();
+        send_touch(
+            &mut core,
+            &mut batches,
+            TouchPhase::Start,
+            drag_id_3,
+            vec![drag_id_3, outer_id, ROOT_ID],
+            80.0,
+            135.0,
+            72.0,
+        );
+        send_touch(
+            &mut core,
+            &mut batches,
+            TouchPhase::End,
+            drag_id_3,
+            vec![drag_id_3, outer_id, ROOT_ID],
+            80.0,
+            135.0,
+            74.0,
+        );
+        let (input_id_2b, _) = find_input(&batches).expect("submit edit input");
+        core.component_event(
+            input_id_2b,
+            EventKind::ChangeText,
+            &EventPayload::Text {
+                text: "42.5".to_owned(),
+                count: 1,
+            },
+        );
+        if let Some(b) = core.commit() {
+            batches.push(b);
+        }
+        flush(&mut core, &mut batches);
+        batches.clear();
+        core.component_event(
+            input_id_2b,
+            EventKind::SubmitEditing,
+            &EventPayload::Text {
+                text: "42.5".to_owned(),
+                count: 1,
+            },
+        );
+        if let Some(b) = core.commit() {
+            batches.push(b);
+        }
+        flush(&mut core, &mut batches);
+        let drag_id_3 =
+            find_test_id(&batches, "value-slider-drag").expect("submit must exit input");
         assert!((VAL.with(|c| c.get()) - 42.5).abs() < 1e-9);
         assert_eq!(COMMITS.with(|c| c.borrow().clone()), vec![42.5]);
         assert!(!INTERACTING.with(|c| c.get()));

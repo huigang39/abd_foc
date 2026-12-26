@@ -188,40 +188,39 @@ def run(studio, temp, wide, check_codex):
     for key in ("HOME", "USERPROFILE", "TEMP", "TMP", "TMPDIR", "LOCALAPPDATA", "APPDATA", "XDG_CONFIG_HOME"):
         env[key] = str(temp)
     env.update(RTCODE_ROOT=str(temp), RTCODE_CATALOG_DIR=str(catalog), RTCODE_CODEBASE=str(library))
-    bin_dir = studio.parent
-    suffix = ".exe" if os.name == "nt" else ""
     cfg_dir = (temp / "Library" / "Application Support" / "rtstudio") if sys.platform == "darwin" else (temp / "rtstudio")
     cfg_dir.mkdir(parents=True, exist_ok=True)
     (cfg_dir / "preferences.json").write_text(json.dumps({"developerMode": True}), encoding="utf-8")
-    (cfg_dir / "tools.json").write_text(
-        json.dumps(
-            {
-                "rtcode": str(bin_dir / ("rtcode" + suffix)),
-                "rtlink": str(bin_dir / ("rtlink" + suffix)),
-                "rtscope": str(bin_dir / ("rtscope" + suffix)),
-            },
-            ensure_ascii=False,
-        ),
-        encoding="utf-8",
-    )
     options = dict(cwd=project.parent, env=env, stdin=subprocess.DEVNULL)
     if os.name == "nt":
         startup = subprocess.STARTUPINFO()
         startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         startup.wShowWindow = subprocess.SW_HIDE
         options.update(startupinfo=startup, creationflags=subprocess.CREATE_NO_WINDOW)
-    endpoint = temp / "rtstudio/rtstudio-ui.json"
+    endpoint = temp / "rtstudio/rtstudio-ui.shm"
+    if str(ROOT / "test") not in sys.path:
+        sys.path.insert(0, str(ROOT / "test"))
+    from shm_support import ShmClient
+
+    def session_alive() -> bool:
+        if app.poll() is not None or not endpoint.is_file() or endpoint.stat().st_size == 0:
+            return False
+        probe = ShmClient(endpoint, timeout=5.0)
+        try:
+            return probe.is_alive() and probe.server_pid() == app.pid
+        finally:
+            probe.close()
 
     def command(*args):
-        if app.poll() is not None or json.loads(endpoint.read_bytes())["pid"] != app.pid:
+        if not session_alive():
             raise RuntimeError("Lost isolated RTStudio session")
         return json.loads(studio_command(studio, args, options))
 
     def until(condition, timeout=10):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline and app.poll() is None:
-            time.sleep(0.25)
-            if endpoint.is_file() and endpoint.stat().st_size:
+            time.sleep(0.2)
+            if session_alive():
                 state = command("inspect")
                 assert not state["linkConnected"]
                 if condition(state):
@@ -327,7 +326,7 @@ def run(studio, temp, wide, check_codex):
                 state = until(lambda s: s["activeWorkspace"] == "assistant")
                 assert state["assistant"]["model"] == before["model"]
             command("page", "actuator")
-            design["layout"]["pages"]["actuator"] = {"columns": 1}
+            design["layout"].setdefault("pages", {})["actuator"] = {"columns": 1}
             design["layout"]["gap"] = 13
             file.write_text(json.dumps(design), encoding="utf-8")
             state = until(lambda s: s["presentation"]["gap"] == 13)

@@ -42,7 +42,7 @@ bool fault_test_selftest(FaultSelfTestReport *report) {
     FaultSelfTestReport local = {0};
     local.checks_total = 3u;
 
-    static DriveState drive;
+    COLD_RAM static DriveState drive;
     DriveOutput output;
     FaultTestInjector injector;
     memset(&drive, 0, sizeof(drive));

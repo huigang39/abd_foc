@@ -119,7 +119,7 @@ pub(super) fn check_shape(project: &Value) -> Result<(), String> {
         if let Some(table) = actuator.get("stallCurve") {
             let rows = table.as_array().ok_or("堵转数据必须是表格")?;
             if rows.len() > crate::actuator::MAX_STALL_POINTS {
-                return Err("堵转数据最多 16 行".into());
+                return Err("堵转数据最多 32 行".into());
             }
         }
         if let Some(table) = actuator.get("torqueCalibration") {
@@ -223,7 +223,8 @@ pub(super) fn check_shape(project: &Value) -> Result<(), String> {
             )?;
         }
         if let Some(h) = driver.get("hardware") {
-            let modules = array(&catalog()["modules"])
+            let cat = catalog();
+            let modules = array(&cat["modules"])
                 .iter()
                 .filter(|m| m["layer"] == "hw")
                 .collect::<Vec<_>>();
@@ -387,7 +388,10 @@ fn hardware(driver: &Value) -> Value {
     }
     h
 }
-pub(super) fn validate(project: &Value) -> Vec<Value> {
+pub(super) fn validate_with_hardware(
+    project: &Value,
+    precomputed_hw: Option<&[Value]>,
+) -> Vec<Value> {
     let mut issues = Vec::new();
     let c = &project["catalog"];
     let active_a = active_equipment(project, "actuators");
@@ -469,6 +473,13 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             }
         }
     }
+    let cat = catalog();
+    let hw_modules: Vec<&Value> = array(&cat["modules"])
+        .iter()
+        .filter(|m| m["layer"] == "hw")
+        .collect();
+    let comm_isolated = !crate::communication::enabled(project, "ethercat")
+        && !crate::communication::enabled(project, "canfd");
     for driver in array(&c["drivers"])
         .iter()
         .filter(|d| selected.contains(text(&d["id"])))
@@ -476,11 +487,28 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
         let id = text(&driver["id"]);
         let detailed = !array(&driver["memoryLayout"]["banks"]).is_empty();
         let h = hardware(driver);
-        let mut snapshot = json!({"target":{"mcu":driver["mcu"]},"instances":{}});
-        for (module, params) in h.as_object().expect("hardware module map") {
-            snapshot["instances"][module] = json!({"enabled":true,"parameters":params});
-        }
-        for mut diagnostic in super::super::hardware::validate(&snapshot) {
+        let can_reuse_hw = comm_isolated
+            && precomputed_hw.is_some()
+            && driver["mcu"] == project["target"]["mcu"]
+            && ["hw-platform", "hw-peripherals", "hw-drivers"]
+                .iter()
+                .all(|m| {
+                    project["instances"][*m]["enabled"] == true
+                        && project["instances"][*m]["parameters"] == h[*m]
+                });
+        let owned_hw_issues;
+        let driver_hw_issues: &[Value] = if can_reuse_hw {
+            precomputed_hw.unwrap_or(&[])
+        } else {
+            let mut snapshot = json!({"target":{"mcu":driver["mcu"]},"instances":{}});
+            for (module, params) in h.as_object().expect("hardware module map") {
+                snapshot["instances"][module] = json!({"enabled":true,"parameters":params});
+            }
+            owned_hw_issues = super::super::hardware::validate(&snapshot);
+            &owned_hw_issues
+        };
+        for diagnostic in driver_hw_issues {
+            let mut diagnostic = diagnostic.clone();
             if diagnostic["code"] == "driver-resource-conflict"
                 || diagnostic["level"] != "error" && driver["id"] != c["activeDriverId"]
             {
@@ -547,10 +575,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 id,
             );
         }
-        for module in array(&catalog()["modules"])
-            .iter()
-            .filter(|m| m["layer"] == "hw")
-        {
+        for module in &hw_modules {
             let mid = text(&module["id"]);
             for field in array(&module["params"]) {
                 if field["hidden"] == true
@@ -715,7 +740,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                     &mut issues,
                     &format!("rating-{id}"),
                     "warning",
-                    "驱动器不能覆盖执行器额定电流",
+                    "驱动器不能覆盖执行器额定相电流",
                     "组合需要降额",
                     id,
                 );

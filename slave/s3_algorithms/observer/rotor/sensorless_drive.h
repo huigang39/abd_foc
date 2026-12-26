@@ -24,8 +24,10 @@ typedef struct {
     SensorlessOutput output;
     HfiObserverState hfi;
     float low_angle_rad, low_velocity_rad_s, blend, last_angle_rad;
-    uint32_t elapsed_us, stable_us, lost_us, startup_us;
-    bool position_ready, hfi_active, high_requested, configuration_valid;
+    float hfi_fade, handoff_offset_rad, low_id_a;
+    uint32_t elapsed_us, stable_us, lost_us, startup_us, hfi_drain_us;
+    bool position_ready, hfi_active, hfi_fading_out, high_requested, configuration_valid;
+    bool handoff_offset_valid;
     SensorlessConfig configuration;
 } SensorlessState;
 

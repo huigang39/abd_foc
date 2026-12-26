@@ -19,7 +19,7 @@ SOURCES = {
         "actuator", "algorithm_exchange", "boot_foe", "boot_handoff", "boot_hash", "bootloader",
         "control", "control_mode", "control_step", "core_exchange", "drive_state", "fault",
         "runtime_detection_limits",
-        "flash_io", "friction", "friction_config", "friction_temperature", "io_exchange",
+        "flash_io", "cogging", "cogging_config", "friction", "friction_config", "friction_temperature", "io_exchange",
         "lifecycle", "motion", "position_reference", "position_tracker", "report_harmonics",
         "s_curve", "sample_pwm", "velocity_controller", "velocity_observer", "temperature",
         "torque_control", "torque_controller", "torque_dob",
@@ -29,7 +29,7 @@ SOURCES = {
     ),
     "test_calibration_review": (
         "actuator", "alignment", "byte_order", "checksum", "cia402", "control_mode", "host",
-        "host_fast_torque", "host_mailbox", "friction_temperature", "sdo_backup", "sdo_catalog", "sdo_log",
+        "host_fast_torque", "host_mailbox", "cogging_config", "cogging_identification", "friction_temperature", "sdo_backup", "sdo_catalog", "sdo_log",
         "sdo_records", "sdo_store", "sdo", "runtime_detection_limits", "velocity_observer",
     ),
     "test_canfd_transport": (
@@ -39,9 +39,27 @@ SOURCES = {
     ),
     "test_current_client": ("current_client", "core_exchange"),
     "test_current_loop": (
-        "actuator", "angle_delay", "angle_feedback", "current_controller",
-        "current_controller_config", "current_loop", "hfi_observer", "position_tracker",
-        "sensorless_drive", "runtime_detection_limits", "modulation",
+        "actuator", "angle_feedback", "current_controller",
+        "current_controller_config", "current_loop", "flux_observer", "hfi_observer",
+        "position_tracker", "sensorless_drive", "sliding_mode_observer",
+        "runtime_detection_limits", "modulation",
+    ),
+    "test_cogging": (
+        "actuator", "alignment", "angle_feedback", "calibration", "cogging",
+        "cogging_config", "cogging_identification", "control", "control_mode", "control_step",
+        "current_controller", "current_controller_config", "current_loop", "drive_init",
+        "drive_state", "encoder_nonlinearity", "fault", "flux_observer", "friction",
+        "friction_calibration", "friction_config", "friction_dynamics", "friction_heating",
+        "friction_identification", "friction_temperature", "friction_thermal", "hfi_observer",
+        "lifecycle", "modulation", "motion", "position_reference", "position_tracker",
+        "report_harmonics", "runtime_detection_limits", "s_curve", "sensorless_calibration",
+        "sensorless_drive", "sliding_mode_observer", "temperature", "torque_control",
+        "torque_controller", "torque_dob", "torque_dob_config", "torque_filter",
+        "torque_filter_config", "torque_harmonic", "torque_harmonic_config",
+        "torque_harmonic_fit", "torque_motion", "torque_residual", "torque_ripple_calibration",
+        "torque_ripple_identification", "torque_zero", "torque_zero_control",
+        "velocity_controller", "velocity_observer", "vibration_damping",
+        "vibration_damping_config", "algorithm_exchange",
     ),
     "test_encoder_driver": ("encoder", "gw", "jg"),
     "test_encoder_gw": ("gw",),
@@ -50,11 +68,11 @@ SOURCES = {
     "test_gate_driver": ("gate_driver", "gpio_gate_driver", "drv8353"),
     "test_fault_categories": ("encoder_nonlinearity", "sensorless_calibration", "sensorless_drive", "hfi_observer", "fault", "runtime_detection_limits", "lifecycle", "control_mode", "drive_state", "temperature", "velocity_observer",
         "torque_zero", "s_curve", "alignment", "velocity_controller", "torque_control", "torque_controller",
-        "torque_filter", "torque_dob_config", "vibration_damping_config", "actuator"),
+        "torque_filter", "torque_dob_config", "vibration_damping_config", "cogging", "cogging_config", "actuator"),
     "test_friction_heat": ("friction_heating", "friction_thermal", "friction_temperature",
         "friction_identification", "friction_dynamics", "runtime_detection_limits", "s_curve"),
     "test_friction_current": ("friction", "friction_config", "friction_identification", "friction_dynamics", "runtime_detection_limits", "s_curve"),
-    "test_hfi_observer": ("angle_delay", "current_controller", "current_controller_config", "hfi_observer", "runtime_detection_limits", "sensorless_drive"),
+    "test_hfi_observer": ("current_controller", "current_controller_config", "flux_observer", "hfi_observer", "runtime_detection_limits", "sensorless_drive", "sliding_mode_observer"),
     "test_motion_planning": ("motion", "s_curve"),
     "test_sdo_records": ("byte_order", "sdo_records"),
     "test_sdo_store_geometry": ("byte_order", "checksum", "sdo_records", "sdo_store"),
@@ -62,19 +80,19 @@ SOURCES = {
         "actuator", "byte_order", "canfd_pdo", "canfd_sdo", "canfd_transport", "checksum",
         "cia402", "control_mode", "current_controller_config", "ethercat_pdo",
         "host", "host_fast_torque", "host_mailbox", "host_tuning", "sdo_records",
-        "sdo_store", "velocity_observer", "torque_controller",
+        "sdo_store", "shared_memory_transport", "velocity_observer", "torque_controller",
     ),
     "test_position_feedback": ("position_tracker", "position_reference"),
     "test_protocol": ("byte_order", "checksum", "host_mailbox", "host_fast_torque"),
     "test_shared_memory": ("byte_order", "checksum", "control_mode", "host_mailbox", "shared_memory_transport"),
     "test_sound_injection": (
-        "actuator", "angle_delay", "byte_order", "checksum", "cia402", "control_mode",
+        "actuator", "byte_order", "checksum", "cia402", "control_mode",
         "current_controller", "current_controller_config", "high_frequency_injection",
         "host", "host_fast_torque", "host_mailbox", "sound_synthesis",
     ),
     "test_velocity_observer": ("velocity_observer",),
     "test_torque_control": (
-        "actuator", "algorithm_exchange", "friction", "friction_config", "friction_temperature", "report_harmonics",
+        "actuator", "algorithm_exchange", "cogging", "cogging_config", "friction", "friction_config", "friction_temperature", "report_harmonics",
         "torque_control", "torque_motion", "torque_controller", "torque_dob",
         "torque_dob_config", "torque_filter",
         "torque_filter_config", "torque_harmonic", "torque_harmonic_config", "torque_residual", "torque_zero", "torque_zero_control", "runtime_detection_limits", "s_curve",
@@ -168,6 +186,11 @@ def main():
 
     compose_headers()
     compose_headers(BUILD / "include-telemetry", {"profiling": "enabled", "event_log": "enabled"})
+    compose_headers(BUILD / "include-sound", {"sound": "sound"})
+    compose_headers(
+        BUILD / "include-sensorless",
+        {"current_observer": "flux", "current_sliding_observer": "smo", "sensorless": "observer"},
+    )
     dependencies = {source for name in selected for source in SOURCES[name]}
     sources = {}
     for path in LIBRARY.rglob("*.c"):
@@ -188,6 +211,7 @@ def main():
             "test_alignment_resume",
             "test_calibration_review",
             "test_canfd_transport",
+            "test_cogging",
             "test_current_client",
             "test_diagnostics_protocol",
             "test_encoder_driver",
@@ -197,10 +221,21 @@ def main():
             "test_layer_contracts",
             "test_pdo_tuning",
             "test_profiler_and_events",
+            "test_sound_injection",
             "test_startup_sound",
         }
         telemetry_tests = {"test_diagnostics_protocol", "test_profiler_and_events"}
-        include_root = BUILD / ("include-telemetry" if name in telemetry_tests else "include")
+        sound_tests = {"test_sound_injection"}
+        sensorless_tests = {"test_cogging", "test_current_loop"}
+        include_root = BUILD / (
+            "include-telemetry"
+            if name in telemetry_tests
+            else (
+                "include-sound"
+                if name in sound_tests
+                else ("include-sensorless" if name in sensorless_tests else "include")
+            )
+        )
         command = [args.cc]
         if name in support_tests:
             command.append(f"-I{TESTS / 'support'}")

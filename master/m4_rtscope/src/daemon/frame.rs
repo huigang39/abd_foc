@@ -5,13 +5,43 @@ mod window;
 
 impl RtscopeDaemonState {
     pub(super) fn estimated_rate_hz(&self) -> f64 {
-        if self.samples.len() < 4 {
+        let n = self.samples.len();
+        if n < 4 {
             return 1000.0;
         }
-        let t0 = self.samples.front_time().unwrap_or(0.0);
-        let t1 = self.samples.back_time().unwrap_or(0.0);
-        let span = (t1 - t0).max(1e-6);
-        ((self.samples.len() - 1) as f64 / span).clamp(1.0, 100_000.0)
+        let start = n.saturating_sub(257);
+        let mut dts = [0.0_f64; 256];
+        let mut count = 0usize;
+        let mut prev_t = self.samples.time_at(start);
+        for i in (start + 1)..n {
+            let cur_t = self.samples.time_at(i);
+            let dt = cur_t - prev_t;
+            prev_t = cur_t;
+            if dt.is_finite() && dt > 0.0 && count < 256 {
+                dts[count] = dt;
+                count += 1;
+            }
+        }
+        if count == 0 {
+            return 1000.0;
+        }
+        dts[..count].sort_by(f64::total_cmp);
+        let median_dt = dts[count / 2];
+        let max_active = median_dt * 2.5;
+        let mut sum = 0.0_f64;
+        let mut active_n = 0usize;
+        for &dt in &dts[..count] {
+            if dt <= max_active {
+                sum += dt;
+                active_n += 1;
+            }
+        }
+        let avg_dt = if active_n > 0 {
+            sum / active_n as f64
+        } else {
+            median_dt
+        };
+        (1.0 / avg_dt.max(1e-9)).clamp(1.0, 100_000.0)
     }
 
     pub fn build_scope_frame(&self) -> Value {
@@ -55,14 +85,22 @@ impl RtscopeDaemonState {
             let latest = self.latest_in_column(idx);
             let visible = fallback_visible.iter().any(|v| v == ch_name);
             let val_only = latest.map(format_compact_num);
-            let live_text = val_only.as_ref().map(|s| format!("{}{}", s, meta.unit));
+            let live_text = val_only.as_ref().map(|s| {
+                if meta.unit.is_empty() {
+                    s.clone()
+                } else {
+                    format!("{s} {}", meta.unit)
+                }
+            });
             chip_items.push(json!({
                 "id": meta.id,
                 "label": meta.label,
+                "group": meta.group,
                 "unit": meta.unit,
                 "color": meta.color,
                 "colorIndex": idx,
                 "axisGroup": meta.axis_group,
+                "dashed": meta.dashed,
                 "active": visible,
                 "latest": latest,
                 "valueText": val_only,
@@ -76,6 +114,7 @@ impl RtscopeDaemonState {
             .find(|t| t.id == self.active_tab)
             .or_else(|| self.tabs.first());
 
+        let win_span = (t_max - t_min).max(1e-9);
         let mut cursor_readout = Value::Null;
         let plot_payload = if summary_only {
             Value::Null
@@ -104,40 +143,33 @@ impl RtscopeDaemonState {
                         }
                     }
 
+                    let ov_bounds = self
+                        .samples
+                        .session_start_time()
+                        .zip(self.samples.back_time());
                     let mut series_json = Vec::new();
                     let mut cursor_cols: Vec<(ResolvedChannelMeta, usize)> = Vec::new();
-                    let ov_stride = (self.samples.len() / 192).max(1);
                     for ch_name in selected {
                         if let Some(col) = self.channels.iter().position(|c| c == ch_name) {
                             let meta = &metadata[col];
-                            let mut finite_count = 0usize;
-                            let mut raw_min = f64::INFINITY;
-                            let mut raw_max = f64::NEG_INFINITY;
-                            let mut latest_val = None;
-                            for (_, ys) in self.samples.col_slices(col, win_start_idx..win_end_idx)
-                            {
-                                for &y in ys {
-                                    if y.is_finite() {
-                                        finite_count += 1;
-                                        if y < raw_min {
-                                            raw_min = y;
-                                        }
-                                        if y > raw_max {
-                                            raw_max = y;
-                                        }
-                                        latest_val = Some(y);
-                                    }
-                                }
-                            }
-                            let stream = self
-                                .samples
-                                .iter_col_finite(col, win_start_idx..win_end_idx);
+                            let col_stats =
+                                self.samples.column_stats(col, win_start_idx..win_end_idx);
+                            let finite_count = col_stats.count;
+                            let raw_min = (finite_count > 0).then_some(col_stats.min);
+                            let raw_max = (finite_count > 0).then_some(col_stats.max);
+                            let latest_val = col_stats.latest;
+
+                            let mut plot = self.samples.envelope(
+                                col,
+                                win_start_idx..win_end_idx,
+                                t_min,
+                                win_span,
+                                max_buckets,
+                            );
                             let (plot_pts, y_axis) =
                                 if self.scale_mode == "normalized" && finite_count > 0 {
-                                    let mid = (raw_min + raw_max) * 0.5;
-                                    let half = ((raw_max - raw_min) * 0.5).max(1e-6);
-                                    let mut plot =
-                                        decimation::envelope(stream, finite_count, max_buckets);
+                                    let mid = (col_stats.min + col_stats.max) * 0.5;
+                                    let half = ((col_stats.max - col_stats.min) * 0.5).max(1e-6);
                                     for point in &mut plot {
                                         point[1] =
                                             ((point[1] - mid) / half * 85.0).clamp(-100.0, 100.0);
@@ -152,23 +184,19 @@ impl RtscopeDaemonState {
                                     } else {
                                         "left"
                                     };
-                                    (
-                                        decimation::envelope(stream, finite_count, max_buckets),
-                                        axis,
-                                    )
+                                    (plot, axis)
                                 };
 
-                            let total_len = self.samples.len();
-                            let mut overview_pts = Vec::with_capacity(total_len / ov_stride + 1);
-                            let mut idx = 0usize;
-                            while idx < total_len {
-                                if let Some(y) = self.samples.value_at(idx, col)
-                                    && y.is_finite()
-                                {
-                                    overview_pts.push([self.samples.time_at(idx), y]);
-                                }
-                                idx += ov_stride;
-                            }
+                            let overview_pts = if let Some((ov_t0, ov_t1)) = ov_bounds {
+                                self.samples.session_envelope(
+                                    col,
+                                    ov_t0,
+                                    (ov_t1 - ov_t0).max(1e-9),
+                                    192,
+                                )
+                            } else {
+                                Vec::new()
+                            };
 
                             let display_lbl = if meta.unit.is_empty() {
                                 meta.label.clone()
@@ -186,8 +214,8 @@ impl RtscopeDaemonState {
                                 "style": "line",
                                 "dashed": meta.dashed,
                                 "latest": latest_val,
-                                "rawMin": raw_min.is_finite().then_some(raw_min),
-                                "rawMax": raw_max.is_finite().then_some(raw_max),
+                                "rawMin": raw_min,
+                                "rawMax": raw_max,
                                 "points": plot_pts,
                                 "overview": overview_pts
                             }));
@@ -311,8 +339,13 @@ impl RtscopeDaemonState {
             json!({ "xLabel": "X", "yLabel": "Y", "series": [] })
         };
 
-        let (stat_rows, sparklines) =
-            self.statistics(win_start_idx..win_end_idx, &metadata, summary_only);
+        let (stat_rows, sparklines) = self.statistics(
+            win_start_idx..win_end_idx,
+            t_min,
+            win_span,
+            &metadata,
+            summary_only,
+        );
         let rate = self.estimated_rate_hz();
         let tab_items: Vec<Value> = self
             .tabs

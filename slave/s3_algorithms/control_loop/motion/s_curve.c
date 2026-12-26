@@ -2,7 +2,7 @@
 #include <math.h>
 
 static void append(SCurve *curve, double duration, double end_rate) {
-    if (duration > 0.0 && isfinite(duration) && curve->count < S_CURVE_PHASES)
+    if (duration > 0.0 && isfinite(duration) && isfinite(end_rate) && curve->count < S_CURVE_PHASES)
         curve->phases[curve->count++] = (CurvePhase){duration, end_rate};
 }
 
@@ -106,10 +106,14 @@ static double duration(double delta, double limit, double smoothing) {
 
 static void transition(SCurve *curve, double delta, double time, double smoothing) {
     const double edge = fmin(smoothing, 0.5 * time);
+    if (!(time > edge))
+        return;
     const double rate = delta / (time - edge);
+    if (!isfinite(rate))
+        return;
     append(curve, edge, rate);
-    append(curve, time - 2 * edge, rate);
-    append(curve, edge, 0);
+    append(curve, time - 2.0 * edge, rate);
+    append(curve, edge, 0.0);
 }
 
 static void plan_position(

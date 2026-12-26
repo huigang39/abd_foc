@@ -490,7 +490,7 @@
           "profileVelocityRadS": 0.3
         }
       },
-      "app-control": {
+      "algo-control": {
         "enabled": true,
         "parameters": {
           "controlLoops": [
@@ -515,10 +515,6 @@
               "filterHz": null
             }
           },
-          "ifCurrentA": 1.1,
-          "vfVoltsPerHz": 0.05012096919537156,
-          "vfBoostV": 0.6,
-          "openLoopAccelerationRadS2": 0.05,
           "torqueKt": 1.0,
           "torqueKs": 0.0,
           "torqueKv": 30.0,
@@ -551,7 +547,7 @@
           "protocolBusId": "ethercat"
         }
       },
-      "app-calibration": {
+      "algo-calibration": {
         "enabled": true,
         "parameters": {
           "procedures": [
@@ -566,14 +562,16 @@
             "friction",
             "torque_ripple"
           ],
-          "electricalZeroCurrentA": 1,
+          "electricalZeroCurrentA": 1.0,
           "nonlinearSource": "observer:flux:flux.angle",
-          "nonlinearCurrentA": 1.2,
+          "nonlinearCurrentA": 1.5,
           "nonlinearVelocityRadS": 0.3,
-          "frictionCurrentA": 2.0,
           "frictionVelocityRadS": 5.0,
           "rippleCurrentA": 2.0,
-          "rippleVelocityRadS": 0.08726646259971647
+          "rippleVelocityRadS": 0.1,
+          "electricalZeroVelocityRadS": 0.02,
+          "frictionHeatRate": 0.2,
+          "frictionHeatLimitA": 0.0
         }
       },
       "app-sdo": {
@@ -625,8 +623,7 @@
               "parameters": {
                 "cutoffHz": 10,
                 "gain": 1,
-                "limitNm": 30,
-                "slewNmS": 128
+                "limitNm": 30
               }
             },
             {
@@ -721,7 +718,7 @@
             {
               "id": "friction",
               "type": "friction",
-              "name": "$i18n:reference.catalog.children.alg-compensator.2.template.name",
+              "name": "摩擦补偿",
               "compiled": true,
               "enabled": true,
               "routing": {
@@ -742,8 +739,7 @@
                 "source": "feedback.angle"
               },
               "parameters": {
-                "delayCycles": 1.5,
-                "delayUs": null
+                "delayCycles": 1.5
               }
             },
             {
@@ -1070,7 +1066,7 @@
       {
         "id": "fault-calibration_0501",
         "name": "标零前未停稳",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1082,7 +1078,7 @@
       {
         "id": "fault-calibration_0502",
         "name": "标零启动条件不满足",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1094,7 +1090,7 @@
       {
         "id": "fault-calibration_0503",
         "name": "运动或采样超时",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1106,7 +1102,7 @@
       {
         "id": "fault-calibration_0504",
         "name": "未稳定回到标零位置",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1118,7 +1114,7 @@
       {
         "id": "fault-calibration_0505",
         "name": "编码器或力矩反馈无效",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1130,7 +1126,7 @@
       {
         "id": "fault-calibration_0506",
         "name": "力矩采样波动过大",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1142,7 +1138,7 @@
       {
         "id": "fault-calibration_0507",
         "name": "力矩采样持续漂移",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1154,7 +1150,7 @@
       {
         "id": "fault-calibration_0508",
         "name": "正反向力矩差值过大",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1166,7 +1162,7 @@
       {
         "id": "fault-calibration_0509",
         "name": "多次标零结果不一致",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1178,7 +1174,7 @@
       {
         "id": "fault-calibration_050a",
         "name": "采样未停稳或未撤流",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1190,7 +1186,7 @@
       {
         "id": "fault-calibration_050b",
         "name": "回弹或零点重复性超限",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1360,21 +1356,9 @@
         }
       },
       {
-        "id": "fault-timing",
-        "name": "FOC 周期异常",
-        "source": "app-scheduler",
-        "action": "stop",
-        "latched": true,
-        "recovery": "command",
-        "description": "执行预算限制一次控制中断的处理耗时; 最大间隔限制相邻两次控制中断的间隔. 100% 为一个 PWM 触发的采样中断周期, 不乘电流环分频",
-        "detection": {
-          "kind": "timing"
-        }
-      },
-      {
         "id": "fault-calibration_0401",
         "name": "气隙过近",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1386,7 +1370,7 @@
       {
         "id": "fault-calibration_0402",
         "name": "气隙过远",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1398,7 +1382,7 @@
       {
         "id": "fault-calibration_0403",
         "name": "正余弦幅值比例过低",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1410,7 +1394,7 @@
       {
         "id": "fault-calibration_0404",
         "name": "主辅码道相对位置偏差过大",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1422,7 +1406,7 @@
       {
         "id": "fault-calibration_0405",
         "name": "主辅码道方向相反",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1434,7 +1418,7 @@
       {
         "id": "fault-calibration_0406",
         "name": "转动方向未锁定",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1446,7 +1430,7 @@
       {
         "id": "fault-calibration_0407",
         "name": "编码器报告标定超时",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1458,7 +1442,7 @@
       {
         "id": "fault-calibration_0408",
         "name": "状态查询超时",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1470,7 +1454,7 @@
       {
         "id": "fault-calibration_0409",
         "name": "标定通信中断",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1482,7 +1466,7 @@
       {
         "id": "fault-calibration_040a",
         "name": "标定帧校验失败",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1494,7 +1478,7 @@
       {
         "id": "fault-calibration_040b",
         "name": "标定应答异常",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1506,7 +1490,7 @@
       {
         "id": "fault-calibration_040c",
         "name": "驱动或标定配置不可用",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1518,7 +1502,7 @@
       {
         "id": "fault-calibration_040d",
         "name": "标定流程超时",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1530,7 +1514,7 @@
       {
         "id": "fault-calibration_travel",
         "name": "转动反馈无效",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1542,7 +1526,7 @@
       {
         "id": "fault-calibration_direction",
         "name": "编码器方向不一致",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1554,7 +1538,7 @@
       {
         "id": "fault-calibration_angle",
         "name": "电角度偏差超限",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1566,7 +1550,7 @@
       {
         "id": "fault-calibration_output",
         "name": "输出轴运动不匹配",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1578,7 +1562,7 @@
       {
         "id": "fault-calibration_coherence",
         "name": "测量结果过于分散",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1590,7 +1574,7 @@
       {
         "id": "fault-calibration_0413",
         "name": "编码器反馈持续无效",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1602,7 +1586,7 @@
       {
         "id": "fault-calibration_0601",
         "name": "辨识启动条件不满足",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1614,7 +1598,7 @@
       {
         "id": "fault-calibration_0602",
         "name": "稳定采样超时",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1626,7 +1610,7 @@
       {
         "id": "fault-calibration_0603",
         "name": "电流或速度超限",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1638,7 +1622,7 @@
       {
         "id": "fault-calibration_0604",
         "name": "编码器或电流反馈无效",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1650,7 +1634,7 @@
       {
         "id": "fault-calibration_0605",
         "name": "稳定采样不足或波动过大",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1662,7 +1646,7 @@
       {
         "id": "fault-calibration_0606",
         "name": "摩擦模型拟合失败",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1674,7 +1658,7 @@
       {
         "id": "fault-calibration_0607",
         "name": "正反转一致性或拟合误差超限",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1686,7 +1670,7 @@
       {
         "id": "fault-calibration_0608",
         "name": "静摩擦起动确认超时",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1698,7 +1682,7 @@
       {
         "id": "fault-calibration_0609",
         "name": "静摩擦起动电流不一致",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1710,7 +1694,7 @@
       {
         "id": "fault-calibration_060a",
         "name": "温度异常或预热超时",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1722,7 +1706,7 @@
       {
         "id": "fault-calibration_060b",
         "name": "温点辨识配置无效",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1734,7 +1718,7 @@
       {
         "id": "fault-calibration_060c",
         "name": "LuGre 动态模型无效",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1746,7 +1730,7 @@
       {
         "id": "fault-calibration_060d",
         "name": "均热超时",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1758,7 +1742,7 @@
       {
         "id": "fault-calibration_060e",
         "name": "绕组温度高于所选温区",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1770,7 +1754,7 @@
       {
         "id": "fault-calibration_050c",
         "name": "启动条件或传感器数据无效",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1782,7 +1766,7 @@
       {
         "id": "fault-calibration_050d",
         "name": "采样间隔超限",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1794,7 +1778,7 @@
       {
         "id": "fault-calibration_050e",
         "name": "正反转扫描超时",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1806,7 +1790,7 @@
       {
         "id": "fault-calibration_050f",
         "name": "扫描速度超限",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1818,7 +1802,7 @@
       {
         "id": "fault-calibration_0510",
         "name": "角度覆盖不足或阶次分离失败",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1830,7 +1814,7 @@
       {
         "id": "fault-calibration_0511",
         "name": "拟合残差或补偿幅值超限",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",

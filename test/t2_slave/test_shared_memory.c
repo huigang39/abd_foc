@@ -1,12 +1,28 @@
 #include "byte_order.h"
 #include "checksum.h"
+#include "float16.h"
 #include "shared_memory_transport.h"
 #include <assert.h>
+#include <math.h>
 #include <string.h>
 
 void host_init(HostState *state, volatile HostMailbox *mailbox) {
     *state = (HostState){0};
     *mailbox = (HostMailbox){0};
+}
+
+bool host_stage_pdo_tuning(HostState *state,
+                           uint32_t mask,
+                           const float values[HOST_TUNING_SLOT_COUNT]) {
+    if (!state || !values || !mask || (mask & ~HOST_TUNING_MASK_ALL) != 0u)
+        return false;
+    for (unsigned i = 0u; i < HOST_TUNING_SLOT_COUNT; ++i) {
+        if ((mask & host_tuning_slot_bit(i)) != 0u) {
+            state->pdo_tuning_values[i] = values[i];
+            state->pdo_tuning_mask |= host_tuning_slot_bit(i);
+        }
+    }
+    return true;
 }
 
 static uint16_t stub_error_code = 0x060eu;
@@ -135,5 +151,48 @@ int main(void) {
     shared_memory_transport_feedback(&state, &frame, &config, &cal_output);
     assert(byte_order_read_u32_le(memory + 0x1054) == 0u);
     assert(byte_order_read_u32_le(memory + 0x1050) == (1u << 1));
+
+    memset(memory, 0, sizeof(memory));
+    shared_memory_transport_init(&state, port);
+    DriveConfig tune_cfg = {
+        .pd_enabled = true,
+        .pd_kp = 25.0f,
+        .pd_kd = 1.25f,
+        .position = {.kp = 40.0f},
+        .velocity = {.kp = 6.5f, .ki = 12.0f},
+    };
+    shared_memory_transport_feedback(&state, &frame, &tune_cfg, &output);
+    assert(byte_order_read_u16_le(memory + 0x1400) == float16_encode(25.0f));
+    assert(byte_order_read_u16_le(memory + 0x1402) == float16_encode(1.25f));
+    assert(byte_order_read_u32_le(memory + 0x1404) == 0u);
+    float seeded_pos = 0.0f, seeded_vkp = 0.0f, seeded_vki = 0.0f;
+    uint32_t raw_pos = byte_order_read_u32_le(memory + 0x1410);
+    uint32_t raw_vkp = byte_order_read_u32_le(memory + 0x1414);
+    uint32_t raw_vki = byte_order_read_u32_le(memory + 0x1418);
+    memcpy(&seeded_pos, &raw_pos, 4u);
+    memcpy(&seeded_vkp, &raw_vkp, 4u);
+    memcpy(&seeded_vki, &raw_vki, 4u);
+    assert(seeded_pos == 40.0f && seeded_vkp == 6.5f && seeded_vki == 12.0f);
+
+    memset(memory + 0x1400, 0, 28u);
+    shared_memory_transport_feedback(&state, &frame, &tune_cfg, &output);
+    assert(byte_order_read_u16_le(memory + 0x1400) == float16_encode(25.0f));
+    assert(byte_order_read_u32_le(memory + 0x1414) == raw_vkp);
+
+    const float preop_vkp = 9.75f;
+    uint32_t preop_bits = 0u;
+    memcpy(&preop_bits, &preop_vkp, 4u);
+    byte_order_write_u32_le(memory + 0x1414, preop_bits);
+    shared_memory_transport_feedback(&state, &frame, &tune_cfg, &output);
+    assert(byte_order_read_u32_le(memory + 0x1414) == preop_bits);
+    assert(state.host.pdo_tuning_mask == 0u);
+
+    state.host.owner = SHARED_MEMORY_PROTOCOL;
+    state.host.timed_out = false;
+    state.host.command_bad = false;
+    state.host.last_command_us = 100u;
+    shared_memory_transport_receive(&state, &tune_cfg, 150u);
+    assert(state.host.pdo_tuning_mask == HOST_TUNING_VELOCITY_KP);
+    assert(fabsf(state.host.pdo_tuning_values[2] - 9.75f) < 1e-6f);
     return 0;
 }

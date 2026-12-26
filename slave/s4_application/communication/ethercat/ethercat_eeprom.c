@@ -1,3 +1,4 @@
+#include "async_context.h"
 #include "ethercat_ssc_port.h"
 #include "ethercat_application.h"
 #include "ethercat_alias.h"
@@ -54,8 +55,8 @@ UINT16 ethercat_eeprom_write(UINT32 word) {
         ETHERCAT_ALIAS->request = sequence;
         const uint32_t started = ethercat_platform_now_ms();
         while (ETHERCAT_ALIAS->response != sequence) {
-
             ethercat_platform_flash_wait();
+            async_context_yield();
             if ((uint32_t)(ethercat_platform_now_ms() - started) >= 10000u)
                 return 1;
         }

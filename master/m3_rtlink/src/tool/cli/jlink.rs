@@ -157,7 +157,7 @@ pub(crate) fn parse_inline_payload(
         let scalar = inferred_type.ok_or_else(|| {
             crate::tool::tr(
                 "When using --value, specify data type via --type <u8|u16|u32|u64|i8|i16|i32|i64|f32|f64|bool> (or --elf + --symbol)",
-                "使用 --value 时请通过 --type <u8|u16|u32|u64|i8|i16|i32|i64|f32|f64|bool>(或 --elf + --symbol)指定数据类型",
+                "使用 --value 时请通过 --type <u8|u16|u32|u64|i8|i16|i32|i64|f32|f64|bool> (或 --elf + --symbol) 指定数据类型",
             )
             .to_owned()
         })?;
@@ -274,7 +274,7 @@ pub fn run_daemon(args: &[String]) -> Result<(), String> {
             "interface": interface.name(),
             "speedKhz": used_khz,
             "pid": info.pid,
-            "port": info.port,
+            "shmPath": info.shm_path,
             "elf": info.extras.elf,
             "profile": info.extras.profile,
         }
@@ -340,7 +340,7 @@ pub fn run_daemon(args: &[String]) -> Result<(), String> {
                 |addr, bytes| jl.write(addr, bytes),
             );
         }
-        thread::sleep(Duration::from_millis(2));
+        host.wait_for_activity(Duration::from_micros(500));
     }
     drop(jlink_opt);
     drop(host);
@@ -607,7 +607,7 @@ pub(crate) fn run(
                 None => inferred_type.map(|sc| sc.size() as u32).ok_or_else(|| {
                     crate::tool::tr(
                         "Missing --bytes <len> (or specify --type / --symbol to infer byte length)",
-                        "缺少参数 --bytes <字节数>(或指定 --type / --symbol 自动推导长度)",
+                        "缺少参数 --bytes <字节数> (或指定 --type / --symbol 自动推导长度)",
                     )
                     .to_owned()
                 })?,

@@ -159,131 +159,135 @@ pub(super) fn render_device_table(
     let cr = ctx.clone();
     let cs = ctx.clone();
     let ct = ctx.clone();
-    let header = page_header_bar()
-        .child(
-            view()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_3()
-                .flex_1()
-                .min_w(px(if compact { 110. } else { 245. }))
-                .when(!compact, |row| {
-                    row.child(dynamic(move || {
-                        let name = active.get();
-                        let icon = entries
-                            .get()
-                            .iter()
-                            .find(|e| module(e).1 == name)
-                            .map(|e| module(e).2.to_owned())
-                            .unwrap_or_else(|| "sdo".into());
-                        let label = if name == "全部" {
-                            "全部参数".into()
-                        } else {
-                            name
-                        };
-                        page_header_title(&icon, label)
-                    }))
-                })
-                .child(search),
-        )
-        .when(!offline, |bar| {
-            let sdo_pending = cr.sdo_pending;
-            let conn_pending = cr.connection_pending;
-            bar.child(
+    let header =
+        page_header_bar()
+            .child(
                 view()
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap_1p5()
-                    .flex_shrink_0()
-                    .child(dynamic(move || {
-                        let cr = cr.clone();
-                        let busy = sdo_pending.get().is_some() || conn_pending.get();
-                        action_btn(
-                            "读取",
-                            Some("upload"),
-                            BtnTone::Outline,
-                            busy,
-                            move || SdoAction::Read.send(&cr, json!({})),
-                        )
-                    }))
-                    .child(dynamic(move || {
-                        let cs = cs.clone();
-                        let busy = sdo_pending.get().is_some() || conn_pending.get();
-                        let is_enabled = enabled.get();
-                        let lf = cs.link_full.get();
-                        let can_store = default_can_store
-                            || (is_device && lf["deviceCapabilities"]["canStoreSdo"] == true);
-                        let pending = lf["sdoEntries"]
-                            .as_array()
-                            .is_some_and(|rows| rows.iter().any(|row| row["modified"] == true));
-                        view()
-                            .child(action_btn(
-                                "写入",
-                                Some("download"),
-                                if pending && !is_enabled && can_store {
-                                    BtnTone::Primary
+                    .gap_2()
+                    .flex_1()
+                    .min_w(px(if compact { 140. } else { 275. }))
+                    .child(sidebar_toggle_btn(ctx, "sdo", "模块栏"))
+                    .when(!compact, |row| {
+                        row.child(view().w(px(156.0)).flex_shrink_0().overflow_hidden().child(
+                            dynamic(move || {
+                                let name = active.get();
+                                let icon = entries
+                                    .get()
+                                    .iter()
+                                    .find(|e| module(e).1 == name)
+                                    .map(|e| module(e).2.to_owned())
+                                    .unwrap_or_else(|| "sdo".into());
+                                let label = if name == "全部" {
+                                    "全部参数".into()
                                 } else {
-                                    BtnTone::Outline
-                                },
-                                !can_store || busy || is_enabled,
-                                move || SdoAction::Write.send(&cs, json!({})),
-                            ))
-                            .when(is_enabled, |v| {
-                                v.tooltip(
-                                    view()
-                                        .px_2()
-                                        .py_1()
-                                        .rounded(px(5.))
-                                        .bg(pal::POPOVER_BG)
-                                        .border_1()
-                                        .border_color(pal::control_border())
-                                        .child(
-                                            text("请先失能后再写入 Flash")
-                                                .text_xs()
-                                                .text_color(pal::TEXT_PRIMARY),
-                                        ),
-                                )
-                            })
-                            .into_element()
-                    }))
-                    .child(dynamic(move || {
-                        let ct = ct.clone();
-                        let busy = sdo_pending.get().is_some() || conn_pending.get();
-                        let is_enabled = enabled.get();
-                        let can_restore = default_can_store
-                            || (is_device
-                                && ct.link_full.get()["deviceCapabilities"]["canRestoreSdo"]
-                                    == true);
-                        view()
-                            .child(action_btn(
-                                "重置",
-                                Some("rotate-ccw"),
-                                BtnTone::Outline,
-                                !can_restore || busy || is_enabled,
-                                move || SdoAction::Reset.send(&ct, json!({})),
-                            ))
-                            .when(is_enabled, |v| {
-                                v.tooltip(
-                                    view()
-                                        .px_2()
-                                        .py_1()
-                                        .rounded(px(5.))
-                                        .bg(pal::POPOVER_BG)
-                                        .border_1()
-                                        .border_color(pal::control_border())
-                                        .child(
-                                            text("请先失能后再重置默认参数")
-                                                .text_xs()
-                                                .text_color(pal::TEXT_PRIMARY),
-                                        ),
-                                )
-                            })
-                            .into_element()
-                    })),
+                                    name
+                                };
+                                page_header_title(&icon, label)
+                            }),
+                        ))
+                    })
+                    .child(search),
             )
-        });
+            .when(!offline, |bar| {
+                let sdo_pending = cr.sdo_pending;
+                let conn_pending = cr.connection_pending;
+                bar.child(
+                    view()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1p5()
+                        .flex_shrink_0()
+                        .child(dynamic(move || {
+                            let cr = cr.clone();
+                            let busy = sdo_pending.get().is_some() || conn_pending.get();
+                            action_btn(
+                                "读取",
+                                Some("upload"),
+                                BtnTone::Outline,
+                                busy,
+                                move || SdoAction::Read.send(&cr, json!({})),
+                            )
+                        }))
+                        .child(dynamic(move || {
+                            let cs = cs.clone();
+                            let busy = sdo_pending.get().is_some() || conn_pending.get();
+                            let is_enabled = enabled.get();
+                            let lf = cs.link_full.get();
+                            let can_store = default_can_store
+                                || (is_device && lf["deviceCapabilities"]["canStoreSdo"] == true);
+                            let pending = lf["sdoEntries"]
+                                .as_array()
+                                .is_some_and(|rows| rows.iter().any(|row| row["modified"] == true));
+                            view()
+                                .child(action_btn(
+                                    "写入",
+                                    Some("download"),
+                                    if pending && !is_enabled && can_store {
+                                        BtnTone::Primary
+                                    } else {
+                                        BtnTone::Outline
+                                    },
+                                    !can_store || busy || is_enabled,
+                                    move || SdoAction::Write.send(&cs, json!({})),
+                                ))
+                                .when(is_enabled, |v| {
+                                    v.tooltip(
+                                        view()
+                                            .px_2()
+                                            .py_1()
+                                            .rounded(px(5.))
+                                            .bg(pal::POPOVER_BG)
+                                            .border_1()
+                                            .border_color(pal::control_border())
+                                            .child(
+                                                text("请先失能后再写入 Flash")
+                                                    .text_xs()
+                                                    .text_color(pal::TEXT_PRIMARY),
+                                            ),
+                                    )
+                                })
+                                .into_element()
+                        }))
+                        .child(dynamic(move || {
+                            let ct = ct.clone();
+                            let busy = sdo_pending.get().is_some() || conn_pending.get();
+                            let is_enabled = enabled.get();
+                            let can_restore = default_can_store
+                                || (is_device
+                                    && ct.link_full.get()["deviceCapabilities"]["canRestoreSdo"]
+                                        == true);
+                            view()
+                                .child(action_btn(
+                                    "重置",
+                                    Some("rotate-ccw"),
+                                    BtnTone::Outline,
+                                    !can_restore || busy || is_enabled,
+                                    move || SdoAction::Reset.send(&ct, json!({})),
+                                ))
+                                .when(is_enabled, |v| {
+                                    v.tooltip(
+                                        view()
+                                            .px_2()
+                                            .py_1()
+                                            .rounded(px(5.))
+                                            .bg(pal::POPOVER_BG)
+                                            .border_1()
+                                            .border_color(pal::control_border())
+                                            .child(
+                                                text("请先失能后再重置默认参数")
+                                                    .text_xs()
+                                                    .text_color(pal::TEXT_PRIMARY),
+                                            ),
+                                    )
+                                })
+                                .into_element()
+                        })),
+                )
+            });
     view()
         .flex()
         .flex_col()
@@ -328,8 +332,18 @@ fn selected_page(entries: Entries, group: Signal<String>) -> Memo<String> {
 #[derive(Clone, Copy)]
 enum Display {
     Device { offline: bool, enabled: Memo<bool> },
-    Backup { calibration: Option<&'static str> },
+    Backup { calibration: bool },
     Snapshot,
+}
+
+impl Display {
+    fn sidebar_area(self) -> &'static str {
+        match self {
+            Self::Device { .. } => "sdo",
+            Self::Backup { .. } => "backup",
+            Self::Snapshot => "sdo_snapshot",
+        }
+    }
 }
 
 pub fn render_sdo_snapshot_table(
@@ -407,24 +421,31 @@ pub fn render_sdo_snapshot_table(
             .flex()
             .flex_row()
             .items_center()
-            .gap_3()
+            .gap_2()
             .flex_1()
-            .min_w(px(220.))
-            .child(dynamic(move || {
-                let name = active.get();
-                let icon = entries
-                    .get()
-                    .iter()
-                    .find(|e| module(e).1 == name)
-                    .map(|e| module(e).2.to_owned())
-                    .unwrap_or_else(|| "sdo".into());
-                let label = if name == "全部" {
-                    "全部参数".into()
-                } else {
-                    name
-                };
-                page_header_title(&icon, label)
-            }))
+            .min_w(px(250.))
+            .child(sidebar_toggle_btn(ctx, "sdo_snapshot", "模块栏"))
+            .child(
+                view()
+                    .w(px(156.0))
+                    .flex_shrink_0()
+                    .overflow_hidden()
+                    .child(dynamic(move || {
+                        let name = active.get();
+                        let icon = entries
+                            .get()
+                            .iter()
+                            .find(|e| module(e).1 == name)
+                            .map(|e| module(e).2.to_owned())
+                            .unwrap_or_else(|| "sdo".into());
+                        let label = if name == "全部" {
+                            "全部参数".into()
+                        } else {
+                            name
+                        };
+                        page_header_title(&icon, label)
+                    })),
+            )
             .child(search),
     );
     if let Some(extra) = header_extra {
@@ -479,12 +500,13 @@ fn grouped_body(
     let stored = matches!(display, Display::Backup { .. } | Display::Snapshot);
     let calibration = match display {
         Display::Backup { calibration } => calibration,
-        Display::Device { .. } | Display::Snapshot => None,
+        Display::Device { .. } | Display::Snapshot => false,
     };
     let nav = computed(move || match display {
-        Display::Backup { .. } => backup::backup_navigation(&entries.get(), calibration.is_some()),
+        Display::Backup { .. } => backup::backup_navigation(&entries.get(), calibration),
         Display::Device { .. } | Display::Snapshot => navigation(&entries.get()),
     });
+    let sidebar_area = display.sidebar_area();
     let c_sw = ctx.clone();
     let c_nav = ctx.clone();
     let c_tbl = ctx.clone();
@@ -498,6 +520,9 @@ fn grouped_body(
         .child(
             view()
                 .w(move || {
+                    if c_sw.is_sidebar_collapsed(sidebar_area) {
+                        return px(SIDEBAR_RAIL_WIDTH);
+                    }
                     let w = c_sw.responsive().sidebar_width;
                     px(if compact && !is_backup {
                         (w * 0.72).clamp(160.0, 210.0).round()
@@ -516,6 +541,7 @@ fn grouped_body(
                         if is_backup { "backup" } else { "sdo" },
                         &nav.get(),
                         active,
+                        c_nav.is_sidebar_collapsed(sidebar_area),
                         move |page| {
                             layer.set("全部".into());
                             group.set(page);
@@ -539,7 +565,7 @@ fn grouped_body(
                         Display::Backup { .. } | Display::Snapshot => false,
                     };
                     let mut buckets: Vec<(&str, &str, Vec<&Value>)> = Vec::new();
-                    if calibration.is_some() && q.is_empty() {
+                    if calibration && q.is_empty() {
                         for (title, _) in backup::CALIBRATIONS {
                             if selected == "全部" || selected == title {
                                 buckets.push((title, title, Vec::new()));
@@ -589,35 +615,35 @@ fn grouped_body(
                         .max_w(px(1680.))
                         .gap_2p5()
                         .p(px(if compact { 8. } else { 10. }));
-                    let use_toc = !compact && buckets.len() > 1;
+                    let use_toc = !compact;
+                    let shared_label_width = stored.then(|| {
+                        buckets
+                            .iter()
+                            .flat_map(|(_, title, items)| {
+                                items.iter().map(move |entry| {
+                                    let raw = entry["label"].as_str().unwrap_or("未识别记录");
+                                    label_text_width(grouped_label(title, raw))
+                                })
+                            })
+                            .fold(0.0_f32, f32::max)
+                    });
                     for (idx, (_, title, items)) in buckets.into_iter().enumerate() {
                         provide_context(toc.for_block(idx as u32));
                         let mut body = view().flex().flex_col().gap_2().w_full();
                         let mut table = Vec::with_capacity(items.len());
                         let mut reference_only = offline;
-                        let source = items
-                            .first()
-                            .and_then(|row| row["backupSource"].as_str())
-                            .map(|s| {
-                                text(s.to_owned())
-                                    .text_xs()
-                                    .text_color(pal::TEXT_MUTED)
-                                    .into_element()
-                            });
-                        let header_right = source.or_else(|| {
-                            (!stored)
-                                .then(|| {
-                                    items.iter().find_map(|entry| {
-                                        let block = entry.get("projectBlock")?;
-                                        (block["kind"] == "data_table")
-                                            .then(|| block["detailCardsPath"].as_str())
-                                            .flatten()
-                                            .map(|path| render_table_details_toggle(&c_tbl, path))
-                                    })
+                        let header_right = (!stored)
+                            .then(|| {
+                                items.iter().find_map(|entry| {
+                                    let block = entry.get("projectBlock")?;
+                                    (block["kind"] == "data_table")
+                                        .then(|| block["detailCardsPath"].as_str())
+                                        .flatten()
+                                        .map(|path| render_table_details_toggle(&c_tbl, path))
                                 })
-                                .flatten()
-                        });
-                        if calibration.is_some() && title == backup::SUMMARY {
+                            })
+                            .flatten();
+                        if calibration && title == backup::SUMMARY {
                             col = col.child(section_card(
                                 title.to_owned(),
                                 "",
@@ -627,14 +653,9 @@ fn grouped_body(
                             continue;
                         }
                         if items.is_empty() {
-                            let hint = if title == backup::TORQUE_ZERO.0 {
-                                calibration.unwrap_or_default()
-                            } else {
-                                "无记录"
-                            };
-                            body = body.child(text(hint).text_xs().text_color(pal::TEXT_MUTED));
+                            body = body.child(empty_state_compact("sdo", "无记录"));
                         }
-                        for entry in items {
+                        for &entry in &items {
                             if stored {
                                 table.push(backup_row(entry));
                             } else if let Some(block) = entry.get("projectBlock") {
@@ -687,6 +708,15 @@ fn grouped_body(
                                     &c_tbl, field, label, index, false,
                                 ));
                                 reference_only = false;
+                            } else if entry["type"] == "curve" {
+                                body =
+                                    body.child(crate::panels::actuator_tables::render_sdo_curve(
+                                        &c_tbl,
+                                        entry,
+                                        offline,
+                                        motor_enabled,
+                                    ));
+                                reference_only = false;
                             } else {
                                 table.push(parameter_row(&c_tbl, entry, offline, motor_enabled));
                             }
@@ -699,12 +729,7 @@ fn grouped_body(
                                 }
                             }
                             if !stored {
-                                table.sort_by_key(|row| {
-                                    matches!(
-                                        row.name.as_str(),
-                                        "限幅" | "力矩限幅" | "电流限幅" | "输出限幅"
-                                    )
-                                });
+                                sort_rows_by_sdo_index(&mut table);
                             }
                             reference_only &= table.iter().all(|r| r.index.is_some());
                             let value_heading = match display {
@@ -713,7 +738,7 @@ fn grouped_body(
                                 Display::Device { .. } if reference_only => "参考值",
                                 Display::Device { .. } => "数值",
                             };
-                            body = body.child(parameter_table(
+                            body = body.child(parameter_table_sized(
                                 table,
                                 if stored {
                                     ParameterColumns::Stored { compact }
@@ -721,13 +746,26 @@ fn grouped_body(
                                     ParameterColumns::Indexed { compact }
                                 },
                                 value_heading,
+                                shared_label_width,
+                                None,
                             ));
                         }
-                        col = col.child(section_card(
-                            title.to_owned(),
-                            "",
+                        let toc_group = items
+                            .iter()
+                            .find_map(|entry| entry["tocGroup"].as_str())
+                            .map(str::to_owned);
+                        let toc_title = items
+                            .iter()
+                            .find_map(|entry| entry["tocTitle"].as_str())
+                            .map(str::to_owned);
+                        let card_title = title.to_owned();
+                        col = col.child(section_card_with_toc(
+                            move || card_title.clone(),
+                            toc_group,
+                            toc_title,
                             header_right,
                             body.into_element(),
+                            || true,
                         ));
                     }
                     view()
@@ -748,6 +786,7 @@ fn grouped_body(
                                 toc,
                                 Some(c_tbl.viewport_width),
                                 None,
+                                Some(c_tbl.nav_collapsed),
                             ))
                         })
                         .into_element()
@@ -932,7 +971,7 @@ pub(in crate::ui::renderer) fn parameter_row(
             entry["index"]
                 .as_str()
                 .filter(|s| !s.is_empty())
-                .unwrap_or("—")
+                .unwrap_or("-")
                 .to_owned(),
         ),
         name: lbl,

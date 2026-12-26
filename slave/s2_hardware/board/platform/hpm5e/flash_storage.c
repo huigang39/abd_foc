@@ -86,6 +86,8 @@ hpm_xpi_write_ram(const uint32_t opt_words[4],
                                           words,
                                           flash_offset,
                                           program_bytes);
+    hpm_invalidate_dcache(HPM_XPI0_FLASH_BASE + flash_offset, erase_bytes ? erase_bytes : 32u);
+    fencei();
     restore_global_irq(mstatus);
     return status == status_success;
 }
@@ -100,7 +102,6 @@ static bool hpm_flash_write(uint32_t address, uint32_t erase_bytes, const uint32
     platform_watchdog_feed();
     const bool ok = hpm_xpi_write_ram(
         opt_words, address - HPM_XPI0_FLASH_BASE, erase_bytes, words, erase_bytes ? 0u : 32u);
-    hpm_invalidate_dcache(address, erase_bytes ? erase_bytes : 32u);
     platform_watchdog_feed();
     if (hpm_resume_control)
         hpm_resume_control();
@@ -129,13 +130,10 @@ static bool hpm_backup_region(void *ctx, unsigned index, BackupFlashRegion *usag
         return true;
     }
     for (uint32_t offset = 0; offset < usage->capacity_bytes; offset += 32u) {
-        const uint8_t *word = (const uint8_t *)(uintptr_t)(usage->address + offset);
-        for (unsigned i = 0; i < 32u; ++i) {
-            if (word[i] != 255u) {
-                usage->written_bytes += 32u;
-                break;
-            }
-        }
+        const uint32_t *word = (const uint32_t *)(uintptr_t)(usage->address + offset);
+        if ((word[0] & word[1] & word[2] & word[3] & word[4] & word[5] & word[6] & word[7]) !=
+            UINT32_MAX)
+            usage->written_bytes += 32u;
     }
     return true;
 }

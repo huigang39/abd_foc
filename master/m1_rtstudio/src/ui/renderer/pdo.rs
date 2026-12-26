@@ -194,6 +194,7 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                             let item_cnt = items.len();
                             list = list.child(
                                 button()
+                                    .app_class("transition-colors duration-150 ease-out")
                                     .flex()
                                     .flex_row()
                                     .items_center()
@@ -220,15 +221,20 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                                             .items_center()
                                             .gap_1p5()
                                             .child(
-                                                icon_svg(
-                                                    if is_collapsed {
-                                                        "chevron-right"
+                                                view()
+                                                    .app_class(
+                                                        "transition-transform ease-spring-[520,34]",
+                                                    )
+                                                    .rotate(if is_collapsed {
+                                                        deg(-90.0)
                                                     } else {
-                                                        "chevron-down"
-                                                    },
-                                                    13.0,
-                                                )
-                                                .text_color(pal::TEXT_MUTED),
+                                                        deg(0.0)
+                                                    })
+                                                    .flex_shrink_0()
+                                                    .child(
+                                                        icon_svg("chevron-down", 13.0)
+                                                            .text_color(pal::TEXT_MUTED),
+                                                    ),
                                             )
                                             .child(
                                                 text(grp_name)
@@ -268,7 +274,9 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                             let drag_key = key.clone();
                             let turn_key = key.clone();
                             let position_view = c_tbl.position_view;
+                            let display_units = c_tbl.display_units;
                             let key_active = key;
+                            let unit_val = unit.clone();
                             let unit_paint = unit.clone();
                             let active_chs_sig = c_tbl.active_scope_channels;
                             let scope_active = computed(move || {
@@ -296,14 +304,16 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                             let ch_col = AdaptiveColor::rgb(l_ch, d_ch);
 
                             let val_memo = computed(move || {
-                                let column = crate::ui::state::DisplayColumn::new(
+                                let column = crate::ui::state::DisplayColumn::with_units(
                                     0,
                                     &key_val,
+                                    &unit_val,
                                     &position_view.get(),
+                                    display_units.get(),
                                 );
                                 let _ = scope_gen_sig.get();
                                 let latest_buf = scope_buf_val.borrow().latest_value(&key_val);
-                                with_tracked_data(&c_val, true, false, |dc| {
+                                with_tracked_data(&c_val, latest_buf.is_none(), false, |dc| {
                                     let conn =
                                         dc.resolve("$link/connected").as_bool() == Some(true);
                                     if req_conn && !conn {
@@ -377,14 +387,42 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                                 .items_center()
                                 .gap_1p5()
                                 .min_w(px(0.0))
-                                .child(dynamic(move || {
-                                    let vis = scope_active.get();
+                                .child(
                                     view()
-                                        .size(px(if vis { 7.0 } else { 5.5 }))
-                                        .rounded_full()
-                                        .bg(ch_col)
-                                        .opacity(if vis || !scope_tog { 1.0 } else { 0.45 })
-                                }))
+                                        .relative()
+                                        .size(px(7.0))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .flex_shrink_0()
+                                        .child(dynamic(move || {
+                                            let vis = scope_active.get();
+                                            view()
+                                                .relative()
+                                                .size(px(if vis { 7.0 } else { 5.5 }))
+                                                .when(vis, |d| {
+                                                    d.child(
+                                                        view()
+                                                            .pointer_events(PointerEvents::None)
+                                                            .absolute()
+                                                            .inset(px(-2.0))
+                                                            .rounded_full()
+                                                            .bg(ch_col.opacity(0.26)),
+                                                    )
+                                                })
+                                                .child(
+                                                    view()
+                                                        .size(px(if vis { 7.0 } else { 5.5 }))
+                                                        .rounded_full()
+                                                        .bg(ch_col)
+                                                        .opacity(if vis || !scope_tog {
+                                                            1.0
+                                                        } else {
+                                                            0.45
+                                                        }),
+                                                )
+                                        })),
+                                )
                                 .child(
                                     text(lbl)
                                         .text_xs()
@@ -405,6 +443,7 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                             };
 
                             let card_inner = view()
+                        .app_class("shadow-2xs hover:shadow-xs transition-all duration-150 ease-out")
                         .flex()
                         .flex_col()
                         .w_full()
@@ -412,7 +451,7 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                         .gap_1()
                         .rounded(px(7.0))
                         .bg(pal::card_bg())
-                        .border(move || px(if scope_active.get() { 1.5 } else { 1.0 }))
+                        .border(px(1.5))
                         .border_color(move || {
                             if scope_active.get() {
                                 ch_col.opacity(0.85)
@@ -454,12 +493,14 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                                 .gap_1p5()
                                 .child(header_label)
                                 .when(!unit.is_empty(), |r| {
-                                    r.child(
-                                        text(unit)
+                                    let unit_hdr = unit.clone();
+                                    r.child(dynamic(move || {
+                                        text(display_units.get().label_for(&unit_hdr))
                                             .text_xs()
                                             .font_family(pal::FONT_MONO)
-                                            .text_color(pal::TEXT_MUTED),
-                                    )
+                                            .text_color(pal::TEXT_MUTED)
+                                            .into_element()
+                                    }))
                                 }),
                         )
                         .child(
@@ -487,6 +528,7 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                                             },
                                         )
                                         .rounded(px(5.0))
+                                        .app_class("transition-colors duration-150 ease-out")
                                         .bg(tile_bg_col)
                                         .border_2()
                                         .border_color(move || {
@@ -548,15 +590,18 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                                         .child(
                                             canvas(move || {
                                                 let _ = scope_gen_sig.get();
+                                                let units = display_units.get();
+                                                let disp_unit = units.label_for(&unit_paint);
                                                 let pts = scope_buf_spark.borrow().sparkline(
                                                     &key_spark,
                                                     spark_w.get().round() as usize,
                                                     position_view.get(),
+                                                    units,
                                                 );
                                                 paint_pdo_sparkline_canvas(
                                                     spark_w.get(),
                                                     48.0,
-                                                    &unit_paint,
+                                                    &disp_unit,
                                                     &pts,
                                                     idx,
                                                     None,

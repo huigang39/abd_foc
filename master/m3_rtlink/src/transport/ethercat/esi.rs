@@ -181,8 +181,8 @@ impl Esi {
         if xml.len() > MAX_ESI_BYTES {
             return Err("ESI 文件超过 8 MiB".into());
         }
-        let doc =
-            Document::parse(xml).map_err(|e| format!("ESI XML 无法解析(第 {} 行)", e.pos().row))?;
+        let doc = Document::parse(xml)
+            .map_err(|e| format!("ESI XML 无法解析 (第 {} 行)", e.pos().row))?;
         let root = doc.root_element();
         if !root.has_tag_name("EtherCATInfo") {
             return Err("请选择 EtherCAT ESI XML 文件".into());

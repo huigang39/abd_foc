@@ -1,4 +1,7 @@
-use rt_shared::sound::{ToneProcessor, ToneSettings};
+use rt_shared::sound::{
+    BAND_ALL_TRACKS_MASK, BandProject, BandRole, BandSynth, DrumKind, ToneProcessor, ToneSettings,
+    VocalVowel,
+};
 use std::f64::consts::TAU;
 use std::sync::Arc;
 
@@ -347,6 +350,8 @@ pub(super) struct MidiSynth {
     drain_blocks: u8,
     tone_l: ToneProcessor,
     tone_r: ToneProcessor,
+    band_mode: bool,
+    band_synth: BandSynth,
 }
 
 impl Default for MidiSynth {
@@ -373,6 +378,8 @@ impl Default for MidiSynth {
             drain_blocks: 0,
             tone_l: ToneProcessor::new(SAMPLE_RATE),
             tone_r: ToneProcessor::new(SAMPLE_RATE),
+            band_mode: false,
+            band_synth: BandSynth::new(SAMPLE_RATE),
         }
     }
 }
@@ -410,7 +417,76 @@ impl MidiSynth {
         };
     }
 
+    pub(super) fn set_band_mode(&mut self, active: bool) {
+        if self.band_mode != active {
+            self.band_mode = active;
+            if active {
+                self.stop_midi_only();
+            } else {
+                self.band_synth.stop();
+            }
+        }
+    }
+
+    pub(super) fn set_band_project(&mut self, project: BandProject, loop_enabled: bool) {
+        self.band_synth.set_project(project);
+        self.band_synth
+            .set_playback_params(self.params.rate, self.params.transpose, loop_enabled);
+        self.band_synth.set_tone(self.params.tone);
+    }
+
+    pub(super) fn set_band_live_mix(&mut self, bpm: Option<f64>, volumes: &[(BandRole, f64)]) {
+        if let Some(bpm) = bpm {
+            self.band_synth.set_live_bpm(bpm);
+        }
+        for &(role, vol) in volumes {
+            self.band_synth.set_live_track_volume(role, vol);
+        }
+    }
+
+    pub(super) fn band_live_note(
+        &mut self,
+        role: BandRole,
+        pitch: u8,
+        on: bool,
+        velocity: u8,
+        vowel: VocalVowel,
+    ) {
+        if on {
+            self.band_synth.live_note_on(role, pitch, velocity, vowel);
+        } else {
+            self.band_synth.live_note_off(role, pitch);
+        }
+    }
+
+    pub(super) fn band_live_drum(&mut self, kind: DrumKind, velocity: u8) {
+        self.band_synth.live_drum(kind, velocity);
+    }
+
+    pub(super) fn band_live_all_off(&mut self) {
+        self.band_synth.live_all_off();
+    }
+
+    fn stop_midi_only(&mut self) {
+        self.playing = false;
+        self.paused = false;
+        self.scrubbing = false;
+        self.position_s = 0.0;
+        self.clip_end_s = None;
+        self.last_drum_pos_s = -1.0;
+        self.active_hz = 0.0;
+        self.drain_blocks = 0;
+        self.voices.clear();
+        self.triggered_notes.clear();
+        self.drum_engine.reset();
+        self.tone_l.reset();
+        self.tone_r.reset();
+    }
+
     pub(super) fn has_notes(&self) -> bool {
+        if self.band_mode {
+            return true;
+        }
         let has_pcm = self.pcm_samples.as_ref().is_some_and(|s| !s.is_empty());
         (has_pcm || !self.notes.is_empty() || !self.drums.is_empty()) && self.duration_s > 0.0
     }
@@ -431,9 +507,19 @@ impl MidiSynth {
         };
         self.tone_l.update(tone);
         self.tone_r.update(tone);
+        self.band_synth.set_tone(tone);
+        self.band_synth.set_playback_params(
+            self.params.rate,
+            self.params.transpose,
+            self.params.loop_enabled,
+        );
     }
 
     pub(super) fn start_or_resume(&mut self) -> bool {
+        if self.band_mode {
+            self.band_synth.start_or_resume();
+            return true;
+        }
         if !self.has_notes() {
             return false;
         }
@@ -472,6 +558,10 @@ impl MidiSynth {
     }
 
     pub(super) fn pause(&mut self) {
+        if self.band_mode {
+            self.band_synth.pause();
+            return;
+        }
         self.scrubbing = false;
         if self.playing && !self.paused {
             self.paused = true;
@@ -576,23 +666,15 @@ impl MidiSynth {
     }
 
     pub(super) fn has_live_voices(&self) -> bool {
+        if self.band_mode {
+            return self.band_synth.has_live_voices();
+        }
         !self.live_voices.is_empty() || self.live_tail_frames > 0
     }
 
     pub(super) fn stop(&mut self) {
-        self.playing = false;
-        self.paused = false;
-        self.scrubbing = false;
-        self.position_s = 0.0;
-        self.clip_end_s = None;
-        self.last_drum_pos_s = -1.0;
-        self.active_hz = 0.0;
-        self.drain_blocks = 0;
-        self.voices.clear();
-        self.triggered_notes.clear();
-        self.drum_engine.reset();
-        self.tone_l.reset();
-        self.tone_r.reset();
+        self.band_synth.stop();
+        self.stop_midi_only();
     }
 
     pub(super) fn set_scrubbing(&mut self, scrubbing: bool) {
@@ -600,6 +682,10 @@ impl MidiSynth {
     }
 
     pub(super) fn seek(&mut self, pos_s: f64) {
+        if self.band_mode {
+            self.band_synth.seek(pos_s);
+            return;
+        }
         self.position_s = pos_s.clamp(0.0, self.duration_s);
         self.last_drum_pos_s = if self.position_s <= 1e-6 {
             -1.0
@@ -618,6 +704,15 @@ impl MidiSynth {
     }
 
     pub(super) fn telemetry(&self) -> LocalPlaybackState {
+        if self.band_mode {
+            return LocalPlaybackState {
+                playing: self.band_synth.playing(),
+                paused: self.band_synth.paused(),
+                position_s: self.band_synth.position_s(),
+                active_hz: self.band_synth.active_hz(),
+                spectrum: self.band_synth.spectrum_bands(),
+            };
+        }
         let spectrum = if self.playing
             && !self.paused
             && let Some(pcm) = &self.pcm_samples
@@ -743,6 +838,10 @@ impl MidiSynth {
     }
 
     pub(super) fn render_stereo_f32(&mut self, out: &mut [f32]) -> LocalPlaybackState {
+        if self.band_mode {
+            self.band_synth.render_stereo_f32(out, BAND_ALL_TRACKS_MASK);
+            return self.telemetry();
+        }
         out.fill(0.0);
         if (!self.playing || self.paused || !self.has_notes())
             && (!self.live_voices.is_empty() || self.live_tail_frames > 0)

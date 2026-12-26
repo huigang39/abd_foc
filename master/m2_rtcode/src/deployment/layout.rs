@@ -227,18 +227,13 @@ fn ensure_memory_layout(project: &mut Value) {
     project["memory"]["layout"]["board"] = json!(board_id);
 }
 
-fn executable_banks(project: &Value) -> Vec<Value> {
-    let mcu = mcu_definition(string(&project["target"]["mcu"]));
+fn executable_banks<'a>(project: &'a Value, mcu: &'a Value) -> Vec<&'a Value> {
     let source = if !items(&project["memory"]["layout"]["banks"]).is_empty() {
         items(&project["memory"]["layout"]["banks"])
     } else {
         items(&mcu["memory"]["layout"]["banks"])
     };
-    source
-        .iter()
-        .filter(|b| b["executable"] == true)
-        .cloned()
-        .collect()
+    source.iter().filter(|b| b["executable"] == true).collect()
 }
 
 fn usable_sector_ids(bank: &Value) -> Vec<String> {
@@ -301,10 +296,10 @@ fn clear_placements(project: &mut Value, names: &[&str]) {
 
 pub fn primary_offset_kib(project: &Value) -> u64 {
     let memory = &project["memory"];
+    let mcu = mcu_definition(string(&project["target"]["mcu"]));
     let placement = if memory["placementMode"] == "layers" {
         &memory["placements"]["hw"]
     } else {
-        let mcu = mcu_definition(string(&project["target"]["mcu"]));
         let first_core = items(&mcu["cores"])
             .first()
             .map(|c| string(&c["id"]))
@@ -315,8 +310,8 @@ pub fn primary_offset_kib(project: &Value) -> u64 {
     let Some(first_sec) = items(&placement["sectorIds"]).first().map(string) else {
         return 0;
     };
-    let banks = executable_banks(project);
-    let Some(bank) = banks.iter().find(|b| string(&b["id"]) == bank_id) else {
+    let banks = executable_banks(project, &mcu);
+    let Some(&bank) = banks.iter().find(|b| string(&b["id"]) == bank_id) else {
         return 0;
     };
     items(&bank["sectors"])
@@ -342,8 +337,8 @@ pub fn primary_entry_address(project: &Value) -> Option<u64> {
     };
     let bank_id = string(&placement["bankId"]);
     let first_sec = items(&placement["sectorIds"]).first().map(string)?;
-    let banks = executable_banks(project);
-    let bank = banks.iter().find(|b| string(&b["id"]) == bank_id)?;
+    let banks = executable_banks(project, &mcu);
+    let &bank = banks.iter().find(|b| string(&b["id"]) == bank_id)?;
     let base = bank["baseAddress"].as_u64()?;
     let offset_kib = items(&bank["sectors"])
         .iter()
@@ -353,8 +348,9 @@ pub fn primary_entry_address(project: &Value) -> Option<u64> {
 }
 
 pub fn primary_bank_sector_choices(project: &Value) -> Vec<(String, String, u64)> {
-    let banks = executable_banks(project);
-    let Some(bank) = banks.first() else {
+    let mcu = mcu_definition(string(&project["target"]["mcu"]));
+    let banks = executable_banks(project, &mcu);
+    let Some(&bank) = banks.first() else {
         return Vec::new();
     };
     let bank_id = string(&bank["id"]).to_owned();
@@ -406,16 +402,19 @@ pub fn set_primary_entry_choice(project: &mut Value, choice: &str) -> Result<(),
         .split_once(':')
         .ok_or_else(|| "无效的起始扇区选择".to_owned())?;
     ensure_memory_layout(project);
-    let banks = executable_banks(project);
-    let bank = banks
-        .iter()
-        .find(|b| string(&b["id"]) == bank_id)
-        .ok_or_else(|| "所选 Flash 分区不存在".to_owned())?;
-    let sectors = usable_sector_ids(bank);
-    let pos = sectors
-        .iter()
-        .position(|id| id == sec_id)
-        .ok_or_else(|| "所选起始扇区不可用".to_owned())?;
+    let pos = {
+        let mcu = mcu_definition(string(&project["target"]["mcu"]));
+        let banks = executable_banks(project, &mcu);
+        let &bank = banks
+            .iter()
+            .find(|b| string(&b["id"]) == bank_id)
+            .ok_or_else(|| "所选 Flash 分区不存在".to_owned())?;
+        let sectors = usable_sector_ids(bank);
+        sectors
+            .iter()
+            .position(|id| id == sec_id)
+            .ok_or_else(|| "所选起始扇区不可用".to_owned())?
+    };
     if pos == 0 {
         return Err("外部保留 Bootloader 模式下, 主核起始扇区须避开引导首扇区(扇区 0)".into());
     }
@@ -443,23 +442,28 @@ fn mk_placement(bank_id: &str, sector_ids: &[String], with_budget: bool) -> Valu
 
 pub fn auto_configure_bootloader(project: &mut Value, spec: &DeploymentSpec) -> Result<(), String> {
     ensure_memory_layout(project);
-    let banks = executable_banks(project);
-    let bank1 = banks
-        .first()
-        .ok_or_else(|| "当前芯片没有可执行 Flash 分区".to_owned())?;
-    let b1_id = string(&bank1["id"]).to_owned();
-    let b1_secs = usable_sector_ids(bank1);
     let mcu = mcu_definition(string(&project["target"]["mcu"]));
     let primary_core = items(&mcu["cores"])
         .first()
         .map(|c| string(&c["id"]).to_owned())
         .unwrap_or_else(|| "cm7".into());
+    let (b1_id, b1_secs, want_loader, bank2_info) = {
+        let banks = executable_banks(project, &mcu);
+        let &bank1 = banks
+            .first()
+            .ok_or_else(|| "当前芯片没有可执行 Flash 分区".to_owned())?;
+        let b1_id = string(&bank1["id"]).to_owned();
+        let b1_secs = usable_sector_ids(bank1);
+        let want_loader = loader_sector_count(bank1);
+        let bank2_info = banks
+            .get(1)
+            .map(|&b2| (string(&b2["id"]).to_owned(), usable_sector_ids(b2)));
+        (b1_id, b1_secs, want_loader, bank2_info)
+    };
 
-    if let Some(bank2) = banks.get(1)
+    if let Some((b2_id, b2_secs)) = bank2_info
         && b1_secs.len() >= 8
     {
-        let b2_id = string(&bank2["id"]).to_owned();
-        let b2_secs = usable_sector_ids(bank2);
         if b2_secs.len() >= 7 {
             project["memory"]["placementMode"] = json!("firmware");
             let mut fw = serde_json::Map::new();
@@ -512,7 +516,6 @@ pub fn auto_configure_bootloader(project: &mut Value, spec: &DeploymentSpec) -> 
     clear_placements(project, &["hw", "algo", "app"]);
     let n = b1_secs.len();
     let min_fw = min_firmware_sectors(project, &primary_core);
-    let want_loader = loader_sector_count(bank1);
     let loader_cnt = if n >= want_loader + 2 + min_fw + 2 {
         want_loader
     } else {
@@ -588,23 +591,37 @@ fn reallocate_flash_for_spec(
     explicit_entry_index: Option<usize>,
 ) -> Result<(), String> {
     ensure_memory_layout(project);
-    let banks = executable_banks(project);
-    let Some(bank1) = banks.first() else {
-        return Ok(());
+    let mcu = mcu_definition(string(&project["target"]["mcu"]));
+    let (banks_len, b1_id, b1_secs, b1_first_kib, b1_loader_cnt, bank2_info) = {
+        let banks = executable_banks(project, &mcu);
+        let Some(&bank1) = banks.first() else {
+            return Ok(());
+        };
+        let b1_id = string(&bank1["id"]).to_owned();
+        let b1_secs = usable_sector_ids(bank1);
+        let b1_first_kib = first_sector_kib(bank1);
+        let b1_loader_cnt = loader_sector_count(bank1);
+        let bank2_info = banks
+            .get(1)
+            .map(|&b2| (string(&b2["id"]).to_owned(), usable_sector_ids(b2)));
+        (
+            banks.len(),
+            b1_id,
+            b1_secs,
+            b1_first_kib,
+            b1_loader_cnt,
+            bank2_info,
+        )
     };
-    let b1_id = string(&bank1["id"]).to_owned();
-    let b1_secs = usable_sector_ids(bank1);
     if b1_secs.is_empty() {
         return Ok(());
     }
-    let mcu = mcu_definition(string(&project["target"]["mcu"]));
     let primary_core = items(&mcu["cores"])
         .first()
         .map(|c| string(&c["id"]).to_owned())
         .unwrap_or_else(|| "cm7".into());
-    let multi_sector_layers = banks.len() == 1
-        && first_sector_kib(bank1) < 64
-        && mcu["memory"]["placementMode"] == "layers";
+    let multi_sector_layers =
+        banks_len == 1 && b1_first_kib < 64 && mcu["memory"]["placementMode"] == "layers";
 
     match spec.boot {
         BootMode::Managed => {
@@ -629,7 +646,7 @@ fn reallocate_flash_for_spec(
                 } else {
                     b1_secs.len().saturating_sub(1)
                 }
-            } else if banks.len() >= 2 {
+            } else if banks_len >= 2 {
                 b1_secs.len().saturating_sub(4).clamp(0, 2)
             } else if default_fw_len > 0 && default_fw_len + 3 <= b1_secs.len() {
                 default_fw_len - 1
@@ -645,17 +662,12 @@ fn reallocate_flash_for_spec(
                     primary_core,
                     mk_placement(&b1_id, &b1_secs[0..=app_end], true),
                 );
-                if let Some(bank2) = banks.get(1) {
-                    let b2_id = string(&bank2["id"]).to_owned();
-                    let b2_secs = usable_sector_ids(bank2);
-                    if !b2_secs.is_empty() {
-                        for core in spec.cores.iter().skip(1) {
-                            if core.ownership == CoreOwnership::Managed {
-                                fw.insert(
-                                    core.id.clone(),
-                                    mk_placement(&b2_id, &b2_secs[0..=0], true),
-                                );
-                            }
+                if let Some((ref b2_id, ref b2_secs)) = bank2_info
+                    && !b2_secs.is_empty()
+                {
+                    for core in spec.cores.iter().skip(1) {
+                        if core.ownership == CoreOwnership::Managed {
+                            fw.insert(core.id.clone(), mk_placement(b2_id, &b2_secs[0..=0], true));
                         }
                     }
                 }
@@ -663,7 +675,7 @@ fn reallocate_flash_for_spec(
                 clear_placements(project, &["hw", "algo", "app"]);
             }
             if has_storage {
-                let backup_start = if banks.len() == 1 && app_end + 4 <= b1_secs.len() {
+                let backup_start = if banks_len == 1 && app_end + 4 <= b1_secs.len() {
                     b1_secs.len() - 3
                 } else {
                     (app_end + 1).min(b1_secs.len())
@@ -697,18 +709,16 @@ fn reallocate_flash_for_spec(
                 .and_then(|c| c.split_once(':').map(|(_, s)| s.to_owned()))
                 .and_then(|sec| b1_secs.iter().position(|id| id == &sec))
                 .filter(|p| *p > 0);
-            let default_pos = if spec.has_external_core() && banks.len() >= 2 && b1_secs.len() >= 8
-            {
+            let default_pos = if spec.has_external_core() && banks_len >= 2 && b1_secs.len() >= 8 {
                 1
-            } else if banks.len() >= 2 && b1_secs.len() >= 8 {
+            } else if banks_len >= 2 && b1_secs.len() >= 8 {
                 4
             } else {
-                loader_sector_count(bank1).min(b1_secs.len().saturating_sub(1))
+                b1_loader_cnt.min(b1_secs.len().saturating_sub(1))
             };
             let entry_idx = explicit_entry_index.or(current_pos).unwrap_or(default_pos);
 
-            if spec.has_external_core() && banks.len() >= 2 && b1_secs.len() >= 8 && entry_idx == 1
-            {
+            if spec.has_external_core() && banks_len >= 2 && b1_secs.len() >= 8 && entry_idx == 1 {
                 if let Some(mem) = project["memory"].as_object_mut() {
                     mem.remove("firmware");
                 }
@@ -730,7 +740,7 @@ fn reallocate_flash_for_spec(
                 let loader_sectors = if crate::generator::hpm_board::is_target(project) {
                     entry_idx
                 } else {
-                    loader_sector_count(bank1).min(entry_idx)
+                    b1_loader_cnt.min(entry_idx)
                 };
                 let mut free_before: Vec<usize> = (loader_sectors..entry_idx).collect();
                 let need_after = if has_storage {
@@ -738,7 +748,7 @@ fn reallocate_flash_for_spec(
                 } else {
                     0
                 };
-                let app_end = if banks.len() >= 2 {
+                let app_end = if banks_len >= 2 {
                     (entry_idx + 1).min(b1_secs.len() - 1)
                 } else {
                     b1_secs.len().saturating_sub(1 + need_after).max(entry_idx)
@@ -754,17 +764,15 @@ fn reallocate_flash_for_spec(
                         primary_core,
                         mk_placement(&b1_id, &b1_secs[entry_idx..=app_end], true),
                     );
-                    if let Some(bank2) = banks.get(1) {
-                        let b2_id = string(&bank2["id"]).to_owned();
-                        let b2_secs = usable_sector_ids(bank2);
-                        if !b2_secs.is_empty() {
-                            for core in spec.cores.iter().skip(1) {
-                                if core.ownership == CoreOwnership::Managed {
-                                    fw.insert(
-                                        core.id.clone(),
-                                        mk_placement(&b2_id, &b2_secs[0..=0], true),
-                                    );
-                                }
+                    if let Some((ref b2_id, ref b2_secs)) = bank2_info
+                        && !b2_secs.is_empty()
+                    {
+                        for core in spec.cores.iter().skip(1) {
+                            if core.ownership == CoreOwnership::Managed {
+                                fw.insert(
+                                    core.id.clone(),
+                                    mk_placement(b2_id, &b2_secs[0..=0], true),
+                                );
                             }
                         }
                     }
@@ -828,8 +836,9 @@ fn reconcile_execution_and_comms(project: &mut Value, spec: &DeploymentSpec) {
         project["execution"]["assignments"]["app-communication"] = json!(primary);
     } else if using_shared {
         let platform = crate::platforms::for_project(project);
-        if platform.is_some_and(|p| p.supports("ethercat")) {
+        if platform.as_ref().is_some_and(|p| p.supports("ethercat")) {
             let comm_core = platform
+                .as_ref()
                 .and_then(|p| p.communication_core.as_deref())
                 .filter(|c| spec.is_core_managed(c))
                 .unwrap_or(primary.as_str())
@@ -842,8 +851,8 @@ fn reconcile_execution_and_comms(project: &mut Value, spec: &DeploymentSpec) {
         }
     } else if using_ethercat
         && let Some(comm_core) =
-            crate::platforms::for_project(project).and_then(|p| p.communication_core.as_deref())
-        && spec.is_core_managed(comm_core)
+            crate::platforms::for_project(project).and_then(|p| p.communication_core.clone())
+        && spec.is_core_managed(&comm_core)
     {
         project["execution"]["assignments"]["app-communication"] = json!(comm_core);
     }
@@ -905,8 +914,9 @@ fn stash_current_state(project: &mut Value) {
 fn has_flash_overlap(project: &Value) -> bool {
     let mut used = std::collections::HashSet::new();
     if inspect(project).boot == BootMode::External {
-        let banks = executable_banks(project);
-        let Some(bank) = banks.first() else {
+        let mcu = mcu_definition(string(&project["target"]["mcu"]));
+        let banks = executable_banks(project, &mcu);
+        let Some(&bank) = banks.first() else {
             return true;
         };
         let Some((base, end)) = external_boot_range(project, bank) else {
@@ -1242,11 +1252,12 @@ pub fn delete_profile(project: &mut Value, profile_id: &str) {
 
 pub(crate) fn external_flash_ranges(project: &Value) -> Vec<(u32, u32, String)> {
     let spec = inspect(project);
-    let banks = executable_banks(project);
+    let mcu = mcu_definition(string(&project["target"]["mcu"]));
+    let banks = executable_banks(project, &mcu);
     let mut ranges = Vec::new();
 
     if spec.boot == BootMode::External
-        && let Some(bank1) = banks.first()
+        && let Some(&bank1) = banks.first()
         && let Some((base, end)) = external_boot_range(project, bank1)
     {
         ranges.push((base as u32, end as u32, "外部 Bootloader".into()));
@@ -1254,7 +1265,7 @@ pub(crate) fn external_flash_ranges(project: &Value) -> Vec<(u32, u32, String)> 
 
     for (idx, core) in spec.cores.iter().enumerate() {
         if core.ownership == CoreOwnership::External
-            && let Some(bank) = banks.get(idx)
+            && let Some(&bank) = banks.get(idx)
             && let (Some(base), Some(size_kib)) =
                 (bank["baseAddress"].as_u64(), bank["sizeKiB"].as_f64())
         {
@@ -1281,10 +1292,15 @@ pub fn protected_flash_ranges(project: &Value) -> Vec<(u32, u32, String)> {
             .iter()
             .find(|bank| bank["id"] == placement["bankId"])
         {
-            for sector in items(&bank["sectors"])
+            let selected_ids: std::collections::HashSet<&str> = items(&placement["sectorIds"])
                 .iter()
-                .filter(|sector| items(&placement["sectorIds"]).contains(&sector["id"]))
-            {
+                .filter_map(Value::as_str)
+                .collect();
+            for sector in items(&bank["sectors"]).iter().filter(|sector| {
+                sector["id"]
+                    .as_str()
+                    .is_some_and(|s| selected_ids.contains(s))
+            }) {
                 if let (Some(base), Some(offset), Some(size)) = (
                     bank["baseAddress"].as_u64(),
                     sector["offsetKiB"].as_u64(),
@@ -1417,7 +1433,7 @@ mod tests {
     fn switches_between_external_collab_direct_and_managed_bootloader_profiles() {
         let mut project = sample_stm32h7_project();
         let actuator_before = project["catalog"]["actuators"].clone();
-        let loops_before = project["instances"]["app-control"].clone();
+        let loops_before = project["instances"]["algo-control"].clone();
 
         let initial = inspect(&project);
         assert_eq!(initial.boot, BootMode::External);
@@ -1469,7 +1485,7 @@ mod tests {
         assert_eq!(inspect(&project).boot, BootMode::None);
 
         assert_eq!(project["catalog"]["actuators"], actuator_before);
-        assert_eq!(project["instances"]["app-control"], loops_before);
+        assert_eq!(project["instances"]["algo-control"], loops_before);
     }
 
     #[test]

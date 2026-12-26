@@ -54,17 +54,27 @@ fn xml_escape(input: &str) -> String {
     out
 }
 
-fn svg_color(color: PlotColor) -> String {
-    if color.a == 255 {
-        format!("#{:02x}{:02x}{:02x}", color.r, color.g, color.b)
-    } else {
-        format!(
-            "rgba({},{},{},{:.3})",
-            color.r,
-            color.g,
-            color.b,
-            f32::from(color.a) / 255.0
-        )
+#[inline]
+fn write_svg_fill(buf: &mut String, color: PlotColor) {
+    let _ = write!(
+        buf,
+        "fill=\"#{:02x}{:02x}{:02x}\"",
+        color.r, color.g, color.b
+    );
+    if color.a < 255 {
+        let _ = write!(buf, " fill-opacity=\"{:.3}\"", f32::from(color.a) / 255.0);
+    }
+}
+
+#[inline]
+fn write_svg_stroke(buf: &mut String, color: PlotColor) {
+    let _ = write!(
+        buf,
+        "stroke=\"#{:02x}{:02x}{:02x}\"",
+        color.r, color.g, color.b
+    );
+    if color.a < 255 {
+        let _ = write!(buf, " stroke-opacity=\"{:.3}\"", f32::from(color.a) / 255.0);
     }
 }
 
@@ -85,6 +95,53 @@ struct SvgPanelSurface<'a> {
     theme: PlotTheme,
 }
 
+impl SvgPanelSurface<'_> {
+    fn write_polyline_path(
+        &mut self,
+        points: &[(f32, f32)],
+        width: f32,
+        pattern: LinePattern,
+        color: PlotColor,
+    ) {
+        let has_segments = points
+            .split(|p| !p.0.is_finite() || !p.1.is_finite())
+            .any(|sub| sub.len() >= 2);
+        if !has_segments {
+            return;
+        }
+        self.buffer.push_str("<path d=\"");
+        let mut first_cmd = true;
+        for sub in points.split(|p| !p.0.is_finite() || !p.1.is_finite()) {
+            if sub.len() < 2 {
+                continue;
+            }
+            if !first_cmd {
+                self.buffer.push(' ');
+            }
+            first_cmd = false;
+            let x0 = self.offset_x + sub[0].0;
+            let y0 = self.offset_y + sub[0].1;
+            let _ = write!(self.buffer, "M{x0:.2} {y0:.2}");
+            for pt in &sub[1..] {
+                let px = self.offset_x + pt.0;
+                let py = self.offset_y + pt.1;
+                let _ = write!(self.buffer, "L{px:.2} {py:.2}");
+            }
+        }
+        self.buffer.push_str("\" fill=\"none\" ");
+        write_svg_stroke(self.buffer, color);
+        let dash_attr = match pattern {
+            LinePattern::Solid => "",
+            LinePattern::Dashed => " stroke-dasharray=\"8,5\"",
+            LinePattern::Dotted => " stroke-dasharray=\"1.5,3.5\"",
+        };
+        let _ = writeln!(
+            self.buffer,
+            " stroke-width=\"{width:.2}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"{dash_attr}/>"
+        );
+    }
+}
+
 impl PlotSurface for SvgPanelSurface<'_> {
     fn size(&self) -> (f32, f32) {
         (self.width, self.height)
@@ -103,18 +160,16 @@ impl PlotSurface for SvgPanelSurface<'_> {
         let y = self.offset_y + rect.min_y;
         let w = rect.width();
         let h = rect.height();
-        let fill = svg_color(color);
+        let _ = write!(
+            self.buffer,
+            "<rect x=\"{x:.2}\" y=\"{y:.2}\" width=\"{w:.2}\" height=\"{h:.2}\""
+        );
         if radius > 0.0 {
-            let _ = writeln!(
-                self.buffer,
-                "<rect x=\"{x:.2}\" y=\"{y:.2}\" width=\"{w:.2}\" height=\"{h:.2}\" rx=\"{radius:.2}\" ry=\"{radius:.2}\" fill=\"{fill}\"/>"
-            );
-        } else {
-            let _ = writeln!(
-                self.buffer,
-                "<rect x=\"{x:.2}\" y=\"{y:.2}\" width=\"{w:.2}\" height=\"{h:.2}\" fill=\"{fill}\"/>"
-            );
+            let _ = write!(self.buffer, " rx=\"{radius:.2}\" ry=\"{radius:.2}\"");
         }
+        self.buffer.push(' ');
+        write_svg_fill(self.buffer, color);
+        self.buffer.push_str("/>\n");
     }
 
     fn line(&mut self, from: (f32, f32), to: (f32, f32), width: f32, color: PlotColor) {
@@ -122,10 +177,14 @@ impl PlotSurface for SvgPanelSurface<'_> {
         let y1 = self.offset_y + from.1;
         let x2 = self.offset_x + to.0;
         let y2 = self.offset_y + to.1;
-        let stroke = svg_color(color);
+        let _ = write!(
+            self.buffer,
+            "<line x1=\"{x1:.2}\" y1=\"{y1:.2}\" x2=\"{x2:.2}\" y2=\"{y2:.2}\" "
+        );
+        write_svg_stroke(self.buffer, color);
         let _ = writeln!(
             self.buffer,
-            "<line x1=\"{x1:.2}\" y1=\"{y1:.2}\" x2=\"{x2:.2}\" y2=\"{y2:.2}\" stroke=\"{stroke}\" stroke-width=\"{width:.2}\" stroke-linecap=\"round\"/>"
+            " stroke-width=\"{width:.2}\" stroke-linecap=\"round\"/>"
         );
     }
 
@@ -141,12 +200,26 @@ impl PlotSurface for SvgPanelSurface<'_> {
         let y1 = self.offset_y + from.1;
         let x2 = self.offset_x + to.0;
         let y2 = self.offset_y + to.1;
-        let stroke = svg_color(color);
+        let _ = write!(
+            self.buffer,
+            "<line x1=\"{x1:.2}\" y1=\"{y1:.2}\" x2=\"{x2:.2}\" y2=\"{y2:.2}\" "
+        );
+        write_svg_stroke(self.buffer, color);
         let _ = writeln!(
             self.buffer,
-            "<line x1=\"{x1:.2}\" y1=\"{y1:.2}\" x2=\"{x2:.2}\" y2=\"{y2:.2}\" stroke=\"{stroke}\" stroke-width=\"{width:.2}\" stroke-dasharray=\"{:.1},{:.1}\"/>",
+            " stroke-width=\"{width:.2}\" stroke-dasharray=\"{:.1},{:.1}\"/>",
             dash.0, dash.1
         );
+    }
+
+    fn polyline_path(
+        &mut self,
+        points: &[(f32, f32)],
+        width: f32,
+        pattern: LinePattern,
+        color: PlotColor,
+    ) {
+        self.write_polyline_path(points, width, pattern, color);
     }
 
     fn text(&mut self, font: PlotFont, position: (f32, f32), text: &str, color: PlotColor) {
@@ -155,12 +228,13 @@ impl PlotSurface for SvgPanelSurface<'_> {
         }
         let x = self.offset_x + position.0;
         let y = self.offset_y + position.1 + font.size * 0.88;
-        let fill = svg_color(color);
         let weight = if font.bold { "700" } else { "400" };
         let escaped = xml_escape(text);
+        let _ = write!(self.buffer, "<text x=\"{x:.2}\" y=\"{y:.2}\" ");
+        write_svg_fill(self.buffer, color);
         let _ = writeln!(
             self.buffer,
-            "<text x=\"{x:.2}\" y=\"{y:.2}\" fill=\"{fill}\" font-family=\"Maple Mono CN, monospace\" font-size=\"{:.1}\" font-weight=\"{weight}\">{escaped}</text>",
+            " font-family=\"Maple Mono CN, monospace\" font-size=\"{:.1}\" font-weight=\"{weight}\">{escaped}</text>",
             font.size
         );
     }
@@ -184,34 +258,35 @@ pub fn render_svg(figure: &FigureSpec) -> String {
         .round() as u32;
     let total_width = figure.width.max(320);
 
-    let mut svg = String::with_capacity(65_536);
+    let mut svg = String::with_capacity(32_768);
     let _ = writeln!(
         svg,
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{total_width}\" height=\"{total_height}\" viewBox=\"0 0 {total_width} {total_height}\">"
     );
-    let _ = writeln!(
+    let _ = write!(
         svg,
-        "<rect x=\"0\" y=\"0\" width=\"{total_width}\" height=\"{total_height}\" fill=\"{}\"/>",
-        svg_color(figure.theme.background)
+        "<rect x=\"0\" y=\"0\" width=\"{total_width}\" height=\"{total_height}\" "
     );
+    write_svg_fill(&mut svg, figure.theme.background);
+    svg.push_str("/>\n");
 
     let mut cursor_y = margin;
     if let Some(title) = &figure.title {
+        let _ = write!(svg, "<text x=\"{margin:.1}\" y=\"{:.1}\" ", cursor_y + 18.0);
+        write_svg_fill(&mut svg, figure.theme.foreground);
         let _ = writeln!(
             svg,
-            "<text x=\"{margin:.1}\" y=\"{:.1}\" fill=\"{}\" font-family=\"Maple Mono CN, sans-serif\" font-size=\"17\" font-weight=\"700\">{}</text>",
-            cursor_y + 18.0,
-            svg_color(figure.theme.foreground),
+            " font-family=\"Maple Mono CN, sans-serif\" font-size=\"17\" font-weight=\"700\">{}</text>",
             xml_escape(title)
         );
         cursor_y += 24.0;
     }
     if let Some(subtitle) = &figure.subtitle {
+        let _ = write!(svg, "<text x=\"{margin:.1}\" y=\"{:.1}\" ", cursor_y + 14.0);
+        write_svg_fill(&mut svg, figure.theme.muted_foreground);
         let _ = writeln!(
             svg,
-            "<text x=\"{margin:.1}\" y=\"{:.1}\" fill=\"{}\" font-family=\"Maple Mono CN, monospace\" font-size=\"12\" font-weight=\"400\">{}</text>",
-            cursor_y + 14.0,
-            svg_color(figure.theme.muted_foreground),
+            " font-family=\"Maple Mono CN, monospace\" font-size=\"12\" font-weight=\"400\">{}</text>",
             xml_escape(subtitle)
         );
         cursor_y += 22.0;
@@ -264,22 +339,27 @@ pub fn render_svg(figure: &FigureSpec) -> String {
         };
         paint_panel(&mut surface, &spec);
 
-        let border_color = svg_color(figure.theme.border);
-        let _ = writeln!(
+        let _ = write!(
             svg,
-            "<rect x=\"{margin:.2}\" y=\"{cursor_y:.2}\" width=\"{panel_w:.2}\" height=\"{panel_h:.2}\" rx=\"6\" ry=\"6\" fill=\"none\" stroke=\"{border_color}\" stroke-width=\"1\"/>"
+            "<rect x=\"{margin:.2}\" y=\"{cursor_y:.2}\" width=\"{panel_w:.2}\" height=\"{panel_h:.2}\" rx=\"6\" ry=\"6\" fill=\"none\" "
         );
+        write_svg_stroke(&mut svg, figure.theme.border);
+        svg.push_str(" stroke-width=\"1\"/>\n");
 
         let mut legend_x = margin + 70.0;
         let mut legend_y = cursor_y + 10.0;
         if !panel.title.is_empty() {
             let title_font = PlotFont::ui_bold(12.0);
             let title_w = estimate_text_width(title_font, &panel.title);
+            let _ = write!(
+                svg,
+                "<text x=\"{legend_x:.2}\" y=\"{:.2}\" ",
+                legend_y + 10.0
+            );
+            write_svg_fill(&mut svg, figure.theme.foreground);
             let _ = writeln!(
                 svg,
-                "<text x=\"{legend_x:.2}\" y=\"{:.2}\" fill=\"{}\" font-family=\"Maple Mono CN, sans-serif\" font-size=\"12\" font-weight=\"700\">{}</text>",
-                legend_y + 10.0,
-                svg_color(figure.theme.foreground),
+                " font-family=\"Maple Mono CN, sans-serif\" font-size=\"12\" font-weight=\"700\">{}</text>",
                 xml_escape(&panel.title)
             );
             legend_x += title_w + 18.0;
@@ -297,23 +377,29 @@ pub fn render_svg(figure: &FigureSpec) -> String {
                 legend_y += 16.0;
             }
             let swatch_y = legend_y + 6.0;
-            let color_str = svg_color(series.color);
             let dash_attr = match series.pattern {
                 LinePattern::Solid => "",
                 LinePattern::Dashed => " stroke-dasharray=\"5,3\"",
                 LinePattern::Dotted => " stroke-dasharray=\"1.5,2.5\"",
             };
-            let _ = writeln!(
+            let _ = write!(
                 svg,
-                "<line x1=\"{legend_x:.2}\" y1=\"{swatch_y:.2}\" x2=\"{:.2}\" y2=\"{swatch_y:.2}\" stroke=\"{color_str}\" stroke-width=\"2.4\"{dash_attr}/>",
+                "<line x1=\"{legend_x:.2}\" y1=\"{swatch_y:.2}\" x2=\"{:.2}\" y2=\"{swatch_y:.2}\" ",
                 legend_x + 16.0
             );
+            write_svg_stroke(&mut svg, series.color);
+            let _ = writeln!(svg, " stroke-width=\"2.4\"{dash_attr}/>");
+
+            let _ = write!(
+                svg,
+                "<text x=\"{:.2}\" y=\"{:.2}\" ",
+                legend_x + 21.0,
+                legend_y + 10.0
+            );
+            write_svg_fill(&mut svg, figure.theme.foreground);
             let _ = writeln!(
                 svg,
-                "<text x=\"{:.2}\" y=\"{:.2}\" fill=\"{}\" font-family=\"Maple Mono CN, monospace\" font-size=\"10.5\">{}</text>",
-                legend_x + 21.0,
-                legend_y + 10.0,
-                svg_color(figure.theme.foreground),
+                " font-family=\"Maple Mono CN, monospace\" font-size=\"10.5\">{}</text>",
                 xml_escape(&text_content)
             );
             legend_x += item_w;
@@ -376,16 +462,68 @@ pub fn render_png(svg: &str, scale: f32) -> Result<Vec<u8>, String> {
         fontdb: std::sync::Arc::clone(font_database()),
         ..Default::default()
     };
-    let tree = resvg::usvg::Tree::from_str(svg, &options)
-        .map_err(|error| format!("SVG 解析失败: {error}"))?;
+    let tree = resvg::usvg::Tree::from_str(svg, &options).map_err(|error| {
+        crate::tr_format!("Failed to parse SVG: {error}", "SVG 解析失败: {error}")
+    })?;
     let size = tree.size();
     let pixel_w = ((size.width() * scale).round() as u32).max(1);
     let pixel_h = ((size.height() * scale).round() as u32).max(1);
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(pixel_w, pixel_h)
-        .ok_or_else(|| "无法分配 PNG 画布内存".to_owned())?;
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(pixel_w, pixel_h).ok_or_else(|| {
+        crate::tr(
+            "Failed to allocate PNG pixmap memory",
+            "无法分配 PNG 画布内存",
+        )
+        .to_owned()
+    })?;
     let transform = resvg::tiny_skia::Transform::from_scale(scale, scale);
     resvg::render(&tree, transform, &mut pixmap.as_mut());
-    pixmap
-        .encode_png()
-        .map_err(|error| format!("PNG 编码失败: {error}"))
+    pixmap.encode_png().map_err(|error| {
+        crate::tr_format!("Failed to encode PNG: {error}", "PNG 编码失败: {error}")
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn svg_emits_single_path_per_curve_and_standard_opacity_attributes() {
+        let pts: Vec<[f64; 2]> = (0..1000)
+            .map(|i| {
+                let t = i as f64 * 0.001;
+                [t, (t * 20.0).sin()]
+            })
+            .collect();
+        let fig = FigureSpec {
+            title: Some("Test".into()),
+            subtitle: Some("Sub".into()),
+            width: 800,
+            panel_height: 240,
+            theme: PlotTheme::dark(),
+            panels: vec![FigurePanel {
+                title: "Wave".into(),
+                x_unit: "s".into(),
+                y_unit: "A".into(),
+                x_range: (0.2, 0.8),
+                y_range: (-1.2, 1.2),
+                cursor: Some(0.5),
+                grid: true,
+                series: vec![FigureSeries {
+                    label: "iq_a".into(),
+                    summary_badge: Some("RMS 0.7071 A".into()),
+                    points: pts,
+                    color: PlotColor::rgba(111, 219, 166, 200),
+                    width: 1.6,
+                    pattern: LinePattern::Dashed,
+                    point_size: None,
+                    spectrum: false,
+                }],
+            }],
+        };
+        let svg = render_svg(&fig);
+        assert!(!svg.contains("rgba("), "non-standard rgba() found in SVG");
+        assert!(svg.contains("stroke-opacity="));
+        assert_eq!(svg.matches("<path ").count(), 1);
+        assert_eq!(svg.matches("stroke-dasharray=\"3.0,4.0\"").count(), 12);
+    }
 }

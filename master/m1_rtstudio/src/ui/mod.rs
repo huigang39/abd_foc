@@ -6,7 +6,6 @@ pub mod format;
 pub mod renderer;
 pub mod shell;
 pub mod state;
-pub mod svg_canvas;
 pub mod theme;
 pub mod widgets;
 pub mod workbench;
@@ -27,99 +26,61 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn svg_renderers_produce_valid_markup_for_charts_and_2d_vectors() {
-        let chart = json!({
-            "xLabel": "X",
-            "yLabel": "Y",
-            "series": [
-                {"id": "s1", "label": "A", "color": "#EF4444", "style": "line", "points": [[-5.0, -0.3], [0.0, 0.0], [5.0, 0.3]]},
-                {"id": "s2", "label": "B", "color": "#0EA5E9", "style": "scatter", "points": [[-4.0, -0.25], [4.0, 0.25]]}
-            ]
-        });
-        let (svg_chart, readout, overlay) =
-            svg_canvas::render_chart_tab_svg_interactive(&chart, 640.0, 280.0, true, Some(320.0));
-        assert!(svg_chart.starts_with("<svg"));
-        assert!(svg_chart.contains("<path"));
-        assert!(svg_chart.contains("<circle"));
-        assert!(!svg_chart.contains("<text"));
-        assert_eq!(overlay.legend.len(), 2);
-        let readout = readout.expect("hover inside plot bounds should produce readout");
-        assert_eq!(readout.items.len(), 2);
-
-        let lcd_drawing = canvas_plot::paint_lcd_pdo_row(
-            260.0,
-            36.0,
-            "5.736",
-            "rad",
-            &[[0.0, 5.1], [0.5, 5.5], [1.0, 5.736]],
-            0,
-            None,
-            true,
-            false,
-        );
-        assert!(!lcd_drawing.finish().ops.is_empty());
-
-        let (osc_drawing, osc_readout) =
-            canvas_plot::paint_oscilloscope_canvas(&chart, 720.0, 340.0, false, Some(340.0));
-        assert!(!osc_drawing.finish().ops.is_empty());
-        assert!(osc_readout.is_some());
-    }
-
-    #[test]
-    fn dual_axis_oscilloscope_svg_renders_y2_ticks_trigger_and_cursors() {
-        let tab = json!({
-            "xLabel": "t (s)",
-            "yLabel": "Y1 (u1)",
-            "y2Label": "Y2 (u2)",
-            "xMin": 0.0,
-            "xMax": 2.0,
-            "scaleMode": "dual",
-            "triggerMarker": {
-                "t": 0.5,
-                "level": 0.15,
-                "channel": "ch1",
-                "locked": true
-            },
-            "cursorA": 0.4,
-            "cursorB": 1.4,
-            "series": [
-                {
-                    "id": "ch1",
-                    "label": "CH1",
-                    "shortLabel": "CH1",
-                    "unit": "u1",
-                    "color": "#0EA5E9",
-                    "yAxis": "left",
-                    "style": "line",
-                    "points": [[0.0, -0.2], [0.5, 0.15], [1.5, 0.25]]
+    fn dual_axis_scope_canvas_renders_y2_ticks_trigger_cursors_and_hover_readout() {
+        let plot = canvas_plot::ScopePlot {
+            axes: json!({
+                "xLabel": "t (s)",
+                "yLabel": "Y1 (u1)",
+                "y2Label": "Y2 (u2)",
+                "xMin": 0.0,
+                "xMax": 2.0,
+                "scaleMode": "dual",
+                "compact": true,
+                "triggerMarker": {
+                    "t": 0.5,
+                    "level": 0.15,
+                    "channel": "ch1",
+                    "locked": true
                 },
-                {
-                    "id": "ch2",
-                    "label": "CH2",
-                    "shortLabel": "CH2",
-                    "unit": "u2",
-                    "color": "#10B981",
-                    "yAxis": "right",
-                    "style": "line",
-                    "points": [[0.0, -8.0], [1.0, 4.0], [2.0, 12.0]]
-                }
-            ]
-        });
-        let (pad_l, plot_w, x_min, x_max) = svg_canvas::chart_plot_x_bounds(&tab, 800.0);
-        assert_eq!(pad_l, 62.0);
-        assert!((plot_w - 676.0).abs() < 1e-6);
+                "cursorA": 0.4,
+                "cursorB": 1.4
+            }),
+            curves: vec![
+                canvas_plot::ScopeCurve {
+                    source_col: 1,
+                    normalization: None,
+                    label: "CH1".into(),
+                    unit: "u1".into(),
+                    rgb: [0x0E, 0xA5, 0xE9],
+                    right_axis: false,
+                    pattern: canvas_plot::CurvePattern::Solid,
+                    line_width: 1.8,
+                    point_size: 0.0,
+                    points: vec![[0.0, -0.2], [0.5, 0.15], [1.5, 0.25]],
+                    overview: Vec::new(),
+                    latest: Some("0.25 u1".into()),
+                },
+                canvas_plot::ScopeCurve {
+                    source_col: 2,
+                    normalization: None,
+                    label: "CH2".into(),
+                    unit: "u2".into(),
+                    rgb: [0x10, 0xB9, 0x81],
+                    right_axis: true,
+                    pattern: canvas_plot::CurvePattern::Dashed,
+                    line_width: 1.8,
+                    point_size: 0.0,
+                    points: vec![[0.0, -8.0], [1.0, 4.0], [2.0, 12.0]],
+                    overview: Vec::new(),
+                    latest: Some("12 u2".into()),
+                },
+            ],
+        };
+        let (_, _, x_min, x_max) = plot.x_bounds((800.0, 360.0), None);
         assert_eq!((x_min, x_max), (0.0, 2.0));
-
-        let (svg_out, readout, overlay) =
-            svg_canvas::render_chart_tab_svg_interactive(&tab, 800.0, 360.0, false, Some(400.0));
-        assert!(svg_out.starts_with("<svg"));
-        assert!(!svg_out.contains("<text"));
-        assert_eq!(overlay.y1_label, "Y1 (u1)");
-        assert_eq!(overlay.y2_label.as_deref(), Some("Y2 (u2)"));
-        assert!(overlay.trigger_badge_y.is_some());
-        assert_eq!(overlay.cursor_badges.len(), 2);
-        assert_eq!(overlay.y1_ticks.len(), 5);
-        assert_eq!(overlay.y2_ticks.len(), 5);
+        let (painter, readout) =
+            canvas_plot::paint_scope_plot(&plot, 800.0, 360.0, false, Some(340.0), None);
+        assert!(!painter.finish().ops.is_empty());
         let readout = readout.expect("crosshair readout");
         assert_eq!(readout.items.len(), 2);
         assert!(readout.items[0].value_text.ends_with(" u1"));
@@ -128,8 +89,8 @@ mod tests {
 
     #[test]
     fn macos_config_path_uses_application_support_instead_of_tmp() {
-        let p = cli_client::ToolPathsConfig::config_file();
-        assert!(p.ends_with("rtstudio/tools.json"));
+        let p = cli_client::StudioPaths::preferences_file();
+        assert!(p.ends_with("rtstudio/preferences.json"));
         #[cfg(target_os = "macos")]
         if std::env::var_os("HOME").is_some() {
             assert!(

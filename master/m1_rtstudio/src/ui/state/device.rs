@@ -4,19 +4,91 @@ use rt_shared::diagnostics::{FRICTION_TEMP_REFUSAL, SDO_BUSY};
 const SDO_BUSY_NOTICE: &str = "link:sdo-busy";
 
 fn operation_key(method: &str, params: &Value) -> String {
-    let target = params
-        .get("key")
-        .or_else(|| params.get("workflowId"))
-        .or_else(|| params.get("id"))
-        .or_else(|| params.get("action"))
-        .and_then(Value::as_str)
-        .unwrap_or_default();
+    let target = if method == "pdo.zero" && !params["mode"].is_null() {
+        "mode"
+    } else {
+        params
+            .get("key")
+            .or_else(|| params.get("workflowId"))
+            .or_else(|| params.get("id"))
+            .or_else(|| params.get("action"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+    };
     let scope = if params["temporary"] == true {
         "temporary"
     } else {
         "normal"
     };
     format!("link:{method}:{scope}:{target}")
+}
+
+fn rtlink_error_title(method: &str, params: &Value) -> &'static str {
+    match method {
+        "pdo.zero" if !params["mode"].is_null() => "切换控制模式失败",
+        "pdo.zero" => "指令归零失败",
+        "pdo.write"
+            if params["writes"]
+                .as_object()
+                .is_some_and(|w| w.len() == 1 && w.contains_key("rxpdo.mode")) =>
+        {
+            "切换控制模式失败"
+        }
+        "pdo.write" => "下发控制指令失败",
+        "pdo.tune" => "写入调参失败",
+        "pdo.jog" => "点动操作失败",
+        "pdo.enable_neutral" | "device.enable" => "使能失败",
+        "device.disable" => "失能失败",
+        "pdo.inject" => "指令注入失败",
+        "pdo.read" => "读取实时数据失败",
+        "waveform.set" => "更新波形参数失败",
+        "waveform.capture_offset" => "采集波形偏置失败",
+        "waveform.toggle" if params["running"] == false => "停止波形下发失败",
+        "waveform.toggle" => "启动波形下发失败",
+        "device.clear_fault" => "清除故障失败",
+        "device.reboot" => "重启设备失败",
+        "device.connect" => "连接设备失败",
+        "device.disconnect" => "断开设备失败",
+        "device.configure" => "更新连接设置失败",
+        "device.discover" => "扫描设备失败",
+        "device.identify" => "识别设备失败",
+        "device.erase_backup" => "擦除备份失败",
+        "device.load_description" => "加载设备描述失败",
+        "device.action" => "设备操作失败",
+        "adapter.exchange" => "通信交换失败",
+        "sdo.read" => "读取参数失败",
+        "sdo.write" => "写入参数失败",
+        "sdo.save" => "写入参数失败",
+        "sdo.restore" => "恢复参数失败",
+        "workflow.start" => "启动流程失败",
+        "workflow.confirm" => "写入校准结果失败",
+        "workflow.discard" => "取消流程失败",
+        "gravity.capture_ref" => "采集基准位置失败",
+        "gravity.start_id" => "启动重力辨识失败",
+        "gravity.stop" => "停止重力辨识失败",
+        "gravity.confirm" => "写入重力参数失败",
+        "gravity.discard" => "放弃重力辨识失败",
+        "gravity.toggle_comp" => "切换重力补偿失败",
+        "gravity.set_params" => "更新重力补偿参数失败",
+        _ if method.starts_with("gravity.") => "重力补偿操作失败",
+        "sysid.start" => "启动系统辨识失败",
+        "sysid.stop" => "停止系统辨识失败",
+        "sysid.set_params" => "更新系统辨识参数失败",
+        "sysid.capture_offset" => "读取当前偏置失败",
+        "sysid.export_csv" => "导出频响 CSV 失败",
+        _ if method.starts_with("sysid.") => "系统辨识操作失败",
+        _ if method.starts_with("sound.")
+            || method.starts_with("audio.")
+            || method.starts_with("band.")
+            || method.starts_with("acoustic.") =>
+        {
+            "音频操作失败"
+        }
+        _ if method.starts_with("scope.") => "示波器操作失败",
+        "logs.clear" => "清空日志失败",
+        _ if method.starts_with("diagnostics.") => "读取诊断信息失败",
+        _ => "操作失败",
+    }
 }
 
 fn operation_confirmed(payload: &Value) -> bool {
@@ -250,7 +322,7 @@ impl StudioCtx {
             self.connection_pending.set(true);
         }
         let starting = method == "workflow.start";
-        let clearing_fault = method == "device.clear_fault";
+        let err_title = rtlink_error_title(method, &params);
         let silent_sdo_refresh = method == "sdo.read" && ok_msg.is_none();
         let op_key = operation_key(method, &params);
         let staged_key = (method == "sdo.write" && params["temporary"] != true)
@@ -332,15 +404,11 @@ impl StudioCtx {
                 (Ok(Err(e)), _) if sdo && e == SDO_BUSY => {
                     ctx.push_keyed_toast(SDO_BUSY_NOTICE, "warning", "SDO 正在读写", "请稍后重试");
                 }
-                (Ok(Err(e)), _)
-                    if silent_sdo_refresh
-                        && (e.contains("尚未连接关节设备") || e.contains("尚未连接设备")) =>
-                    {}
-                (Ok(Err(e)), _) => {
-                    let title = if clearing_fault {
-                        "清除故障失败"
-                    } else {
-                        "通信操作失败"
+                (Ok(Err(e)), _) if silent_sdo_refresh && e.contains("尚未连接设备") => {}
+                (Ok(Err(e)), switch) => {
+                    let title = match switch {
+                        Some((_, label)) => format!("切换{label}失败"),
+                        None => err_title.to_owned(),
                     };
                     ctx.push_keyed_toast(&op_key, "danger", title, e);
                 }
@@ -419,6 +487,60 @@ mod tests {
             operation_key("device.action", &json!({"action":"tare"})),
             operation_key("device.action", &json!({"action":"soft_zero"}))
         );
+        assert_ne!(
+            operation_key("pdo.zero", &json!({"mode": 1})),
+            operation_key("pdo.zero", &json!({"mode": null}))
+        );
+    }
+
+    #[test]
+    fn rtlink_error_titles_match_operation_semantics() {
+        assert_eq!(
+            rtlink_error_title("pdo.zero", &json!({"mode": 1})),
+            "切换控制模式失败"
+        );
+        assert_eq!(
+            rtlink_error_title("pdo.zero", &json!({"mode": null})),
+            "指令归零失败"
+        );
+        assert_eq!(
+            rtlink_error_title("pdo.write", &json!({"writes": {"rxpdo.mode": 6}})),
+            "切换控制模式失败"
+        );
+        assert_eq!(
+            rtlink_error_title("pdo.write", &json!({"writes": {"rxpdo.target": 1.0}})),
+            "下发控制指令失败"
+        );
+        assert_eq!(
+            rtlink_error_title("waveform.toggle", &json!({"running": true})),
+            "启动波形下发失败"
+        );
+        assert_eq!(
+            rtlink_error_title("waveform.toggle", &json!({"running": false})),
+            "停止波形下发失败"
+        );
+        assert_eq!(
+            rtlink_error_title("device.clear_fault", &json!({})),
+            "清除故障失败"
+        );
+        assert_eq!(
+            rtlink_error_title("device.connect", &json!({})),
+            "连接设备失败"
+        );
+        assert_eq!(
+            rtlink_error_title("workflow.start", &json!({"id": "electrical_zero"})),
+            "启动流程失败"
+        );
+        assert_eq!(
+            rtlink_error_title("sdo.write", &json!({"key": "sdo.4202"})),
+            "写入参数失败"
+        );
+        assert_eq!(
+            rtlink_error_title("gravity.start_id", &json!({})),
+            "启动重力辨识失败"
+        );
+        assert_eq!(rtlink_error_title("sound.play", &json!({})), "音频操作失败");
+        assert_eq!(rtlink_error_title("custom.op", &json!({})), "操作失败");
     }
 
     #[test]
@@ -439,11 +561,11 @@ mod tests {
         assert!(!requested_switch_state(&json!(0)));
         assert!(!requested_switch_state(&json!(0.0)));
         assert_eq!(
-            switch_toast_label(Some("力矩闭环已开启"), "sdo.420C"),
+            switch_toast_label(Some("力矩闭环已开启"), "sdo.4202"),
             "力矩闭环"
         );
         assert_eq!(
-            switch_toast_label(Some("\"力矩闭环\"已关闭"), "sdo.420C"),
+            switch_toast_label(Some("\"力矩闭环\"已关闭"), "sdo.4202"),
             "力矩闭环"
         );
         assert_eq!(switch_toast_label(None, "力矩闭环"), "力矩闭环");

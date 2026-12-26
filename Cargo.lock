@@ -3553,6 +3553,8 @@ dependencies = [
  "ring",
  "rt-shared",
  "rtcode",
+ "rtlink",
+ "rtscope",
  "rusqlite",
  "serde",
  "serde_json",

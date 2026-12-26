@@ -100,7 +100,6 @@ fn main_window_clear_target(
 fn modal_blocking(ctx: &StudioCtx) -> bool {
     ctx.show_exit_modal.get()
         || ctx.connection_prompt.get().is_some()
-        || ctx.show_tools_modal.get()
         || ctx.show_components.get()
         || ctx.show_updates.get()
         || ctx.show_developer_prompt.get()

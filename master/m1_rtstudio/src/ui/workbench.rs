@@ -192,7 +192,7 @@ fn compile_declarative_page(page_id: &str, title: &str, page_doc: &Value) -> Res
                     "label": label,
                     "control": "button",
                     "action": {
-                        "kind": "rpc",
+                        "kind": "invoke",
                         "service": service,
                         "method": method,
                         "params": ctrl.get("params").cloned().unwrap_or_else(|| json!({}))

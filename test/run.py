@@ -18,23 +18,27 @@ from typing import Callable, Dict, List, Optional, Sequence
 ROOT = Path(__file__).resolve().parents[1]
 EXE_SUFFIX = ".exe" if os.name == "nt" else ""
 CORE_BINS = ("rtstudio", "rtcode", "rtlink", "rtscope")
+ALL_MASTER_BINS = (*CORE_BINS, "rtcloud")
 DEFAULT_SDO_PROJECT = ROOT / "projects" / "NEO_75H_LD" / "NEO_75H_LD.rtcode.json"
 
-QUICK_STEPS = ("architecture", "code-style", "harness", "firmware-unit", "rust")
+QUICK_STEPS = ("architecture", "code-style", "design-spec", "harness", "firmware-unit", "rust")
 GUI_STEPS = ("host-ui", "sim-gui", "sim-ui-stress")
 
 ALL_STEPS = (
     "architecture",
     "code-style",
+    "design-spec",
     "harness",
     "rust",
     "build-bins",
     "cli-smoke",
+    "rtcloud-smoke",
     "host-ui",
     "firmware-unit",
     "firmware-sdo",
     "firmware-contracts",
     "firmware-matrix",
+    "firmware-compile",
     "sim-headless",
     "sim-gui",
     "sim-ui-stress",
@@ -44,60 +48,67 @@ ALL_STEPS = (
 LAYER_STEPS = {
     "all": ALL_STEPS,
     "sil": ALL_STEPS,
-    "t1": ("architecture", "code-style", "harness", "rust", "build-bins", "cli-smoke", "host-ui"),
-    "master": ("architecture", "code-style", "harness", "rust", "build-bins", "cli-smoke", "host-ui"),
-    "host": ("architecture", "code-style", "harness", "rust", "build-bins", "cli-smoke", "host-ui"),
-    "t2": ("firmware-unit", "build-bins", "firmware-sdo", "firmware-contracts", "firmware-matrix"),
-    "slave": ("firmware-unit", "build-bins", "firmware-sdo", "firmware-contracts", "firmware-matrix"),
-    "firmware": ("firmware-unit", "build-bins", "firmware-sdo", "firmware-contracts", "firmware-matrix"),
-    "t3": ("build-bins", "sim-headless", "sim-gui", "sim-ui-stress", "acceptance-rehearsal"),
+    "t1": ("architecture", "code-style", "design-spec"),
+    "validation": ("architecture", "code-style", "design-spec"),
+    "lint": ("architecture", "code-style", "design-spec"),
+    "t2": ("harness", "rust", "build-bins", "cli-smoke", "rtcloud-smoke", "host-ui"),
+    "master": ("harness", "rust", "build-bins", "cli-smoke", "rtcloud-smoke", "host-ui"),
+    "host": ("harness", "rust", "build-bins", "cli-smoke", "rtcloud-smoke", "host-ui"),
+    "t3": ("firmware-unit", "build-bins", "firmware-sdo", "firmware-contracts", "firmware-matrix", "firmware-compile"),
+    "slave": ("firmware-unit", "build-bins", "firmware-sdo", "firmware-contracts", "firmware-matrix", "firmware-compile"),
+    "firmware": ("firmware-unit", "build-bins", "firmware-sdo", "firmware-contracts", "firmware-matrix", "firmware-compile"),
+    "t4": ("build-bins", "sim-headless", "sim-gui", "sim-ui-stress", "acceptance-rehearsal"),
     "simulation": ("build-bins", "sim-headless", "sim-gui", "sim-ui-stress", "acceptance-rehearsal"),
     "sim": ("build-bins", "sim-headless", "sim-gui", "sim-ui-stress", "acceptance-rehearsal"),
-    "t4": (),
-    "hardware": (),
 }
 
 BINARY_STEPS = {
-    "cli-smoke", "host-ui", "firmware-sdo", "firmware-contracts",
-    "firmware-matrix", "sim-headless", "sim-gui", "sim-ui-stress", "acceptance-rehearsal",
+    "cli-smoke", "rtcloud-smoke", "host-ui", "firmware-sdo", "firmware-contracts",
+    "firmware-matrix", "firmware-compile", "sim-headless", "sim-gui", "sim-ui-stress", "acceptance-rehearsal",
 }
 
 ALL_KNOWN_STEPS = ALL_STEPS
 
 STEP_LAYERS = {
-    "architecture": "T1 / master",
-    "code-style": "T1 / master",
-    "harness": "T1 / master",
-    "rust": "T1 / master",
-    "build-bins": "T1 / build",
-    "cli-smoke": "T1 / master",
-    "host-ui": "T1 / master",
-    "firmware-unit": "T2 / slave",
-    "firmware-sdo": "T2 / slave",
-    "firmware-contracts": "T2 / slave",
-    "firmware-matrix": "T2 / slave",
-    "sim-headless": "T3 / simulation",
-    "sim-gui": "T3 / simulation",
-    "sim-ui-stress": "T3 / simulation",
-    "acceptance-rehearsal": "T3 / simulation",
+    "architecture": "T1 / validation",
+    "code-style": "T1 / validation",
+    "design-spec": "T1 / validation",
+    "harness": "T2 / master",
+    "rust": "T2 / master",
+    "build-bins": "T2 / build",
+    "cli-smoke": "T2 / master",
+    "rtcloud-smoke": "T2 / master",
+    "host-ui": "T2 / master",
+    "firmware-unit": "T3 / slave",
+    "firmware-sdo": "T3 / slave",
+    "firmware-contracts": "T3 / slave",
+    "firmware-matrix": "T3 / slave",
+    "firmware-compile": "T3 / slave",
+    "sim-headless": "T4 / simulation",
+    "sim-gui": "T4 / simulation",
+    "sim-ui-stress": "T4 / simulation",
+    "acceptance-rehearsal": "T4 / simulation",
 }
 
 STEP_DESCRIPTIONS = {
-    "architecture": "[T1/master] 模块依赖边界与 slave/library.json 清单检查",
-    "code-style": "[T1/master] 命名约定, Serde 契约, 零注释与 rustfmt/clang-format 格式门禁",
-    "harness": "[T1/master] 测试入口, RPC 和台架验收流程异常路径",
-    "rust": "[T1/master] Rust 工作区全部单元测试 (rt-shared / rtstudio / rtcode / rtlink / rtscope)",
-    "build-bins": "[T1/build] 构建或校验 rtstudio / rtcode / rtlink / rtscope 二进制",
-    "cli-smoke": "[T1/master] rtcode CLI/JSON-RPC 与 rtscope 波形分析回归",
-    "host-ui": "[T1/master] RTStudio 桌面 UI 回归 (示波器/布局热重载/浮窗/测试工作区)",
-    "firmware-unit": "[T2/slave] 主机侧 C 固件全部单元测试与源码测试探针自检",
-    "firmware-sdo": "[T2/slave] 固件代码生成 + SDO/Flash 集成回归",
-    "firmware-contracts": "[T2/slave] SDO 字典 / PDO 映射 / Flash ABI Golden Snapshot 契约比对",
-    "firmware-matrix": "[T2/slave] 17 个执行器工程配置校验 + 描述包 + 代码生成 (+ 可选交叉编译)",
-    "sim-headless": "[T3/simulation] 无头虚拟执行器全清单仿真 (对齐 master/shared/catalog/hardware_tests.json)",
-    "sim-gui": "[T3/simulation] RTStudio 桌面工作台 + 虚拟执行器全链路端到端仿真",
-    "sim-ui-stress": "[T3/simulation] RTStudio 桌面 UI + 虚拟执行器高并发与极限压力仿真",
-    "acceptance-rehearsal": "[T3/simulation] 验收脚本虚拟演练自检 (NEO + YITA)",
+    "architecture": "[T1/工程校验] 模块依赖边界, 分层前缀与 slave/library.json 清单门禁",
+    "code-style": "[T1/工程校验] 命名约定, Serde 契约, 零注释, ASCII 标点与格式门禁",
+    "design-spec": "[T1/工程校验] 工程配置, 工作台协议隔离与测试页面 14 分类设计规范门禁",
+    "harness": "[T2/Master压测] 测试框架, 服务通信与异常边界压测",
+    "rust": "[T2/Master压测] Rust 工作区全部单元与模块压测 (rt-shared / M1-M5)",
+    "build-bins": "[T2/构建] 构建或校验 rtstudio / rtcode / rtlink / rtscope / rtcloud 二进制",
+    "cli-smoke": "[T2/Master压测] rtcode CLI/工程配置服务与 rtscope 波形频谱压测",
+    "rtcloud-smoke": "[T2/Master压测] rtcloud 服务端进程, CLI 子命令与 HTTP 增量同步压测",
+    "host-ui": "[T2/Master压测] RTStudio 桌面 UI 压测 (示波器/布局热重载/浮窗/测试工作区)",
+    "firmware-unit": "[T3/Slave压测] S1-S4 C 固件全部单元压测与源码测试探针自检",
+    "firmware-sdo": "[T3/Slave压测] 固件代码生成 + SDO/Flash 磨损均衡集成压测",
+    "firmware-contracts": "[T3/Slave压测] SDO 字典 / PDO 映射 / Flash ABI Golden Snapshot 契约比对",
+    "firmware-matrix": "[T3/Slave压测] 全量执行器工程配置校验 + 描述包 + 代码生成矩阵压测",
+    "firmware-compile": "[T3/Slave压测] 本机最新编译器 (ArmClang 6 / GCC) 全优化等级固件实编压测",
+    "sim-headless": "[T4/仿真压测] 无头虚拟执行器全清单闭环压测 (对齐 hardware_tests.json)",
+    "sim-gui": "[T4/仿真压测] RTStudio 桌面工作台 + 虚拟执行器全链路端到端压测",
+    "sim-ui-stress": "[T4/仿真压测] RTStudio 桌面 UI + 虚拟执行器高并发与极限压力仿真",
+    "acceptance-rehearsal": "[T4/仿真压测] 台架验收流程虚拟演练压测 (NEO + YITA)",
 }
 
 
@@ -225,8 +236,13 @@ def git_head() -> str:
         return "unknown"
 
 
-def verify_bin_dir(bin_dir: Path, env: Dict[str, str], verbose: bool) -> str:
-    missing = [name for name in CORE_BINS if not (bin_dir / f"{name}{EXE_SUFFIX}").is_file()]
+def verify_bin_dir(
+    bin_dir: Path,
+    env: Dict[str, str],
+    verbose: bool,
+    required_bins: Sequence[str] = CORE_BINS,
+) -> str:
+    missing = [name for name in required_bins if not (bin_dir / f"{name}{EXE_SUFFIX}").is_file()]
     if missing:
         raise StepFailure(f"目录 {bin_dir} 缺少可执行文件: {', '.join(missing)}")
     rtstudio = bin_dir / f"rtstudio{EXE_SUFFIX}"
@@ -251,12 +267,17 @@ def last_line(proc: subprocess.CompletedProcess, fallback: str) -> str:
 
 def step_architecture(ctx: "RunContext") -> str:
     run_cmd([sys.executable, ROOT / "test" / "t1_master" / "architecture.py"], env=ctx.env, verbose=ctx.verbose)
-    return "5 项模块边界与源码清单检查通过"
+    return "模块依赖边界, 分层前缀与源码清单门禁通过"
 
 
 def step_code_style(ctx: "RunContext") -> str:
     run_cmd([sys.executable, ROOT / "test" / "t1_master" / "code_style.py"], env=ctx.env, verbose=ctx.verbose)
     return "命名, 标点, 零注释与代码格式门禁通过"
+
+
+def step_design_spec(ctx: "RunContext") -> str:
+    run_cmd([sys.executable, ROOT / "test" / "t1_master" / "design_spec.py"], env=ctx.env, verbose=ctx.verbose)
+    return "工程配置, 工作台隔离与测试页面 14 分类设计规范通过"
 
 
 def step_harness(ctx: "RunContext") -> str:
@@ -276,7 +297,7 @@ def step_harness(ctx: "RunContext") -> str:
 
 
 def step_rust(ctx: "RunContext") -> str:
-    cmd = [ctx.cargo, "test", "--workspace", "--locked"]
+    cmd = [ctx.cargo, "test", "--workspace", "--locked", "--no-fail-fast"]
     if ctx.offline:
         cmd.append("--offline")
     proc = run_cmd(cmd, env=ctx.env, verbose=ctx.verbose)
@@ -298,7 +319,7 @@ def step_rust(ctx: "RunContext") -> str:
 
 def step_build_bins(ctx: "RunContext") -> str:
     if ctx.explicit_bin_dir:
-        return verify_bin_dir(ctx.bin_dir, ctx.env, ctx.verbose)
+        return verify_bin_dir(ctx.bin_dir, ctx.env, ctx.verbose, CORE_BINS)
     cmd = [
         ctx.cargo,
         "build",
@@ -312,13 +333,15 @@ def step_build_bins(ctx: "RunContext") -> str:
         "rtlink",
         "-p",
         "rtscope",
+        "-p",
+        "rtcloud",
     ]
     if ctx.profile == "release":
         cmd.append("--release")
     if ctx.offline:
         cmd.append("--offline")
     run_cmd(cmd, env=ctx.env, verbose=ctx.verbose)
-    return verify_bin_dir(ctx.bin_dir, ctx.env, ctx.verbose)
+    return verify_bin_dir(ctx.bin_dir, ctx.env, ctx.verbose, ALL_MASTER_BINS)
 
 
 def step_cli_smoke(ctx: "RunContext") -> str:
@@ -336,34 +359,28 @@ def step_cli_smoke(ctx: "RunContext") -> str:
             timeout=60,
         )
         json.loads(proc.stdout)
-        reqs = [
-            {
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "project.open",
-                "params": {"path": str(DEFAULT_SDO_PROJECT), "syncProfiles": False, "allowMissingSdk": True},
-            },
-            {"jsonrpc": "2.0", "id": 2, "method": "project.state", "params": {}},
-            {"jsonrpc": "2.0", "id": 3, "method": "test.contracts", "params": {}},
-        ]
-        rpc_in = "".join(json.dumps(r) + "\n" for r in reqs)
-        rpc_proc = subprocess.run(
-            [str(rtcode), "serve", "--stdio"],
-            cwd=ROOT,
-            env=ctx.env,
-            input=rpc_in,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=60,
+        from shm_support import spawn_shm_daemon, stop_daemon
+
+        code_shm = work / "rtcode-smoke.shm"
+        worker_proc, worker_client = spawn_shm_daemon(
+            [str(rtcode), "shm-worker", "--shm", str(code_shm)],
+            code_shm,
+            ctx.env,
+            ROOT,
+            "rtcode",
         )
-        if rpc_proc.returncode != 0:
-            raise StepFailure(f"rtcode serve --stdio 失败 ({rpc_proc.returncode})", rpc_proc.stderr or "")
-        replies = [json.loads(line) for line in rpc_proc.stdout.splitlines() if line.strip().startswith("{")]
-        if len(replies) != len(reqs) or any(r.get("error") is not None for r in replies):
-            raise StepFailure("rtcode serve --stdio 返回异常", rpc_proc.stdout)
+        try:
+            opened = worker_client.result(
+                "project.open",
+                {"path": str(DEFAULT_SDO_PROJECT), "syncProfiles": False, "allowMissingSdk": True},
+            )
+            state = worker_client.result("project.state", {})
+            contracts = worker_client.result("test.contracts", {})
+            if not opened.get("projectName") or not state.get("projectName") or not isinstance(contracts, dict):
+                raise StepFailure("rtcode shm-worker 返回异常", json.dumps(state, ensure_ascii=False))
+            worker_client.call("server.shutdown", allow_error=True)
+        finally:
+            stop_daemon(worker_proc, worker_client)
 
         csv_path = work / "capture.csv"
         with csv_path.open("w", encoding="utf-8", newline="") as fh:
@@ -395,7 +412,36 @@ def step_cli_smoke(ctx: "RunContext") -> str:
         )
         if json.loads(analyze_out.stdout).get("windowSamples") != 4096:
             raise StepFailure("rtscope analyze 样本数异常", analyze_out.stdout)
-    return "rtcode CLI/RPC 与 rtscope 波形分析回归通过"
+    return "rtcode CLI/工程配置服务与 rtscope 波形分析回归通过"
+
+
+def resolve_rtcloud_bin(ctx: "RunContext") -> Path:
+    candidate = ctx.bin_dir / f"rtcloud{EXE_SUFFIX}"
+    if candidate.is_file():
+        return candidate
+    if not ctx.explicit_bin_dir:
+        raise StepFailure(f"未找到 {candidate}, 请先运行 build-bins 或通过 --bin-dir 指定目录")
+    cmd = [ctx.cargo, "build", "--locked", "-p", "rtcloud", "--bin", "rtcloud"]
+    if ctx.profile == "release":
+        cmd.append("--release")
+    if ctx.offline:
+        cmd.append("--offline")
+    run_cmd(cmd, env=ctx.env, verbose=ctx.verbose)
+    fallback = (ROOT / "target" / ctx.profile / f"rtcloud{EXE_SUFFIX}").resolve()
+    if not fallback.is_file():
+        raise StepFailure(f"构建 rtcloud 后未找到可执行文件: {fallback}")
+    return fallback
+
+
+def step_rtcloud_smoke(ctx: "RunContext") -> str:
+    rtcloud = resolve_rtcloud_bin(ctx)
+    proc = run_cmd(
+        [sys.executable, ROOT / "test" / "t1_master" / "rtcloud_smoke.py", "--rtcloud", rtcloud],
+        env=ctx.env,
+        verbose=ctx.verbose,
+        timeout=120,
+    )
+    return last_line(proc, "rtcloud 服务端, CLI 与 HTTP 同步协议回归通过")
 
 
 def step_host_ui(ctx: "RunContext") -> str:
@@ -491,6 +537,19 @@ def step_firmware_matrix(ctx: "RunContext") -> str:
     return last_line(proc, "全工程矩阵校验通过")
 
 
+def step_firmware_compile(ctx: "RunContext") -> str:
+    cmd: List[object] = [
+        sys.executable,
+        ROOT / "test" / "t2_slave" / "firmware_compile.py",
+        "--bin-dir",
+        ctx.bin_dir,
+    ]
+    if ctx.cross_build == "always":
+        cmd.append("--require-toolchains")
+    proc = run_cmd(cmd, env=ctx.env, verbose=ctx.verbose, timeout=None)
+    return last_line(proc, "本机最新编译器全优化等级固件编译通过")
+
+
 
 def step_sim_headless(ctx: "RunContext") -> str:
     proc = run_cmd(
@@ -545,21 +604,24 @@ def step_acceptance_rehearsal(ctx: "RunContext") -> str:
         verbose=ctx.verbose,
         timeout=180,
     )
-    return last_line(proc, "NEO + YITA 验收脚本虚拟演练通过 (T3)")
+    return last_line(proc, "NEO + YITA 验收脚本虚拟演练通过 (T4)")
 
 
 STEP_HANDLERS: Dict[str, Callable[["RunContext"], str]] = {
     "architecture": step_architecture,
-    "harness": step_harness,
     "code-style": step_code_style,
+    "design-spec": step_design_spec,
+    "harness": step_harness,
     "rust": step_rust,
     "build-bins": step_build_bins,
     "cli-smoke": step_cli_smoke,
+    "rtcloud-smoke": step_rtcloud_smoke,
     "host-ui": step_host_ui,
     "firmware-unit": step_firmware_unit,
     "firmware-sdo": step_firmware_sdo,
     "firmware-contracts": step_firmware_contracts,
     "firmware-matrix": step_firmware_matrix,
+    "firmware-compile": step_firmware_compile,
     "sim-headless": step_sim_headless,
     "sim-gui": step_sim_gui,
     "sim-ui-stress": step_sim_ui_stress,
@@ -609,15 +671,15 @@ def select_steps(args: argparse.Namespace) -> List[str]:
 
 def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="ABD-FOC 测试入口 (T1 master | T2 slave | T3 simulation | T4 hardware)",
+        description="ABD-FOC 测试入口 (T1 工程校验 | T2 Master 压测 | T3 Slave 压测 | T4 仿真压测)",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--quick", action="store_true", help="快速回归: architecture / code-style / harness / firmware-unit / rust")
+    mode.add_argument("--quick", action="store_true", help="快速校验与压测: architecture / code-style / design-spec / harness / firmware-unit / rust")
     mode.add_argument(
         "--ci",
         action="store_true",
-        help="CI 模式: 运行全部无头 T1/T2/T3 测试 (默认跳过桌面 GUI, 可用 --with-gui 开启)",
+        help="CI 模式: 运行全部无头 T1/T2/T3/T4 测试 (默认跳过桌面 GUI, 可用 --with-gui 开启)",
     )
     mode.add_argument(
         "--group",
@@ -625,8 +687,8 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         "--level",
         "--suite",
         dest="layer",
-        choices=("t1", "t2", "t3", "t4", "master", "slave", "simulation", "hardware", "all", "sil", "host", "firmware", "sim"),
-        help="按测试组选择: t1(master) / t2(slave) / t3(simulation) / t4(hardware) / all",
+        choices=("t1", "t2", "t3", "t4", "validation", "lint", "master", "slave", "simulation", "all", "sil", "host", "firmware", "sim"),
+        help="按测试组选择: t1(工程校验) / t2(Master压测) / t3(Slave压测) / t4(仿真压测) / all",
     )
     parser.add_argument("--list", action="store_true", help="列出全部测试项并退出")
     parser.add_argument("--only", nargs="+", metavar="STEP", help="仅运行指定测试项")
@@ -659,7 +721,7 @@ def render_markdown_report(report: Dict[str, object]) -> str:
         "",
         f"- 平台: `{report['platform']['system']} ({report['platform']['machine']})` | Python `{report['platform']['python']}`",
         f"- 汇总: **{verdict}** ({report['passed']} 通过 / {report['failed']} 失败 / {report['skipped']} 跳过, 总耗时 {report['totalSeconds']}s)",
-        f"- T4 实机验收: **未验收 ({report.get('t4Status', 'UNVERIFIED')})** — 需在真实台架执行 `test/t4_hardware/hil_smoke.py` 或 RTStudio 测试工作区",
+        "- 实机测试: 由研发与质检人员在 RTStudio 测试页面 (发版测试 / 样品测试) 连接真实设备执行",
         "",
         "| 分组 | 测试项 | 状态 | 耗时 | 说明 |",
         "| --- | --- | --- | ---: | --- |",
@@ -681,11 +743,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 pass
     args = parse_args(argv)
     if args.list:
-        print("T1/T2/T3 自动测试 (test/t1_master, test/t2_slave, test/t3_simulation):", flush=True)
+        print("T1/T2/T3/T4 自动测试 (T1 工程校验 | T2 Master 压测 | T3 Slave 压测 | T4 仿真压测):", flush=True)
         for name in ALL_KNOWN_STEPS:
             tag = "[quick]" if name in QUICK_STEPS else "       "
             print(f"  {name:<22} {tag}  {STEP_DESCRIPTIONS[name]}")
-        print("\nT4 实机验收 (test/t4_hardware/): 请连接真实板卡运行 test/t4_hardware/hil_smoke.py --transport <jlink|canfd|ethercat> 或在 RTStudio 测试工作区执行验收.", flush=True)
+        print("\n实机验收与出厂质检: 请在 RTStudio 测试页面 (发版测试 / 样品测试) 连接真实设备执行.", flush=True)
         return 0
 
     if args.jobs < 1:
@@ -693,17 +755,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     steps = select_steps(args)
     if not steps:
-        if args.layer in ("t4", "hardware"):
-            print("T4 实机验收未自动执行 (UNVERIFIED): 请连接真实台架后运行 test/t4_hardware/hil_smoke.py --transport <jlink|canfd|ethercat>.", flush=True)
-        else:
-            print("没有需要执行的测试项.", flush=True)
+        print("没有需要执行的测试项.", flush=True)
         return 0
 
     try:
         need_cc = bool({"firmware-unit", "firmware-contracts", "firmware-sdo"} & set(steps))
         cc = resolve_cc(args.cc) if need_cc else (args.cc or "")
         env = build_env(cc if need_cc else None)
-        need_cargo = bool({"architecture", "code-style", "rust", "build-bins"} & set(steps))
+        need_cargo = bool({"architecture", "code-style", "rust", "build-bins", "rtcloud-smoke"} & set(steps))
         cargo = resolve_cargo(env) if need_cargo else "cargo"
     except StepFailure as err:
         print(f"ERROR: {err}", file=sys.stderr, flush=True)

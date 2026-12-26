@@ -200,7 +200,7 @@ impl Package {
             .into_iter()
             .map(|(name, bytes)| {
                 let path = directory.join(name);
-                fs::write(&path, bytes).map_err(|e| e.to_string())?;
+                crate::generator::write(&path, bytes)?;
                 Ok(path)
             })
             .collect()
@@ -214,9 +214,8 @@ impl Package {
     ) -> Result<Value, String> {
         let bytes = self.archives.get(core).ok_or("层包缺少目标核")?;
         let directory = root.join("build/layers").join(layer);
-        fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
         let name = format!("{layer}_{core}.a");
-        fs::write(directory.join(&name), bytes).map_err(|e| e.to_string())?;
+        crate::generator::write(&directory.join(&name), bytes)?;
         Ok(json!({"core":core,"file":name,"sha256":sha256(bytes),"bytes":bytes.len()}))
     }
 }
@@ -297,9 +296,13 @@ pub(crate) fn contract(
         "sdk":sha256(&serde_json::to_vec(&sdk_headers).unwrap())}))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn create_archive(
     runner: &Runner<'_>,
+    file_cache: &crate::incremental::FileHashCache,
+    full: bool,
     archiver: &Path,
+    archiver_key: &str,
     arm: bool,
     root: &Path,
     layer: &str,
@@ -309,17 +312,47 @@ pub(crate) fn create_archive(
     let directory = root.join("build/layers").join(layer);
     fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
     let name = format!("{layer}_{core}.a");
+    let destination = directory.join(&name);
+    let sig_path = directory.join(format!("{layer}_{core}.a.sig"));
+    let mode_flag: String = if arm { "--create" } else { "rcs" }.into();
+    let mut record_args = vec![mode_flag.clone(), external(&destination)];
+    record_args.extend(objects.iter().map(|p| external(p)));
+    if let Some(first_obj) = objects.first()
+        && !full
+        && crate::incremental::is_link_up_to_date(
+            file_cache,
+            &destination,
+            &destination,
+            &sig_path,
+            archiver_key,
+            &record_args,
+            first_obj,
+            objects,
+        )
+    {
+        runner.record(archiver, &record_args);
+        let bytes = fs::read(&destination).map_err(|e| e.to_string())?;
+        return Ok(json!({"core":core,"file":name,"sha256":sha256(&bytes),"bytes":bytes.len()}));
+    }
+    crate::incremental::invalidate(&sig_path)?;
     let temporary = directory.join(format!("{}.a", uuid::Uuid::new_v4()));
-    let mut args = vec![
-        if arm { "--create" } else { "rcs" }.into(),
-        external(&temporary),
-    ];
+    let mut args = vec![mode_flag, external(&temporary)];
     args.extend(objects.iter().map(|p| external(p)));
     runner.run(archiver, args)?;
     let bytes = fs::read(&temporary).map_err(|e| e.to_string())?;
     members(&bytes)?;
-    fs::write(directory.join(&name), &bytes).map_err(|e| e.to_string())?;
+    fs::write(&destination, &bytes).map_err(|e| e.to_string())?;
     fs::remove_file(temporary).map_err(|e| e.to_string())?;
+    if let Some(first_obj) = objects.first() {
+        crate::incremental::save_link_signature(
+            file_cache,
+            &sig_path,
+            archiver_key,
+            &record_args,
+            first_obj,
+            objects,
+        );
+    }
     Ok(json!({"core":core,"file":name,"sha256":sha256(&bytes),"bytes":bytes.len()}))
 }
 
@@ -338,7 +371,7 @@ pub(crate) fn write_package(
         "contract":contract,"archives":archives});
     let path = directory.join(format!("{layer}.abdlayer.json"));
     let bytes = serde_json::to_vec_pretty(&document).map_err(|e| e.to_string())?;
-    fs::write(&path, &bytes).map_err(|e| e.to_string())?;
+    crate::generator::write(&path, &bytes)?;
     Ok(
         json!({"kind":"layer-package","layer":layer,"path":path,"sha256":sha256(&bytes),"size":bytes.len(),"version":document["version"],"reused":imported.is_some()}),
     )
@@ -349,10 +382,17 @@ pub(crate) fn write_identity(root: &Path, build_id: &str) -> Result<PathBuf, Str
         .map(|i| format!("0x{}", &build_id[i * 2..i * 2 + 2]))
         .collect::<Vec<_>>()
         .join(",");
-    fs::write(root.join("firmware/s2_hardware/board/config/build_identity.h"),
-        "#ifndef BUILD_IDENTITY_H\n#define BUILD_IDENTITY_H\n#include <stdint.h>\nvoid firmware_build_identity(uint8_t output[32]);\n#endif\n").map_err(|e| e.to_string())?;
+    crate::generator::write(
+        &root.join("firmware/s2_hardware/board/config/build_identity.h"),
+        "#ifndef BUILD_IDENTITY_H\n#define BUILD_IDENTITY_H\n#include <stdint.h>\nvoid firmware_build_identity(uint8_t output[32]);\n#endif\n",
+    )?;
     let source = root.join("build/build_identity.c");
-    fs::write(&source, format!("#include \"build_identity.h\"\nvoid firmware_build_identity(uint8_t output[32]) {{\n    static const uint8_t identity[32] = {{{values}}};\n    for (unsigned i = 0; i < 32; ++i)\n        output[i] = identity[i];\n}}\n")).map_err(|e| e.to_string())?;
+    crate::generator::write(
+        &source,
+        format!(
+            "#include \"build_identity.h\"\nvoid firmware_build_identity(uint8_t output[32]) {{\n    static const uint8_t identity[32] = {{{values}}};\n    for (unsigned i = 0; i < 32; ++i)\n        output[i] = identity[i];\n}}\n"
+        ),
+    )?;
     Ok(source)
 }
 

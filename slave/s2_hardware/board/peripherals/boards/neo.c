@@ -15,9 +15,9 @@
 #define BOARD_UART_HZ 100000000U
 #include "platform_ram.h"
 #include "platform_startup.h"
-#define PWM_OUTPUTS                                                                                \
-    (HRTIM_OUTPUT_TA1 | HRTIM_OUTPUT_TA2 | HRTIM_OUTPUT_TB1 | HRTIM_OUTPUT_TB2 |                   \
-     HRTIM_OUTPUT_TC1 | HRTIM_OUTPUT_TC2)
+#define PWM_HIGH_OUTPUTS (HRTIM_OUTPUT_TA1 | HRTIM_OUTPUT_TB1 | HRTIM_OUTPUT_TC1)
+#define PWM_LOW_OUTPUTS (HRTIM_OUTPUT_TA2 | HRTIM_OUTPUT_TB2 | HRTIM_OUTPUT_TC2)
+#define PWM_OUTPUTS (PWM_HIGH_OUTPUTS | PWM_LOW_OUTPUTS)
 #define PWM_TIMERS                                                                                 \
     (HRTIM_TIMERID_MASTER | HRTIM_TIMERID_TIMER_A | HRTIM_TIMERID_TIMER_B | HRTIM_TIMERID_TIMER_C)
 #define PWM_UPDATE_DISABLE (HRTIM_CR1_TAUDIS | HRTIM_CR1_TBUDIS | HRTIM_CR1_TCUDIS)
@@ -31,7 +31,7 @@ static float adc_fraction_scale, adc_bus_scale, adc_terminal_scale;
 static volatile uint32_t last_frame_us, sequence;
 static volatile bool ready, running, gate_on;
 static volatile uint8_t resync_frames;
-static bool short_active;
+static bool short_active, short_full;
 static volatile uint32_t board_fault;
 static volatile float temperatures[2];
 static volatile uint32_t temperature_updated[2];
@@ -448,6 +448,8 @@ bool board_init(const BoardConfig *config) {
     running = false;
     board_fault = false;
     gate_on = false;
+    short_active = false;
+    short_full = false;
     resync_frames = 0u;
     sequence = 0;
     for (unsigned i = 0; i < 2; ++i) {
@@ -568,9 +570,109 @@ uint32_t board_uart_clock_hz(void) {
     return BOARD_UART_HZ;
 }
 
+static __attribute__((noinline)) void
+board_apply_short_tim(TIM_TypeDef *tim, const float duty[3], bool transition) {
+    const uint32_t high_ccer = TIM_CCER_CC1E | TIM_CCER_CC2E | TIM_CCER_CC3E;
+    if (transition) {
+        board_gate_off();
+        tim->CCER &= ~high_ccer;
+        const uint32_t cmp = half_period_ticks + 1U;
+        tim->CR1 |= TIM_CR1_UDIS;
+        tim->CCR1 = cmp;
+        tim->CCR2 = cmp;
+        tim->CCR3 = cmp;
+        __DSB();
+        tim->CR1 &= ~TIM_CR1_UDIS;
+        short_active = true;
+        return;
+    }
+    const float low_duty = isfinite(duty[0]) ? fmaxf(0.0f, fminf(1.0f, 1.0f - duty[0])) : 1.0f;
+    if (low_duty <= 0.001f) {
+        tim->BDTR &= ~TIM_BDTR_MOE;
+        gate_on = false;
+        return;
+    }
+    const uint32_t cmp = low_duty >= 0.999f
+                             ? half_period_ticks + 1U
+                             : half_period_ticks - board_pwm_compare(1.0f - low_duty,
+                                                                     (float)half_period_ticks,
+                                                                     3U,
+                                                                     half_period_ticks - 3U);
+    tim->CR1 |= TIM_CR1_UDIS;
+    tim->CCR1 = cmp;
+    tim->CCR2 = cmp;
+    tim->CCR3 = cmp;
+    __DSB();
+    tim->CR1 &= ~TIM_CR1_UDIS;
+    if (!gate_driver_set_enabled(true)) {
+        tim->BDTR &= ~TIM_BDTR_MOE;
+        gate_on = false;
+        return;
+    }
+    tim->BDTR |= TIM_BDTR_MOE;
+    __DSB();
+    gate_on = true;
+}
+
+static __attribute__((noinline)) void board_apply_short_hrtim(const float duty[3],
+                                                              bool transition) {
+    if (transition) {
+        board_gate_off();
+        short_active = true;
+        short_full = false;
+        return;
+    }
+    const float low_duty = isfinite(duty[0]) ? fmaxf(0.0f, fminf(1.0f, 1.0f - duty[0])) : 1.0f;
+    HRTIM1->sCommonRegs.ODISR = PWM_HIGH_OUTPUTS;
+    if (low_duty <= 0.001f) {
+        HRTIM1->sCommonRegs.ODISR = PWM_OUTPUTS;
+        __DSB();
+        gate_on = false;
+        return;
+    }
+    if (low_duty >= 0.999f) {
+        if (!short_full) {
+            for (unsigned i = 0; i < 3; ++i) {
+                HRTIM1->sTimerxRegs[i].SETx1R = 0u;
+                HRTIM1->sTimerxRegs[i].RSTx1R = HRTIM_RST1R_SRT;
+            }
+            __DSB();
+            short_full = true;
+        }
+    } else {
+        if (short_full) {
+            for (unsigned i = 0; i < 3; ++i) {
+                HRTIM1->sTimerxRegs[i].SETx1R = HRTIM_SET1R_CMP1;
+                HRTIM1->sTimerxRegs[i].RSTx1R = HRTIM_RST1R_CMP2;
+            }
+            short_full = false;
+        }
+        const uint32_t width =
+            board_pwm_compare(1.0f - low_duty, (float)period_ticks, 6U, period_ticks - 6U);
+        const uint32_t rise = (period_ticks - width) / 2U;
+        const uint32_t fall = rise + width;
+        HRTIM1->sCommonRegs.CR1 |= PWM_UPDATE_DISABLE;
+        for (unsigned i = 0; i < 3; ++i) {
+            HRTIM1->sTimerxRegs[i].CMP1xR = rise;
+            HRTIM1->sTimerxRegs[i].CMP2xR = fall;
+        }
+        __DSB();
+        HRTIM1->sCommonRegs.CR1 &= ~PWM_UPDATE_DISABLE;
+    }
+    if (!gate_driver_set_enabled(true)) {
+        HRTIM1->sCommonRegs.ODISR = PWM_OUTPUTS;
+        gate_on = false;
+        return;
+    }
+    HRTIM1->sCommonRegs.OENR = PWM_LOW_OUTPUTS;
+    __DSB();
+    gate_on = true;
+}
+
 PLATFORM_RAMFUNC void board_apply(const float duty[3], bool gate_enable, bool short_circuit) {
     if (!gate_enable) {
-        board_gate_off();
+        if (gate_on)
+            board_gate_off();
         return;
     }
     if (!ready || !running || !sequence || resync_frames || (board_fault & BOARD_FAULT_MASK) ||
@@ -584,27 +686,21 @@ PLATFORM_RAMFUNC void board_apply(const float duty[3], bool gate_enable, bool sh
             board_gate_off();
             return;
         }
-        if (short_circuit != short_active) {
+        if (short_circuit) {
+            board_apply_short_tim(tim, duty, !short_active);
+            return;
+        }
+        if (short_active) {
             board_gate_off();
-            const uint32_t cmp = short_circuit ? half_period_ticks + 1U : half_period_ticks / 2U;
+            tim->CCER |= TIM_CCER_CC1E | TIM_CCER_CC2E | TIM_CCER_CC3E;
+            const uint32_t cmp = half_period_ticks / 2U;
             tim->CR1 |= TIM_CR1_UDIS;
             tim->CCR1 = cmp;
             tim->CCR2 = cmp;
             tim->CCR3 = cmp;
             __DSB();
             tim->CR1 &= ~TIM_CR1_UDIS;
-            short_active = short_circuit;
-            return;
-        }
-        if (short_circuit) {
-            if (!gate_driver_set_enabled(true)) {
-                tim->BDTR &= ~TIM_BDTR_MOE;
-                gate_on = false;
-                return;
-            }
-            tim->BDTR |= TIM_BDTR_MOE;
-            __DSB();
-            gate_on = true;
+            short_active = false;
             return;
         }
         if (!board_duty_valid(&configuration, duty)) {
@@ -636,27 +732,19 @@ PLATFORM_RAMFUNC void board_apply(const float duty[3], bool gate_enable, bool sh
         }
         return;
     }
-    if (short_circuit != short_active) {
-
-        board_gate_off();
-        for (unsigned i = 0; i < 3; ++i) {
-            HRTIM1->sTimerxRegs[i].SETx1R = short_circuit ? 0u : HRTIM_SET1R_CMP1;
-            HRTIM1->sTimerxRegs[i].RSTx1R = short_circuit ? HRTIM_RST1R_SRT : HRTIM_RST1R_CMP2;
-        }
-        __DSB();
-        short_active = short_circuit;
+    if (short_circuit) {
+        board_apply_short_hrtim(duty, !short_active);
         return;
     }
-    if (short_circuit) {
-
-        if (!gate_driver_set_enabled(true)) {
-            HRTIM1->sCommonRegs.ODISR = PWM_OUTPUTS;
-            gate_on = false;
-            return;
+    if (short_active) {
+        board_gate_off();
+        for (unsigned i = 0; i < 3; ++i) {
+            HRTIM1->sTimerxRegs[i].SETx1R = HRTIM_SET1R_CMP1;
+            HRTIM1->sTimerxRegs[i].RSTx1R = HRTIM_RST1R_CMP2;
         }
-        HRTIM1->sCommonRegs.OENR = PWM_OUTPUTS;
         __DSB();
-        gate_on = true;
+        short_active = false;
+        short_full = false;
         return;
     }
     if (!board_duty_valid(&configuration, duty)) {

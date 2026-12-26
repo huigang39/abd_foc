@@ -10,8 +10,9 @@ fn assisted_commands_are_rechecked_on_the_active_daemon() {
     state.connected = true;
     let p = json!({"expectedConnected":true, "expectedEnabled":false,
         "expectedMode":state.motion_mode(), "expectedSessionId":state.device_session.as_ref().unwrap().id});
-    let check =
-        |method, params: &Value| super::super::rpc::check_assistant_context(&state, method, params);
+    let check = |method, params: &Value| {
+        super::super::actions::check_assistant_context(&state, method, params)
+    };
     assert!(check("logs.clear", &p).is_ok());
     assert!(check("pdo.write", &p).is_err());
     assert!(check("workflow.start", &p).is_err());
@@ -148,13 +149,13 @@ fn reconnect_restores_the_matching_measured_friction_run_only() {
     assert_eq!(list["calibrations"].as_array().unwrap().len(), 4);
     assert_eq!(list["calibrations"][0]["workflow"], "friction_id");
     let mut params: Vec<_> = [
-        ("8203", 0.4),
-        ("8204", 0.2),
-        ("8207", 0.5),
-        ("8208", 0.6),
-        ("8209", 0.12),
-        ("820A", 625.),
-        ("820B", 2.5),
+        ("E201", 0.4),
+        ("E202", 0.2),
+        ("E205", 0.5),
+        ("E206", 0.6),
+        ("E207", 0.12),
+        ("E208", 625.),
+        ("E209", 2.5),
     ]
     .into_iter()
     .map(|(id, x)| json!({"id":format!("sdo.{id}"), "activeValue":x}))
@@ -185,15 +186,15 @@ fn test_state(root: &Path) -> RtlinkDaemonState {
 }
 
 fn connect(s: &mut RtlinkDaemonState, sn: &str) -> Value {
-    handle_rpc_request(
-        s,
-        &json!({"method":"device.connect","params":{"deviceSn":sn}}),
-    )
+    match execute_state_action(s, "device.connect", &json!({"deviceSn": sn})) {
+        Ok(v) => json!({"result": v}),
+        Err(e) => json!({"error": {"message": e}}),
+    }
 }
 
 fn disconnect(s: &mut RtlinkDaemonState) {
-    let response = handle_rpc_request(s, &json!({"method":"device.disconnect"}));
-    assert_eq!(response["result"]["connected"], false, "{response}");
+    let response = execute_state_action(s, "device.disconnect", &Value::Null).unwrap();
+    assert_eq!(response["connected"], false, "{response}");
     assert!(s.device_session.is_none());
 }
 

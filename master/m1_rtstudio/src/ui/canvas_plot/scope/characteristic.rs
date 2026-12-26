@@ -1,7 +1,7 @@
 use super::{
     ScopePlot,
     axes::{PlotLayout, VerticalAxis},
-    paint_chart, rect_bounds, rgba_c,
+    paint_chart_base, paint_scope_hover, rect_bounds, rgba_c,
 };
 use crate::ui::theme::dark;
 use nsh_core::{element::canvas, prelude::*};
@@ -181,12 +181,21 @@ pub fn characteristic_view(plot: ScopePlot, id: &'static str) -> AnyElement {
             h: l.height as f64,
         }
     });
-    let drawing = computed(move || {
+    let base_plot = Rc::clone(&plot);
+    let base_drawing = computed(move || {
         let (w, h) = size.get();
+        paint_chart_base(&base_plot, w, h, dark(), &layout.get()).finish()
+    });
+    let drawing = computed(move || {
+        let base = base_drawing.get();
         let mouse = hover.get();
         let gesture = drag.get();
         let hx = mouse.filter(|_| gesture.is_none()).map(|p| p.0);
-        let painter = paint_chart(&plot, w, h, dark(), hx, None, &layout.get()).0;
+        if hx.is_none() && gesture.is_none() {
+            return base;
+        }
+        let painter =
+            paint_scope_hover(Painter::from(base), &plot, dark(), hx, None, &layout.get()).0;
         match (gesture, mouse) {
             (Some(d), Some(to)) => d.paint(painter, area.get(), to),
             _ => painter,

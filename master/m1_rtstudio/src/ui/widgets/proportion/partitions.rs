@@ -60,7 +60,7 @@ fn legend_item(seg: &Value, title: &str, size: f64, color: AdaptiveColor) -> Any
                 .bg(pal::POPOVER_BG)
                 .border_1()
                 .border_color(pal::control_border())
-                .app_class("shadow-md")
+                .app_class(crate::ui::theme::TOOLTIP_CLASS)
                 .child(
                     text(detail.to_owned())
                         .text_xs()
@@ -84,7 +84,9 @@ pub fn render_proportion_bar(plan: &Value) -> AnyElement {
         .flex_wrap()
         .items_center()
         .w_full()
-        .gap_3();
+        .gap_x_3()
+        .gap_y_1p5();
+    let mut has_legend = false;
     for seg in segments {
         let Some(size) = seg["kib"].as_f64().filter(|&v| v > 0.0) else {
             continue;
@@ -122,10 +124,12 @@ pub fn render_proportion_bar(plan: &Value) -> AnyElement {
                 size * 1024.0,
                 color,
                 &slices,
+                true,
             ));
             continue;
         }
         legend = legend.child(legend_item(seg, title, size, color));
+        has_legend = true;
     }
     if let Some(message) = plan["notice"].as_str().filter(|s| !s.is_empty()) {
         legend = legend.child(text(message.to_owned()).text_xs().text_color(
@@ -135,6 +139,7 @@ pub fn render_proportion_bar(plan: &Value) -> AnyElement {
                 pal::WARNING
             },
         ));
+        has_legend = true;
     }
     if total > 0.0 {
         let label = match plan["freeKib"].as_f64() {
@@ -153,14 +158,25 @@ pub fn render_proportion_bar(plan: &Value) -> AnyElement {
                     .text_color(pal::TEXT_MUTED),
             ),
         );
+        has_legend = true;
     }
-    let mut body = view().flex().flex_col().w_full().min_w(px(0.0)).gap_2();
-    for meters in rows.into_values() {
-        let mut line = view().flex().flex_row().flex_wrap().w_full().gap_3();
-        for meter in meters {
-            line = line.child(meter);
+    let has_meters = !rows.is_empty();
+    let mut body = view().flex().flex_col().w_full().min_w(px(0.0)).gap_3p5();
+    for (idx, meters) in rows.into_values().enumerate() {
+        let mut group = view().flex().flex_col().w_full().min_w(px(0.0)).gap_3p5();
+        if idx > 0 {
+            group = group.border_t_1().border_color(pal::BORDER).pt_3();
         }
-        body = body.child(line);
+        for meter in meters {
+            group = group.child(meter);
+        }
+        body = body.child(group);
     }
-    body.child(legend).into_element()
+    if has_legend {
+        if has_meters {
+            legend = legend.border_t_1().border_color(pal::BORDER).pt_3();
+        }
+        body = body.child(legend);
+    }
+    body.into_element()
 }

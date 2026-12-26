@@ -26,7 +26,7 @@ pub fn schema() -> Value {
             "通用嵌入式 MCU 与总线调试工具: 支持任意 RAM/Flash 裸读写擦除, 跨 J-Link (DMR/HSS/RTT/RTT-Plus) 与 EtherCAT 统一的 SDO/PDO 数据模型及交互式 TUI"
         ),
         "globalFlags": [
-            {"flag": "--transport <jlink|ethercat|canfd>", "description": tr("Communication transport (auto-detected or from profile, default: jlink)", "通信传输层 (自动识别或读取 Profile, 默认: jlink)")},
+            {"flag": "--transport <jlink|ethercat|canfd|serial>", "description": tr("Communication transport (auto-detected or from profile, default: jlink)", "通信传输层 (自动识别或读取 Profile, 默认: jlink)")},
             {"flag": "--profile <profile.json>", "description": tr("External JSON device profile defining connection defaults, SDO dictionary, and TxPDO/RxPDO mappings", "外置 JSON 设备配置, 定义连接默认项, SDO 对象字典与 TxPDO/RxPDO 映射")},
             {"flag": "--lang <en|zh>", "description": tr("CLI display language (default: en)", "命令行显示语言 (默认: en)")},
             {"flag": "--json", "description": tr("Print pretty-formatted raw JSON on stdout", "在标准输出打印格式化 JSON")},
@@ -52,7 +52,7 @@ pub fn schema() -> Value {
         "commands": [
             {"name": "schema", "aliases": ["help", "--help", "-h"], "description": tr("Show CLI command reference, flags, and examples", "显示命令行参数说明, 子命令列表与调用示例")},
             {"name": "capabilities", "description": tr("Report J-Link, EtherCAT, and CAN-FD driver availability", "检测本机 J-Link, EtherCAT 与 CAN-FD 驱动可用状态")},
-            {"name": "discover", "args": ["[--transport <all|jlink|ethercat|canfd>]", "[--interface <nic>]", "[--esi <xml>...]"], "description": tr("Discover connected J-Link probes, active sessions, EtherCAT NICs, and bus slaves", "扫描已连接的 J-Link 调试器, 活跃会话, EtherCAT 网卡与总线从站")},
+            {"name": "discover", "args": ["[--transport <all|jlink|ethercat|canfd|serial>]", "[--interface <nic>]", "[--esi <xml>...]"], "description": tr("Discover connected J-Link probes, active sessions, EtherCAT NICs, and bus slaves", "扫描已连接的 J-Link 调试器, 活跃会话, EtherCAT 网卡与总线从站")},
             {"name": "connect", "args": ["[--transport <jlink|ethercat>]", "[--device <chip> --confirm-core-halt | --interface <nic> [--slave <pos>]]", "[--profile <profile.json>]", "[--elf <fw.elf>]"], "description": tr("Open persistent shared J-Link or EtherCAT background session (only J-Link requires --confirm-core-halt)", "建立驻留式共享会话 (支持 J-Link 与 EtherCAT, 仅 J-Link 需 --confirm-core-halt)")},
             {"name": "disconnect", "args": ["[--transport <jlink|ethercat>]", "[--probe <serial> | --interface <nic> | --all]"], "description": tr("Close active background J-Link or EtherCAT shared session", "断开并关闭当前活跃的 J-Link 或 EtherCAT 共享会话")},
             {"name": "symbols", "args": ["--elf <fw.elf>", "[--filter <substr>]", "[--limit <n>]"], "description": tr("Extract static RAM/Flash symbols and DWARF types from any ELF/AXF", "从 ELF/AXF 提取静态变量符号, 内存地址与 DWARF 数据类型")},
@@ -85,10 +85,10 @@ pub fn schema() -> Value {
                 "subcommands": [
                     {"name": "map", "args": ["[--interface <nic> --slave <pos>]"], "description": tr("Inspect TxPDO and RxPDO mapping layout (Profile bindings or live EtherCAT slave PDO layout)", "查看 TxPDO 与 RxPDO 映射布局 (Profile 双传输绑定或从站实时 PDO 映射)")},
                     {"name": "read", "args": ["[--txpdo <target>...]"], "description": tr("Capture a single-frame synchronous TxPDO snapshot", "单次读取一帧 TxPDO 过程数据快照")},
-                    {"name": "run", "args": ["[--txpdo <[mode:]target[@hz]>...]", "[--rxpdo <[mode:]target[@hz]=signal>...]", "[--dmr]", "[--plan <plan.json>]", "[--duration-ms <ms>]", "[--hz <default_hz>]", "[--csv <out.csv>]", "[--hold]", "[--udp <host:port>]", "[--listen-udp <port>]", "[--gui]"], "description": tr("Run cyclic TxPDO/RxPDO exchange (pass --dmr to stream directly over an existing `rtlink connect` J-Link session without re-handshaking SWD/JTAG; pass --gui to stream to RTStudio)", "运行周期多频 TxPDO 采样与 RxPDO 信号发送 (传 --dmr 可直接复用现有 `rtlink connect` 会话不断开重握手 SWD/JTAG; 传 --gui 直接推流到 RTStudio)")}
+                    {"name": "run", "args": ["[--txpdo <[mode:]target[@hz]>...]", "[--rxpdo <[mode:]target[@hz]=signal>...]", "[--dmr]", "[--plan <plan.json>]", "[--duration-ms <ms>]", "[--hz <default_hz>]", "[--csv <out.csv>]", "[--hold]", "[--udp <host:port>]", "[--listen-udp <port>]"], "description": tr("Run cyclic TxPDO/RxPDO exchange (pass --dmr to stream directly over an existing `rtlink connect` J-Link session without re-handshaking SWD/JTAG)", "运行周期多频 TxPDO 采样与 RxPDO 信号发送 (传 --dmr 可直接复用现有 `rtlink connect` 会话不断开重握手 SWD/JTAG)")}
                 ]
             },
-            {"name": "gui", "args": ["[--profile <profile.json>]", "[--txpdo <[mode:]target[@hz]>...]", "[--rxpdo <[mode:]target[@hz]=signal>...]", "[--dmr]", "[--widget <key:switch|slider|select|number:...>...]", "[--controls <controls.json>]", "[--panel <c1,c2...>...]", "[--duration-ms <0>]", "[--no-open]"], "description": tr("Launch or attach to rtstudio Desktop GUI and stream live PDO telemetry, waveforms, and custom controls", "打开或连接到 rtstudio 工作台, 显示实时 PDO 数据, 波形和自定义控件")},
+            {"name": "gui", "args": ["[--profile <profile.json>]", "[--virtual]", "[--port <daemon_port>]"], "description": tr("Launch rtstudio Desktop GUI workbench in operate mode", "启动 rtstudio 桌面工作台运行调参界面")},
             {"name": "tui", "args": ["[--profile <profile.json>]", "[--device <chip>]", "[--elf <fw.elf>]", "[--watch <target>...]"], "description": tr("Launch interactive terminal UI for device discovery, unified SDO/PDO monitoring, and online editing", "启动交互式终端界面: 设备发现, SDO/PDO 实时监控趋势与在线改值")}
         ],
         "examples": [
@@ -104,7 +104,6 @@ pub fn schema() -> Value {
             "rtlink pdo --txpdo iq@2000 --txpdo dmr:vbus@50 --rxpdo g_iq_ref@500=sine(0,2.0,5) --duration-ms 3000 --csv pdo.csv",
             "rtlink pdo --profile device.profile.json --duration-ms 3000 --udp 127.0.0.1:9000",
             "rtlink gui --profile device.profile.json",
-            "rtlink gui --txpdo iq@2000 --txpdo vbus@100 --widget \"g_enable:switch:0,1:Enable\" --widget \"g_pid.kp:slider:0:10:0.1:Kp\"",
             "rtlink tui",
             "rtlink disconnect"
         ]
@@ -133,7 +132,7 @@ pub(crate) fn decode_hex(raw: &str) -> Result<Vec<u8>, String> {
     if cleaned.is_empty() || !cleaned.len().is_multiple_of(2) {
         return Err(crate::tool::tr(
             "Hex byte string length must be a non-empty even number (e.g. DEADBEEF or 01_02_03_04)",
-            "十六进制字节串长度须为非空偶数(例如 DEADBEEF 或 01_02_03_04)",
+            "十六进制字节串长度须为非空偶数 (例如 DEADBEEF 或 01_02_03_04)",
         )
         .into());
     }
@@ -161,6 +160,30 @@ pub(crate) fn decode_hex(raw: &str) -> Result<Vec<u8>, String> {
 pub(crate) use rt_shared::terminal::options::{
     collect_options, find_option, has_flag, required_option,
 };
+
+pub(crate) fn parse_u64(raw: &str, label: &str) -> Result<u64, String> {
+    let trimmed = raw.trim().replace('_', "");
+    if let Some(hex) = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
+    {
+        u64::from_str_radix(hex, 16).map_err(|_| {
+            if crate::tool::is_zh() {
+                format!("{label} \"{raw}\" 不是有效的十六进制整数")
+            } else {
+                format!("{label} \"{raw}\" is not a valid hex integer")
+            }
+        })
+    } else {
+        trimmed.parse::<u64>().map_err(|_| {
+            if crate::tool::is_zh() {
+                format!("{label} \"{raw}\" 不是有效的无符号整数")
+            } else {
+                format!("{label} \"{raw}\" is not a valid unsigned integer")
+            }
+        })
+    }
+}
 
 pub(crate) fn parse_u32(raw: &str, label: &str) -> Result<u32, String> {
     let trimmed = raw.trim().replace('_', "");
@@ -255,7 +278,7 @@ pub(crate) fn resolve_generic_jlink_spec(
     }
     Err(crate::tool::tr(
         "Specify target chip via --device <JLinkChip> (or configure connection.device in --profile <profile.json>)",
-        "请通过 --device <J-Link芯片型号> 指定目标芯片(或在 --profile <profile.json> 中配置 connection.device)",
+        "请通过 --device <J-Link芯片型号> 指定目标芯片 (或在 --profile <profile.json> 中配置 connection.device)",
     )
     .into())
 }
@@ -296,13 +319,20 @@ pub(crate) fn resolve_jlink_probe(args: &[String]) -> Result<u32, String> {
             "未检测到已连接的 USB J-Link 调试器, 请检查连接或通过 --probe 指定序列号",
         )
         .into()),
-        _ => Err(if crate::tool::is_zh() {
-            format!("检测到多个 J-Link 调试器 ({probes:?}), 请通过 --probe <序列号> 明确指定")
-        } else {
-            format!(
-                "Multiple J-Link probes detected ({probes:?}); specify one via --probe <serial>"
-            )
-        }),
+        _ => {
+            let joined = probes
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            Err(if crate::tool::is_zh() {
+                format!("检测到多个 J-Link 调试器 ({joined}), 请通过 --probe <序列号> 明确指定")
+            } else {
+                format!(
+                    "Multiple J-Link probes detected ({joined}); specify one via --probe <serial>"
+                )
+            })
+        }
     }
 }
 
@@ -352,7 +382,7 @@ pub(crate) fn describe_slave(
     }
     Err(if crate::tool::is_zh() {
         format!(
-            "未找到与从站 {}(vendor=0x{:08X}, product=0x{:08X}, rev=0x{:08X})匹配的 ESI 定义, 请通过 --esi <file.xml> 提供",
+            "未找到与从站 {} (vendor=0x{:08X}, product=0x{:08X}, rev=0x{:08X}) 匹配的 ESI 定义, 请通过 --esi <file.xml> 提供",
             slave.position, slave.vendor, slave.product, slave.revision
         )
     } else {
@@ -473,9 +503,11 @@ fn run_discover(args: &[String]) -> Result<Value, String> {
 
     if output.as_object().is_some_and(|map| map.is_empty()) {
         return Err(if crate::tool::is_zh() {
-            format!("未知 --transport\"{filter}\". 可选: all, jlink, ethercat, canfd")
+            format!("未知 --transport \"{filter}\". 可选: all, jlink, ethercat, canfd, serial")
         } else {
-            format!("Unknown --transport \"{filter}\". Expected: all, jlink, ethercat, canfd")
+            format!(
+                "Unknown --transport \"{filter}\". Expected: all, jlink, ethercat, canfd, serial"
+            )
         });
     }
     Ok(output)
@@ -537,16 +569,11 @@ pub fn run(
         "alias" | "foe-ota" => ethercat_cli::run(args, progress),
         "sdo" => model_cli::run_sdo(&args[1..], progress),
         "pdo" => model_cli::run_pdo(&args[1..], progress),
-        "gui" => {
-            if crate::tool::terminal::studio_arguments(&args[1..]) {
-                return crate::tool::terminal::launch_studio(
-                    crate::tool::gui_bridge::find_rtstudio_executable(),
-                    "operate",
-                    &args[1..],
-                );
-            }
-            model_cli::run_gui(&args[1..], progress)
-        }
+        "gui" => crate::tool::terminal::launch_studio(
+            rt_shared::gui::find_rtstudio_executable(),
+            "operate",
+            &args[1..],
+        ),
         "tui" => crate::tool::tui::run(&args[1..]),
         "flash-inspect" | "flash-write" | "flash-erase" | "flash-backup" | "flash-verify" => {
             let sub = command.strip_prefix("flash-").unwrap_or(command).to_owned();

@@ -1,5 +1,6 @@
 #include "byte_order.h"
 #include "checksum.h"
+#include "cia402.h"
 #include "drive.h"
 #include "drive_state.h"
 #include "sdo_internal.h"
@@ -447,10 +448,101 @@ static void test_pcm_audio_stream_playback(void) {
     assert(sound_pcm_stream.generation == 0u);
 }
 
+static void test_sensorless_runtime_sound_and_pcm(void) {
+    static DriveState drive;
+    memset(&drive, 0, sizeof(drive));
+    drive.config = make_config();
+    drive.config.angle_source = ANGLE_SENSORLESS;
+    drive.config.sensorless.source = 1u;
+    drive.config.sensorless.startup = 1u;
+    drive.config.sensorless.current_a = 2.0f;
+    drive.config.sensorless.switch_rad_s = 120.0f;
+    drive.policy_faults = FAULT_ELECTRICAL_OFFSET;
+    drive.sample.output.offset_ready = true;
+    drive.command = (DriveCommand){
+        .valid = true,
+        .enable = true,
+        .sensorless = true,
+        .mode = CONTROL_MODE_CST,
+        .sound =
+            {
+                .polyphonic = true,
+                .attack_s = 0.004f,
+                .decay_s = 0.04f,
+                .sustain = 0.8f,
+                .release_s = 0.04f,
+                .peak_a = 1.5f,
+                .voices = {[0] = {.frequency_hz = 440.0f,
+                                  .amplitude_a = 1.2f,
+                                  .received_us = 1000u,
+                                  .duration_us = 100000u,
+                                  .note_id = 1u,
+                                  .role = SOUND_ROLE_MELODY}},
+            },
+    };
+    sound_step(&drive, 2000u);
+    assert(drive.sound.duration_us > 0u);
+    assert(drive.sound.voices[0].amplitude_a > 0.01f);
+
+    DriveSetpoint ref;
+    drive_state_setpoint(&drive, &ref);
+    assert(ref.enabled && ref.forced && ref.sound_only && !ref.sensorless);
+    assert(ref.sound.duration_us > 0u);
+
+    drive.command.sound = (SoundReference){0};
+    sound_pcm_stream_init();
+    sound_pcm_stream.flags = SOUND_PCM_FLAG_ACTIVE;
+    sound_pcm_stream.amplitude_a = 1.5f;
+    sound_step(&drive, 3000u);
+    assert(drive.sound_pcm_active);
+    assert((sound_pcm_stream.flags & SOUND_PCM_FLAG_ACTIVE) != 0u);
+    drive_state_setpoint(&drive, &ref);
+    assert(ref.enabled && ref.forced && ref.sound_only && !ref.sensorless);
+
+    drive.command.iq_a = 2.5f;
+    drive.command.effort = 2.5f;
+    drive_state_setpoint(&drive, &ref);
+    assert(ref.enabled && ref.sensorless && !ref.sound_only && !ref.forced);
+
+    drive.command.iq_a = 0.0f;
+    drive.command.effort = 0.0f;
+    drive.config.sensorless.startup = 0u;
+    drive.config.sensorless.hfi = (HfiObserverConfig){.frequency_hz = 10000.0f,
+                                                      .voltage_v = 1.5f,
+                                                      .bandwidth_hz = 25.0f,
+                                                      .signal_floor_a = 0.003f,
+                                                      .polarity_current_a = 3.0f,
+                                                      .polarity_contrast = 0.02f,
+                                                      .lock_us = 50000u,
+                                                      .timeout_us = 2000000u};
+    drive.sample.sensorless = (SensorlessOutput){0};
+    drive_state_setpoint(&drive, &ref);
+    assert(ref.enabled && ref.sensorless && ref.sensorless_config.startup == 1u && !ref.sound_only);
+
+    drive.sample.sensorless.angle_rad = 1.234f;
+    drive.sample.sensorless.hfi.axis_valid = true;
+    drive_state_setpoint(&drive, &ref);
+    assert(ref.enabled && ref.forced && ref.sound_only && !ref.sensorless);
+    assert(fabsf(ref.angle_rad - 1.234f) < 1e-5f);
+    sound_pcm_stream_init();
+}
+
+static void test_cia402_no_auto_reenable(void) {
+    assert(cia402_transition(0x40u, 6u, false) == 0x21u);
+    assert(cia402_transition(0x21u, 7u, false) == 0x23u);
+    assert(cia402_transition(0x23u, 15u, false) == 0x23u);
+    assert(cia402_transition(0x23u, 15u, true) == 0x27u);
+    assert(cia402_transition(0x27u, 15u, false) == 0x40u);
+    assert(cia402_transition(0x40u, 15u, true) == 0x40u);
+    assert(cia402_transition(0x40u, 6u, true) == 0x21u);
+}
+
 int main(void) {
     test_upload_toggle_persist_and_clear();
     test_boot_playback_aligned_unaligned_and_interruption();
+    test_sensorless_runtime_sound_and_pcm();
     test_pcm_audio_stream_playback();
+    test_cia402_no_auto_reenable();
     puts("startup_sound ok");
     return 0;
 }

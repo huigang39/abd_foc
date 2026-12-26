@@ -1,0 +1,12 @@
+{
+  "id": "op::sysid",
+  "title": "系统辨识",
+  "icon": "bode",
+  "closable": true,
+  "layout": "fill",
+  "blocks": [
+    {
+      "kind": "sysid_panel"
+    }
+  ]
+}

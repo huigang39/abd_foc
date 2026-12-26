@@ -1,6 +1,8 @@
 #include "current_controller.h"
+#include "flux_observer.h"
 #include "hfi_observer.h"
 #include "sensorless_drive.h"
+#include "sliding_mode_observer.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -403,6 +405,223 @@ static void test_low_saliency_motor(void) {
     run_lock_scenario(&p, 10000.0f, 1.5f, false, 8.0f);
 }
 
+static void test_forced_if_locked_frame_handoff_and_downshift(void) {
+    MotorPlant plant = {.r_ohm = 0.165f,
+                        .ld_h = 63e-6f,
+                        .lq_h = 98e-6f,
+                        .flux_wb = 0.0027385f,
+                        .sat_per_a = 0.04f,
+                        .theta_rad = 0.4f,
+                        .omega_rad_s = 0.0f,
+                        .delay_samples = 2u,
+                        .noise_a = 0.005f};
+    const float dt = 50e-6f;
+    const CurrentControllerConfig pi_cfg = make_pi(&plant, 400.0f);
+    CurrentControllerState pi_state = {0};
+    const FluxObserverConfig fcfg = {.resistance_ohm = plant.r_ohm,
+                                     .inductance_d_h = plant.ld_h,
+                                     .inductance_q_h = plant.lq_h,
+                                     .magnet_flux_wb = plant.flux_wb,
+                                     .drift_cutoff_hz = 1.0f,
+                                     .pll_bandwidth_hz = 80.0f,
+                                     .signal_floor_wb = 0.25f * plant.flux_wb,
+                                     .valid_time_us = 100000u,
+                                     .extraction = FLUX_EXTRACTION_PLL};
+    FluxObserverState fstate = {0};
+    FluxObserverOutput fout = {0};
+    const SensorlessConfig scfg = {.source = 1u,
+                                   .startup = 0u,
+                                   .current_a = 2.0f,
+                                   .switch_rad_s = 180.0f,
+                                   .acceleration_rad_s2 = 300.0f,
+                                   .blend_s = 0.25f,
+                                   .lock_us = 50000u,
+                                   .timeout_us = 5000000u};
+    SensorlessState sstate = {0};
+    float prev_va = 0.0f, prev_vb = 0.0f;
+    bool reached_high = false, returned_low = false;
+    float max_blend_err = 0.0f;
+    for (unsigned step = 0u; step < 50000u; ++step) {
+        const float t = (float)step * dt;
+        const float target_w = t < 0.35f ? 0.0f : t < 1.5f ? 500.0f : 0.0f;
+        float alpha = 0.0f, beta = 0.0f;
+        plant_measure(&plant, &alpha, &beta);
+        if (sstate.blend <= 0.0f && fabsf(sstate.low_velocity_rad_s) < 35.0f) {
+            flux_observer_seed(&fcfg, &fstate, alpha, beta, sstate.output.angle_rad);
+            fstate.velocity_rad_s = sstate.low_velocity_rad_s;
+            fout = (FluxObserverOutput){0};
+        } else {
+            const FluxObserverInput fin = {alpha, beta, prev_va, prev_vb, 50u};
+            assert(flux_observer_step(&fcfg, &fstate, &fin, &fout));
+        }
+        const RotorObserverFeedback obs = {fout.angle_rad, fout.velocity_rad_s, fout.valid};
+        const float iq_cmd =
+            sstate.output.stage >= 3u
+                ? fmaxf(-6.0f, fminf(6.0f, 0.02f * (target_w - sstate.output.velocity_rad_s)))
+                : 0.0f;
+        assert(sensorless_drive_step(&scfg, &sstate, obs, alpha, beta, target_w, iq_cmd, 50u));
+        const float phase[3] = {alpha,
+                                -0.5f * alpha + 0.8660254037844386f * beta,
+                                -0.5f * alpha - 0.8660254037844386f * beta};
+        CurrentControllerOutput pi_out;
+        assert(current_controller_step_with_velocity(&pi_cfg,
+                                                     &pi_state,
+                                                     phase,
+                                                     sstate.output.angle_rad,
+                                                     sstate.output.velocity_rad_s,
+                                                     sstate.output.id_a,
+                                                     sstate.output.iq_a,
+                                                     24.0f,
+                                                     dt,
+                                                     &pi_out));
+        prev_va = pi_out.alpha_v;
+        prev_vb = pi_out.beta_v;
+        plant_step(&plant, pi_out.alpha_v, pi_out.beta_v, dt);
+        const float tau_e =
+            1.5f * 7.0f *
+            (plant.flux_wb * plant.iq_a + (plant.ld_h - plant.lq_h) * plant.id_a * plant.iq_a);
+        plant.omega_rad_s += ((tau_e - 8e-5f * (plant.omega_rad_s / 7.0f)) / 8e-5f) * 7.0f * dt;
+        if (sstate.output.stage == 3u) {
+            const float e =
+                fabsf(plant_angle_difference(sstate.output.angle_rad - plant.theta_rad));
+            if (e > max_blend_err)
+                max_blend_err = e;
+        }
+        if (sstate.output.stage == 4u)
+            reached_high = true;
+        if (reached_high && sstate.output.stage == 2u)
+            returned_low = true;
+    }
+    assert(reached_high);
+    assert(returned_low);
+    assert(max_blend_err < 0.6f);
+    assert(fabsf(plant.omega_rad_s) < 10.0f);
+    assert(sstate.low_id_a < scfg.current_a * 0.5f);
+}
+
+static void test_smo_fast_direction_flip_on_reversal(void) {
+    MotorPlant plant = {.r_ohm = 0.165f,
+                        .ld_h = 63e-6f,
+                        .lq_h = 98e-6f,
+                        .flux_wb = 0.0027385f,
+                        .sat_per_a = 0.0f,
+                        .theta_rad = 0.2f,
+                        .omega_rad_s = 500.0f,
+                        .delay_samples = 1u,
+                        .noise_a = 0.002f};
+    const float dt = 50e-6f;
+    const SlidingModeObserverConfig scfg = {.resistance_ohm = plant.r_ohm,
+                                            .inductance_d_h = plant.ld_h,
+                                            .inductance_q_h = plant.lq_h,
+                                            .gain_v = 5.0f,
+                                            .boundary_a = 0.05f,
+                                            .emf_filter_hz = 500.0f,
+                                            .pll_bandwidth_hz = 60.0f,
+                                            .signal_floor_v = 0.1f,
+                                            .valid_time_us = 100000u,
+                                            .extraction = 0u};
+    SlidingModeObserverState sstate = {0};
+    SlidingModeObserverOutput sout = {0};
+    assert(sliding_mode_observer_seed(&scfg, &sstate, 0.0f, 0.0f, plant.theta_rad, 500.0f));
+    bool locked_pos = false, locked_neg = false;
+    for (unsigned step = 0u; step < 8000u; ++step) {
+        if (step >= 2000u)
+            plant.omega_rad_s = fmaxf(-500.0f, plant.omega_rad_s - 6000.0f * dt);
+        float alpha = 0.0f, beta = 0.0f;
+        plant_measure(&plant, &alpha, &beta);
+        const float c = cosf(plant.theta_rad), s = sinf(plant.theta_rad);
+        const float vq = plant.omega_rad_s * plant.flux_wb;
+        const float va = -s * vq, vb = c * vq;
+        const SlidingModeObserverInput in = {alpha, beta, va, vb, 50u};
+        assert(sliding_mode_observer_step(&scfg, &sstate, &in, &sout));
+        plant_step(&plant, va, vb, dt);
+        if (step < 2000u && sout.valid &&
+            fabsf(plant_angle_difference(sout.angle_rad - plant.theta_rad)) < 0.15f)
+            locked_pos = true;
+        if (step > 4500u && sout.valid &&
+            fabsf(plant_angle_difference(sout.angle_rad - plant.theta_rad)) < 0.15f)
+            locked_neg = true;
+    }
+    assert(locked_pos);
+    assert(locked_neg);
+}
+
+static void test_ultrasonic_20khz_continuous_and_ultra_low_speed(void) {
+    MotorPlant plant = {.r_ohm = 0.165f,
+                        .ld_h = 63e-6f,
+                        .lq_h = 98e-6f,
+                        .flux_wb = 0.0027385f,
+                        .sat_per_a = 0.05f,
+                        .theta_rad = 1.2f,
+                        .omega_rad_s = 0.0733038f,
+                        .delay_samples = 2u,
+                        .noise_a = 0.015f};
+    const float dt = 25e-6f;
+    const CurrentControllerConfig pi_cfg = make_pi(&plant, 350.0f);
+    CurrentControllerState pi_state = {0};
+    const HfiObserverConfig cfg = {.frequency_hz = 20000.0f,
+                                   .voltage_v = 2.5f,
+                                   .bandwidth_hz = 25.0f,
+                                   .signal_floor_a = 0.003f,
+                                   .polarity_current_a = 2.0f,
+                                   .polarity_contrast = 0.02f,
+                                   .lock_us = 100000u,
+                                   .timeout_us = 3000000u,
+                                   .inverse_saliency = false};
+    HfiObserverState state = {0};
+    HfiObserverOutput out = {0};
+
+    float max_err = 0.0f;
+    float sum_v_alpha = 0.0f, sum_v_beta = 0.0f;
+    unsigned steady = 0u;
+    for (unsigned step = 0u; step < 40000u; ++step) {
+        float alpha = 0.0f, beta = 0.0f;
+        plant_measure(&plant, &alpha, &beta);
+        assert(hfi_observer_step(&cfg, &state, alpha, beta, 25u, &out));
+        const float phase_fund[3] = {
+            out.fundamental_alpha_a,
+            -0.5f * out.fundamental_alpha_a + 0.8660254037844386f * out.fundamental_beta_a,
+            -0.5f * out.fundamental_alpha_a - 0.8660254037844386f * out.fundamental_beta_a};
+        CurrentControllerOutput pi_out;
+        assert(current_controller_step_with_velocity(&pi_cfg,
+                                                     &pi_state,
+                                                     phase_fund,
+                                                     out.angle_rad,
+                                                     out.valid ? out.velocity_rad_s : 0.0f,
+                                                     out.bias_a,
+                                                     out.valid ? 0.1f : 0.0f,
+                                                     48.0f,
+                                                     dt,
+                                                     &pi_out));
+        plant_step(&plant, pi_out.alpha_v + out.alpha_v, pi_out.beta_v + out.beta_v, dt);
+        if (step >= 24000u) {
+            const float e = fabsf(plant_angle_difference(out.angle_rad - plant.theta_rad));
+            if (e > max_err)
+                max_err = e;
+            sum_v_alpha += out.alpha_v;
+            sum_v_beta += out.beta_v;
+            ++steady;
+        }
+    }
+    assert(out.valid);
+    assert(state.cont_sign != 0);
+    assert(max_err < 0.05f);
+    assert(fabsf(sum_v_alpha / (float)steady) < 0.005f);
+    assert(fabsf(sum_v_beta / (float)steady) < 0.005f);
+
+    for (unsigned step = 0u; step < 2000u; ++step) {
+        const float gain = step < 1600u ? 1.0f - (float)step / 1600.0f : 0.0f;
+        float alpha = 0.0f, beta = 0.0f;
+        plant_measure(&plant, &alpha, &beta);
+        hfi_observer_fadeout(
+            &cfg, &state, plant.theta_rad, plant.omega_rad_s, alpha, beta, gain, 25u, &out);
+        plant_step(&plant, out.alpha_v, out.beta_v, dt);
+    }
+    assert(state.cont_sign == 0);
+    assert(out.alpha_v == 0.0f && out.beta_v == 0.0f);
+    assert(fabsf(out.velocity_rad_s - plant.omega_rad_s) < 1.5f);
+}
+
 int main(void) {
     test_validation_and_limits();
     test_10khz_lock_polarity_and_load_hold();
@@ -410,5 +629,8 @@ int main(void) {
     test_low_saliency_motor();
     test_adaptive_amplitude_and_spread_spectrum();
     test_legacy_2khz_and_sensorless_handoff();
+    test_forced_if_locked_frame_handoff_and_downshift();
+    test_smo_fast_direction_flip_on_reversal();
+    test_ultrasonic_20khz_continuous_and_ultra_low_speed();
     return 0;
 }

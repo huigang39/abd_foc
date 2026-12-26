@@ -98,7 +98,7 @@ fn full_workbench_shell_thrashing_all_workspaces_and_invalid_inputs() {
             "actualSampleHz": 200.0,
             "deviceSessionId": 42,
             "feedbackFresh": true,
-            "statusSummary": {"state": "ready", "faultWords": [0, 0, 0, 0, 0]},
+            "statusSummary": {"state": "ready", "faultWords": [0, 0, 0, 0, 0, 0]},
             "txpdoValues": {
                 "statusword": 33,
                 "bus_voltage_v": 48.0,
@@ -113,7 +113,7 @@ fn full_workbench_shell_thrashing_all_workspaces_and_invalid_inputs() {
         })));
     });
 
-    let workspaces = ["configure", "operate", "test", "shelf", "assistant"];
+    let workspaces = ["configure", "operate", "test", "database", "assistant"];
     let pages = [
         "overview",
         "board",
@@ -161,13 +161,18 @@ fn full_workbench_shell_thrashing_all_workspaces_and_invalid_inputs() {
         json!({"action": "hw_test", "op": "set_threshold", "key": "minBusV", "value": -999.0}),
         json!({"action": "hw_test", "op": "set_threshold", "key": "minBusV", "value": 999999.0}),
         json!({"action": "hw_test", "op": "set_threshold", "key": "unknownKey", "value": 1.0}),
-        json!({"action": "hw_test", "op": "set_duration", "id": "ctrl_mode_csv", "value": 0.0}),
-        json!({"action": "hw_test", "op": "set_duration", "id": "ctrl_mode_csv", "value": 99999.0}),
+        json!({"action": "hw_test", "op": "set_duration", "id": "state_mode_csv", "value": 0.0}),
+        json!({"action": "hw_test", "op": "set_duration", "id": "state_mode_csv", "value": 99999.0}),
         json!({"action": "hw_test", "op": "judge", "id": "nonexistent_case", "status": "pass"}),
-        json!({"action": "hw_test", "op": "judge", "id": "ctrl_mode_csv", "status": "invalid"}),
+        json!({"action": "hw_test", "op": "judge", "id": "state_mode_csv", "status": "invalid"}),
         json!({"action": "hw_test", "op": "filter", "filter": "failed"}),
         json!({"action": "hw_test", "op": "filter", "filter": "all"}),
-        json!({"action": "hw_test", "op": "toggle_group", "group": "control"}),
+        json!({"action": "hw_test", "op": "toggle_group", "group": "algo-control"}),
+        json!({"action": "hw_test", "op": "set_suite", "suite": "characteristic"}),
+        json!({"action": "hw_test", "op": "set_bench_rig", "loadMode": "locked_rotor", "torqueSource": "dyn200_modbus"}),
+        json!({"action": "hw_test", "op": "set_char_param", "key": "ktPointCount", "value": 8}),
+        json!({"action": "hw_test", "op": "set_suite", "suite": "factory"}),
+        json!({"action": "hw_test", "op": "set_suite", "suite": "release"}),
         json!({"action": "hw_test", "op": "reset_thresholds"}),
         json!({"action": "hw_test", "op": "reset"}),
         json!({"action": "hw_test", "op": "bogus_op"}),
@@ -178,14 +183,14 @@ fn full_workbench_shell_thrashing_all_workspaces_and_invalid_inputs() {
     }
 
     run_step(&mut core, driver, |ctx| {
-        ctx.active_workspace.set("shelf".into());
+        ctx.active_workspace.set("database".into());
     });
     for spec in [
-        json!({"action": "shelf", "op": "select", "sn": "CON"}),
-        json!({"action": "shelf", "op": "select", "sn": "../escape"}),
-        json!({"action": "shelf", "op": "select", "sn": ""}),
-        json!({"action": "shelf", "op": "search", "query": "NEO"}),
-        json!({"action": "shelf", "op": "search", "query": ""}),
+        json!({"action": "database", "op": "select", "sn": "CON"}),
+        json!({"action": "database", "op": "select", "sn": "../escape"}),
+        json!({"action": "database", "op": "select", "sn": ""}),
+        json!({"action": "database", "op": "search", "query": "NEO"}),
+        json!({"action": "database", "op": "search", "query": ""}),
     ] {
         run_step(&mut core, driver, move |ctx| {
             let _ = dispatch_sync(ctx, json!({"cmd": "action", "spec": spec}));

@@ -22,6 +22,9 @@
 #define SDO_DIAG_PAGE_RESET 29u
 #define SDO_MAX_ENTRIES 384u
 #define SDO_LOG_QUEUE 32u
+#define SDO_LOG_EVENTS 10u
+#define SDO_TABLE_MAX_POINTS 32u
+#define SDO_TABLE_MAX_BYTES (4u + SDO_TABLE_MAX_POINTS * 8u)
 #define DIAGNOSTICS_WORDS 47u
 
 typedef struct {
@@ -35,18 +38,24 @@ _Static_assert(sizeof(SdoMailbox) == 512, "sdo mailbox ABI");
 
 typedef struct {
     uint16_t id;
-    uint32_t type, flags;
+    uint8_t type, flags;
     const char *name, *group, *unit;
     float minimum, maximum, default_value;
 } SdoDefinition;
 
 typedef struct {
+    uint32_t uptime_lo, uptime_hi;
+    uint16_t slot;
+    uint8_t kind;
+    uint8_t reserved;
+} SdoLogFaultEvent;
+
+typedef struct {
     uint64_t uptime_us, powered_us, enabled_us;
     uint32_t boot;
-    uint32_t faults[FAULT_WORD_COUNT], warnings[FAULT_WORD_COUNT];
-    uint32_t faults_added[FAULT_WORD_COUNT], faults_cleared[FAULT_WORD_COUNT];
+    SdoLogFaultEvent events[SDO_LOG_EVENTS];
+    uint8_t event_count;
     uint16_t error_code;
-    uint32_t warnings_added[FAULT_WORD_COUNT], warnings_cleared[FAULT_WORD_COUNT];
     uint32_t unexpected, gaps, dropped, kind, torque_reason;
 } SdoLogEntry;
 
@@ -69,6 +78,8 @@ typedef struct {
     uint32_t backup_unexpected, backup_time_gaps, backup_log_dropped;
     uint32_t backup_torque_reason;
     uint16_t backup_error_code;
+    SdoLogFaultEvent backup_events[SDO_LOG_EVENTS];
+    uint8_t backup_event_count;
     SdoLogEntry backup_log_queue[SDO_LOG_QUEUE];
     unsigned backup_log_head, backup_log_count;
     bool backup_log_enabled, backup_log_requested, backup_log_armed;
@@ -76,15 +87,17 @@ typedef struct {
     bool calibration_seen, backup_calibration_pending;
     bool torque_zero_seen, friction_seen, backup_friction_pending;
     bool ripple_seen, backup_ripple_pending;
-    bool backup_friction_limit_pending, backup_ripple_limit_pending;
+    bool backup_cogging_pending;
+    bool backup_friction_limit_pending, backup_ripple_limit_pending, backup_cogging_limit_pending;
     float backup_harmonic[2 + TORQUE_HARMONIC_TERMS];
     float backup_observed[5], backup_migrated[12];
     TorqueResidualModel backup_residual, review_residual;
-    bool backup_residual_pending;
+    bool backup_torque_zero_pending, backup_residual_pending;
     bool backup_sdo_pending, backup_sdo_saving;
     FrictionConfig review_friction;
     FrictionTable review_table, backup_table;
     TorqueHarmonicConfig review_harmonic;
+    CoggingConfig review_cogging, backup_cogging;
     float review_position_offset_rad, review_zero_nm;
     float review_alignment[5];
     uint32_t review_faults, review_policy_faults, review_completed;
@@ -104,6 +117,7 @@ typedef struct {
     uint32_t boot, revision, saved_revision;
     uint32_t observed_config_crc, observed_config_fnv;
     bool observed_config_valid;
+    uint8_t config_poll_divider;
     uint32_t requests[2][16];
     uint32_t sequence[2];
     int save_client;
@@ -114,6 +128,10 @@ typedef struct {
     uint32_t startup_sound_error_needed;
     uint32_t startup_sound_staged_len;
     uint8_t startup_sound_staging[STARTUP_SOUND_MAX_BYTES];
+    TorqueCalibration torque_table, saved_torque_table;
+    StallCurve stall_table, saved_stall_table;
+    uint32_t table_staged_id, table_staged_len;
+    uint8_t table_staging[SDO_TABLE_MAX_BYTES];
     uint8_t buffer[SDO_DATA_MAX];
 } SdoService;
 

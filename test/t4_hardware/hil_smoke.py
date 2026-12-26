@@ -20,7 +20,7 @@ from t4_hardware.acceptance import (
     as_f32, check_connection, check_feedback, choose_target, finite, flash_entry, mutation_context,
     rms, sample_telemetry, unsigned, validate_options,
 )
-from rpc_support import JsonRpcClient, spawn_daemon, stop_daemon
+from shm_support import ShmClient, spawn_shm_daemon, stop_daemon
 
 EXE_SUFFIX = ".exe" if os.name == "nt" else ""
 
@@ -146,8 +146,8 @@ def run_stage_flash(
 
 
 class Bench:
-    def __init__(self, rpc: JsonRpcClient, board: BoardProfile, args: argparse.Namespace):
-        self.rpc = rpc.result
+    def __init__(self, link: ShmClient, board: BoardProfile, args: argparse.Namespace):
+        self.call = link.result
         self.board = board
         self.args = args
         self.session = None
@@ -170,12 +170,12 @@ class Bench:
             if args.nic:
                 config["ethercatNic"] = args.nic
             config["ethercatSlave"] = args.slave
-        state = self.rpc("device.configure", config)
+        state = self.call("device.configure", config)
         if state.get("transport") != args.transport:
             raise RuntimeError("通信方式未按预期配置")
 
     def connect(self):
-        result = self.rpc("device.connect", {"deviceSn": self.device_sn})
+        result = self.call("device.connect", {"deviceSn": self.device_sn})
         if result.get("connected") is not True:
             raise RuntimeError(f"连接失败: {result.get('notice')}")
         state = result.get("state") or result
@@ -184,7 +184,7 @@ class Bench:
         self.session = session
         deadline = time.monotonic() + 5
         while True:
-            state = self.rpc("device.query", {"view": "fast"})
+            state = self.call("device.query", {"view": "fast"})
             check_connection(state, self.session)
             if state.get("transport") != self.args.transport or state.get("deviceSn") != self.device_sn:
                 raise RuntimeError("设备标识或通信方式已变化")
@@ -206,10 +206,10 @@ class Bench:
     def scoped(self, method, **params):
         if self.session is None:
             raise RuntimeError("缺少设备会话")
-        return self.rpc(method, {"expectedSessionId": self.session, **params})
+        return self.call(method, {"expectedSessionId": self.session, **params})
 
     def read(self, enabled=None):
-        state = self.rpc("device.query", {"view": "feedback"})
+        state = self.call("device.query", {"view": "feedback"})
         tx = check_feedback(state, self.board, self.session, enabled, 9 if enabled else None)
         return state, tx
 
@@ -219,12 +219,12 @@ class Bench:
         try:
             self.scoped("device.disable")
         except Exception:
-            self.rpc("device.disable")
+            self.call("device.disable")
             if not self.armed:
                 return
         deadline = time.monotonic() + 2
         while True:
-            state = self.rpc("device.query", {"view": "feedback"})
+            state = self.call("device.query", {"view": "feedback"})
             check_connection(state, self.session)
             if state.get("feedbackFresh") and state.get("enabled") is False:
                 tx = state.get("txpdoValues") or {}
@@ -340,7 +340,7 @@ class Bench:
         current = flash_entry(state, key, allowed)
         value = as_f32(current["value"])
         if value != target:
-            state = self.rpc("sdo.write", {
+            state = self.call("sdo.write", {
                 **mutation_context(state, self.session), "key": key,
                 "expectedValue": value, "value": target,
             })
@@ -349,7 +349,7 @@ class Bench:
             if as_f32(current["value"]) != target:
                 raise RuntimeError(f"{key} 写入回读不符, 未写入 Flash")
         if as_f32(current["savedValue"]) != target:
-            self.rpc("sdo.save", mutation_context(state, self.session))
+            self.call("sdo.save", mutation_context(state, self.session))
         after = flash_entry(self.refresh(), key)
         if as_f32(after["value"]) != target:
             raise RuntimeError(f"{key} 当前值或 Flash 保存值回读不符, 期望 {target}")
@@ -441,11 +441,15 @@ def run_hil_smoke(args: argparse.Namespace) -> Tuple[bool, Dict[str, Any]]:
         checks.append(flash_check)
         if flash_check.status == "FAIL":
             return False, build_report(board, project_path, args, checks, started_all)
-        proc, port = spawn_daemon(
-            [rtlink, "daemon", "--port", "0", "--profile", link_profile], env, work, "rtlink"
+        link_shm = work / "rtlink-hil.shm"
+        proc, link = spawn_shm_daemon(
+            [rtlink, "daemon", "--shm", str(link_shm), "--profile", link_profile],
+            link_shm,
+            env,
+            work,
+            "rtlink",
         )
-        rpc = JsonRpcClient(port)
-        bench = Bench(rpc, board, args)
+        bench = Bench(link, board, args)
         try:
             bench.configure()
             run_checks(bench, checks)
@@ -458,9 +462,9 @@ def run_hil_smoke(args: argparse.Namespace) -> Tuple[bool, Dict[str, Any]]:
                 except Exception as err:
                     checks.append(CheckItem("cleanup", name, "FAIL", 0, str(err)))
             try:
-                rpc.result("server.shutdown")
+                link.result("server.shutdown")
             finally:
-                stop_daemon(proc)
+                stop_daemon(proc, link)
     report = build_report(board, project_path, args, checks, started_all)
     return bool(report["ok"]), report
 

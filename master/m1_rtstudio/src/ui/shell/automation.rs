@@ -9,90 +9,57 @@ type Reply = std::sync::mpsc::Sender<Value>;
 pub(super) fn start_automation(ctx: &StudioCtx) {
     type UiCmdItem = (Value, std::sync::mpsc::Sender<Value>);
     let (ui_tx, ui_rx) = std::sync::mpsc::channel::<UiCmdItem>();
-    std::thread::spawn(move || {
-        use std::io::{BufReader, Write};
-        let Ok(listener) = std::net::TcpListener::bind(("127.0.0.1", 0)) else {
-            return;
-        };
-        if let Ok(addr) = listener.local_addr() {
-            let dir = std::env::temp_dir().join("rtstudio");
-            let _ = std::fs::create_dir_all(&dir);
-            let _ = std::fs::write(
-                dir.join("rtstudio-ui.json"),
-                serde_json::to_vec_pretty(&json!({
-                    "tool": "rtstudio",
-                    "controlVersion":1,
-                    "port": addr.port(),
-                    "pid": std::process::id()
-                }))
-                .unwrap_or_default(),
-            );
-        }
-        let active = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        for stream in listener.incoming().flatten() {
-            if active.load(std::sync::atomic::Ordering::Acquire) >= 16 {
-                drop(stream);
-                continue;
-            }
-            active.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-            let tx = ui_tx.clone();
-            let counter = std::sync::Arc::clone(&active);
-            std::thread::spawn(move || {
-                let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
-                let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
-                if let Ok(mut writer) = stream.try_clone() {
-                    let mut reader = BufReader::new(stream);
-                    let mut line = String::new();
-                    while let Ok(n) = rt_shared::fs_util::read_bounded_line(
-                        &mut reader,
-                        &mut line,
-                        rt_shared::fs_util::MAX_RPC_LINE_BYTES,
-                    ) {
-                        if n == 0 {
-                            break;
-                        }
-                        let t = line.trim();
-                        if t.is_empty() {
-                            continue;
-                        }
-                        let Ok(cmd) = serde_json::from_str::<Value>(t) else {
-                            let err = json!({"ok": false, "error": "invalid json"});
-                            if let Ok(s) = serde_json::to_string(&err) {
-                                let _ = writeln!(writer, "{s}");
-                                let _ = writer.flush();
-                            }
-                            break;
-                        };
-                        let timeout = if cmd["wait"] == true {
-                            320
-                        } else if cmd["cmd"] == "project" || cmd["cmd"] == "set" {
-                            30
-                        } else {
-                            5
-                        };
-                        let (rtx, rrx) = std::sync::mpsc::channel();
-                        let resp = if tx.send((cmd, rtx)).is_ok() {
-                            rrx.recv_timeout(Duration::from_secs(timeout))
-                                .unwrap_or_else(
-                                    |_| json!({"ok": false, "error": "ui thread timeout"}),
-                                )
-                        } else {
-                            json!({"ok": false, "error": "ui channel closed"})
-                        };
-                        if let Ok(s) = serde_json::to_string(&resp)
-                            && (writeln!(writer, "{s}").is_err() || writer.flush().is_err())
-                        {
-                            break;
-                        }
-                    }
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stop_thread = std::sync::Arc::clone(&stop);
+    let mut shm_path = crate::ui::cli_client::ui_shm_file();
+    if rt_shared::shm::ShmCommandClient::open(&shm_path)
+        .is_ok_and(|c| c.is_alive() && c.server_pid() != std::process::id())
+    {
+        shm_path = shm_path.with_file_name(format!("rtstudio-ui-{}.shm", std::process::id()));
+    }
+    if let Ok(th) = std::thread::Builder::new()
+        .name("rtstudio-ui-shm".into())
+        .spawn(move || {
+            let Ok(server) = rt_shared::shm::ShmCommandServer::create(&shm_path) else {
+                return;
+            };
+            server.serve_raw(&stop_thread, |raw, _progress| {
+                let Ok(mut cmd) = serde_json::from_slice::<Value>(raw) else {
+                    let err = json!({"ok": false, "error": "invalid json"});
+                    return Ok(serde_json::to_vec(&err).unwrap_or_default());
+                };
+                if cmd.get("cmd").is_none()
+                    && let Some(act) = cmd["action"].as_str().map(str::to_owned)
+                {
+                    let mut merged = cmd["params"].as_object().cloned().unwrap_or_default();
+                    merged.insert("cmd".into(), Value::String(act));
+                    cmd = Value::Object(merged);
                 }
-                counter.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+                let timeout = if cmd["wait"] == true {
+                    320
+                } else if cmd["cmd"] == "project" || cmd["cmd"] == "set" || cmd["cmd"] == "invoke" {
+                    30
+                } else {
+                    5
+                };
+                let (rtx, rrx) = std::sync::mpsc::channel();
+                let resp = if ui_tx.send((cmd, rtx)).is_ok() {
+                    rrx.recv_timeout(Duration::from_secs(timeout))
+                        .unwrap_or_else(|_| json!({"ok": false, "error": "ui thread timeout"}))
+                } else {
+                    json!({"ok": false, "error": "ui channel closed"})
+                };
+                Ok(serde_json::to_vec(&resp).unwrap_or_default())
             });
-        }
-    });
+            server.shutdown();
+            let _ = std::fs::remove_file(&shm_path);
+        })
+    {
+        ctx.orch.register_ui_shm(stop, th);
+    }
 
     let ui_auto_ctx = ctx.clone();
-    set_interval(Duration::from_millis(30), move || {
+    set_interval(Duration::from_millis(8), move || {
         while let Ok((cmd, reply_tx)) = ui_rx.try_recv() {
             dispatch_local(&ui_auto_ctx, &cmd, reply_tx);
         }
@@ -115,9 +82,6 @@ pub fn dispatch_local(ctx: &StudioCtx, cmd: &Value, reply: Reply) {
 fn modal(ui_auto_ctx: &StudioCtx, cmd: &Value) {
     if let Some(v) = cmd["status"].as_bool() {
         ui_auto_ctx.show_device_status(v);
-    }
-    if let Some(v) = cmd["tools"].as_bool() {
-        ui_auto_ctx.show_tools_modal.set(v);
     }
     if let Some(v) = cmd["connectionSettings"].as_bool() {
         ui_auto_ctx.show_connection_settings.set(v);
@@ -171,7 +135,7 @@ fn inspect(ui_auto_ctx: &StudioCtx) -> Value {
         .iter()
         .map(|(k, l)| (k.clone(), collect_layout_panels(l)))
         .collect();
-    let scope_rows = ui_auto_ctx.scope_buf.borrow().rows.len();
+    let scope_rows = ui_auto_ctx.scope_buf.borrow().len();
     let mut out = json!({
         "ok": true,
         "booting": ui_auto_ctx.is_booting(),
@@ -181,7 +145,6 @@ fn inspect(ui_auto_ctx: &StudioCtx) -> Value {
         "scopeValueLabels":ui_auto_ctx.scope_value_labels.get_untracked(),
         "singleTurn":ui_auto_ctx.position_view.get_untracked(),
         "scopeViews":ui_auto_ctx.scope_controls.borrow().iter().filter_map(|(id,op)|op(&Value::Null).ok().map(|v|(id.clone(),v))).collect::<BTreeMap<_,_>>(),
-        "showToolsModal":ui_auto_ctx.show_tools_modal.get_untracked(),
         "showConnectionSettings":ui_auto_ctx.show_connection_settings.get_untracked(),
         "activeWorkspace": ui_auto_ctx.active_workspace.get_untracked(),
         "activePages": ui_auto_ctx.active_pages.get_untracked(),

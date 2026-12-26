@@ -34,7 +34,6 @@ size_t uart_read_timed(uint8_t instance, uint8_t *bytes, uint32_t *received_us, 
 bool uart_send(uint8_t instance, const uint8_t *bytes, size_t size, uint32_t now_us);
 bool uart_submit(
     uint8_t instance, const uint8_t *bytes, size_t size, uint32_t now_us, uint32_t timeout_us);
-IoStatus uart_status(uint8_t instance);
 uint32_t uart_errors(uint8_t instance);
 void uart_cancel(uint8_t instance);
 

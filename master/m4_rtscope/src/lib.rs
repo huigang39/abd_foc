@@ -2,7 +2,6 @@ pub mod analysis;
 pub mod cli;
 mod controls;
 pub mod daemon;
-pub mod gui_bridge;
 mod input;
 pub mod render;
 mod tui;

@@ -34,8 +34,14 @@ static inline bool board_deadtime_fits(const BoardConfig *config) {
     return period_ns * config->duty_min > 2.0f * (float)config->deadtime_ns;
 }
 
-static inline uint32_t
-board_pwm_compare(float duty, float scale, uint32_t min_ticks, uint32_t max_ticks) {
+#if defined(__GNUC__) || defined(__clang__)
+#define BOARD_ALWAYS_INLINE static inline __attribute__((always_inline))
+#else
+#define BOARD_ALWAYS_INLINE static inline
+#endif
+
+BOARD_ALWAYS_INLINE
+uint32_t board_pwm_compare(float duty, float scale, uint32_t min_ticks, uint32_t max_ticks) {
     uint32_t ticks = (uint32_t)(duty * scale + 0.5f);
     if (ticks < min_ticks)
         ticks = min_ticks;
@@ -50,7 +56,7 @@ static inline bool board_duty_limits_valid(const BoardConfig *config) {
            config->duty_min < config->duty_max;
 }
 
-static inline bool board_duty_valid(const BoardConfig *config, const float duty[3]) {
+BOARD_ALWAYS_INLINE bool board_duty_valid(const BoardConfig *config, const float duty[3]) {
     if (!config || !duty)
         return false;
     for (unsigned i = 0; i < 3; ++i)

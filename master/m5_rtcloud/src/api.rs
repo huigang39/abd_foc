@@ -1,5 +1,8 @@
 use crate::{
-    auth::{hash_password, normalize_username, now_ms, sha256_hex, validate_password},
+    auth::{
+        constant_time_eq, hash_password_async, normalize_username, now_ms, sha256_hex,
+        validate_password,
+    },
     store::{MetadataBackend, ObjectBackend, StoreError},
 };
 use axum::{
@@ -13,12 +16,13 @@ use axum::{
 use rt_shared::cloud_sync::{
     AuthResponse, AuthUser, BlobUploadResponse, HealthResponse, LoginRequest, MissingBlobsRequest,
     MissingBlobsResponse, RegisterRequest, SessionBlocksUploadResponse, SyncPullResponse,
-    SyncPushRequest, SyncPushResponse, UsersListResponse, rtblk::decode_bundle,
+    SyncPushRequest, SyncPushResponse, UsersListResponse, rtblk::inspect_bundle_header,
 };
 use serde::Deserialize;
 use std::sync::Arc;
 
 const MAX_UPLOAD_BYTES: usize = 512 * 1024 * 1024;
+const MAX_JSON_BODY_BYTES: usize = 16 * 1024 * 1024;
 
 pub struct AppState {
     pub metadata: MetadataBackend,
@@ -89,10 +93,13 @@ async fn register(
     if let Some(expected) = state
         .invite_code
         .as_deref()
-        .filter(|s| !s.trim().is_empty())
-        && req.invite_code.as_deref().map(str::trim) != Some(expected.trim())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
     {
-        return Err(StoreError::Forbidden("注册邀请码无效".into()));
+        let provided = req.invite_code.as_deref().map(str::trim).unwrap_or("");
+        if !constant_time_eq(provided.as_bytes(), expected.as_bytes()) {
+            return Err(StoreError::Forbidden("注册邀请码无效".into()));
+        }
     }
     let username = normalize_username(&req.username).map_err(StoreError::BadRequest)?;
     validate_password(&req.password).map_err(StoreError::BadRequest)?;
@@ -103,20 +110,22 @@ async fn register(
         .filter(|s| !s.is_empty())
         .unwrap_or(&username)
         .to_owned();
-    let password_hash = hash_password(&req.password).map_err(StoreError::Internal)?;
-    let machine_id = req.machine_id.trim();
+    let machine_id = req.machine_id.trim().to_owned();
     if machine_id.is_empty() {
         return Err(StoreError::BadRequest("缺少设备标识 machineId".into()));
     }
-    let machine_name = req.machine_name.as_deref().unwrap_or("").trim();
+    let machine_name = req.machine_name.as_deref().unwrap_or("").trim().to_owned();
+    let password_hash = hash_password_async(req.password)
+        .await
+        .map_err(StoreError::Internal)?;
     let resp = state
         .metadata
         .register_user(
             &username,
             &display_name,
             &password_hash,
-            machine_id,
-            machine_name,
+            &machine_id,
+            &machine_name,
         )
         .await?;
     Ok(Json(resp))
@@ -172,7 +181,7 @@ async fn missing_blobs(
     Json(req): Json<MissingBlobsRequest>,
 ) -> Result<Json<MissingBlobsResponse>, StoreError> {
     let _user = require_user(&state, &headers).await?;
-    let missing = state.metadata.missing_blobs(&req.sha256s).await?;
+    let missing = state.metadata.missing_blobs(req.sha256s).await?;
     Ok(Json(MissingBlobsResponse { missing }))
 }
 
@@ -187,7 +196,10 @@ async fn upload_blob(
     if !is_valid_sha256(&normalized) {
         return Err(StoreError::BadRequest("无效的 SHA-256 哈希".into()));
     }
-    let actual = sha256_hex(&body);
+    let body_for_hash = body.clone();
+    let actual = tokio::task::spawn_blocking(move || sha256_hex(&body_for_hash))
+        .await
+        .map_err(|e| StoreError::Internal(format!("计算资料哈希失败: {e}")))?;
     if actual != normalized {
         return Err(StoreError::BadRequest(
             "上传资料内容的 SHA-256 校验失败".into(),
@@ -195,7 +207,7 @@ async fn upload_blob(
     }
     let cloud_key = format!("blobs/{normalized}");
     let byte_len = body.len() as i64;
-    state.objects.put_object(&cloud_key, body.to_vec()).await?;
+    state.objects.put_blob(&cloud_key, body).await?;
     state
         .metadata
         .record_blob(&normalized, byte_len, &cloud_key, &user)
@@ -226,7 +238,7 @@ async fn download_blob(
         .unwrap_or_else(|| format!("blobs/{normalized}"));
     let data = state
         .objects
-        .get_object(&key)
+        .get_blob(&key)
         .await?
         .ok_or_else(|| StoreError::NotFound("云端找不到对应的资料对象".into()))?;
     Ok(([(header::CONTENT_TYPE, "application/octet-stream")], data))
@@ -242,16 +254,17 @@ async fn upload_session_blocks(
     if !is_valid_uuid_key(&session_uuid) {
         return Err(StoreError::BadRequest("无效的 sessionUuid".into()));
     }
-    let (hdr, payloads) = decode_bundle(&body).map_err(StoreError::BadRequest)?;
+    let (hdr, total_payload_bytes) =
+        inspect_bundle_header(&body).map_err(StoreError::BadRequest)?;
     if hdr.session_uuid != session_uuid {
         return Err(StoreError::BadRequest(
             "波形包内 sessionUuid 与路径不一致".into(),
         ));
     }
     let blocks_total = hdr.blocks.len() as i64;
-    let blocks_bytes: i64 = payloads.iter().map(|p| p.len() as i64).sum();
+    let blocks_bytes = total_payload_bytes as i64;
     let cloud_key = format!("blocks/{session_uuid}.rtblk");
-    state.objects.put_object(&cloud_key, body.to_vec()).await?;
+    state.objects.put_blob(&cloud_key, body).await?;
     state
         .metadata
         .mark_session_blocks_ready(&session_uuid, blocks_total, blocks_bytes, &cloud_key, &user)
@@ -282,7 +295,7 @@ async fn download_session_blocks(
         .unwrap_or_else(|| format!("blocks/{session_uuid}.rtblk"));
     let data = state
         .objects
-        .get_object(&key)
+        .get_blob(&key)
         .await?
         .ok_or_else(|| StoreError::NotFound("云端找不到对应的波形包".into()))?;
     Ok(([(header::CONTENT_TYPE, "application/octet-stream")], data))
@@ -294,7 +307,20 @@ async fn sync_push(
     Json(req): Json<SyncPushRequest>,
 ) -> Result<Json<SyncPushResponse>, StoreError> {
     let user = require_user(&state, &headers).await?;
-    let resp = state.metadata.push_sync(&req, &user).await?;
+    for d in &req.model_docs {
+        if !is_valid_uuid_key(&d.doc_uuid) {
+            return Err(StoreError::BadRequest("无效的 docUuid".into()));
+        }
+        if !is_valid_sha256(&d.sha256) {
+            return Err(StoreError::BadRequest("资料包含无效的 SHA-256 哈希".into()));
+        }
+    }
+    for s in &req.sessions {
+        if !is_valid_uuid_key(&s.session_uuid) {
+            return Err(StoreError::BadRequest("无效的 sessionUuid".into()));
+        }
+    }
+    let resp = state.metadata.push_sync(req, user).await?;
     Ok(Json(resp))
 }
 
@@ -309,14 +335,7 @@ async fn sync_pull(
 }
 
 pub fn build_router(state: Arc<AppState>) -> Router {
-    Router::new()
-        .route("/api/v1/health", get(health))
-        .route("/api/v1/auth/register", post(register))
-        .route("/api/v1/auth/login", post(login))
-        .route("/api/v1/auth/logout", post(logout))
-        .route("/api/v1/auth/me", get(me))
-        .route("/api/v1/users", get(list_users))
-        .route("/api/v1/blobs/missing", post(missing_blobs))
+    let upload_routes = Router::new()
         .route(
             "/api/v1/blobs/{sha256}",
             put(upload_blob).get(download_blob),
@@ -325,8 +344,19 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/api/v1/sessions/{session_uuid}/blocks",
             put(upload_session_blocks).get(download_session_blocks),
         )
+        .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES));
+
+    let json_routes = Router::new()
+        .route("/api/v1/health", get(health))
+        .route("/api/v1/auth/register", post(register))
+        .route("/api/v1/auth/login", post(login))
+        .route("/api/v1/auth/logout", post(logout))
+        .route("/api/v1/auth/me", get(me))
+        .route("/api/v1/users", get(list_users))
+        .route("/api/v1/blobs/missing", post(missing_blobs))
         .route("/api/v1/sync/push", post(sync_push))
         .route("/api/v1/sync/pull", get(sync_pull))
-        .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES))
-        .with_state(state)
+        .layer(DefaultBodyLimit::max(MAX_JSON_BODY_BYTES));
+
+    upload_routes.merge(json_routes).with_state(state)
 }

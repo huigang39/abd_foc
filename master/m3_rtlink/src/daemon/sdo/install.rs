@@ -84,14 +84,17 @@ pub(in crate::daemon) fn install_project(
     read: impl Fn(u32, &mut [u8]) -> Result<(), String>,
     write: impl Fn(u32, &[u8]) -> Result<(), String>,
     mut heartbeat: impl FnMut() -> Result<(), String>,
-    progress: &dyn Fn(&str),
+    progress: &dyn Fn(&crate::jlink::flash::FlashProgressEvent),
 ) -> Result<(), String> {
+    use crate::jlink::flash::{FlashProgressEvent, FlashProgressStage};
     let mut client = Client::default();
     let mut command = [0; 9];
     command[2] = INFO;
     command[8] = boot;
     let done = client.enqueue(command);
-    client.job.as_mut().unwrap().readback = Readback::Header;
+    if let Some(job) = client.job.as_mut() {
+        job.readback = Readback::Header;
+    }
     let mut previous = Readback::Normal;
     loop {
         heartbeat()?;
@@ -99,12 +102,17 @@ pub(in crate::daemon) fn install_project(
             && previous != job.readback
         {
             previous = job.readback;
-            progress(match previous {
-                Readback::Header => "[参数 1/4] 检查参数区和设备版本",
-                Readback::Project => "[参数 2/4] 应用并核对当前工程参数",
-                Readback::SavedProject => "[参数 3/4] 写入参数区并回读校验",
+            let (step, detail) = match previous {
+                Readback::Header => (1, "检查参数区和设备版本"),
+                Readback::Project => (2, "应用并核对当前工程参数"),
+                Readback::SavedProject => (3, "写入参数区并回读校验"),
                 Readback::Normal | Readback::Single { .. } => unreachable!(),
-            });
+            };
+            progress(&FlashProgressEvent::new(
+                FlashProgressStage::Parameters,
+                Some((step, 4)),
+                detail,
+            ));
         }
         client.tick(base, owner, &read, &write);
         match done.try_recv() {

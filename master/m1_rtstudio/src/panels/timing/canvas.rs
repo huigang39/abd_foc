@@ -215,34 +215,26 @@ pub(super) fn paint_pwm_timing_canvas(
         [76, 82, 94]
     };
     let u_rgb = if is_dark {
-        [112, 166, 255]
+        [255, 212, 0]
     } else {
-        [45, 98, 218]
+        [224, 170, 0]
     };
-    let v_rgb = if is_dark {
-        [94, 214, 142]
-    } else {
-        [30, 148, 82]
-    };
+    let v_rgb = if is_dark { [0, 220, 48] } else { [0, 176, 36] };
     let w_rgb = if is_dark {
-        [255, 180, 68]
+        [255, 64, 64]
     } else {
-        [202, 108, 12]
+        [220, 38, 38]
     };
-    let brand_rgb = if is_dark {
-        [200, 242, 109]
-    } else {
-        [74, 132, 10]
-    };
+    let brand_rgb = if is_dark { [30, 230, 74] } else { [0, 158, 32] };
     let violet_rgb = if is_dark {
         [185, 162, 255]
     } else {
         [110, 86, 196]
     };
     let coral = if is_dark {
-        [255, 97, 112]
+        [255, 36, 36]
     } else {
-        [212, 58, 74]
+        [230, 16, 16]
     };
 
     let mut p = Painter::new();
@@ -605,6 +597,26 @@ pub(super) fn paint_pwm_timing_canvas(
     });
     for (ph, rgb) in phase_colors.iter().enumerate() {
         p = p
+            .stroke_style(rgba_c(
+                rgb[0],
+                rgb[1],
+                rgb[2],
+                if is_dark { 0.17 } else { 0.10 },
+            ))
+            .line_width(4.4)
+            .line_join(LineJoin::Round)
+            .line_cap(LineCap::Round)
+            .begin_path();
+        for (i, &(x, phases)) in fundamental.iter().enumerate() {
+            let y = carrier_y(timing.compare_level(phases[ph]));
+            if i == 0 {
+                p = p.move_to(x, y);
+            } else {
+                p = p.line_to(x, y);
+            }
+        }
+        p = p
+            .stroke()
             .stroke_style(rgb_c(rgb[0], rgb[1], rgb[2]))
             .line_width(2.0)
             .line_join(LineJoin::Round)
@@ -753,9 +765,13 @@ pub(super) fn paint_pwm_timing_canvas(
             let cx0 = dx.max(plot_x0);
             let cx1 = (dx + dw).min(plot_x1);
             if cx1 > cx0 + 0.5 {
+                let dt_h = l_lo - h_hi;
                 p = p
                     .fill_style(rgba_c(coral[0], coral[1], coral[2], 0.32))
-                    .fill_rect(cx0, h_hi, cx1 - cx0, l_lo - h_hi);
+                    .fill_rect(cx0, h_hi, cx1 - cx0, dt_h)
+                    .fill_style(rgba_c(coral[0], coral[1], coral[2], 0.78))
+                    .fill_rect(cx0, h_hi, cx1 - cx0, 1.4)
+                    .fill_rect(cx0, l_lo - 1.4, cx1 - cx0, 1.4);
                 if ph == 0 && cx1 - cx0 >= 38.0 {
                     p = p
                         .font(&pal::canvas_font_ui(600, 8.4))
@@ -763,7 +779,7 @@ pub(super) fn paint_pwm_timing_canvas(
                         .text_baseline(CanvasTextBaseline::Middle)
                         .fill_style(rgb_c(coral[0], coral[1], coral[2]))
                         .fill_text(
-                            &format!("{:.0}ns", dt_ns),
+                            &format!("{:.0} ns", dt_ns),
                             (cx0 + cx1) * 0.5,
                             (h_lo + l_hi) * 0.5,
                         );
@@ -892,7 +908,7 @@ pub(super) fn paint_pwm_timing_canvas(
                     );
             } else if u_span <= 10.5 && adc_cx1 + 30.0 < next_reload_x.min(plot_x1) {
                 let adc_lbl = if next_reload_x - adc_cx1 >= 84.0 {
-                    format!("ADC ({:.1}μs)", adc_conversion_us)
+                    format!("ADC ({:.1} μs)", adc_conversion_us)
                 } else {
                     "ADC".into()
                 };
@@ -1040,15 +1056,25 @@ pub(super) fn paint_pwm_timing_canvas(
     let sx = u_to_x(scan_u);
     if sx >= plot_x0 + 1.0 && sx <= plot_x1 - 1.0 {
         p = p
-            .stroke_style(rgba_c(brand_rgb[0], brand_rgb[1], brand_rgb[2], 0.42))
-            .line_width(1.15)
+            .stroke_style(rgba_c(brand_rgb[0], brand_rgb[1], brand_rgb[2], 0.14))
+            .line_width(6.0)
+            .begin_path()
+            .move_to(sx, pad_t + 1.0)
+            .line_to(sx, pad_t + plot_h - 1.0)
+            .stroke()
+            .stroke_style(rgba_c(brand_rgb[0], brand_rgb[1], brand_rgb[2], 0.52))
+            .line_width(1.25)
             .begin_path()
             .move_to(sx, pad_t + 1.0)
             .line_to(sx, pad_t + plot_h - 1.0)
             .stroke();
         let sy_cnt = carrier_y(tri_val(scan_u));
         p = p
-            .fill_style(rgba_c(brand_rgb[0], brand_rgb[1], brand_rgb[2], 0.28))
+            .fill_style(rgba_c(brand_rgb[0], brand_rgb[1], brand_rgb[2], 0.16))
+            .begin_path()
+            .round_rect(rect_bounds(sx - 8.5, sy_cnt - 8.5, 17.0, 17.0), px(8.5))
+            .fill()
+            .fill_style(rgba_c(brand_rgb[0], brand_rgb[1], brand_rgb[2], 0.32))
             .begin_path()
             .round_rect(rect_bounds(sx - 5.5, sy_cnt - 5.5, 11.0, 11.0), px(5.5))
             .fill()

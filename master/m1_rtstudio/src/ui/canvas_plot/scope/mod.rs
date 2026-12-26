@@ -2,6 +2,7 @@ use super::*;
 mod axes;
 mod bars;
 mod characteristic;
+pub use axes::PlotLayout;
 pub use characteristic::characteristic_view;
 mod labels;
 mod lines;
@@ -19,6 +20,30 @@ pub(crate) fn show_overview(width: f64, height: f64) -> bool {
 
 pub type SampleReader<'a> = &'a dyn Fn(&ScopeCurve, f64) -> Option<(f64, String)>;
 
+pub fn paint_scope_base(
+    plot: &ScopePlot,
+    width: f64,
+    height: f64,
+    is_dark: bool,
+    range: Option<(f64, f64)>,
+) -> (Painter, PlotLayout) {
+    let layout = plot.layout((width, height), range);
+    let painter = paint_chart_base(plot, width, height, is_dark, &layout);
+    (painter, layout)
+}
+
+pub fn paint_scope_hover(
+    p: Painter,
+    plot: &ScopePlot,
+    is_dark: bool,
+    hover_px_x: Option<f64>,
+    read_sample: Option<SampleReader<'_>>,
+    layout: &PlotLayout,
+) -> (Painter, Option<ChartHoverReadout>) {
+    paint_chart_hover(p, plot, is_dark, hover_px_x, read_sample, layout)
+}
+
+#[cfg(test)]
 pub fn paint_scope_plot(
     plot: &ScopePlot,
     width: f64,
@@ -27,39 +52,17 @@ pub fn paint_scope_plot(
     hover_px_x: Option<f64>,
     read_sample: Option<SampleReader<'_>>,
 ) -> (Painter, Option<ChartHoverReadout>) {
-    let layout = plot.layout((width, height), None);
-    paint_chart(
-        plot,
-        width,
-        height,
-        is_dark,
-        hover_px_x,
-        read_sample,
-        &layout,
-    )
+    let (p, layout) = paint_scope_base(plot, width, height, is_dark, None);
+    paint_scope_hover(p, plot, is_dark, hover_px_x, read_sample, &layout)
 }
 
-pub fn paint_scope_range(
+pub(super) fn paint_chart_base(
     plot: &ScopePlot,
     width: f64,
     height: f64,
     is_dark: bool,
-    hover: Option<f64>,
-    range: Option<(f64, f64)>,
+    layout: &PlotLayout,
 ) -> Painter {
-    let layout = plot.layout((width, height), range);
-    paint_chart(plot, width, height, is_dark, hover, None, &layout).0
-}
-
-fn paint_chart(
-    plot: &ScopePlot,
-    width: f64,
-    height: f64,
-    is_dark: bool,
-    hover_px_x: Option<f64>,
-    read_sample: Option<SampleReader<'_>>,
-    layout: &axes::PlotLayout,
-) -> (Painter, Option<ChartHoverReadout>) {
     let curves = &plot.curves;
     let tab = &plot.axes;
     let w = (width as f32).max(260.0);
@@ -114,7 +117,6 @@ fn paint_chart(
     let max_y = pad_t + ph;
 
     let x_span = (x_max - x_min).max(1e-9);
-
     let y1_min = layout.left.min;
     let y1_span = layout.left.span;
     let y1_max = y1_min + y1_span;
@@ -253,19 +255,6 @@ fn paint_chart(
     }
 
     let x_unit_lbl = tab["xLabel"].as_str().unwrap_or("").trim();
-    let hover_px_x = hover_px_x.map(|x| {
-        if let Some(columns) = bars
-            && x >= min_x as f64
-            && x <= max_x as f64
-        {
-            let hz = x_min + (x - min_x as f64) / pw as f64 * x_span;
-            return f64::from(map_x(columns.snap(hz, curves, [y1_span, y2_span])));
-        }
-        x
-    });
-    let hover_axis = hover_px_x.map(|x| x as f32).filter(|x| {
-        has_points && *x >= min_x && *x <= max_x && (compact || x_unit_lbl.contains("Hz"))
-    });
     let x_ticks = ((pw / 115.0).floor() as usize).clamp(2, 10);
     for i in 0..=x_ticks {
         let frac = i as f64 / x_ticks as f64;
@@ -280,9 +269,6 @@ fn paint_chart(
                 .line_to(gx, max_y)
                 .stroke()
                 .line_dash(&[]);
-        }
-        if hover_axis.is_some_and(|hx| (gx - hx).abs() < 72.0) {
-            continue;
         }
         let xv = x_min + frac * x_span;
         let xlbl = format_tick_label(xv, x_span / x_ticks as f64);
@@ -321,15 +307,7 @@ fn paint_chart(
     }
 
     if !has_points {
-        if let Some(hint) = tab["emptyHint"].as_str() {
-            p = p
-                .font(&pal::canvas_font_ui(500, 12.0))
-                .text_align(CanvasTextAlign::Center)
-                .text_baseline(CanvasTextBaseline::Middle)
-                .fill_style(rgb_c(muted[0], muted[1], muted[2]))
-                .fill_text(hint, min_x + pw * 0.5, min_y + ph * 0.5);
-        }
-        return (p, None);
+        return p;
     }
 
     if let Some(trig) = tab.get("triggerMarker").filter(|v| v.is_object()) {
@@ -343,7 +321,7 @@ fn paint_chart(
                     min_x + 2.0
                 };
                 p = p
-                    .stroke_style(rgba_c(245, 190, 56, 0.8))
+                    .stroke_style(rgba_c(255, 212, 0, 0.85))
                     .line_width(1.0)
                     .line_dash(&[px(4.0), px(3.0)])
                     .begin_path()
@@ -351,7 +329,7 @@ fn paint_chart(
                     .line_to(max_x, ty)
                     .stroke()
                     .line_dash(&[])
-                    .fill_style(rgb_c(245, 190, 56))
+                    .fill_style(rgb_c(255, 212, 0))
                     .begin_path()
                     .round_rect(rect_bounds(badge_x, ty - 7.0, 14.0, 14.0), px(3.0))
                     .fill()
@@ -368,7 +346,7 @@ fn paint_chart(
             let tx = map_x(tt);
             if tx >= min_x && tx <= max_x {
                 p = p
-                    .stroke_style(rgba_c(245, 190, 56, 0.7))
+                    .stroke_style(rgba_c(255, 212, 0, 0.75))
                     .line_width(1.0)
                     .line_dash(&[px(2.5), px(2.5)])
                     .begin_path()
@@ -380,16 +358,35 @@ fn paint_chart(
         }
     }
 
-    let mut projection = lines::Projection::default();
-    if let Some(columns) = bars {
-        p = columns.draw(p, curves, [min_x, min_y, max_x, max_y], |right, y| {
-            if right { map_y2(y) } else { map_y1(y) }
-        });
-    } else {
-        p = projection.draw(p, curves, [min_x, min_y, max_x, max_y], |right, x, y| {
-            (map_x(x), if right { map_y2(y) } else { map_y1(y) })
-        });
-    }
+    let x_clip = compact.then_some((x_min, x_max));
+    p = lines::with_scratch_projection(|projection| {
+        let mut cur = if let Some(columns) = bars {
+            columns.draw(p, curves, [min_x, min_y, max_x, max_y], |right, y| {
+                if right { map_y2(y) } else { map_y1(y) }
+            })
+        } else {
+            projection.draw(
+                p,
+                curves,
+                [min_x, min_y, max_x, max_y],
+                x_clip,
+                is_dark,
+                |right, x, y| (map_x(x), if right { map_y2(y) } else { map_y1(y) }),
+            )
+        };
+        if show_overview(width, height) {
+            cur = overview::draw(
+                cur,
+                plot,
+                projection,
+                (max_x, max_y),
+                (x_min, x_max),
+                is_dark,
+                [surface, border, accent],
+            );
+        }
+        cur
+    });
 
     for (slot_key, tag, col_rgb, y_off) in [
         ("cursorA", "A", [124, 82, 204], 12.0_f32),
@@ -398,10 +395,16 @@ fn paint_chart(
         if let Some(cx_val) = tab[slot_key].as_f64() {
             let cx = map_x(cx_val);
             if cx >= min_x && cx <= max_x {
-                let badge_txt = format!("{tag}: {}s", format_eng_num(cx_val, x_span));
+                let badge_txt = format!("{tag}: {} s", format_eng_num(cx_val, x_span));
                 let bw = 58.0_f32.max(badge_txt.len() as f32 * 6.8 + 10.0);
                 let bx = (cx + 4.0).min(max_x - bw - 3.0);
                 p = p
+                    .stroke_style(rgba_c(col_rgb[0], col_rgb[1], col_rgb[2], 0.16))
+                    .line_width(4.5)
+                    .begin_path()
+                    .move_to(cx, min_y)
+                    .line_to(cx, max_y)
+                    .stroke()
                     .stroke_style(rgb_c(col_rgb[0], col_rgb[1], col_rgb[2]))
                     .line_width(1.3)
                     .line_dash(&[px(5.0), px(3.0)])
@@ -423,149 +426,6 @@ fn paint_chart(
         }
     }
 
-    let mut hover_readout = None;
-    if let Some(hx_raw) = hover_px_x {
-        let hx = hx_raw as f32;
-        if hx >= min_x && hx <= max_x {
-            let norm = f64::from(((hx - min_x) / pw).clamp(0.0, 1.0));
-            let x_val = x_min + norm * x_span;
-
-            p = p
-                .stroke_style(rgba_c(muted[0], muted[1], muted[2], 0.65))
-                .line_width(1.0)
-                .line_dash(&[px(3.0), px(3.0)])
-                .begin_path()
-                .move_to(hx, min_y)
-                .line_to(hx, max_y)
-                .stroke()
-                .line_dash(&[]);
-
-            let mut items = Vec::new();
-            for c in curves {
-                let point = if let Some(read) = read_sample {
-                    read(c, x_val).map(|(y, value)| (x_val, y, value))
-                } else {
-                    let idx = c.points.partition_point(|point| point[0] < x_val);
-                    let neighbors = &c.points[idx.saturating_sub(1)..(idx + 1).min(c.points.len())];
-                    neighbors
-                        .iter()
-                        .min_by(|a, b| (a[0] - x_val).abs().total_cmp(&(b[0] - x_val).abs()))
-                        .map(|&[x, sy_v]| {
-                            let y_sp = if c.right_axis { y2_span } else { y1_span };
-                            let val_txt = if bars.is_some() {
-                                bars::units(sy_v, &c.unit)
-                            } else if c.line_width == 0.
-                                && let Some(unit) = tab["xUnit"].as_str()
-                            {
-                                format!(
-                                    "{} {} @ {} {unit}",
-                                    format_eng_num(sy_v, y_sp),
-                                    c.unit,
-                                    format_eng_num(x, x_span)
-                                )
-                            } else if c.unit.is_empty() {
-                                format_eng_num(sy_v, y_sp)
-                            } else {
-                                format!("{} {}", format_eng_num(sy_v, y_sp), c.unit)
-                            };
-                            (x, sy_v, val_txt)
-                        })
-                };
-                if let Some((sx_v, sy_v, val_txt)) = point {
-                    let dx = map_x(sx_v);
-                    let dy = if c.right_axis {
-                        map_y2(sy_v)
-                    } else {
-                        map_y1(sy_v)
-                    };
-                    if dx >= min_x && dx <= max_x && dy >= min_y && dy <= max_y {
-                        p = p
-                            .fill_style(rgb_c(surface[0], surface[1], surface[2]))
-                            .begin_path()
-                            .round_rect(rect_bounds(dx - 4.2, dy - 4.2, 8.4, 8.4), px(4.2))
-                            .fill()
-                            .fill_style(rgb_c(c.rgb[0], c.rgb[1], c.rgb[2]))
-                            .begin_path()
-                            .round_rect(rect_bounds(dx - 2.6, dy - 2.6, 5.2, 5.2), px(2.6))
-                            .fill();
-                    }
-                    let color = format!("#{:02X}{:02X}{:02X}", c.rgb[0], c.rgb[1], c.rgb[2]);
-                    if bars.is_some()
-                        && matches!(c.unit.as_str(), "°C" | "℃")
-                        && let Some(mean) = tab["means"][c.source_col.to_string()].as_f64()
-                    {
-                        items.push(SeriesReadoutItem {
-                            label: format!("{}均值", c.label),
-                            color: color.clone(),
-                            value_text: bars::units(mean, &c.unit),
-                        });
-                    }
-                    items.push(SeriesReadoutItem {
-                        label: if bars.is_some() {
-                            format!("{}幅值", c.label)
-                        } else {
-                            c.label.clone()
-                        },
-                        color,
-                        value_text: val_txt,
-                    });
-                }
-            }
-            if !items.is_empty() {
-                let x_txt = if let Some(columns) = bars {
-                    let hz = if columns.bin > 0. {
-                        (x_val / columns.bin).round() * columns.bin
-                    } else {
-                        x_val
-                    };
-                    format!("f = {}", bars::units(hz, "Hz"))
-                } else if x_unit_lbl.contains("Hz") {
-                    format!("f = {} Hz", format_eng_num(x_val, x_span))
-                } else if let Some(unit) = tab["xUnit"].as_str() {
-                    let label = tab["xSymbol"].as_str().unwrap_or(match unit {
-                        "rad" => "θ",
-                        "ms" | "s" => "t",
-                        _ => "ω",
-                    });
-                    format!("{label} = {} {unit}", format_eng_num(x_val, x_span))
-                } else {
-                    format!("t = {} s", format_eng_num(x_val, x_span))
-                };
-                if compact || x_unit_lbl.contains("Hz") {
-                    let badge_w = ((x_txt.chars().count() as f32) * 6.8 + 14.0).min(pw);
-                    if badge_w >= 62.0 {
-                        let x = (hx - badge_w * 0.5).clamp(min_x, (max_x - badge_w).max(min_x));
-                        p = p
-                            .fill_style(rgb_c(fg[0], fg[1], fg[2]))
-                            .begin_path()
-                            .round_rect(rect_bounds(x, max_y + 1.0, badge_w, 17.0), px(4.0))
-                            .fill()
-                            .font("500 11px 'Consolas', monospace")
-                            .text_align(CanvasTextAlign::Center)
-                            .text_baseline(CanvasTextBaseline::Middle)
-                            .fill_style(rgb_c(surface[0], surface[1], surface[2]))
-                            .fill_text(&x_txt, x + badge_w * 0.5, max_y + 9.5);
-                    }
-                }
-                hover_readout = Some(ChartHoverReadout {
-                    x_text: x_txt,
-                    items,
-                });
-            }
-        }
-    }
-
-    if show_overview(width, height) {
-        p = overview::draw(
-            p,
-            plot,
-            &mut projection,
-            (max_x, max_y),
-            (x_min, x_max),
-            [surface, border, accent],
-        );
-    }
-
     if gutter > 0.0 {
         let mut tags = Vec::with_capacity(curves.len());
         for curve in curves {
@@ -578,24 +438,253 @@ fn paint_chart(
                 tags.push(EndpointTag {
                     text,
                     color: curve.rgb,
-                    x: map_x(x),
+                    x: map_x(x).clamp(min_x, max_x),
                     y: y.clamp(min_y, max_y),
                 });
             }
         }
         p = paint_tags(p, tags, max_x, min_y, max_y, gutter, is_dark);
     }
-    if let (Some(readout), Some(hx)) = (&hover_readout, hover_axis)
-        && pw > 194.
-        && ph >= 54.
+
+    p
+}
+
+fn paint_chart_hover(
+    mut p: Painter,
+    plot: &ScopePlot,
+    is_dark: bool,
+    hover_px_x: Option<f64>,
+    read_sample: Option<SampleReader<'_>>,
+    layout: &PlotLayout,
+) -> (Painter, Option<ChartHoverReadout>) {
+    let Some(hx_raw) = hover_px_x else {
+        return (p, None);
+    };
+    let curves = &plot.curves;
+    if !curves.iter().any(|c| !c.points.is_empty()) {
+        return (p, None);
+    }
+    let tab = &plot.axes;
+    let surface = if is_dark {
+        [22, 27, 37]
+    } else {
+        [255, 255, 255]
+    };
+    let fg = if is_dark {
+        [227, 232, 240]
+    } else {
+        [40, 48, 59]
+    };
+    let muted = if is_dark {
+        [142, 152, 170]
+    } else {
+        [107, 116, 130]
+    };
+
+    let compact = tab["compact"] == true;
+    let pad_t = layout.top;
+    let (pad_l_f64, pw_f64, x_min, x_max) = layout.x_bounds;
+    let bars = tab["binHz"]
+        .as_f64()
+        .map(|df| bars::Columns::new(x_min, x_max, df, pw_f64 as f32, curves.len()));
+    let pad_l = pad_l_f64 as f32;
+    let pw = pw_f64 as f32;
+    let ph = layout.height;
+    let min_x = pad_l;
+    let min_y = pad_t;
+    let max_x = pad_l + pw;
+    let max_y = pad_t + ph;
+
+    let x_span = (x_max - x_min).max(1e-9);
+    let y1_min = layout.left.min;
+    let y1_span = layout.left.span;
+    let y2_min = layout.right.as_ref().map_or(0., |axis| axis.min);
+    let y2_span = layout.right.as_ref().map_or(1., |axis| axis.span);
+
+    let map_x = |x: f64| -> f32 { min_x + (((x - x_min) / x_span) as f32) * pw };
+    let map_y1 = |y: f64| -> f32 { max_y - (((y - y1_min) / y1_span) as f32) * ph };
+    let map_y2 = |y: f64| -> f32 { max_y - (((y - y2_min) / y2_span) as f32) * ph };
+
+    let snapped_px_x = if let Some(columns) = bars
+        && hx_raw >= min_x as f64
+        && hx_raw <= max_x as f64
     {
+        let hz = x_min + (hx_raw - min_x as f64) / pw_f64 * x_span;
+        f64::from(map_x(columns.snap(hz, curves, [y1_span, y2_span])))
+    } else {
+        hx_raw
+    };
+
+    let hx = snapped_px_x as f32;
+    if hx < min_x || hx > max_x {
+        return (p, None);
+    }
+
+    let x_unit_lbl = tab["xLabel"].as_str().unwrap_or("").trim();
+    let norm = f64::from(((hx - min_x) / pw).clamp(0.0, 1.0));
+    let x_val = x_min + norm * x_span;
+
+    p = p
+        .stroke_style(rgba_c(
+            muted[0],
+            muted[1],
+            muted[2],
+            if is_dark { 0.12 } else { 0.08 },
+        ))
+        .line_width(5.0)
+        .begin_path()
+        .move_to(hx, min_y)
+        .line_to(hx, max_y)
+        .stroke()
+        .stroke_style(rgba_c(muted[0], muted[1], muted[2], 0.65))
+        .line_width(1.0)
+        .line_dash(&[px(3.0), px(3.0)])
+        .begin_path()
+        .move_to(hx, min_y)
+        .line_to(hx, max_y)
+        .stroke()
+        .line_dash(&[]);
+
+    let mut items = Vec::with_capacity(curves.len());
+    for c in curves {
+        let point = if let Some(read) = read_sample {
+            read(c, x_val).map(|(y, value)| (x_val, y, value))
+        } else {
+            let idx = c.points.partition_point(|point| point[0] < x_val);
+            let neighbors = &c.points[idx.saturating_sub(1)..(idx + 1).min(c.points.len())];
+            neighbors
+                .iter()
+                .min_by(|a, b| (a[0] - x_val).abs().total_cmp(&(b[0] - x_val).abs()))
+                .map(|&[x, sy_v]| {
+                    let y_sp = if c.right_axis { y2_span } else { y1_span };
+                    let val_txt = if bars.is_some() {
+                        bars::units(sy_v, &c.unit)
+                    } else if c.line_width == 0.
+                        && let Some(unit) = tab["xUnit"].as_str()
+                    {
+                        format!(
+                            "{} {} @ {} {unit}",
+                            format_eng_num(sy_v, y_sp),
+                            c.unit,
+                            format_eng_num(x, x_span)
+                        )
+                    } else if c.unit.is_empty() {
+                        format_eng_num(sy_v, y_sp)
+                    } else {
+                        format!("{} {}", format_eng_num(sy_v, y_sp), c.unit)
+                    };
+                    (x, sy_v, val_txt)
+                })
+        };
+        if let Some((sx_v, sy_v, val_txt)) = point {
+            let dx = map_x(sx_v);
+            let dy = if c.right_axis {
+                map_y2(sy_v)
+            } else {
+                map_y1(sy_v)
+            };
+            if dx >= min_x && dx <= max_x && dy >= min_y && dy <= max_y {
+                p = p
+                    .fill_style(rgba_c(
+                        c.rgb[0],
+                        c.rgb[1],
+                        c.rgb[2],
+                        if is_dark { 0.28 } else { 0.20 },
+                    ))
+                    .begin_path()
+                    .round_rect(rect_bounds(dx - 6.6, dy - 6.6, 13.2, 13.2), px(6.6))
+                    .fill()
+                    .fill_style(rgb_c(surface[0], surface[1], surface[2]))
+                    .begin_path()
+                    .round_rect(rect_bounds(dx - 4.2, dy - 4.2, 8.4, 8.4), px(4.2))
+                    .fill()
+                    .fill_style(rgb_c(c.rgb[0], c.rgb[1], c.rgb[2]))
+                    .begin_path()
+                    .round_rect(rect_bounds(dx - 2.6, dy - 2.6, 5.2, 5.2), px(2.6))
+                    .fill();
+            }
+            let color = format!("#{:02X}{:02X}{:02X}", c.rgb[0], c.rgb[1], c.rgb[2]);
+            if bars.is_some()
+                && matches!(c.unit.as_str(), "°C" | "℃")
+                && let Some(mean) = tab["means"][c.source_col.to_string()].as_f64()
+            {
+                items.push(SeriesReadoutItem {
+                    label: format!("{}均值", c.label),
+                    color: color.clone(),
+                    value_text: bars::units(mean, &c.unit),
+                });
+            }
+            items.push(SeriesReadoutItem {
+                label: if bars.is_some() {
+                    format!("{}幅值", c.label)
+                } else {
+                    c.label.clone()
+                },
+                color,
+                value_text: val_txt,
+            });
+        }
+    }
+
+    if items.is_empty() {
+        return (p, None);
+    }
+
+    let x_txt = if let Some(columns) = bars {
+        let hz = if columns.bin > 0. {
+            (x_val / columns.bin).round() * columns.bin
+        } else {
+            x_val
+        };
+        format!("f = {}", bars::units(hz, "Hz"))
+    } else if x_unit_lbl.contains("Hz") {
+        format!("f = {} Hz", format_eng_num(x_val, x_span))
+    } else if let Some(unit) = tab["xUnit"].as_str() {
+        let label = tab["xSymbol"].as_str().unwrap_or(match unit {
+            "rad" => "θ",
+            "ms" | "s" => "t",
+            _ => "ω",
+        });
+        format!("{label} = {} {unit}", format_eng_num(x_val, x_span))
+    } else {
+        format!("t = {} s", format_eng_num(x_val, x_span))
+    };
+
+    let show_axis_badge = compact || x_unit_lbl.contains("Hz");
+    if show_axis_badge {
+        let badge_w = ((x_txt.chars().count() as f32) * 6.8 + 14.0).min(pw);
+        if badge_w >= 62.0 {
+            let x = (hx - badge_w * 0.5).clamp(min_x, (max_x - badge_w).max(min_x));
+            let mask_x = (x - 10.0).max(min_x - 16.0);
+            let mask_w = (badge_w + 20.0).min(max_x + 16.0 - mask_x);
+            p = p
+                .fill_style(rgb_c(surface[0], surface[1], surface[2]))
+                .fill_rect(mask_x, max_y + 1.0, mask_w, 18.0)
+                .fill_style(rgb_c(fg[0], fg[1], fg[2]))
+                .begin_path()
+                .round_rect(rect_bounds(x, max_y + 1.0, badge_w, 17.0), px(4.0))
+                .fill()
+                .font("500 11px 'Consolas', monospace")
+                .text_align(CanvasTextAlign::Center)
+                .text_baseline(CanvasTextBaseline::Middle)
+                .fill_style(rgb_c(surface[0], surface[1], surface[2]))
+                .fill_text(&x_txt, x + badge_w * 0.5, max_y + 9.5);
+        }
+    }
+
+    if show_axis_badge && pw > 194. && ph >= 54. {
         let width = (pw - 14.).min(230.);
         let x = if hx + 12. + width <= max_x - 5. {
             hx + 12.
         } else {
             (hx - width - 12.).max(min_x + 5.)
         };
-        p = labels::paint_readout(p, &readout.items, x, min_y + 6., width, ph, is_dark);
+        p = labels::paint_readout(p, &items, x, min_y + 6., width, ph, is_dark);
     }
-    (p, hover_readout)
+
+    let hover_readout = ChartHoverReadout {
+        x_text: x_txt,
+        items,
+    };
+    (p, Some(hover_readout))
 }

@@ -4,7 +4,7 @@ pub mod control_loops {
 
     pub const ORDER: [&str; 4] = ["torque", "velocity", "position", "pd"];
     pub fn selected(project: &Value, id: &str) -> bool {
-        let module = &project["instances"]["app-control"];
+        let module = &project["instances"]["algo-control"];
         module["enabled"] == true
             && module["runtimeEnabled"] == true
             && items(&module["parameters"]["controlLoops"])
@@ -25,7 +25,7 @@ pub mod control_loops {
 
     pub fn validate(project: &Value) -> Vec<(&'static str, String)> {
         let mut errors = Vec::new();
-        let module = &project["instances"]["app-control"];
+        let module = &project["instances"]["algo-control"];
         let loops = items(&module["parameters"]["controlLoops"]);
         if module.is_object() && !module["parameters"]["controlLoops"].is_array() {
             errors.push(("controlLoops", "控制环配置必须是列表".into()));
@@ -89,7 +89,7 @@ pub mod control_loops {
     pub fn set_loop(project: &mut Value, id: &str, add: bool) {
         initialize(project);
         let mut loops =
-            items(&project["instances"]["app-control"]["parameters"]["controlLoops"]).to_vec();
+            items(&project["instances"]["algo-control"]["parameters"]["controlLoops"]).to_vec();
         if add {
             if !loops.contains(&json!(id)) {
                 loops.push(json!(id));
@@ -112,15 +112,15 @@ pub mod control_loops {
             }
             for field in items(&definition["fields"]) {
                 let value =
-                    &mut project["instances"]["app-control"]["parameters"][string(&field["key"])];
+                    &mut project["instances"]["algo-control"]["parameters"][string(&field["key"])];
                 if value.is_null() && !field["defaultValue"].is_null() {
                     *value = field["defaultValue"].clone();
                 }
             }
         }
-        project["instances"]["app-control"]["parameters"]["controlLoops"] = json!(loops);
-        project["instances"]["app-control"]["enabled"] = json!(true);
-        project["instances"]["app-control"]["runtimeEnabled"] = json!(true);
+        project["instances"]["algo-control"]["parameters"]["controlLoops"] = json!(loops);
+        project["instances"]["algo-control"]["enabled"] = json!(true);
+        project["instances"]["algo-control"]["runtimeEnabled"] = json!(true);
         reconcile_modes(project);
     }
 
@@ -157,7 +157,7 @@ pub mod control_loops {
         }
     }
     pub fn rates(project: &Value) -> Result<Rates, String> {
-        let p = &project["instances"]["app-control"]["parameters"];
+        let p = &project["instances"]["algo-control"]["parameters"];
         let board = &project["instances"]["hw-peripherals"]["parameters"];
         let current = board["pwmHz"].as_f64().unwrap_or(0.)
             / board["currentLoopDivider"].as_f64().unwrap_or(0.);
@@ -194,7 +194,7 @@ pub mod control_loops {
 
     pub fn initialize(project: &mut Value) {
         let Some(p) = project
-            .pointer_mut("/instances/app-control/parameters")
+            .pointer_mut("/instances/algo-control/parameters")
             .and_then(Value::as_object_mut)
         else {
             return;

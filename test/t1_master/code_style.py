@@ -37,12 +37,24 @@ EXTERNAL_SERDE_SNAKE_STRUCTS = {
     ("master/shared/src/updates/versions.rs", "Asset"),
     ("master/shared/src/updates/versions.rs", "Listing"),
 }
-RPC_DISPATCH_FILES = (
-    "master/m2_rtcode/src/service/rpc.rs",
-    "master/m3_rtlink/src/daemon/rpc.rs",
-    "master/m3_rtlink/src/daemon/rpc/gravity.rs",
-    "master/m3_rtlink/src/daemon/rpc/sound.rs",
-    "master/m4_rtscope/src/daemon/rpc.rs",
+def iter_action_dispatch_files():
+    for path, rel in iter_files(("master",), {".rs"}):
+        parts = Path(rel).parts
+        if Path(rel).name in ("actions.rs", "engine.rs") or "actions" in parts:
+            yield path, rel
+
+
+EXTERNAL_PROTOCOL_EXEMPT_FILES = {
+    "master/m1_rtstudio/src/panels/assistant/mcp.rs",
+    "master/m1_rtstudio/src/panels/assistant/antigravity.rs",
+}
+FORBIDDEN_LOCAL_RPC_PATTERNS = (
+    re.compile(r'"jsonrpc"'),
+    re.compile(r"\bbin_rpc\b"),
+    re.compile(r"\brpc_support\b"),
+    re.compile(r"\bJsonRpcClient\b"),
+    re.compile(r"\bTcpListener\b"),
+    re.compile(r"\bTcpStream\b"),
 )
 FORBIDDEN_CJK_PUNCT_RE = re.compile(
     r"[\uff0c\u3002\u3001\uff1a\uff1b\uff01\uff1f\uff08\uff09\u3010\u3011"
@@ -169,15 +181,36 @@ class CodeStyleGate(TestCase):
         self.assertEqual(bad_allows, [], f"Forbidden case-lint allows: {bad_allows}")
         self.assertEqual(bad_serde, [], f"Serde rename_all violations: {bad_serde}")
 
-    def test_rpc_method_names_are_snake_case(self):
+    def test_action_method_names_are_snake_case(self):
         bad = []
-        for rel in RPC_DISPATCH_FILES:
-            text = (ROOT / rel).read_text(encoding="utf-8")
+        for path, rel in iter_action_dispatch_files():
+            text = path.read_text(encoding="utf-8")
             for m in re.finditer(r'"([a-z][a-z0-9_]*\.[a-zA-Z0-9_]+)"\s*(?:\|\s*"[^"]+"\s*)*=>', text):
                 method = m.group(1)
                 if any(c.isupper() for c in method):
                     bad.append(f"{rel}: {method}")
-        self.assertEqual(bad, [], f"Non-snake_case RPC method names: {bad}")
+        self.assertEqual(bad, [], f"Non-snake_case action method names: {bad}")
+
+    def test_no_local_rpc_in_master(self):
+        bad = []
+        scan_roots = (
+            "master/shared",
+            "master/m1_rtstudio",
+            "master/m2_rtcode",
+            "master/m3_rtlink",
+            "master/m4_rtscope",
+            "master/workbench",
+            "test",
+        )
+        for path, rel in iter_files(scan_roots, {".rs", ".py", ".json"}):
+            if rel in EXTERNAL_PROTOCOL_EXEMPT_FILES or rel == "test/t1_master/code_style.py":
+                continue
+            for idx, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                for pat in FORBIDDEN_LOCAL_RPC_PATTERNS:
+                    m = pat.search(line)
+                    if m is not None:
+                        bad.append(f"{rel}:L{idx} forbidden local RPC token '{m.group(0)}'")
+        self.assertEqual(bad, [], f"Local RPC violations ({len(bad)}): {bad[:20]}")
 
     def test_catalog_json_conventions(self):
         bad = []

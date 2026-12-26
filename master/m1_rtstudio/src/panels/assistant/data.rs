@@ -226,10 +226,10 @@ fn summarize(
     b: &crate::ui::state::ScopeSampleBuffer,
     visible: &[String],
 ) -> Result<String, String> {
-    let end = b.rows.len();
+    let end = b.len();
     let start = end.saturating_sub(8192);
     let mut fft = WindowFft::new(start..end, (end - start).next_power_of_two().max(64), |i| {
-        b.rows[i].first().copied().unwrap_or(f64::NAN)
+        b.time_at(i)
     })
     .ok_or("示波器有效采样不足")?;
     let mut lines = Vec::new();
@@ -237,7 +237,7 @@ fn summarize(
         let Some(idx) = b.channels.iter().position(|c| c == ch) else {
             continue;
         };
-        let value = |i: usize| b.rows[i].get(idx + 1).copied().filter(|v| v.is_finite());
+        let value = |i: usize| b.raw_value_at(i, idx + 1).filter(|v| v.is_finite());
         let Some((mean, spectrum)) = fft.spectrum(value) else {
             continue;
         };
@@ -271,8 +271,8 @@ fn summarize(
     Ok(format!(
         "当前通道最近 {} 个原始采样, {:.4} 至 {:.4} s, FFT 间隔 {:.4} Hz\n{}",
         end - start,
-        b.rows[start][0],
-        b.rows[end - 1][0],
+        b.time_at(start),
+        b.time_at(end - 1),
         fft.bin_hz(),
         lines.join("\n")
     ))
@@ -314,8 +314,7 @@ mod tests {
         b.channels = vec!["load".into(), "hidden".into()];
         for i in 0..1024 {
             let t = i as f64 / 1024.;
-            b.rows
-                .push_back(Rc::from([t, (t * 50. * std::f64::consts::TAU).sin(), 4.]));
+            b.push_row(&[t, (t * 50. * std::f64::consts::TAU).sin(), 4.]);
         }
         let s = summarize(&b, &["load".into()]).unwrap();
         assert!(s.contains("50.000 Hz/1.000000") && !s.contains("hidden"));

@@ -110,8 +110,8 @@ pub(super) fn append(
         "actions": [{
             "label": "重置统计",
             "icon": "refresh",
-            "rpcMethod": "diagnostics.reset_profiling",
-            "rpcParams": {},
+            "actionMethod": "diagnostics.reset_profiling",
+            "actionParams": {},
             "successMessage": "已请求重置模块耗时统计",
             "disabled": profiling.is_none()
         }],

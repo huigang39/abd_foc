@@ -65,12 +65,12 @@ impl ResetApi {
             let code = (self.reset)();
             let error = (self.has_error)();
             if code < 0 || error != 0 {
-                return Err(format!("J-Link 复位失败(返回值 {code}, 错误码 {error})"));
+                return Err(format!("J-Link 复位失败 (返回值 {code}, 错误码 {error})"));
             }
             (self.go)();
             let error = (self.has_error)();
             if error != 0 || (self.is_halted)() != 0 {
-                return Err(format!("MCU 已复位, 但未恢复运行(错误码 {error})"));
+                return Err(format!("MCU 已复位, 但未恢复运行 (错误码 {error})"));
             }
         }
         Ok(())
@@ -159,7 +159,7 @@ pub fn list_probes() -> Vec<u32> {
     let probes = (0..count.clamp(0, MAX_PROBES as i32) as usize)
         .map(|index| {
             let start = index * PROBE_INFO_SIZE;
-            u32::from_le_bytes(buffer[start..start + 4].try_into().unwrap())
+            u32::from_le_bytes(buffer[start..start + 4].try_into().unwrap_or([0; 4]))
         })
         .collect();
     CACHED
@@ -305,7 +305,7 @@ impl Jlink {
             };
             if code < 0 {
                 return Err(format!(
-                    "无法选择 J-Link {serial}. 请重新插拔调试器并刷新列表(错误码 {code})"
+                    "无法选择 J-Link {serial}. 请重新插拔调试器并刷新列表 (错误码 {code})"
                 ));
             }
         }
@@ -452,7 +452,7 @@ impl Jlink {
         }
         if code < 0 || unsafe { is_connected() } == 0 {
             return Err(format!(
-                "调试器已打开, 但无法连接芯片. 请检查设备供电, 调试接口接线, 或降低调试速度(错误码 {code})"
+                "调试器已打开, 但无法连接芯片. 请检查设备供电, 调试接口接线, 或降低调试速度 (错误码 {code})"
             ));
         }
         detail.fill(0);
@@ -502,14 +502,9 @@ impl Jlink {
             },
             || self.recover_transfer(),
         ) {
-            Ok(retries) => {
-                if retries > 0 {
-                    eprintln!("J-Link read recovered after {retries} retries at 0x{address:08X}");
-                }
-                Ok(())
-            }
+            Ok(_) => Ok(()),
             Err(code) => Err(format!(
-                "连续 3 次读取目标内存 0x{address:08X} 未完成(返回值 {code})"
+                "连续 3 次读取目标内存 0x{address:08X} 未完成 (返回值 {code})"
             )),
         }
     }
@@ -555,7 +550,7 @@ impl Jlink {
             unsafe { (api.control)(RTT_CMD_START, std::ptr::null_mut()) }
         };
         if code < 0 {
-            return Err(format!("J-Link RTT 启动失败(返回值 {code})"));
+            return Err(format!("J-Link RTT 启动失败 (返回值 {code})"));
         }
         self.rtt_running = true;
         Ok(())
@@ -567,7 +562,7 @@ impl Jlink {
             if let Some(api) = &self.rtt {
                 let code = unsafe { (api.control)(RTT_CMD_STOP, std::ptr::null_mut()) };
                 if code < 0 {
-                    return Err(format!("J-Link RTT 停止失败(返回值 {code})"));
+                    return Err(format!("J-Link RTT 停止失败 (返回值 {code})"));
                 }
             }
         }
@@ -582,7 +577,7 @@ impl Jlink {
         let mut dir: i32 = if up { 0 } else { 1 };
         let count = unsafe { (api.control)(RTT_CMD_GETNUMBUF, (&mut dir as *mut i32).cast()) };
         if count < 0 {
-            return Err(format!("尚未发现目标 RTT 控制块(返回值 {count})"));
+            return Err(format!("尚未发现目标 RTT 控制块 (返回值 {count})"));
         }
         Ok(count as usize)
     }
@@ -601,7 +596,7 @@ impl Jlink {
         };
         let code = unsafe { (api.control)(RTT_CMD_GETDESC, (&mut desc as *mut RttBufDesc).cast()) };
         if code < 0 {
-            return Err(format!("读取 RTT 通道 {index} 描述失败(返回值 {code})"));
+            return Err(format!("读取 RTT 通道 {index} 描述失败 (返回值 {code})"));
         }
         let nul_pos = desc
             .name
@@ -623,7 +618,9 @@ impl Jlink {
         let chunk_len = buffer.len().min(i32::MAX as usize);
         let result = unsafe { (api.read)(index, buffer.as_mut_ptr(), chunk_len as u32) };
         if result < 0 {
-            return Err(format!("J-Link RTT 读取通道 {index} 失败(返回值 {result})"));
+            return Err(format!(
+                "J-Link RTT 读取通道 {index} 失败 (返回值 {result})"
+            ));
         }
         Ok((result as usize).min(chunk_len))
     }
@@ -646,14 +643,14 @@ impl Jlink {
             let written = unsafe { (api.write)(index, rest.as_ptr(), chunk_len as u32) };
             if written < 0 {
                 return Err(format!(
-                    "J-Link RTT 写入通道 {index} 失败(返回值 {written})"
+                    "J-Link RTT 写入通道 {index} 失败 (返回值 {written})"
                 ));
             }
             offset += (written as usize).min(chunk_len);
             if offset < data.len() {
                 if started.elapsed() >= timeout {
                     return Err(format!(
-                        "J-Link RTT 写入通道 {index} 超时(已写入 {offset}/{} 字节)",
+                        "J-Link RTT 写入通道 {index} 超时 (已写入 {offset}/{} 字节)",
                         data.len()
                     ));
                 }
@@ -674,7 +671,7 @@ impl Jlink {
             unsafe { (api.start)(blocks.as_ptr(), blocks.len() as i32, period_us as i32, 1) };
         if result < 0 {
             return Err(format!(
-                "HSS 启动失败({result}), 请减少通道, 降低采样率或检查调试器是否支持 HSS"
+                "HSS 启动失败 ({result}), 请减少通道, 降低采样率或检查调试器是否支持 HSS"
             ));
         }
         self.hss_running = true;
@@ -688,7 +685,7 @@ impl Jlink {
         let api = self.hss.as_ref().ok_or("当前 J-Link SDK 未提供 HSS 接口")?;
         let result = unsafe { (api.read)(buffer.as_mut_ptr(), buffer.len() as u32) };
         if result < 0 || result as usize > buffer.len() {
-            return Err(format!("HSS 读取失败({result})"));
+            return Err(format!("HSS 读取失败 ({result})"));
         }
         Ok(result as usize)
     }
@@ -699,7 +696,7 @@ impl Jlink {
             if let Some(api) = &self.hss {
                 let result = unsafe { (api.stop)() };
                 if result < 0 {
-                    return Err(format!("HSS 停止失败({result})"));
+                    return Err(format!("HSS 停止失败 ({result})"));
                 }
             }
         }
@@ -721,7 +718,7 @@ impl Jlink {
             }
         }
         Err(format!(
-            "写入目标内存 0x{address:08X} 失败(返回值 {last_code})"
+            "写入目标内存 0x{address:08X} 失败 (返回值 {last_code})"
         ))
     }
 
@@ -765,8 +762,7 @@ impl Drop for Jlink {
                 "SetSkipDebugDeInit=1",
                 "SetDbgPowerDownOnClose=0",
             ] {
-                if let Err(error) = self.configure(command) {
-                    eprintln!("{error}");
+                if self.configure(command).is_err() {
                     break;
                 }
             }

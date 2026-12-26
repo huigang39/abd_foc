@@ -1,4 +1,5 @@
 use serde_json::{Value, json};
+
 pub fn schema() -> Value {
     use crate::tr;
     json!({
@@ -86,16 +87,16 @@ pub fn schema() -> Value {
                     "[--slave <pos>]",
                     "[--rate-hz <hz>]",
                     "[--window-s <10>]",
-                    "[--gui-port <port>]",
+                    "[--shm <path>]",
                     "[--title <text>]",
                     "[--no-open]"
                 ],
-                "description": tr("Launch rtstudio Desktop GUI oscilloscope (or stream real-time waveforms, telemetry, statistics, and custom controls into rtstudio)", "启动 rtstudio 原生桌面示波器 GUI (或将实时波形, 统计与自定义控件推流至 rtstudio)")
+                "description": tr("Launch rtstudio Desktop GUI oscilloscope (or stream real-time waveforms directly into the shared rtscope service)", "启动 rtstudio 原生桌面示波器 GUI (或将实时波形通过共享内存直接推流至 rtscope 服务)")
             },
             {
                 "name": "daemon",
-                "args": ["[--port <port>]", "[--window-s <10>]"],
-                "description": tr("Run shared background rtscope JSON-RPC daemon handling ring buffering, FFT, profile-defined models, and pixel decimation", "运行共享后台 rtscope JSON-RPC 守护进程: 环形缓冲, FFT 频谱, 配置模型绘制与屏幕像素级包络抽稀")
+                "args": ["[--shm <path>]", "[--window-s <10>]"],
+                "description": tr("Run shared background rtscope service handling ring buffering, FFT, profile-defined models, and pixel decimation", "运行共享后台 rtscope 服务: 环形缓冲, FFT 频谱, 配置模型绘制与屏幕像素级包络抽稀")
             },
             {
                 "name": "tui",
@@ -114,23 +115,13 @@ pub fn schema() -> Value {
                     "[--window-s <10>]"
                 ],
                 "description": tr("Launch interactive terminal Braille oscilloscope with multi-panel waveforms, statistics/control pane, and live writeback via rtlink", "启动终端盲文点阵实时示波器, 支持多窗口并列波形, 折叠统计/控制栏与在线改值")
-            },
-            {
-                "name": "fault",
-                "args": [
-                    tr("--message <text> | --clear", "--message <故障说明> | --clear"),
-                    "[--gui]",
-                    "[--host <127.0.0.1>]",
-                    "[--port <8088>]"
-                ],
-                "description": tr("Notify a running scope service or RTStudio GUI (--gui) instance of a fault banner or clear it with --clear", "向运行中的示波器服务或 RTStudio 工作台 (--gui) 推送故障告警横幅, 或使用 --clear 清除")
             }
         ],
         "examples": [
             "rtscope inspect --input samples.csv",
             "rtscope analyze --input samples.csv --reference ch1_ref --measured ch2_fb --fft",
             "rtscope plot --input samples.csv --panel ch1_ref:dashed,ch2_fb --fft-panel ch2_fb --fft-max-hz 200 --title \"Control Loop Tracking\" --output report.png",
-            "rtscope gui --demo --widget \"g_enable:switch:0,1:Enable\" --widget \"g_kp:slider:0:10:0.1:Kp\"",
+            "rtscope gui --demo",
             "rtscope tui --demo",
             "rtscope gui --tail samples.csv --panel ch1_ref,ch2_fb --window-s 10",
             tr(

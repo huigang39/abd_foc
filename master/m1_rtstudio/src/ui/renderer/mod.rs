@@ -46,19 +46,22 @@ use crate::ui::{
     data_bind::value_to_plain_str,
     format::{format_enum_or_value, format_range_bounds, format_smart_num},
     state::{
-        ScopeSampleBuffer, StudioCtx, live_parameter, path_needs_fast_link, with_tracked_data,
+        SIDEBAR_RAIL_WIDTH, ScopeSampleBuffer, StudioCtx, live_parameter, path_needs_fast_link,
+        template_needs_fast_link, with_tracked_data,
     },
     theme::{animated_tab_icon, dark, icon_svg, pal},
     widgets::{
-        BtnTone, CommandSearchEntry, PageTocRegistry, action_btn, action_btn_flex,
-        action_btn_flex_with_tooltip, action_btn_with_tooltip, binary_choice_eligible,
-        binary_choice_select_reactive, choice_bar_reactive, choice_or_dropdown_select,
-        command_search_box, compact_btn, compact_icon_btn, dropdown_select, empty_state,
-        empty_state_with_hint, enable_select, enable_select_reactive, field_cell,
-        filter_selectable_options, kpi_tile, multi_chip_selector, multi_chip_selector_reactive,
-        num_input_box, page_header_bar, page_header_title, render_page_toc_rail_responsive,
-        render_proportion_bar, render_usage_meters, section_card, section_card_reactive,
-        status_badge, tabs_bar_reactive, text_input_box, toggle_reactive,
+        BtnTone, CommandSearchEntry, PageTocRegistry, action_btn, action_btn_fixed,
+        action_btn_fixed_opts, action_btn_flex, action_btn_flex_with_tooltip,
+        binary_choice_eligible, binary_choice_select_reactive, choice_bar_reactive,
+        choice_or_dropdown_select, command_search_box, compact_btn, compact_btn_stateful,
+        compact_icon_btn, dropdown_select, empty_state, empty_state_compact, empty_state_overlay,
+        empty_state_with_hint, enable_select, enable_select_reactive, estimate_action_btn_width,
+        field_cell, filter_selectable_options, kpi_tile, multi_chip_selector,
+        multi_chip_selector_reactive, num_input_box, page_header_bar, page_header_title,
+        render_page_toc_rail_responsive, render_proportion_bar, render_usage_meters, section_card,
+        section_card_reactive, section_card_with_toc, sidebar_rail_divider, sidebar_rail_tooltip,
+        sidebar_toggle_btn, status_badge, tabs_bar_reactive, text_input_box, toggle_reactive,
         underline_tabs_bar_reactive, value_slider_box_with_bounds,
         value_slider_box_with_commit_mode, value_slider_box_with_default_max,
     },
@@ -67,7 +70,7 @@ use nsh_base::{
     CommandEntry, CommandGroup, CommandItem, PopoverEvent, button, command,
     dock::{
         DockAreaApi, DockAreaLayout, DockDropIndicator, DockPanel, DockPanelOptions, DockPlacement,
-        DockTab, dock_area,
+        DockTab, PanelId, dock_area,
     },
     popover, tab, tabs,
 };
@@ -104,7 +107,20 @@ pub fn render_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElement {
             .is_empty();
     if !has_dock {
         return match kind {
-            "single_page" => render_block(ctx, &ws_spec["block"]),
+            "single_page" if ws_spec["customDockHost"] == true => {
+                render_block(ctx, &ws_spec["block"])
+            }
+            "single_page" => view()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .size_full()
+                .rounded_lg()
+                .border_1()
+                .border_color(pal::BORDER)
+                .overflow_hidden()
+                .child(render_block(ctx, &ws_spec["block"]))
+                .into_element(),
             _ => render_sidebar_pages_workspace(ctx, ws_spec, true),
         };
     }

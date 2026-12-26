@@ -1275,7 +1275,8 @@
           {
             "modes": [
               4,
-              10
+              10,
+              -124
             ],
             "offset": 16
           }
@@ -1457,7 +1458,8 @@
           {
             "modes": [
               4,
-              10
+              10,
+              -124
             ],
             "offset": 48
           }
@@ -1517,6 +1519,16 @@
         {
           "canfd": null,
           "ethercat": null,
+          "id": "rx_id_a",
+          "key": "rx_id_a",
+          "mailboxOffset": 52,
+          "type": "f32",
+          "unit": "A",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
           "id": "rx_mode",
           "key": "rx_mode",
           "mailboxOffset": 250,
@@ -1531,6 +1543,96 @@
           "key": "rx_controlword",
           "mailboxOffset": 248,
           "type": "u16",
+          "unit": "",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_torque_kt",
+          "key": "rx_torque_kt",
+          "mailboxOffset": null,
+          "type": "f32",
+          "unit": "",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_torque_ks",
+          "key": "rx_torque_ks",
+          "mailboxOffset": null,
+          "type": "f32",
+          "unit": "",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_torque_kv",
+          "key": "rx_torque_kv",
+          "mailboxOffset": null,
+          "type": "f32",
+          "unit": "",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_torque_limit",
+          "key": "rx_torque_limit",
+          "mailboxOffset": null,
+          "type": "f32",
+          "unit": "N·m",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_pd_kp",
+          "key": "rx_pd_kp",
+          "mailboxOffset": null,
+          "type": "f32",
+          "unit": "",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_pd_kd",
+          "key": "rx_pd_kd",
+          "mailboxOffset": null,
+          "type": "f32",
+          "unit": "",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_velocity_kp",
+          "key": "rx_velocity_kp",
+          "mailboxOffset": null,
+          "type": "f32",
+          "unit": "",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_velocity_ki",
+          "key": "rx_velocity_ki",
+          "mailboxOffset": null,
+          "type": "f32",
+          "unit": "",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_position_kp",
+          "key": "rx_position_kp",
+          "mailboxOffset": null,
+          "type": "f32",
           "unit": "",
           "writable": false
         },
@@ -1607,6 +1709,46 @@
         {
           "canfd": null,
           "ethercat": null,
+          "id": "torque_kt",
+          "key": "torque_kt",
+          "mailboxOffset": 76,
+          "type": "f32",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "torque_ks",
+          "key": "torque_ks",
+          "mailboxOffset": 80,
+          "type": "f32",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "torque_kv",
+          "key": "torque_kv",
+          "mailboxOffset": 84,
+          "type": "f32",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "torque_limit",
+          "key": "torque_limit",
+          "mailboxOffset": 92,
+          "type": "f32",
+          "unit": "N·m",
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
           "id": "pd_kp",
           "key": "pd_kp",
           "mailboxOffset": 56,
@@ -1652,46 +1794,6 @@
           "mailboxOffset": 72,
           "type": "f32",
           "unit": null,
-          "writable": true
-        },
-        {
-          "canfd": null,
-          "ethercat": null,
-          "id": "torque_kt",
-          "key": "torque_kt",
-          "mailboxOffset": 76,
-          "type": "f32",
-          "unit": null,
-          "writable": true
-        },
-        {
-          "canfd": null,
-          "ethercat": null,
-          "id": "torque_ks",
-          "key": "torque_ks",
-          "mailboxOffset": 80,
-          "type": "f32",
-          "unit": null,
-          "writable": true
-        },
-        {
-          "canfd": null,
-          "ethercat": null,
-          "id": "torque_kv",
-          "key": "torque_kv",
-          "mailboxOffset": 84,
-          "type": "f32",
-          "unit": null,
-          "writable": true
-        },
-        {
-          "canfd": null,
-          "ethercat": null,
-          "id": "torque_limit",
-          "key": "torque_limit",
-          "mailboxOffset": 92,
-          "type": "f32",
-          "unit": "N·m",
           "writable": true
         }
       ],
@@ -1933,7 +2035,7 @@
           "id": "friction_id",
           "readyValue": 94,
           "requiresConfirm": null,
-          "title": "摩擦辨识"
+          "title": "摩擦与齿槽辨识"
         },
         {
           "completedMask": 32,
@@ -2032,7 +2134,8 @@
           {
             "modes": [
               4,
-              10
+              10,
+              -124
             ],
             "offset": 16
           }
@@ -2214,7 +2317,8 @@
           {
             "modes": [
               4,
-              10
+              10,
+              -124
             ],
             "offset": 48
           }
@@ -2274,6 +2378,16 @@
         {
           "canfd": null,
           "ethercat": null,
+          "id": "rx_id_a",
+          "key": "rx_id_a",
+          "mailboxOffset": 52,
+          "type": "f32",
+          "unit": "A",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
           "id": "rx_mode",
           "key": "rx_mode",
           "mailboxOffset": 250,
@@ -2288,6 +2402,96 @@
           "key": "rx_controlword",
           "mailboxOffset": 248,
           "type": "u16",
+          "unit": "",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_torque_kt",
+          "key": "rx_torque_kt",
+          "mailboxOffset": null,
+          "type": "f32",
+          "unit": "",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_torque_ks",
+          "key": "rx_torque_ks",
+          "mailboxOffset": null,
+          "type": "f32",
+          "unit": "",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_torque_kv",
+          "key": "rx_torque_kv",
+          "mailboxOffset": null,
+          "type": "f32",
+          "unit": "",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_torque_limit",
+          "key": "rx_torque_limit",
+          "mailboxOffset": null,
+          "type": "f32",
+          "unit": "N·m",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_pd_kp",
+          "key": "rx_pd_kp",
+          "mailboxOffset": null,
+          "type": "f32",
+          "unit": "",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_pd_kd",
+          "key": "rx_pd_kd",
+          "mailboxOffset": null,
+          "type": "f32",
+          "unit": "",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_velocity_kp",
+          "key": "rx_velocity_kp",
+          "mailboxOffset": null,
+          "type": "f32",
+          "unit": "",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_velocity_ki",
+          "key": "rx_velocity_ki",
+          "mailboxOffset": null,
+          "type": "f32",
+          "unit": "",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "rx_position_kp",
+          "key": "rx_position_kp",
+          "mailboxOffset": null,
+          "type": "f32",
           "unit": "",
           "writable": false
         },
@@ -2364,6 +2568,46 @@
         {
           "canfd": null,
           "ethercat": null,
+          "id": "torque_kt",
+          "key": "torque_kt",
+          "mailboxOffset": 76,
+          "type": "f32",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "torque_ks",
+          "key": "torque_ks",
+          "mailboxOffset": 80,
+          "type": "f32",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "torque_kv",
+          "key": "torque_kv",
+          "mailboxOffset": 84,
+          "type": "f32",
+          "unit": null,
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "torque_limit",
+          "key": "torque_limit",
+          "mailboxOffset": 92,
+          "type": "f32",
+          "unit": "N·m",
+          "writable": true
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
           "id": "pd_kp",
           "key": "pd_kp",
           "mailboxOffset": 56,
@@ -2409,46 +2653,6 @@
           "mailboxOffset": 72,
           "type": "f32",
           "unit": null,
-          "writable": true
-        },
-        {
-          "canfd": null,
-          "ethercat": null,
-          "id": "torque_kt",
-          "key": "torque_kt",
-          "mailboxOffset": 76,
-          "type": "f32",
-          "unit": null,
-          "writable": true
-        },
-        {
-          "canfd": null,
-          "ethercat": null,
-          "id": "torque_ks",
-          "key": "torque_ks",
-          "mailboxOffset": 80,
-          "type": "f32",
-          "unit": null,
-          "writable": true
-        },
-        {
-          "canfd": null,
-          "ethercat": null,
-          "id": "torque_kv",
-          "key": "torque_kv",
-          "mailboxOffset": 84,
-          "type": "f32",
-          "unit": null,
-          "writable": true
-        },
-        {
-          "canfd": null,
-          "ethercat": null,
-          "id": "torque_limit",
-          "key": "torque_limit",
-          "mailboxOffset": 92,
-          "type": "f32",
-          "unit": "N·m",
           "writable": true
         }
       ],
@@ -2690,7 +2894,7 @@
           "id": "friction_id",
           "readyValue": 94,
           "requiresConfirm": null,
-          "title": "摩擦辨识"
+          "title": "摩擦与齿槽辨识"
         }
       ]
     }

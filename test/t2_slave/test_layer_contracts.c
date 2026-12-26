@@ -8,6 +8,7 @@
 #include "flash_io.h"
 #include "io_exchange.h"
 #include "sample_pwm.h"
+#include "variable_monitor.h"
 #include <assert.h>
 #include <math.h>
 #include <string.h>
@@ -184,15 +185,15 @@ static void test_control_step_contract(void) {
     DriveState state = {0};
     state.command.valid = true;
     state.command.enable = true;
-    state.command.mode = CONTROL_MODE_IF;
-    state.command.velocity_rad_s = 2.0f;
-    state.config.open_loop.acceleration = 100.0f;
+    state.command.mode = CONTROL_MODE_CST;
+    state.command.effort = 1.5f;
+    state.config.current.current_limit_a = 10.0f;
     state.config.ratio = 1.0f;
     state.config.pole_pairs = 7.0f;
     ControlStepInput input = {.elapsed_us = 1000u, .output_permitted = true};
     ControlStepOutput output = {0};
     assert(control_step(&state, &input, &output));
-    assert(output.active && output.forced_velocity_rad_s > 0.0f);
+    assert(output.active && fabsf(output.iq_a - 1.5f) < 1e-6f);
     input.output_permitted = false;
     assert(control_step(&state, &input, &output));
     assert(!output.active);
@@ -365,6 +366,101 @@ static void test_control_loop_waits_for_velocity_valid_without_numeric_fault(voi
     assert(state.held_iq_a == 0.0f);
 }
 
+static void test_forced_sensorless_cst_setpoint(void) {
+    DriveState state;
+    memset(&state, 0, sizeof(state));
+    state.config.pole_pairs = 7.0f;
+    state.config.ratio = 1.0f;
+    state.config.angle_source = ANGLE_SENSORLESS;
+    state.config.sensorless.source = 1u;
+    state.config.sensorless.startup = 0u;
+    state.config.sensorless.current_a = 3.0f;
+    state.config.sensorless.switch_rad_s = 314.15927f;
+    state.config.current.current_limit_a = 40.0f;
+    state.sample.output.offset_ready = true;
+    state.command.valid = true;
+    state.command.enable = true;
+    state.command.sensorless = true;
+    state.command.mode = CONTROL_MODE_CST;
+    state.command.iq_a = 0.0f;
+
+    DriveSetpoint sp = {0};
+    drive_state_setpoint(&state, &sp);
+    assert(sp.enabled && sp.sensorless && sp.sensorless_velocity_rad_s == 0.0f);
+
+    state.command.iq_a = 2.0f;
+    drive_state_setpoint(&state, &sp);
+    assert(sp.enabled &&
+           sp.sensorless_velocity_rad_s > state.config.sensorless.switch_rad_s * 1.15f);
+
+    state.command.iq_a = -2.0f;
+    drive_state_setpoint(&state, &sp);
+    assert(sp.enabled &&
+           sp.sensorless_velocity_rad_s < -state.config.sensorless.switch_rad_s * 1.15f);
+
+    state.sample.sensorless.stage = 4u;
+    state.sample.sensorless.velocity_rad_s = 500.0f;
+    state.command.iq_a = 0.0f;
+    drive_state_setpoint(&state, &sp);
+    assert(sp.sensorless_velocity_rad_s >= state.config.sensorless.switch_rad_s * 1.15f);
+
+    state.sample.sensorless.velocity_rad_s = 150.0f;
+    drive_state_setpoint(&state, &sp);
+    assert(sp.sensorless_velocity_rad_s == 0.0f);
+}
+
+static uint32_t mock_monitor_validates;
+static uint32_t mock_monitor_copies;
+static uint32_t mock_monitor_word = 0x12345678u;
+
+static bool mock_monitor_validate(uint32_t address, uint32_t size) {
+    ++mock_monitor_validates;
+    return address == 0x20001000u && size == 4u;
+}
+
+static void mock_monitor_copy(uint32_t address, uint32_t size, uint8_t *output) {
+    ++mock_monitor_copies;
+    assert(address == 0x20001000u && size == 4u);
+    memcpy(output, &mock_monitor_word, 4u);
+}
+
+static void test_variable_monitor_split_prepare_capture(void) {
+    VariableMonitorState state = {0};
+    uint8_t build[32];
+    memset(build, 0x5au, sizeof(build));
+    VariableMonitorRequest req = {
+        .revision = 1u,
+        .core = 0u,
+        .period_us = 1000u,
+        .count = 2u,
+    };
+    memcpy(req.build, build, sizeof(build));
+    req.slots[0] = (VariableMonitorSlot){.address = 0x20001000u, .size = 4u};
+    req.slots[1] = (VariableMonitorSlot){.address = 0xdead0000u, .size = 4u};
+
+    mock_monitor_validates = 0u;
+    mock_monitor_copies = 0u;
+    VariableMonitorSample sample;
+    bool need_capture = false;
+    assert(variable_monitor_prepare(
+        &state, &req, 0u, build, 10000u, 9900u, mock_monitor_validate, &sample, &need_capture));
+    assert(mock_monitor_validates == 2u);
+    assert(need_capture && sample.valid == 1u && sample.status == 4u);
+    variable_monitor_capture(&state, mock_monitor_copy, &sample);
+    assert(mock_monitor_copies == 1u && sample.values[0][0] == 0x12345678u);
+
+    assert(!variable_monitor_prepare(
+        &state, &req, 0u, build, 10500u, 10400u, mock_monitor_validate, &sample, &need_capture));
+    assert(!need_capture && mock_monitor_validates == 2u);
+
+    mock_monitor_word = 0x89abcdefu;
+    assert(variable_monitor_prepare(
+        &state, &req, 0u, build, 11000u, 10900u, mock_monitor_validate, &sample, &need_capture));
+    assert(mock_monitor_validates == 2u && need_capture);
+    variable_monitor_capture(&state, mock_monitor_copy, &sample);
+    assert(mock_monitor_copies == 2u && sample.values[0][0] == 0x89abcdefu);
+}
+
 int main(void) {
     test_flash_io_contract();
     test_boot_jump_and_foe_slave_bin();
@@ -372,5 +468,7 @@ int main(void) {
     test_control_step_contract();
     test_position_full_closed_loop_contract();
     test_control_loop_waits_for_velocity_valid_without_numeric_fault();
+    test_forced_sensorless_cst_setpoint();
+    test_variable_monitor_split_prepare_capture();
     return 0;
 }

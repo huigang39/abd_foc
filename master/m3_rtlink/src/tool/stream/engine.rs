@@ -1,4 +1,3 @@
-mod controls;
 mod sink;
 mod statistics;
 
@@ -17,8 +16,8 @@ use crate::tool::{
         symbols,
     },
     profile::{DeviceProfile, ObjectEntry, ResolvedBinding},
+    session_share::{MemoryReadSpan, read_memory_batch_shared},
 };
-use controls::{apply_gui_write, read_gui_controls_live};
 use serde_json::{Value, json};
 use sink::TimelineSink;
 use statistics::ChannelStats;
@@ -54,9 +53,92 @@ pub struct StreamConfig {
     pub udp_target: Option<String>,
     pub listen_udp_port: Option<u16>,
     pub profile: Option<DeviceProfile>,
-    pub gui: Option<crate::tool::gui_bridge::GuiStreamConfig>,
     pub force_dmr: bool,
     pub shared_jlink: Option<crate::tool::session_share::ActiveSessionInfo>,
+}
+
+#[derive(Clone, Copy)]
+struct ValueTransform {
+    scalar: ScalarType,
+    bit_shift: Option<u32>,
+    bit_mask: Option<u64>,
+    scale: f64,
+    offset: f64,
+}
+
+impl ValueTransform {
+    fn identity(scalar: ScalarType) -> Self {
+        Self {
+            scalar,
+            bit_shift: None,
+            bit_mask: None,
+            scale: 1.0,
+            offset: 0.0,
+        }
+    }
+
+    fn from_entry(entry: &ObjectEntry, scalar: ScalarType) -> Self {
+        let (bit_shift, bit_mask) = match &entry.binding {
+            Some(b) => (b.bit_shift, b.bit_mask),
+            None => (None, None),
+        };
+        let scale = if entry.scale == 0.0 { 1.0 } else { entry.scale };
+        Self {
+            scalar,
+            bit_shift,
+            bit_mask,
+            scale,
+            offset: entry.offset,
+        }
+    }
+
+    fn apply(self, raw_val: f64) -> f64 {
+        if !raw_val.is_finite() {
+            return f64::NAN;
+        }
+        let extracted = if self.bit_shift.is_some() || self.bit_mask.is_some() {
+            let r = raw_val.round();
+            let mut u = match self.scalar {
+                ScalarType::U8 => (r.clamp(0.0, f64::from(u8::MAX)) as u64) & 0xFF,
+                ScalarType::I8 => {
+                    ((r.clamp(f64::from(i8::MIN), f64::from(i8::MAX)) as i8) as u8) as u64
+                }
+                ScalarType::U16 => (r.clamp(0.0, f64::from(u16::MAX)) as u64) & 0xFFFF,
+                ScalarType::I16 => {
+                    ((r.clamp(f64::from(i16::MIN), f64::from(i16::MAX)) as i16) as u16) as u64
+                }
+                ScalarType::U32 => (r.clamp(0.0, f64::from(u32::MAX)) as u64) & 0xFFFF_FFFF,
+                ScalarType::I32 => {
+                    ((r.clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32) as u32) as u64
+                }
+                ScalarType::U64 => {
+                    if r < 0.0 {
+                        (r as i64) as u64
+                    } else {
+                        r as u64
+                    }
+                }
+                ScalarType::I64 => (r as i64) as u64,
+                _ => {
+                    if r < 0.0 {
+                        (r as i64) as u64
+                    } else {
+                        r as u64
+                    }
+                }
+            };
+            if let Some(sh) = self.bit_shift {
+                u >>= sh.min(63);
+            }
+            if let Some(mask) = self.bit_mask {
+                u &= mask;
+            }
+            u as f64
+        } else {
+            raw_val
+        };
+        extracted * self.scale + self.offset
+    }
 }
 
 fn resolve_mem_target(
@@ -90,8 +172,7 @@ struct HssChannelRuntime {
     address: u32,
     scalar: ScalarType,
     little_endian: bool,
-    scale: f64,
-    offset_val: f64,
+    transform: ValueTransform,
     offset: usize,
     period_s: f64,
     next_emit_s: f64,
@@ -115,8 +196,7 @@ struct SdoRxRuntime {
     index: u16,
     subindex: u8,
     scalar: ScalarType,
-    scale: f64,
-    offset_val: f64,
+    transform: ValueTransform,
     period: Duration,
     next_due: Instant,
 }
@@ -159,8 +239,7 @@ struct BusPdoRxCandidate {
     index: u16,
     subindex: u8,
     scalar: ScalarType,
-    scale: f64,
-    offset_val: f64,
+    transform: ValueTransform,
     hz: f64,
 }
 
@@ -180,8 +259,7 @@ struct EcatPdoRxField {
     col: usize,
     entry: PdoEntry,
     scalar: ScalarType,
-    scale: f64,
-    offset_val: f64,
+    transform: ValueTransform,
     period_s: f64,
     next_emit_s: f64,
 }
@@ -282,7 +360,7 @@ pub fn execute_stream(
     progress: Option<&(dyn Fn(&str) + Send + Sync)>,
 ) -> Result<Value, String> {
     if cfg.rx.is_empty() && cfg.tx.is_empty() {
-        return Err("至少需要配置 1 个采样通道(--rx)或发送通道(--tx)".into());
+        return Err("至少需要配置 1 个采样通道 (--txpdo) 或发送通道 (--rxpdo)".into());
     }
     crate::tool::duration::validate(cfg.duration_ms, crate::tool::duration::MAX_CAPTURE_MS)?;
 
@@ -301,7 +379,8 @@ pub fn execute_stream(
     let mut dmr_channels: Vec<HssChannelRuntime> = Vec::new();
     type RttSpecRaw = (RttSelector, Option<String>, Vec<String>, Option<f64>);
     let mut rtt_specs_raw: Vec<RttSpecRaw> = Vec::new();
-    let mut rtt_plus_specs: Vec<(String, u32, ScalarType, bool, Option<f64>)> = Vec::new();
+    type RttPlusSpecItem = (String, u32, ScalarType, bool, Option<f64>, ValueTransform);
+    let mut rtt_plus_specs: Vec<RttPlusSpecItem> = Vec::new();
     let mut sdo_rxs: Vec<SdoRxRuntime> = Vec::new();
     let mut bus_pdo_rxs: Vec<BusPdoRxCandidate> = Vec::new();
     let eff_transport = cfg.transport.or_else(|| {
@@ -309,6 +388,10 @@ pub fn execute_stream(
             .as_ref()
             .and_then(DeviceProfile::default_transport)
     });
+    let mailbox_base = cfg
+        .profile
+        .as_ref()
+        .and_then(DeviceProfile::mailbox_base_address);
 
     for spec in &cfg.rx {
         match spec {
@@ -317,10 +400,19 @@ pub fn execute_stream(
                 raw_target,
                 hz,
             } => {
+                let (alias_opt, lookup_target) = match raw_target.split_once('=') {
+                    Some((a, b)) if !a.trim().is_empty() && !b.trim().is_empty() => {
+                        (Some(a.trim()), b.trim())
+                    }
+                    _ => (None, raw_target.as_str()),
+                };
                 let entry_owned;
-                let entry = if let Some(found) =
-                    cfg.profile.as_ref().and_then(|p| p.find_any(raw_target))
-                {
+                let profile_matched = cfg
+                    .profile
+                    .as_ref()
+                    .and_then(|p| p.find_any(lookup_target))
+                    .or_else(|| cfg.profile.as_ref().and_then(|p| p.find_any(raw_target)));
+                let entry = if let Some(found) = profile_matched {
                     found
                 } else {
                     entry_owned =
@@ -328,20 +420,14 @@ pub fn execute_stream(
                     &entry_owned
                 };
                 let col = headers.len();
-                let ch_name = if let Some((alias, _)) = raw_target.split_once('=') {
-                    alias.trim().to_owned()
-                } else if cfg
-                    .profile
-                    .as_ref()
-                    .and_then(|p| p.find_any(raw_target))
-                    .is_some()
-                {
+                let ch_name = if let Some(alias) = alias_opt {
+                    alias.to_owned()
+                } else if profile_matched.is_some() {
                     entry.key().to_owned()
                 } else {
                     name.clone()
                 };
                 headers.push(ch_name);
-                let sc = if entry.scale == 0.0 { 1.0 } else { entry.scale };
                 let eff_hz = entry.hz.unwrap_or(*hz).max(0.1);
                 let pref_mode = if cfg.force_dmr {
                     "dmr".into()
@@ -353,12 +439,17 @@ pub fn execute_stream(
                         .unwrap_or("hss")
                         .to_ascii_lowercase()
                 };
-                match entry.resolve_for_transport(eff_transport, symbol_slice)? {
+                match entry.resolve_for_transport_with_mailbox(
+                    eff_transport,
+                    symbol_slice,
+                    mailbox_base,
+                )? {
                     ResolvedBinding::Memory {
                         address,
                         scalar,
                         little_endian,
                     } => {
+                        let transform = ValueTransform::from_entry(entry, scalar);
                         if pref_mode == "dmr" {
                             stats.push(ChannelStats::new("dmr", "rx", Some(eff_hz)));
                             dmr_channels.push(HssChannelRuntime {
@@ -366,20 +457,20 @@ pub fn execute_stream(
                                 address,
                                 scalar,
                                 little_endian,
-                                scale: sc,
-                                offset_val: entry.offset,
+                                transform,
                                 offset: 0,
                                 period_s: 1.0 / eff_hz,
                                 next_emit_s: 0.0,
                             });
                         } else if pref_mode == "rtt-plus" || pref_mode == "rtt_plus" {
-                            headers.pop();
+                            let rp_name = headers.pop().unwrap_or_else(|| entry.key().to_owned());
                             rtt_plus_specs.push((
-                                entry.key().to_owned(),
+                                rp_name,
                                 address,
                                 scalar,
                                 little_endian,
                                 Some(eff_hz),
+                                transform,
                             ));
                         } else {
                             stats.push(ChannelStats::new("hss", "rx", Some(eff_hz)));
@@ -388,8 +479,7 @@ pub fn execute_stream(
                                 address,
                                 scalar,
                                 little_endian,
-                                scale: sc,
-                                offset_val: entry.offset,
+                                transform,
                                 offset: 0,
                                 period_s: 1.0 / eff_hz,
                                 next_emit_s: 0.0,
@@ -401,14 +491,14 @@ pub fn execute_stream(
                         subindex,
                         scalar,
                     } => {
+                        let transform = ValueTransform::from_entry(entry, scalar);
                         stats.push(ChannelStats::new("pdo", "rx", Some(eff_hz)));
                         bus_pdo_rxs.push(BusPdoRxCandidate {
                             col,
                             index,
                             subindex,
                             scalar,
-                            scale: sc,
-                            offset_val: entry.offset,
+                            transform,
                             hz: eff_hz,
                         });
                     }
@@ -424,8 +514,7 @@ pub fn execute_stream(
                     address,
                     scalar,
                     little_endian,
-                    scale: 1.0,
-                    offset_val: 0.0,
+                    transform: ValueTransform::identity(scalar),
                     offset: 0,
                     period_s: 1.0 / hz.max(0.1),
                     next_emit_s: 0.0,
@@ -442,8 +531,7 @@ pub fn execute_stream(
                         address,
                         scalar,
                         little_endian,
-                        scale: 1.0,
-                        offset_val: 0.0,
+                        transform: ValueTransform::identity(scalar),
                         offset: 0,
                         period_s: 1.0 / hz.max(0.1),
                         next_emit_s: 0.0,
@@ -455,8 +543,7 @@ pub fn execute_stream(
                         address,
                         scalar,
                         little_endian,
-                        scale: 1.0,
-                        offset_val: 0.0,
+                        transform: ValueTransform::identity(scalar),
                         offset: 0,
                         period_s: 1.0 / hz.max(0.1),
                         next_emit_s: 0.0,
@@ -473,7 +560,14 @@ pub fn execute_stream(
             }
             RxSpec::RttPlus { name, target, hz } => {
                 let (address, scalar, little_endian) = resolve_mem_target(target, symbol_slice)?;
-                rtt_plus_specs.push((name.clone(), address, scalar, little_endian, *hz));
+                rtt_plus_specs.push((
+                    name.clone(),
+                    address,
+                    scalar,
+                    little_endian,
+                    *hz,
+                    ValueTransform::identity(scalar),
+                ));
             }
             RxSpec::BusPdo {
                 name,
@@ -490,8 +584,7 @@ pub fn execute_stream(
                     index: *index,
                     subindex: *subindex,
                     scalar: *scalar,
-                    scale: 1.0,
-                    offset_val: 0.0,
+                    transform: ValueTransform::identity(*scalar),
                     hz: *hz,
                 });
             }
@@ -510,8 +603,7 @@ pub fn execute_stream(
                     index: *index,
                     subindex: *subindex,
                     scalar: *scalar,
-                    scale: 1.0,
-                    offset_val: 0.0,
+                    transform: ValueTransform::identity(*scalar),
                     period: Duration::from_secs_f64(1.0 / hz.max(0.1)),
                     next_due: origin,
                 });
@@ -552,7 +644,11 @@ pub fn execute_stream(
                 headers.push(name.clone());
                 let sc = if entry.scale == 0.0 { 1.0 } else { entry.scale };
                 let eff_hz = entry.hz.unwrap_or(*hz).max(0.1);
-                match entry.resolve_for_transport(eff_transport, symbol_slice)? {
+                match entry.resolve_for_transport_with_mailbox(
+                    eff_transport,
+                    symbol_slice,
+                    mailbox_base,
+                )? {
                     ResolvedBinding::Memory {
                         address,
                         scalar,
@@ -828,8 +924,7 @@ pub fn execute_stream(
                     col: cand.col,
                     entry,
                     scalar: cand.scalar,
-                    scale: cand.scale,
-                    offset_val: cand.offset_val,
+                    transform: cand.transform,
                     period_s: 1.0 / cand.hz.max(0.1),
                     next_emit_s: 0.0,
                 });
@@ -902,8 +997,7 @@ pub fn execute_stream(
                     index: cand.index,
                     subindex: cand.subindex,
                     scalar: cand.scalar,
-                    scale: cand.scale,
-                    offset_val: cand.offset_val,
+                    transform: cand.transform,
                     period: Duration::from_secs_f64(1.0 / cand.hz.clamp(0.1, 1000.0)),
                     next_due: origin,
                 });
@@ -1001,7 +1095,7 @@ pub fn execute_stream(
         });
     }
 
-    let mut rtt_plus_decimators: Vec<(usize, Option<f64>, f64)> = Vec::new();
+    let mut rtt_plus_decimators: Vec<(usize, Option<f64>, f64, ValueTransform)> = Vec::new();
     let mut rtt_plus_stream: Option<RttUpStreamRuntime> = None;
     if !rtt_plus_specs.is_empty() {
         let jlink = jlink_opt.as_ref().unwrap();
@@ -1019,7 +1113,7 @@ pub fn execute_stream(
 
         let watches: Vec<WatchTarget> = rtt_plus_specs
             .iter()
-            .map(|(n, addr, sc, le, _)| WatchTarget {
+            .map(|(n, addr, sc, le, _, _)| WatchTarget {
                 name: n.clone(),
                 address: *addr,
                 scalar: *sc,
@@ -1049,14 +1143,19 @@ pub fn execute_stream(
         let packet_size = (if has_ts { 4 } else { 0 })
             + rtt_plus_specs
                 .iter()
-                .map(|(_, _, sc, _, _)| sc.size())
+                .map(|(_, _, sc, _, _, _)| sc.size())
                 .sum::<usize>();
-        for (name, _, sc, le, hz_opt) in rtt_plus_specs {
+        for (name, _, sc, le, hz_opt, transform) in rtt_plus_specs {
             let col = headers.len();
             headers.push(name);
             stats.push(ChannelStats::new("rtt-plus", "rx", hz_opt));
             stream_fields.push((col, sc, le));
-            rtt_plus_decimators.push((col, hz_opt.filter(|h| *h > 0.0).map(|h| 1.0 / h), 0.0));
+            rtt_plus_decimators.push((
+                col,
+                hz_opt.filter(|h| *h > 0.0).map(|h| 1.0 / h),
+                0.0,
+                transform,
+            ));
         }
         let mut carry = Vec::with_capacity(32_768);
         if ack.len() > 256 {
@@ -1155,7 +1254,7 @@ pub fn execute_stream(
                 ));
             }
             Err(error) => {
-                let message = format!("HSS 无法启动 ({error}), 已自动切换为 DMR(内存直读)");
+                let message = format!("HSS 无法启动 ({error}), 已自动切换为 DMR (内存直读)");
                 if let Some(cb) = progress {
                     cb(&format!("[多通道流] {message}"));
                 }
@@ -1185,14 +1284,7 @@ pub fn execute_stream(
         cfg.csv_path.as_deref(),
         cfg.hold_values,
         cfg.udp_target.as_deref(),
-        cfg.gui.as_ref(),
-        cfg.profile.as_ref(),
     )?;
-    if let Some(gui) = &sink.gui {
-        for w in &warnings {
-            gui.push_log("warning", w);
-        }
-    }
 
     if let Some(cb) = progress {
         cb(&format!(
@@ -1256,46 +1348,6 @@ pub fn execute_stream(
             }
         }
 
-        if let Some(gui) = sink.gui.as_mut() {
-            let pending = gui.poll_and_flush(false);
-            for cmd in pending {
-                let res = apply_gui_write(
-                    &cmd,
-                    &cfg.tx,
-                    &mut live_overrides,
-                    cfg.profile.as_ref(),
-                    eff_transport,
-                    symbol_slice,
-                    jlink_opt.as_ref(),
-                    cfg.shared_jlink.as_ref(),
-                    master_opt.as_mut(),
-                    cfg.ethercat_slave,
-                );
-                gui.ack_write(cmd.seq, &cmd.key, res);
-            }
-            let due_keys = gui.take_due_readback_keys();
-            if !due_keys.is_empty() {
-                let vals = read_gui_controls_live(
-                    &due_keys,
-                    &cfg.tx,
-                    &live_overrides,
-                    cfg.profile.as_ref(),
-                    eff_transport,
-                    symbol_slice,
-                    jlink_opt.as_ref(),
-                    cfg.shared_jlink.as_ref(),
-                    master_opt.as_mut(),
-                    cfg.ethercat_slave,
-                );
-                if !vals.is_empty() {
-                    gui.push_control_values(vals);
-                }
-            }
-            if !gui.is_connected() {
-                break;
-            }
-        }
-
         let hss_failure = match (jlink_opt.as_mut(), hss_hw_stream.as_mut()) {
             (Some(jlink), Some((stream, _))) => stream
                 .read(
@@ -1309,7 +1361,7 @@ pub fn execute_stream(
                                     .scalar
                                     .decode(&frame_bytes[ch.offset..], ch.little_endian)
                                     .unwrap_or(f64::NAN);
-                                let v = raw_v * ch.scale + ch.offset_val;
+                                let v = ch.transform.apply(raw_v);
                                 updates_buf.push((ch.col, v));
                                 stats[ch.col].push(ft_s, v);
                                 while ch.next_emit_s <= ft_s + 1e-7 {
@@ -1328,7 +1380,7 @@ pub fn execute_stream(
                 let _ = jlink.hss_stop();
             }
             hss_hw_stream = None;
-            let message = format!("HSS 采样中断 ({error}), 已自动切换为 DMR(内存直读)");
+            let message = format!("HSS 采样中断 ({error}), 已自动切换为 DMR (内存直读)");
             if let Some(cb) = progress {
                 cb(&format!("[多通道流] {message}"));
             }
@@ -1354,6 +1406,7 @@ pub fn execute_stream(
             }
             if !due_indices.is_empty() {
                 due_indices.sort_by_key(|&i| dmr_channels[i].address);
+                let mut groups: Vec<(u32, usize, usize, usize)> = Vec::new();
                 let mut cursor = 0usize;
                 while cursor < due_indices.len() {
                     let first_idx = due_indices[cursor];
@@ -1371,25 +1424,37 @@ pub fn execute_stream(
                             break;
                         }
                     }
-                    let span = (end_addr - start_addr) as usize;
-                    let mut block_opt: Option<Vec<u8>> = None;
-                    if let Some(jlink) = jlink_opt.as_ref() {
-                        let mut buf = vec![0u8; span];
-                        if jlink.read(start_addr, &mut buf).is_ok() {
-                            block_opt = Some(buf);
-                        }
-                    } else if let Some(shared) = cfg.shared_jlink.as_ref()
-                        && let Ok(buf) = crate::tool::session_share::read_memory_shared(
-                            shared,
-                            start_addr,
-                            span as u32,
-                            None,
-                        )
-                    {
-                        block_opt = Some(buf);
+                    groups.push((
+                        start_addr,
+                        (end_addr - start_addr) as usize,
+                        cursor,
+                        group_end,
+                    ));
+                    cursor = group_end;
+                }
+                let blocks: Vec<Option<Vec<u8>>> = if let Some(jlink) = jlink_opt.as_ref() {
+                    groups
+                        .iter()
+                        .map(|&(start_addr, span, _, _)| {
+                            let mut buf = vec![0u8; span];
+                            jlink.read(start_addr, &mut buf).ok().map(|()| buf)
+                        })
+                        .collect()
+                } else if let Some(shared) = cfg.shared_jlink.as_ref() {
+                    let batch_spans: Vec<MemoryReadSpan> = groups
+                        .iter()
+                        .map(|&(address, len, _, _)| MemoryReadSpan { address, len })
+                        .collect();
+                    match read_memory_batch_shared(shared, &batch_spans) {
+                        Ok(chunks) => chunks.into_iter().map(Some).collect(),
+                        Err(_) => vec![None; groups.len()],
                     }
+                } else {
+                    vec![None; groups.len()]
+                };
+                for (&(start_addr, _, g_start, g_end), block_opt) in groups.iter().zip(blocks) {
                     if let Some(block) = block_opt {
-                        for &ch_idx in &due_indices[cursor..group_end] {
+                        for &ch_idx in &due_indices[g_start..g_end] {
                             let ch = &dmr_channels[ch_idx];
                             let rel = (ch.address - start_addr) as usize;
                             let sz = ch.scalar.size();
@@ -1398,13 +1463,12 @@ pub fn execute_stream(
                                     .scalar
                                     .decode(&block[rel..rel + sz], ch.little_endian)
                                     .unwrap_or(f64::NAN);
-                                let v = raw_v * ch.scale + ch.offset_val;
+                                let v = ch.transform.apply(raw_v);
                                 updates_buf.push((ch.col, v));
                                 stats[ch.col].push(t_now, v);
                             }
                         }
                     }
-                    cursor = group_end;
                 }
                 sink.emit(t_now, &updates_buf)?;
             }
@@ -1476,9 +1540,10 @@ pub fn execute_stream(
                         let mut off = ts_bytes;
                         for (f_idx, &(col, sc, le)) in rp.fields.iter().enumerate() {
                             let sz = sc.size();
-                            let v = sc.decode(&pkt[off..off + sz], le).unwrap_or(f64::NAN);
+                            let raw_v = sc.decode(&pkt[off..off + sz], le).unwrap_or(f64::NAN);
                             off += sz;
-                            let (_, period_opt, ref mut next_s) = rtt_plus_decimators[f_idx];
+                            let (_, period_opt, ref mut next_s, transform) =
+                                rtt_plus_decimators[f_idx];
                             if let Some(p) = period_opt {
                                 if pt_s + 1e-7 < *next_s {
                                     continue;
@@ -1487,6 +1552,7 @@ pub fn execute_stream(
                                     *next_s += p;
                                 }
                             }
+                            let v = transform.apply(raw_v);
                             updates_buf.push((col, v));
                             stats[col].push(pt_s, v);
                         }
@@ -1589,7 +1655,7 @@ pub fn execute_stream(
                     for rx in &mut ecat_pdo_rxs {
                         if t_now + 1e-7 >= rx.next_emit_s {
                             if let Some(raw_v) = read_pdo_field_f64(&rx.entry, rx.scalar, &inputs) {
-                                let val = raw_v * rx.scale + rx.offset_val;
+                                let val = rx.transform.apply(raw_v);
                                 updates_buf.push((rx.col, val));
                                 stats[rx.col].push(t_now, val);
                             }
@@ -1626,7 +1692,7 @@ pub fn execute_stream(
                     if let Ok(bytes) = master.sdo_read(cfg.ethercat_slave, rx.index, rx.subindex)
                         && let Some(raw_v) = rx.scalar.decode(&bytes, true)
                     {
-                        let val = raw_v * rx.scale + rx.offset_val;
+                        let val = rx.transform.apply(raw_v);
                         updates_buf.push((rx.col, val));
                         stats[rx.col].push(t_now, val);
                     }
@@ -1699,7 +1765,6 @@ pub fn execute_stream(
         "holdValues": cfg.hold_values,
         "csv": cfg.csv_path.map(|p| p.display().to_string()),
         "udp": cfg.udp_target,
-        "guiPort": cfg.gui.as_ref().map(|g| g.port),
         "listenUdpPort": cfg.listen_udp_port,
         "rxChannels": cfg.rx.len(),
         "txChannels": cfg.tx.len(),

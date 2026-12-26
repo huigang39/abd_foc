@@ -16,7 +16,7 @@
 
 PLATFORM_NOINIT(".host_mailbox", 4) volatile HostMailbox host_mailbox;
 PLATFORM_NOINIT(".sdo_mailbox", 4) volatile SdoMailbox sdo_mailbox;
-static SdoService sdo;
+COLD_RAM static SdoService sdo;
 #include "composition/main_transport_state.inc"
 static DriveState drive;
 static ControlExchange control_exchange;
@@ -540,6 +540,13 @@ void application_runtime_poll(void) {
     }
 #include "composition/main_transport_task_poll.inc"
     background_tasks(application_clock_us());
+}
+
+bool application_runtime_set_feedback_reader(CurrentFeedbackReader reader) {
+    if (!application_clock_us || !reader)
+        return false;
+    control_exchange_set_reader(&control_exchange, reader);
+    return true;
 }
 
 void application_runtime_maintenance(void) {

@@ -61,7 +61,7 @@ impl FlashOptions {
             "-ExitOnError".into(),
             "1".into(),
             "-SelectEmuBySN".into(),
-            self.probe.unwrap().to_string(),
+            self.probe.unwrap_or_default().to_string(),
             "-CommandFile".into(),
             script.to_string_lossy().into_owned(),
         ]);
@@ -167,7 +167,7 @@ fn validate_erase_regions(
             let end = start + segment.bytes.len() as u64;
             if start < u64::from(region.end) && end > u64::from(region.start) {
                 return Err(format!(
-                    "待清空分区(0x{:08X}–0x{:08X})与固件镜像重叠, 不能烧录",
+                    "待清空分区 (0x{:08X}~0x{:08X}) 与固件镜像重叠, 不能烧录",
                     region.start,
                     region.end - 1
                 ));
@@ -181,7 +181,7 @@ fn validate_erase_regions(
                 && u64::from(region.end) > u64::from(protected.start)
             {
                 return Err(format!(
-                    "待清空分区(0x{:08X}–0x{:08X})与受保护区间(0x{:08X}–0x{:08X})重叠, 不能烧录",
+                    "待清空分区 (0x{:08X}~0x{:08X}) 与受保护区间 (0x{:08X}~0x{:08X}) 重叠, 不能烧录",
                     region.start,
                     region.end - 1,
                     protected.start,
@@ -203,7 +203,7 @@ fn protect_online_parameters(
             let end = start + segment.bytes.len() as u64;
             if start < u64::from(region.end) && end > u64::from(region.start) {
                 return Err(format!(
-                    "固件占用了配置中的存储扇区(0x{:08X}–0x{:08X}), 不能烧录",
+                    "固件占用了配置中的存储扇区 (0x{:08X}~0x{:08X}), 不能烧录",
                     region.start,
                     region.end - 1
                 ));
@@ -231,8 +231,24 @@ pub fn flash_checked_with_progress(
     expected_sha256: Option<&str>,
     progress: &(dyn Fn(&str) + Send + Sync),
 ) -> Result<PathBuf, String> {
+    flash_checked_with_event(file, options, expected_sha256, &|ev| {
+        progress(&ev.format_cli())
+    })
+}
+
+pub fn flash_checked_with_event(
+    file: &Path,
+    options: FlashOptions,
+    expected_sha256: Option<&str>,
+    progress: &(dyn Fn(&super::FlashProgressEvent) + Send + Sync),
+) -> Result<PathBuf, String> {
+    use super::{FlashProgressEvent, FlashProgressStage};
     use sha2::{Digest, Sha256};
-    progress("[准备] 检查固件与烧录配置");
+    progress(&FlashProgressEvent::new(
+        FlashProgressStage::Prepare,
+        None,
+        "检查固件与烧录配置",
+    ));
     options.validate()?;
     let image = super::image::read(file, options.address)?;
     if let Some(expected) = expected_sha256
@@ -267,9 +283,14 @@ pub fn flash_checked_with_progress(
             .collect(),
         options.erase_regions.len(),
     );
-    progress("[连接] 连接 J-Link 与设备");
-    let (status, text) =
-        super::process::run(&executable, &args, &mut |line| tracker.feed(line, progress))?;
+    progress(&FlashProgressEvent::new(
+        FlashProgressStage::Connect,
+        None,
+        "连接 J-Link 与设备",
+    ));
+    let (status, text) = super::process::run(&executable, &args, &mut |line| {
+        tracker.feed_event(line, progress)
+    })?;
     let text = format!(
         "J-Link {status}\nExpected verification segments: {}\nExpected erase regions: {}\n\n{text}",
         image.segments.len(),
@@ -286,7 +307,11 @@ pub fn flash_checked_with_progress(
     ) {
         return Err(super::diagnostics::failure(&text, &log));
     }
-    progress("[完成 1/1] 烧录完成");
+    progress(&FlashProgressEvent::new(
+        FlashProgressStage::Done,
+        Some((1, 1)),
+        "烧录完成",
+    ));
     Ok(log)
 }
 
@@ -295,14 +320,27 @@ pub fn erase_with_progress(
     range: Option<(u32, u32)>,
     progress: &(dyn Fn(&str) + Send + Sync),
 ) -> Result<PathBuf, String> {
-    progress("[准备] 检查 Flash 擦除配置");
+    erase_with_event(options, range, &|ev| progress(&ev.format_cli()))
+}
+
+pub fn erase_with_event(
+    options: FlashOptions,
+    range: Option<(u32, u32)>,
+    progress: &(dyn Fn(&super::FlashProgressEvent) + Send + Sync),
+) -> Result<PathBuf, String> {
+    use super::{FlashProgressEvent, FlashProgressStage};
+    progress(&FlashProgressEvent::new(
+        FlashProgressStage::Prepare,
+        None,
+        "检查 Flash 擦除配置",
+    ));
     options.validate()?;
     if let Some((start, end)) = range {
         for region in &options.protected_regions {
             if u64::from(start) < u64::from(region.end) && u64::from(end) > u64::from(region.start)
             {
                 return Err(format!(
-                    "擦除范围与受保护区间(0x{:08X}–0x{:08X})重叠",
+                    "擦除范围与受保护区间 (0x{:08X}~0x{:08X}) 重叠",
                     region.start,
                     region.end - 1
                 ));
@@ -336,16 +374,25 @@ pub fn erase_with_progress(
         .map_err(|e| crate::transport::diagnostics::io_error("保存擦除脚本", &script, &e))?;
     let args = options.command_args(&script);
     let mut tracker = super::progress::EraseProgress::new();
-    progress("[连接] 连接 J-Link 与设备");
-    let (status, text) =
-        super::process::run(&executable, &args, &mut |line| tracker.feed(line, progress))?;
+    progress(&FlashProgressEvent::new(
+        FlashProgressStage::Connect,
+        None,
+        "连接 J-Link 与设备",
+    ));
+    let (status, text) = super::process::run(&executable, &args, &mut |line| {
+        tracker.feed_event(line, progress)
+    })?;
     let log = reports.join("erase.log");
     std::fs::write(&log, &text)
         .map_err(|e| crate::transport::diagnostics::io_error("保存擦除日志", &log, &e))?;
     if !erased(status.success(), &text) {
         return Err(super::diagnostics::failure(&text, &log));
     }
-    progress("[完成 1/1] Flash 擦除完成");
+    progress(&FlashProgressEvent::new(
+        FlashProgressStage::Done,
+        Some((1, 1)),
+        "Flash 擦除完成",
+    ));
     Ok(log)
 }
 

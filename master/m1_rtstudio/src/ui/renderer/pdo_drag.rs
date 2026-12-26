@@ -248,7 +248,8 @@ impl PdoDrag {
             let d = drag.get()?;
             let offset = surface_origin(&window);
             let target = hit(&d.zones, d.pointer);
-            let caption = if target.is_some() {
+            let over_target = target.is_some();
+            let caption = if over_target {
                 format!("+ {}", d.label)
             } else {
                 d.label
@@ -257,10 +258,12 @@ impl PdoDrag {
                 overlay()
                     .pointer_events(PointerEvents::None)
                     .focusable(false)
+                    .app_class("transition-all duration-100 ease-out")
                     .left(r.origin.x - offset.x)
                     .top(r.origin.y - offset.y)
                     .w(r.size.width)
                     .h(r.size.height)
+                    .bg(pal::ACCENT_BLUE_SOFT.opacity(0.24))
                     .border_2()
                     .border_color(pal::ACCENT_BLUE)
                     .rounded(px(6.))
@@ -274,15 +277,25 @@ impl PdoDrag {
                         overlay()
                             .pointer_events(PointerEvents::None)
                             .focusable(false)
+                            .app_class("shadow-lg transition-colors duration-100 ease-out")
                             .left(d.pointer.x - offset.x + px(12.))
                             .top(d.pointer.y - offset.y + px(12.))
-                            .px_2()
+                            .px_2p5()
                             .py_1()
-                            .rounded(px(5.))
-                            .bg(pal::card_bg())
+                            .rounded(px(6.))
+                            .bg(if over_target {
+                                pal::ACCENT_BLUE_SOFT
+                            } else {
+                                pal::POPOVER_BG
+                            })
                             .border_1()
                             .border_color(pal::ACCENT_BLUE)
-                            .child(text(caption).text_xs().text_color(pal::ACCENT_BLUE)),
+                            .child(
+                                text(caption)
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(pal::ACCENT_BLUE),
+                            ),
                     ),
             )
         })

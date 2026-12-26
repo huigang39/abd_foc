@@ -43,11 +43,11 @@ fn saved_friction(state: &Value) -> Option<Value> {
         return Some(archived.clone());
     }
     Some(json!({
-        "coulomb":p("sdo.8203")?, "viscous":p("sdo.8204")?,
-        "positive":p("sdo.8207")?, "negative":p("sdo.8208")?,
-        "width":p("sdo.8209")?, "bias":0., "samples":[],
-        "modelBound":p("sdo.9303")?.min(5.),
-        "lugre":{"sigma0":p("sdo.820A"), "sigma1":p("sdo.820B")}
+        "coulomb":p("sdo.E201")?, "viscous":p("sdo.E202")?,
+        "positive":p("sdo.E205")?, "negative":p("sdo.E206")?,
+        "width":p("sdo.E207")?, "bias":0., "samples":[],
+        "modelBound":p("sdo.9302")?.min(5.),
+        "lugre":{"sigma0":p("sdo.E208"), "sigma1":p("sdo.E209")}
     }))
 }
 
@@ -210,8 +210,8 @@ fn transient_view(
             .and_then(|s| trace_plot(&s["traces"][index]))
         else {
             let message = match &source {
-                None => "正在读取起动录波...",
-                Some(value) => value["error"].as_str().unwrap_or("没有匹配的六次起动录波"),
+                None => "正在读取启动录波...",
+                Some(value) => value["error"].as_str().unwrap_or("没有匹配的六次启动录波"),
             };
             return view()
                 .flex()
@@ -348,16 +348,21 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                 false,
                                 move |v| temperature.set(v),
                             ))
-                            .child(dynamic(move || {
-                                let (_, data, _) = selected_data.get();
-                                match data["meanC"].as_f64() {
-                                    Some(mean) => text(format!("均温 {mean:.2} °C"))
+                            .child(view().min_w(px(96.0)).flex_shrink_0().child(dynamic(
+                                move || {
+                                    let (_, data, _) = selected_data.get();
+                                    let label = match data["meanC"].as_f64() {
+                                        Some(mean) => format!("均温 {mean:.2} °C"),
+                                        None => "均温 —".to_owned(),
+                                    };
+                                    text(label)
+                                        .app_class("tabular-nums")
+                                        .font_family(pal::FONT_MONO)
                                         .text_xs()
                                         .text_color(pal::TEXT_SECONDARY)
-                                        .into_element(),
-                                    None => view().into_element(),
-                                }
-                            }))
+                                        .into_element()
+                                },
+                            )))
                             .into_element()
                     }))
                     .child(view().flex_1().min_w(px(0.)).child(dynamic(move || {
@@ -537,10 +542,10 @@ fn torque_characteristic(state: &Value, zero: bool) -> Option<(String, ScopePlot
     let blue = [45, 138, 245];
     let orange = [244, 125, 48];
     if zero {
-        let offset = p("sdo.1202")?;
-        let peak = p("sdo.1204")?;
-        let k = p("sdo.1205")?;
-        let mode = match p("sdo.1203")? as u32 {
+        let offset = p("sdo.E401")?;
+        let peak = p("sdo.E402")?;
+        let k = p("sdo.E403")?;
+        let mode = match p("sdo.1404")? as u32 {
             1 => "方向记忆",
             2 => "动态滞回",
             _ => "补偿关闭",
@@ -582,8 +587,8 @@ fn torque_characteristic(state: &Value, zero: bool) -> Option<(String, ScopePlot
     } else {
         let mut terms = Vec::new();
         for (i, order) in [1., 2., 4., 8., 20.].into_iter().enumerate() {
-            let cos = p(&format!("sdo.81{:02X}", 4 + i * 2))?;
-            let sin = p(&format!("sdo.81{:02X}", 5 + i * 2))?;
+            let cos = p(&format!("sdo.E3{:02X}", 2 + i * 2))?;
+            let sin = p(&format!("sdo.E3{:02X}", 3 + i * 2))?;
             terms.push((order, cos, sin));
         }
         let points = (0..=720)
@@ -667,9 +672,9 @@ fn add_measurements(plot: &mut ScopePlot, capture: &Value, zero: bool) -> String
 
 fn order_plot(state: &Value, samples: &Value, motor: bool) -> Option<(ScopePlot, String)> {
     let (cos_key, sin_key) = if motor {
-        ("sdo.810C", "sdo.810D")
+        ("sdo.E30A", "sdo.E30B")
     } else {
-        ("sdo.810E", "sdo.810F")
+        ("sdo.E30C", "sdo.E30D")
     };
     let (c, s) = parameter(state, cos_key).zip(parameter(state, sin_key))?;
     let source = "固件模型";
@@ -979,7 +984,7 @@ mod tests {
             .collect();
         let mut state = json!({
             "connected":true,
-            "sdoEntries":[{"id":"sdo.9303","activeValue":0.5}],
+            "sdoEntries":[{"id":"sdo.9302","activeValue":0.5}],
             "savedFrictionResult":{
                 "coulomb":0.4,"viscous":0.2,"positive":0.7,"negative":0.6,
                 "bias":0.005,"width":0.10,"samples":samples,
@@ -998,23 +1003,23 @@ mod tests {
     fn saved_models_have_no_synthetic_measurements() {
         let mut entries = vec![];
         for (i, v) in [
-            ("1201", -1.),
-            ("1202", 4.67),
-            ("1203", 0.),
-            ("1204", 0.41),
-            ("1205", 206.),
-            ("8203", 0.5),
-            ("8204", 0.2),
-            ("8207", 0.7),
-            ("8208", 0.6),
-            ("8209", 0.05),
-            ("9303", 5.),
+            ("1403", -1.),
+            ("1404", 0.),
+            ("E401", 4.67),
+            ("E402", 0.41),
+            ("E403", 206.),
+            ("E201", 0.5),
+            ("E202", 0.2),
+            ("E205", 0.7),
+            ("E206", 0.6),
+            ("E207", 0.05),
+            ("9302", 5.),
         ] {
             entries.push(json!({"id":format!("sdo.{i}"), "activeValue":v}));
         }
-        for i in 4..=13 {
+        for i in 2..=11 {
             entries
-                .push(json!({"id":format!("sdo.81{i:02X}"),"activeValue":if i==4 {1.} else {0.}}));
+                .push(json!({"id":format!("sdo.E3{i:02X}"),"activeValue":if i==2 {1.} else {0.}}));
         }
         let s = json!({"connected":true,"sdoEntries":entries});
         let friction = fit(&saved_friction(&s).unwrap()).unwrap();
@@ -1032,8 +1037,8 @@ mod tests {
     #[test]
     fn order_views_keep_two_encoders_separate_and_require_firmware_coefficients() {
         let state = json!({"connected": true, "sdoEntries": [
-            {"id":"sdo.810C","activeValue":0.025}, {"id":"sdo.810D","activeValue":0.},
-            {"id":"sdo.810E","activeValue":0.}, {"id":"sdo.810F","activeValue":-0.012}
+            {"id":"sdo.E30A","activeValue":0.025}, {"id":"sdo.E30B","activeValue":0.},
+            {"id":"sdo.E30C","activeValue":0.}, {"id":"sdo.E30D","activeValue":-0.012}
         ]});
         let raw = json!({"points":[[0.,0.04]], "cos":0.033, "sin":0.004});
         let (m, _) = order_plot(&state, &raw, true).unwrap();

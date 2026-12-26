@@ -87,10 +87,10 @@ PLATFORM_RAMFUNC bool core_exchange_receive_scratch(const CoreExchange *exchange
     return false;
 }
 
-PLATFORM_RAMFUNC bool core_exchange_receive(const CoreExchange *exchange,
-                                            void *destination,
-                                            size_t bytes,
-                                            uint32_t *sequence) {
+bool core_exchange_receive(const CoreExchange *exchange,
+                           void *destination,
+                           size_t bytes,
+                           uint32_t *sequence) {
     uint32_t copy[CORE_EXCHANGE_WORDS];
     if (!destination || !core_exchange_receive_scratch(exchange, copy, bytes, sequence))
         return false;
@@ -98,11 +98,11 @@ PLATFORM_RAMFUNC bool core_exchange_receive(const CoreExchange *exchange,
     return true;
 }
 
-PLATFORM_RAMFUNC bool core_exchange_receive_upto(const CoreExchange *exchange,
-                                                 void *destination,
-                                                 size_t max_bytes,
-                                                 size_t *actual_bytes,
-                                                 uint32_t *sequence) {
+bool core_exchange_receive_upto(const CoreExchange *exchange,
+                                void *destination,
+                                size_t max_bytes,
+                                size_t *actual_bytes,
+                                uint32_t *sequence) {
     if (!exchange || !destination || !actual_bytes || !sequence || !max_bytes ||
         max_bytes > CORE_EXCHANGE_WORDS * sizeof(uint32_t))
         return false;

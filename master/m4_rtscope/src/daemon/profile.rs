@@ -21,7 +21,7 @@ pub struct ChannelProfileDef {
     #[serde(default)]
     pub default_visible: bool,
     #[serde(default)]
-    pub dashed: bool,
+    pub dashed: Option<bool>,
     #[serde(default)]
     pub hidden: bool,
 }
@@ -127,6 +127,15 @@ pub struct ScopeProfile {
 
 impl ScopeProfile {
     pub fn normalized(mut self) -> Self {
+        for ch in &mut self.channels {
+            if let Some(d) = rt_shared::contracts::classify_pdo_channel_dashed(
+                &ch.id,
+                ch.group.as_deref(),
+                Some(&ch.label),
+            ) {
+                ch.dashed = Some(d);
+            }
+        }
         for ch in std::mem::take(&mut self.custom.channels) {
             if let Some(pos) = self.channels.iter().position(|c| c.id == ch.id) {
                 self.channels[pos] = ch;

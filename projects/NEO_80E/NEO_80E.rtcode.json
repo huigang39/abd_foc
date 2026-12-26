@@ -389,7 +389,7 @@
           "profileVelocityRadS": 0.3
         }
       },
-      "app-control": {
+      "algo-control": {
         "enabled": true,
         "parameters": {
           "controlLoops": [
@@ -413,10 +413,6 @@
               "filterHz": null
             }
           },
-          "ifCurrentA": 1.1,
-          "vfVoltsPerHz": 0.05012096919537156,
-          "vfBoostV": 0.6,
-          "openLoopAccelerationRadS2": 0.05,
           "torqueReferenceCutoffHz": 0,
           "torqueMeasurementCutoffHz": 200,
           "torqueRateCutoffHz": 100,
@@ -442,7 +438,7 @@
           "protocolBusId": "ethercat"
         }
       },
-      "app-calibration": {
+      "algo-calibration": {
         "enabled": true,
         "parameters": {
           "procedures": [
@@ -455,14 +451,16 @@
             "electrical_zero",
             "friction"
           ],
-          "electricalZeroCurrentA": 1,
+          "electricalZeroCurrentA": 1.0,
           "nonlinearSource": "observer:flux:flux.angle",
-          "nonlinearCurrentA": 1.2,
+          "nonlinearCurrentA": 1.5,
           "nonlinearVelocityRadS": 0.3,
-          "frictionCurrentA": 2.0,
           "frictionVelocityRadS": 5.0,
           "rippleCurrentA": 2.0,
-          "rippleVelocityRadS": 0.08726646259971647
+          "rippleVelocityRadS": 0.1,
+          "electricalZeroVelocityRadS": 0.03,
+          "frictionHeatRate": 0.2,
+          "frictionHeatLimitA": 0.0
         }
       },
       "app-sdo": {
@@ -561,8 +559,7 @@
                 "source": "feedback.angle"
               },
               "parameters": {
-                "delayCycles": 1.5,
-                "delayUs": null
+                "delayCycles": 1.5
               }
             },
             {

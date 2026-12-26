@@ -37,11 +37,8 @@ fn jlink_requires_valid_mailboxes_before_accepting_control() {
         assert!(error.contains(&format!("0x{bad_address:08X}")));
         assert!(!state.connected);
         for method in ["device.enable", "workflow.start"] {
-            let reply = handle_rpc_request(
-                &mut state,
-                &json!({"method":method, "params":{"id":"electrical_zero"}}),
-            );
-            assert!(reply["error"].is_object(), "{reply}");
+            let reply = execute_state_action(&mut state, method, &json!({"id":"electrical_zero"}));
+            assert!(reply.is_err(), "{reply:?}");
         }
         assert!(state.pending_ctrl_pulses.is_empty());
         assert!(state.pending_flag_pulses.is_empty());
@@ -78,15 +75,12 @@ fn declarative_v3_workflow_executes_writes_polls_scatter_and_commits() {
     let mut state = RtlinkDaemonState::new(Some(&path), None);
     state.connected = true;
 
-    let _ = handle_rpc_request(
+    execute_state_action(
         &mut state,
-        &json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "workflow.start",
-            "params": { "id": "electrical_zero" }
-        }),
-    );
+        "workflow.start",
+        &json!({ "id": "electrical_zero" }),
+    )
+    .unwrap();
     assert_eq!(state.rxpdo_values.get("cal_command"), Some(&json!(1)));
     assert!(matches!(
         state.workflow_states.get("electrical_zero"),
@@ -101,58 +95,49 @@ fn declarative_v3_workflow_executes_writes_polls_scatter_and_commits() {
     state.poll_workflows();
     assert!(state.workflow_scatter["electrical_zero"].is_empty());
 
-    let _ = handle_rpc_request(
+    execute_state_action(
         &mut state,
+        "pdo.inject",
         &json!({
-            "jsonrpc": "2.0",
-            "id": 2,
-            "method": "pdo.inject",
-            "params": {
-                "t": 0.5,
-                "txpdo": {
-                    "electrical_angle_rad": 1.2,
-                    "motor_position_rad": 0.08,
-                    "valid_flags": 16,
-                    "calibration_progress": 55.0,
-                    "pending_calibration_confirm": 0
-                }
+            "t": 0.5,
+            "txpdo": {
+                "electrical_angle_rad": 1.2,
+                "motor_position_rad": 0.08,
+                "valid_flags": 16,
+                "calibration_progress": 55.0,
+                "pending_calibration_confirm": 0
             }
         }),
-    );
+    )
+    .unwrap();
     assert_eq!(state.workflow_scatter["electrical_zero"].len(), 1);
 
-    let _ = handle_rpc_request(
+    execute_state_action(
         &mut state,
+        "pdo.inject",
         &json!({
-            "jsonrpc": "2.0",
-            "id": 3,
-            "method": "pdo.inject",
-            "params": {
-                "t": 1.0,
-                "txpdo": {
-                    "electrical_angle_rad": 0.0,
-                    "motor_position_rad": 0.0,
-                    "valid_flags": 0,
-                    "calibration_progress": 100.0,
-                    "pending_calibration_confirm": 5
-                }
+            "t": 1.0,
+            "txpdo": {
+                "electrical_angle_rad": 0.0,
+                "motor_position_rad": 0.0,
+                "valid_flags": 0,
+                "calibration_progress": 100.0,
+                "pending_calibration_confirm": 5
             }
         }),
-    );
+    )
+    .unwrap();
     assert_eq!(
         state.workflow_states.get("electrical_zero"),
         Some(&WorkflowPhase::PendingConfirm)
     );
 
-    let _ = handle_rpc_request(
+    execute_state_action(
         &mut state,
-        &json!({
-            "jsonrpc": "2.0",
-            "id": 4,
-            "method": "workflow.confirm",
-            "params": { "id": "electrical_zero" }
-        }),
-    );
+        "workflow.confirm",
+        &json!({ "id": "electrical_zero" }),
+    )
+    .unwrap();
     assert_eq!(state.rxpdo_values.get("cal_confirm"), Some(&json!(1)));
     assert_eq!(
         state.workflow_states.get("electrical_zero"),
@@ -161,7 +146,7 @@ fn declarative_v3_workflow_executes_writes_polls_scatter_and_commits() {
 }
 
 #[test]
-fn offline_config_rpcs_succeed_and_online_device_rpcs_reject_when_disconnected() {
+fn offline_config_actions_succeed_and_online_device_actions_reject_when_disconnected() {
     let path = yita_rtlink_path();
     let mut state = RtlinkDaemonState::new(Some(&path), None);
     for (method, params) in [
@@ -185,13 +170,10 @@ fn offline_config_rpcs_succeed_and_online_device_rpcs_reject_when_disconnected()
         ("sound.set", json!({"polyphony": 4, "torqueAxis": "d"})),
         ("logs.clear", json!({})),
     ] {
-        let resp = handle_rpc_request(
-            &mut state,
-            &json!({"jsonrpc": "2.0", "id": 10, "method": method, "params": params}),
-        );
+        let resp = execute_state_action(&mut state, method, &params);
         assert!(
-            resp.get("error").is_none(),
-            "offline rtlink RPC `{method}` returned unexpected error: {resp}"
+            resp.is_ok(),
+            "offline rtlink action `{method}` returned unexpected error: {resp:?}"
         );
     }
 
@@ -206,13 +188,10 @@ fn offline_config_rpcs_succeed_and_online_device_rpcs_reject_when_disconnected()
         ("sound.toggle_play", json!({})),
         ("sdo.restore", json!({})),
     ] {
-        let resp = handle_rpc_request(
-            &mut state,
-            &json!({"jsonrpc": "2.0", "id": 11, "method": method, "params": params}),
-        );
+        let resp = execute_state_action(&mut state, method, &params);
         assert!(
-            resp.get("error").is_some(),
-            "online rtlink RPC `{method}` should be rejected when disconnected: {resp}"
+            resp.is_err(),
+            "online rtlink action `{method}` should be rejected when disconnected: {resp:?}"
         );
     }
 }
@@ -251,17 +230,15 @@ fn offline_entries_never_serve_cached_readings() {
 #[test]
 fn disconnected_device_preserves_fast_state_and_rejects_sdo_writes() {
     let mut state = RtlinkDaemonState::new(Some(&yita_rtlink_path()), None);
-    let disconnected = handle_rpc_request(
+    let disconnected = execute_state_action(&mut state, "device.disconnect", &json!({})).unwrap();
+    assert_eq!(disconnected["connected"], false);
+    assert!(disconnected["sound"].is_object());
+    let reply = execute_state_action(
         &mut state,
-        &json!({"id":1,"method":"device.disconnect","params":{}}),
+        "sdo.write",
+        &json!({"key":"sdo.7001","value":5}),
     );
-    assert_eq!(disconnected["result"]["connected"], false);
-    assert!(disconnected["result"]["sound"].is_object());
-    let reply = handle_rpc_request(
-        &mut state,
-        &json!({"id":2,"method":"sdo.write","params":{"key":"sdo.7001","value":5}}),
-    );
-    assert!(reply["error"].is_object());
+    assert!(reply.is_err());
 }
 
 #[test]
@@ -270,11 +247,9 @@ fn midi_drag_changes_the_next_sound_frame_without_starting_a_paused_drive() {
     state.midi.polyphony = 1;
     state.midi.playing = true;
     let seek = |state: &mut RtlinkDaemonState, position: f64| {
-        let reply = handle_rpc_request(
-            state,
-            &json!({"id":1,"method":"sound.seek","params":{"positionS":position}}),
-        );
-        assert_eq!(reply["result"]["sound"]["positionS"], position);
+        let reply =
+            execute_state_action(state, "sound.seek", &json!({"positionS":position})).unwrap();
+        assert_eq!(reply["sound"]["positionS"], position);
         state.midi.step_mailbox_sound(0.004, 1.0)
     };
     let notes = state.midi.current_track().unwrap().notes.clone();
@@ -303,21 +278,25 @@ fn midi_seek_scrubbing_holds_position_while_sounding_and_resumes_on_release() {
     state.midi.playing = true;
     let first = state.midi.current_track().unwrap().notes[0].clone();
     let mid = first.start_s + first.duration_s * 0.5;
-    let hold = handle_rpc_request(
+    let hold = execute_state_action(
         &mut state,
-        &json!({"id":1,"method":"sound.seek","params":{"positionS":mid,"scrubbing":true}}),
-    );
-    assert_eq!(hold["result"]["sound"]["positionS"], mid);
-    assert_eq!(hold["result"]["sound"]["paused"], false);
+        "sound.seek",
+        &json!({"positionS":mid,"scrubbing":true}),
+    )
+    .unwrap();
+    assert_eq!(hold["sound"]["positionS"], mid);
+    assert_eq!(hold["sound"]["paused"], false);
     assert!(state.midi.scrubbing);
     let frame = state.midi.step_mailbox_sound(0.05, 1.0).unwrap();
     assert!(frame[2] > 20.0);
     assert_eq!(state.midi.position_s, mid);
-    let release = handle_rpc_request(
+    let release = execute_state_action(
         &mut state,
-        &json!({"id":2,"method":"sound.seek","params":{"positionS":mid,"scrubbing":false}}),
-    );
-    assert_eq!(release["result"]["sound"]["positionS"], mid);
+        "sound.seek",
+        &json!({"positionS":mid,"scrubbing":false}),
+    )
+    .unwrap();
+    assert_eq!(release["sound"]["positionS"], mid);
     assert!(!state.midi.scrubbing);
     let _ = state.midi.step_mailbox_sound(0.05, 1.0);
     assert!(state.midi.position_s > mid);
@@ -549,7 +528,7 @@ fn warning_codes_and_fault_priority() {
 fn fast_and_full_snapshots_keep_common_fields_and_distinct_payloads() {
     let mut state = RtlinkDaemonState::initialize(Some(&yita_rtlink_path()), None);
     for n in 0..170 {
-        state.push_log("info", "rtlink", format!("message {n}"));
+        state.push_log("info", LogSource::Rtlink, format!("message {n}"));
     }
     state.transport = "jlink".into();
     state.jlink_probe.clear();
@@ -582,7 +561,7 @@ fn fast_and_full_snapshots_keep_common_fields_and_distinct_payloads() {
 fn perf_rtlink_snapshots() {
     let mut state = RtlinkDaemonState::initialize(Some(&yita_rtlink_path()), None);
     for n in 0..160 {
-        state.push_log("info", "rtlink", format!("message {n}"));
+        state.push_log("info", LogSource::Rtlink, format!("message {n}"));
     }
     let start = Instant::now();
     for _ in 0..100 {
@@ -616,8 +595,8 @@ fn calibration_changes_the_stop_action_without_faking_the_drive_status() {
         let snapshot = s.build_fast_state();
         assert_eq!(snapshot["enabled"], false);
         assert_eq!(snapshot["disableAvailable"], true, "{id}");
-        let stop = handle_rpc_request(&mut s, &json!({"method":"device.disable"}));
-        assert!(stop["error"].is_null(), "{id}: {stop}");
+        let stop = execute_state_action(&mut s, "device.disable", &json!({}));
+        assert!(stop.is_ok(), "{id}: {stop:?}");
         assert_eq!(s.rxpdo_values["controlword"], 6);
         assert_eq!(s.running_calibration(), None);
         let abort = wf["onDiscard"]["writes"]["rxpdo.cal_command"]
@@ -631,8 +610,8 @@ fn calibration_changes_the_stop_action_without_faking_the_drive_status() {
     }
     s.txpdo_values.insert("valid_flags".into(), 16.);
     assert_eq!(s.build_full_state()["disableAvailable"], true);
-    let stop = handle_rpc_request(&mut s, &json!({"method":"device.enable"}));
-    assert!(stop["error"].is_null());
+    let stop = execute_state_action(&mut s, "device.enable", &json!({}));
+    assert!(stop.is_ok());
     assert_eq!(s.rxpdo_values["controlword"], 6);
     assert_eq!(
         s.pending_flag_pulses.iter().copied().collect::<Vec<_>>(),
@@ -643,8 +622,8 @@ fn calibration_changes_the_stop_action_without_faking_the_drive_status() {
     s.workflow_states
         .insert("electrical_zero".into(), WorkflowPhase::PendingConfirm);
     assert!(!s.disable_available());
-    let stop = handle_rpc_request(&mut s, &json!({"method":"device.disable"}));
-    assert!(stop["error"].is_null());
+    let stop = execute_state_action(&mut s, "device.disable", &json!({}));
+    assert!(stop.is_ok());
     assert_eq!(s.rxpdo_values["controlword"], 6);
     assert!(s.pending_flag_pulses.is_empty());
     assert_eq!(
@@ -657,7 +636,7 @@ fn calibration_changes_the_stop_action_without_faking_the_drive_status() {
 fn reloading_same_connected_profile_keeps_live_parameters_and_diagnostics() {
     let mut s = RtlinkDaemonState::new(Some(&yita_rtlink_path()), None);
     s.connected = true;
-    s.sdo.entries = Some(vec![json!({"id": "sdo.1101", "value": 0.15})]);
+    s.sdo.entries = Some(vec![json!({"id": "sdo.1102", "value": 0.15})]);
     let mut frame = rt_shared::model::status::DiagnosticFrame::default();
     frame.storage.insert(
         "motion-calibration".into(),
@@ -708,59 +687,49 @@ fn virtual_actuator_full_lifecycle_seqlock_sdo_calibration_and_fault_reset() {
     });
 
     let call = |method: &str, params: Value| -> Value {
-        let req = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
-        if method == "device.clear_fault" {
-            fault_reset::dispatch(&shared, &req)
+        let res = if method == "device.clear_fault" {
+            fault_reset::dispatch(&shared, &params)
         } else {
-            sdo::dispatch(&shared, &req)
-        }
+            sdo::dispatch(&shared, method, &params)
+        };
+        res.unwrap_or_else(|e| panic!("{method} failed: {e}"))
     };
 
-    let res = call(
+    call(
         "device.configure",
         json!({"transport": "virtual", "sampleHz": 200.0}),
     );
-    assert!(res.get("error").is_none(), "{res}");
-    let res = call("test.virtual_config", json!({"calibrationTicks": 6}));
-    assert!(res.get("error").is_none(), "{res}");
+    call("test.virtual_config", json!({"calibrationTicks": 6}));
     let res = call("device.connect", json!({"deviceSn": "VIRT-001"}));
-    assert!(res.get("error").is_none(), "{res}");
-    assert_eq!(res["result"]["connected"], true);
+    assert_eq!(res["connected"], true);
 
     thread::sleep(Duration::from_millis(50));
 
     let res = call("sdo.read", json!({}));
-    assert!(res.get("error").is_none(), "{res}");
-    let entries = res["result"]["sdoEntries"].as_array().expect("sdoEntries");
+    let entries = res["sdoEntries"].as_array().expect("sdoEntries");
     assert!(entries.len() >= 10, "expected virtual SDO table");
 
-    let res = call("sdo.write", json!({"key": "sdo.4402", "value": 2.5}));
-    assert!(res.get("error").is_none(), "{res}");
-    let res = call("sdo.save", json!({}));
-    assert!(res.get("error").is_none(), "{res}");
+    call("sdo.write", json!({"key": "sdo.4402", "value": 2.5}));
+    call("sdo.save", json!({}));
 
-    let res = call("sdo.write", json!({"key": "sdo.4403", "value": 99.0}));
-    assert!(res.get("error").is_none(), "{res}");
+    call("sdo.write", json!({"key": "sdo.4403", "value": 99.0}));
 
-    let res = call("device.reboot", json!({}));
-    assert!(res.get("error").is_none(), "{res}");
+    call("device.reboot", json!({}));
     thread::sleep(Duration::from_millis(80));
     let res = call("sdo.read", json!({}));
-    assert!(res.get("error").is_none(), "{res}");
-    let entries = res["result"]["sdoEntries"].as_array().unwrap();
+    let entries = res["sdoEntries"].as_array().unwrap();
     let kp = entries.iter().find(|e| e["id"] == "sdo.4402").unwrap();
     let ki = entries.iter().find(|e| e["id"] == "sdo.4403").unwrap();
     assert_eq!(kp["value"], 2.5);
     assert_eq!(kp["savedValue"], 2.5);
     assert_eq!(ki["value"], 15.0);
 
-    let res = call("workflow.start", json!({"id": "electrical_zero"}));
-    assert!(res.get("error").is_none(), "{res}");
+    call("workflow.start", json!({"id": "electrical_zero"}));
     let mut pending_seen = false;
     for _ in 0..80 {
         thread::sleep(Duration::from_millis(25));
         let st = call("device.query", json!({"view": "fast"}));
-        if st["result"]["workflows"]
+        if st["workflows"]
             .as_array()
             .into_iter()
             .flatten()
@@ -771,34 +740,28 @@ fn virtual_actuator_full_lifecycle_seqlock_sdo_calibration_and_fault_reset() {
         }
     }
     assert!(pending_seen, "electrical_zero did not reach pendingConfirm");
-    let res = call("workflow.confirm", json!({"id": "electrical_zero"}));
-    assert!(res.get("error").is_none(), "{res}");
+    call("workflow.confirm", json!({"id": "electrical_zero"}));
     thread::sleep(Duration::from_millis(120));
     let vstate = call("test.virtual_state", json!({}));
-    assert_eq!(
-        vstate["result"]["completedCalibrations"].as_u64().unwrap() & 1,
-        1
-    );
+    assert_eq!(vstate["completedCalibrations"].as_u64().unwrap() & 1, 1);
 
-    let res = call("device.enable", json!({}));
-    assert!(res.get("error").is_none(), "{res}");
+    call("device.enable", json!({}));
     let mut enabled_seen = false;
     for _ in 0..40 {
         thread::sleep(Duration::from_millis(20));
-        if call("device.query", json!({"view": "fast"}))["result"]["enabled"] == true {
+        if call("device.query", json!({"view": "fast"}))["enabled"] == true {
             enabled_seen = true;
             break;
         }
     }
     assert!(enabled_seen, "virtual drive did not enable");
-    let res = call(
+    call(
         "pdo.write",
         json!({"writes": {"rxpdo.mode": 9, "rxpdo.target": 2.0}}),
     );
-    assert!(res.get("error").is_none(), "{res}");
     thread::sleep(Duration::from_millis(120));
     let fast = call("device.query", json!({"view": "fast"}));
-    let velocity = fast["result"]["txpdoValues"]["output_velocity_rad_s"]
+    let velocity = fast["txpdoValues"]["output_velocity_rad_s"]
         .as_f64()
         .unwrap_or(0.0);
     assert!(
@@ -806,50 +769,42 @@ fn virtual_actuator_full_lifecycle_seqlock_sdo_calibration_and_fault_reset() {
         "expected virtual output velocity > 0.5, got {velocity}"
     );
 
-    let res = call(
+    call(
         "test.inject_fault",
         json!({"faultBits": 2, "errorCode": 0x0202, "persistent": false}),
     );
-    assert!(res.get("error").is_none(), "{res}");
     let mut fault_seen = false;
     for _ in 0..40 {
         thread::sleep(Duration::from_millis(20));
         let st = call("device.query", json!({"view": "fast"}));
-        if st["result"]["enabled"] == false
-            && st["result"]["txpdoValues"]["fault_bits"].as_f64() == Some(2.0)
-        {
+        if st["enabled"] == false && st["txpdoValues"]["fault_bits"].as_f64() == Some(2.0) {
             fault_seen = true;
             break;
         }
     }
     assert!(fault_seen, "fault did not revoke enable");
 
-    let res = call("device.clear_fault", json!({}));
-    assert!(res.get("error").is_none(), "conn.clear_fault failed: {res}");
+    call("device.clear_fault", json!({}));
     let st = call("device.query", json!({"view": "fast"}));
-    assert_eq!(st["result"]["txpdoValues"]["fault_bits"], 0.0);
+    assert_eq!(st["txpdoValues"]["fault_bits"], 0.0);
 
-    let res = call("device.disconnect", json!({}));
-    assert!(res.get("error").is_none(), "{res}");
+    call("device.disconnect", json!({}));
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
     ticker.join().unwrap();
 }
 
 #[test]
-fn scope_set_channels_rpc_deduplicates_and_preserves_order() {
+fn scope_set_channels_action_deduplicates_and_preserves_order() {
     let mut state = RtlinkDaemonState::initialize(None, None);
-    let res = rpc::handle_rpc_request(
+    let res = execute_state_action(
         &mut state,
+        "scope.set_channels",
         &json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "scope.set_channels",
-            "params": {
-                "channels": [" electrical_angle_rad ", "", "iq_a", "electrical_angle_rad", "rx_iq_a"]
-            }
+            "channels": [" electrical_angle_rad ", "", "iq_a", "electrical_angle_rad", "rx_iq_a"]
         }),
-    );
-    assert_eq!(res["result"]["ok"], true);
+    )
+    .unwrap();
+    assert_eq!(res["ok"], true);
     assert_eq!(
         state.scope_preferred_channels,
         vec![
@@ -893,11 +848,12 @@ fn single_matching_ethercat_adapter_is_auto_selected_without_manual_choice() {
 
     let mut switch_state = RtlinkDaemonState::initialize(None, None);
     switch_state.network_adapters = single;
-    let res = rpc::handle_rpc_request(
+    let res = execute_state_action(
         &mut switch_state,
-        &json!({"method": "device.configure", "params": {"transport": "ethercat"}}),
+        "device.configure",
+        &json!({"transport": "ethercat"}),
     );
-    assert!(res.get("error").is_none());
+    assert!(res.is_ok());
     assert_eq!(switch_state.transport, "ethercat");
     assert_eq!(switch_state.ethercat_nic, r"\Device\NPF_{SINGLE-NIC}");
 }
@@ -918,11 +874,12 @@ fn profile_sync_preserves_live_ethercat_session_and_ignores_foreign_background_b
 
     let mut s = RtlinkDaemonState::initialize(None, None);
     s.apply_profile(base_profile.clone(), None);
-    let res = rpc::handle_rpc_request(
+    let res = execute_state_action(
         &mut s,
-        &json!({"method": "device.configure", "params": {"transport": "ethercat"}}),
+        "device.configure",
+        &json!({"transport": "ethercat"}),
     );
-    assert!(res.get("error").is_none());
+    assert!(res.is_ok());
     assert_eq!(s.transport, "ethercat");
 
     s.apply_profile(base_profile.clone(), None);
@@ -948,14 +905,12 @@ fn profile_sync_preserves_live_ethercat_session_and_ignores_foreign_background_b
     let foreign_file = foreign_dir.join("YITA_100P.rtlink.json");
     fs::write(&foreign_file, serde_json::to_vec(&foreign_profile).unwrap()).unwrap();
 
-    let res = rpc::handle_rpc_request(
+    let res = execute_state_action(
         &mut s,
-        &json!({
-            "method": "device.load_description",
-            "params": {"path": foreign_file.display().to_string(), "background": true}
-        }),
+        "device.load_description",
+        &json!({"path": foreign_file.display().to_string(), "background": true}),
     );
-    assert!(res.get("error").is_none());
+    assert!(res.is_ok());
     assert_eq!(s.transport, "ethercat");
     assert_eq!(s.profile.base_dir.as_deref(), Some(main_dir.as_path()));
     assert!(matches!(
@@ -963,14 +918,12 @@ fn profile_sync_preserves_live_ethercat_session_and_ignores_foreign_background_b
         Some(WorkflowPhase::Running { .. })
     ));
 
-    let same_bg = rpc::handle_rpc_request(
+    let same_bg = execute_state_action(
         &mut s,
-        &json!({
-            "method": "device.load_description",
-            "params": {"profile": base_profile, "background": true}
-        }),
+        "device.load_description",
+        &json!({"profile": base_profile, "background": true}),
     );
-    assert!(same_bg.get("error").is_none());
+    assert!(same_bg.is_ok());
     assert_eq!(s.transport, "ethercat");
     assert!(matches!(
         s.workflow_states.get("electrical_zero"),
@@ -981,7 +934,7 @@ fn profile_sync_preserves_live_ethercat_session_and_ignores_foreign_background_b
     let mut jlink_only = base_profile;
     jlink_only.connection.supports_ethercat = false;
     s.apply_profile(jlink_only, None);
-    assert_eq!(s.transport, "jlink");
+    assert_eq!(s.transport, "ethercat");
 
     s.connected = true;
     s.jlink_speed_khz = 12_000;
@@ -1012,15 +965,16 @@ fn ethercat_connect_fails_without_responding_slave_and_clears_stale_selection() 
     state.ethercat_slave = 1;
     state.scanned_slaves = vec![json!({"value": 1, "label": "#1 · Stale", "note": ""})];
 
-    let res = rpc::handle_rpc_request(
+    let res = execute_state_action(
         &mut state,
-        &json!({"method": "device.connect", "params": {"deviceSn": "TEST-ECAT"}}),
-    );
-    assert!(res.get("error").is_none());
-    assert_eq!(res["result"]["connected"], false);
+        "device.connect",
+        &json!({"deviceSn": "TEST-ECAT"}),
+    )
+    .unwrap();
+    assert_eq!(res["connected"], false);
     assert!(!state.connected);
-    assert_eq!(res["result"]["notice"]["tone"], "warning");
-    assert_eq!(res["result"]["notice"]["title"], "连接 EtherCAT 失败");
+    assert_eq!(res["notice"]["tone"], "warning");
+    assert_eq!(res["notice"]["title"], "连接 EtherCAT 失败");
     assert!(state.scanned_slaves.is_empty());
     assert_eq!(state.ethercat_slave, 0);
     assert!(
@@ -1032,44 +986,31 @@ fn ethercat_connect_fails_without_responding_slave_and_clears_stale_selection() 
 }
 
 #[test]
-fn fast_slider_rpc_updates_parameters_without_rebuilding_full_state() {
+fn fast_slider_action_updates_parameters_without_rebuilding_full_state() {
     let path = yita_rtlink_path();
     let mut state = RtlinkDaemonState::new(Some(&path), None);
-    let _ = handle_rpc_request(
-        &mut state,
-        &json!({"jsonrpc": "2.0", "id": 1, "method": "sound.demo", "params": {}}),
-    );
+    execute_state_action(&mut state, "sound.demo", &json!({})).unwrap();
     let before = state.build_full_state();
     let before_rev = before["fullRevision"].as_u64().unwrap();
 
-    let sound_res = handle_rpc_request(
+    let sound_body = execute_state_action(
         &mut state,
-        &json!({
-            "jsonrpc": "2.0",
-            "id": 2,
-            "method": "sound.set",
-            "params": {"amplitudeA": 6.5, "volumePct": 82.0, "fast": true}
-        }),
-    );
-    assert!(sound_res.get("error").is_none());
-    let sound_body = &sound_res["result"];
+        "sound.set",
+        &json!({"amplitudeA": 6.5, "volumePct": 82.0, "fast": true}),
+    )
+    .unwrap();
     assert!(sound_body.get("sdoEntries").is_none());
     assert!(sound_body["sound"].get("notes").is_none());
     assert_eq!(sound_body["sound"]["amplitudeA"], 6.5);
     assert_eq!(sound_body["sound"]["volumePct"], 82.0);
     assert_eq!(sound_body["fullRevision"].as_u64(), Some(before_rev));
 
-    let grav_res = handle_rpc_request(
+    let grav_body = execute_state_action(
         &mut state,
-        &json!({
-            "jsonrpc": "2.0",
-            "id": 3,
-            "method": "gravity.set_params",
-            "params": {"damping": 0.45, "fast": true}
-        }),
-    );
-    assert!(grav_res.get("error").is_none());
-    let grav_body = &grav_res["result"];
+        "gravity.set_params",
+        &json!({"damping": 0.45, "fast": true}),
+    )
+    .unwrap();
     assert!(grav_body.get("sdoEntries").is_none());
     assert_eq!(grav_body["gravity"]["damping"], 0.45);
     assert_eq!(grav_body["fullRevision"].as_u64(), Some(before_rev));
@@ -1119,102 +1060,91 @@ fn persisted_settings_round_trip_across_restart_and_isolate_projects() {
 
     {
         let mut s = RtlinkDaemonState::initialize_with_prefs(None, None, Some(prefs_file.clone()));
-        let _ = handle_rpc_request(
+        execute_state_action(
             &mut s,
-            &json!({"jsonrpc": "2.0", "id": 1, "method": "device.load_description", "params": {"profile": prof_a}}),
-        );
-        let _ = handle_rpc_request(
+            "device.load_description",
+            &json!({"profile": prof_a}),
+        )
+        .unwrap();
+        execute_state_action(
             &mut s,
+            "device.configure",
             &json!({
-                "jsonrpc": "2.0",
-                "id": 2,
-                "method": "device.configure",
-                "params": {
-                    "realtimeMode": "high_performance",
-                    "jlinkProbe": "175070328",
-                    "jlinkInterface": "jtag",
-                    "jlinkMode": "hss",
-                    "jlinkSpeedKhz": 12000,
-                    "sampleHz": 2500.0,
-                    "elfPath": custom_elf.display().to_string(),
-                    "firmwareFile": custom_fw.display().to_string(),
-                    "flashOptions": ["clear_calibration"],
-                    "ethercatNic": "eth0",
-                    "ethercatSlave": 2,
-                    "ethercatPdoProfile": "compact",
-                    "canfdAdapter": "zlg0",
-                    "canfdNodeId": 7,
-                    "canfdNominalBitrate": 500000,
-                    "canfdDataBitrate": 2000000,
-                    "canfdTermination": false,
-                    "serialPort": "COM9",
-                    "serialBaudRate": 921600,
-                    "serialAddress": 5
-                }
+                "realtimeMode": "high_performance",
+                "jlinkProbe": "175070328",
+                "jlinkInterface": "jtag",
+                "jlinkMode": "hss",
+                "jlinkSpeedKhz": 12000,
+                "sampleHz": 2500.0,
+                "elfPath": custom_elf.display().to_string(),
+                "firmwareFile": custom_fw.display().to_string(),
+                "flashOptions": ["clear_calibration"],
+                "ethercatNic": "eth0",
+                "ethercatSlave": 2,
+                "ethercatPdoProfile": "compact",
+                "canfdAdapter": "zlg0",
+                "canfdNodeId": 7,
+                "canfdNominalBitrate": 500000,
+                "canfdDataBitrate": 2000000,
+                "canfdTermination": false,
+                "serialPort": "COM9",
+                "serialBaudRate": 921600,
+                "serialAddress": 5
             }),
-        );
-        let _ = handle_rpc_request(
+        )
+        .unwrap();
+        execute_state_action(
             &mut s,
+            "sound.set",
             &json!({
-                "jsonrpc": "2.0",
-                "id": 3,
-                "method": "sound.set",
-                "params": {
-                    "torqueAxis": "q",
-                    "amplitudeA": 5.0,
-                    "rate": 1.25,
-                    "transpose": 3,
-                    "loop": true,
-                    "bassDb": 4.0,
-                    "midDb": -2.0,
-                    "trebleDb": 3.0,
-                    "effects": ["echo", "reverb"],
-                    "voiceMode": "cartoon",
-                    "drumMode": "pop",
-                    "drumVolumePct": 90.0,
-                    "velocityLink": "music_to_velocity",
-                    "fast": true
-                }
+                "torqueAxis": "q",
+                "amplitudeA": 5.0,
+                "rate": 1.25,
+                "transpose": 3,
+                "loop": true,
+                "bassDb": 4.0,
+                "midDb": -2.0,
+                "trebleDb": 3.0,
+                "effects": ["echo", "reverb"],
+                "voiceMode": "cartoon",
+                "drumMode": "pop",
+                "drumVolumePct": 90.0,
+                "velocityLink": "music_to_velocity",
+                "fast": true
             }),
-        );
-        let _ = handle_rpc_request(
+        )
+        .unwrap();
+        execute_state_action(
             &mut s,
-            &json!({
-                "jsonrpc": "2.0",
-                "id": 4,
-                "method": "audio.mic_set",
-                "params": { "gain": 1.5, "noiseGate": true, "source": "mic" }
-            }),
-        );
-        let _ = handle_rpc_request(
+            "audio.mic_set",
+            &json!({ "gain": 1.5, "noiseGate": true, "source": "mic" }),
+        )
+        .unwrap();
+        execute_state_action(
             &mut s,
+            "waveform.set",
             &json!({
-                "jsonrpc": "2.0",
-                "id": 5,
-                "method": "waveform.set",
-                "params": {
-                    "channel": "target",
-                    "patch": { "shape": "square", "amplitude": 2.5, "frequencyHz": 3.0, "dutyPct": 35.0 }
-                }
+                "channel": "target",
+                "patch": { "shape": "square", "amplitude": 2.5, "frequencyHz": 3.0, "dutyPct": 35.0 }
             }),
-        );
-        let _ = handle_rpc_request(
+        )
+        .unwrap();
+        execute_state_action(
             &mut s,
-            &json!({
-                "jsonrpc": "2.0",
-                "id": 6,
-                "method": "gravity.set_params",
-                "params": { "idMode": "swing", "swingDeg": 60.0, "damping": 0.4, "sinCoeff": 1.2, "cosCoeff": -0.3 }
-            }),
-        );
+            "gravity.set_params",
+            &json!({ "idMode": "swing", "swingDeg": 60.0, "damping": 0.4, "sinCoeff": 1.2, "cosCoeff": -0.3 }),
+        )
+        .unwrap();
     }
 
     let mut restarted =
         RtlinkDaemonState::initialize_with_prefs(None, None, Some(prefs_file.clone()));
-    let _ = handle_rpc_request(
+    execute_state_action(
         &mut restarted,
-        &json!({"jsonrpc": "2.0", "id": 10, "method": "device.load_description", "params": {"profile": prof_a}}),
-    );
+        "device.load_description",
+        &json!({"profile": prof_a}),
+    )
+    .unwrap();
     assert!(!restarted.connected);
     assert!(!restarted.waveform_running);
     assert!(!restarted.midi.playing);
@@ -1277,10 +1207,12 @@ fn persisted_settings_round_trip_across_restart_and_isolate_projects() {
     assert_eq!(restarted.gravity.manual_sin, 1.2);
     assert_eq!(restarted.gravity.manual_cos, -0.3);
 
-    let _ = handle_rpc_request(
+    execute_state_action(
         &mut restarted,
-        &json!({"jsonrpc": "2.0", "id": 11, "method": "device.load_description", "params": {"profile": prof_b}}),
-    );
+        "device.load_description",
+        &json!({"profile": prof_b}),
+    )
+    .unwrap();
     assert_eq!(
         restarted.realtime_mode,
         realtime::RealtimeMode::HighPerformance
@@ -1297,6 +1229,26 @@ fn persisted_settings_round_trip_across_restart_and_isolate_projects() {
     assert_eq!(restarted.midi.amplitude_a, 1.0);
     assert_eq!(restarted.wave_target.shape, "sine");
     assert_eq!(restarted.gravity.swing_deg, 45.0);
+
+    execute_state_action(
+        &mut restarted,
+        "device.configure",
+        &json!({ "transport": "ethercat" }),
+    )
+    .unwrap();
+    assert_eq!(restarted.transport, "ethercat");
+    drop(restarted);
+
+    let mut restarted_ecat =
+        RtlinkDaemonState::initialize_with_prefs(None, None, Some(prefs_file.clone()));
+    assert_eq!(restarted_ecat.transport, "ethercat");
+    execute_state_action(
+        &mut restarted_ecat,
+        "device.load_description",
+        &json!({"profile": prof_b}),
+    )
+    .unwrap();
+    assert_eq!(restarted_ecat.transport, "ethercat");
 }
 
 #[test]
@@ -1304,10 +1256,7 @@ fn virtual_actuator_pp_mode_requires_setpoint_edge_and_tracks_multiple_targets()
     let path = yita_rtlink_path();
     let shared = Mutex::new(RtlinkDaemonState::initialize(Some(&path), None));
     let call = |method: &str, params: Value| {
-        let req = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
-        let mut res = sdo::dispatch(&shared, &req);
-        assert!(res.get("error").is_none(), "{method}: {res}");
-        res["result"].take()
+        sdo::dispatch(&shared, method, &params).unwrap_or_else(|e| panic!("{method}: {e}"))
     };
     let wait_for = |expected: &str, ready: &dyn Fn(&Value) -> bool| {
         let deadline = Instant::now() + Duration::from_secs(2);
@@ -1359,4 +1308,127 @@ fn virtual_actuator_pp_mode_requires_setpoint_edge_and_tracks_multiple_targets()
     wait_for("second PP target", &|st| {
         position(st).is_some_and(|pos| pos < start_pos - 0.2)
     });
+}
+
+#[test]
+fn band_blocking_actions_do_not_stall_enabled_virtual_actuator() {
+    let path = yita_rtlink_path();
+    let shared = Arc::new(Mutex::new(RtlinkDaemonState::initialize(Some(&path), None)));
+    let tick_shared = Arc::clone(&shared);
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let tick_stop = Arc::clone(&stop);
+    let ticks = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let tick_counter = Arc::clone(&ticks);
+    let ticker = thread::spawn(move || {
+        let mut live_jlink = None;
+        let mut live_canfd = None;
+        let mut live_ethercat = None;
+        while !tick_stop.load(std::sync::atomic::Ordering::Relaxed) {
+            if let Ok(mut g) = tick_shared.lock() {
+                g.tick_hardware(&mut live_jlink, &mut live_canfd, &mut live_ethercat);
+                g.track_device_faults();
+                tick_counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+            thread::sleep(Duration::from_millis(2));
+        }
+    });
+
+    let call = |method: &str, params: Value| -> Value {
+        sdo::dispatch(&shared, method, &params).unwrap_or_else(|e| panic!("{method}: {e}"))
+    };
+
+    call(
+        "device.configure",
+        json!({"transport": "virtual", "sampleHz": 200.0}),
+    );
+    call("device.connect", json!({"deviceSn": "VIRT-BAND"}));
+    call("device.enable", json!({}));
+
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        let fb = call("device.query", json!({"view": "feedback"}));
+        if fb["enabled"] == true {
+            break;
+        }
+        assert!(Instant::now() < deadline, "failed to enable: {fb}");
+        thread::sleep(Duration::from_millis(5));
+    }
+
+    let tmp_dir = std::env::temp_dir().join(format!("rtlink_band_test_{}", std::process::id()));
+    let _ = fs::create_dir_all(&tmp_dir);
+    let wav_path = tmp_dir.join("mix.wav");
+    let proj_path = tmp_dir.join("band.json");
+
+    let ticks_before = ticks.load(std::sync::atomic::Ordering::Relaxed);
+    call(
+        "band.export_wav",
+        json!({"path": wav_path.to_string_lossy(), "sampleRateHz": 8000}),
+    );
+    call(
+        "band.save_project",
+        json!({"path": proj_path.to_string_lossy()}),
+    );
+    call(
+        "band.load_project",
+        json!({"path": proj_path.to_string_lossy()}),
+    );
+    call(
+        "band.ensemble_add",
+        json!({"transport": "virtual", "label": "虚拟合奏 #1"}),
+    );
+    call("band.ensemble_connect", json!({}));
+    call("band.ensemble_disconnect", json!({}));
+
+    let ticks_after = ticks.load(std::sync::atomic::Ordering::Relaxed);
+    assert!(ticks_after > ticks_before, "ticker thread did not advance");
+
+    let fb = call("device.query", json!({"view": "feedback"}));
+    assert_eq!(fb["enabled"], true, "{fb}");
+    assert_eq!(fb["statusSummary"]["errorCode"], 0, "{fb}");
+    assert_eq!(fb["statusSummary"]["faultBits"], 0, "{fb}");
+
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    let _ = ticker.join();
+    let _ = fs::remove_dir_all(&tmp_dir);
+}
+
+#[test]
+fn band_ensemble_scan_preserves_active_ethercat_and_canfd_without_reprobing() {
+    let mut s = RtlinkDaemonState::initialize(None, None);
+    s.connected = true;
+    s.transport = "ethercat".into();
+    s.ethercat_nic = "nic_live_0".into();
+    s.scanned_slaves = vec![json!({
+        "value": 1,
+        "name": "YITA_100P",
+        "vendor": 0x1234,
+        "product": 0x5678
+    })];
+    s.probe_serials = vec![609021416];
+
+    let cfg = actions::band::build_ensemble_scan_config(&s, &json!({}));
+    assert!(cfg.skip_ethercat_nics.iter().any(|n| n == "nic_live_0"));
+    assert!(cfg.existing_candidates.iter().any(|c| {
+        matches!(
+            &c.transport,
+            ensemble::EnsembleTransport::Ethercat { nic, slave_pos }
+                if nic == "nic_live_0" && *slave_pos == 1
+        )
+    }));
+    assert_eq!(cfg.known_jlink_probes, vec![609021416]);
+
+    s.transport = "canfd".into();
+    s.canfd_adapter = "zlg_live_0".into();
+    s.canfd_node_id = 3;
+    s.canfd_nodes = vec![json!({"value": 3, "label": "节点 #3"})];
+
+    let cfg_can = actions::band::build_ensemble_scan_config(&s, &json!({}));
+    assert!(cfg_can.skip_all_canfd);
+    assert!(cfg_can.existing_candidates.iter().any(|c| {
+        matches!(
+            &c.transport,
+            ensemble::EnsembleTransport::CanFd { adapter, node_id, .. }
+                if adapter == "zlg_live_0" && *node_id == 3
+        )
+    }));
 }

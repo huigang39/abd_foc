@@ -122,7 +122,7 @@ impl ScalarType {
                 let b = match t.to_ascii_lowercase().as_str() {
                     "true" | "1" | "on" | "yes" => 1u8,
                     "false" | "0" | "off" | "no" => 0u8,
-                    _ => return Err(format!("\"{raw}\"不是有效的布尔值(true/false/1/0)")),
+                    _ => return Err(format!("\"{raw}\" 不是有效的布尔值 (true/false/1/0)")),
                 };
                 vec![b]
             }

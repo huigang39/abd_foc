@@ -99,6 +99,16 @@ static void rate_profiles(void) {
     assert(state.effort == -0.5f);
 }
 
+static void degenerate_s_curve_guards(void) {
+    SCurve curve = {0};
+    float out = s_curve_ramp(&curve, 0.0f, 0.0f, 1.0f, 1.0f, 0.0, 0.001f);
+    assert(isfinite(out) && isfinite(curve.rate) && curve.count == 0u);
+    out = s_curve_ramp(&curve, 1.0f, NAN, 1.0f, 1.0f, 0.05, 0.001f);
+    assert(isfinite(out) && isfinite(curve.rate));
+    out = s_curve_ramp(&curve, 1.0f, 2.0f, 0.0f, 0.0f, 0.05, 0.001f);
+    assert(isfinite(out) && isfinite(curve.rate));
+}
+
 int main(void) {
     const double lengths[] = {0, 1e-8, 0.00002, 0.005, 0.1, 0.15, 0.8, 4.0};
     for (unsigned i = 0; i < sizeof(lengths) / sizeof(*lengths); ++i) {
@@ -109,5 +119,6 @@ int main(void) {
     }
     retarget_and_halt();
     rate_profiles();
+    degenerate_s_curve_guards();
     return 0;
 }

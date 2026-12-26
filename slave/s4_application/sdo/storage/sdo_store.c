@@ -24,9 +24,24 @@ static uint32_t store_data_max(const SdoStore *store) {
     return limit < SDO_DATA_MAX ? limit : SDO_DATA_MAX;
 }
 
+#if defined(__GNUC__) || defined(__clang__)
+typedef uint32_t __attribute__((__may_alias__)) SdoErasedWord;
+#endif
+
 static bool erased(const uint8_t *buffer, unsigned n) {
-    for (unsigned i = 0; i < n; ++i)
-        if (buffer[i] != 255)
+#if defined(__GNUC__) || defined(__clang__)
+    if (((uintptr_t)buffer & 3u) == 0u) {
+        const SdoErasedWord *words = (const SdoErasedWord *)buffer;
+        const unsigned count = n >> 2;
+        for (unsigned i = 0u; i < count; ++i)
+            if (words[i] != UINT32_MAX)
+                return false;
+        buffer += count << 2;
+        n &= 3u;
+    }
+#endif
+    for (unsigned i = 0u; i < n; ++i)
+        if (buffer[i] != 255u)
             return false;
     return true;
 }
@@ -39,49 +54,6 @@ static uint32_t snapshot_written_bytes(const uint8_t *data, uint32_t size) {
             bytes += 32;
     }
     return bytes;
-}
-
-bool sdo_store_snapshot(const SdoStore *store,
-                        unsigned slot,
-                        uint64_t *sequence,
-                        uint8_t *data,
-                        uint32_t *length,
-                        uint32_t *written) {
-    if (!store || !store->available || store->phase || slot >= store_slot_count(store) ||
-        !sequence || !data || !length || !written)
-        return false;
-    const uint32_t slot_bytes = store_slot_bytes(store);
-    const uint32_t commit_offset = store_commit_offset(store);
-    const uint32_t data_max = store_data_max(store);
-    const uint32_t base = slot * slot_bytes;
-    uint8_t header[32], commit[32];
-    *sequence = 0;
-    *length = 0;
-    *written = 0;
-    if (!(store->occupied[slot / 32u] & (1u << (slot % 32u))))
-        return true;
-    *written = UINT32_MAX;
-    if (!store->io.read(store->io.context, base, header, 32) ||
-        !store->io.read(store->io.context, base + commit_offset, commit, 32) ||
-        byte_order_read_u32_le(header) != SNAPSHOT_MAGIC ||
-        byte_order_read_u32_le(commit) != COMMIT_MAGIC || byte_order_read_u32_le(header + 4) != 1 ||
-        byte_order_read_u32_le(commit + 4) != 1 ||
-        checksum_crc32(header, 28) != byte_order_read_u32_le(header + 28) ||
-        checksum_crc32(commit, 28) != byte_order_read_u32_le(commit + 28))
-        return false;
-    const uint32_t size = byte_order_read_u32_le(header + 16);
-    const uint64_t generation = byte_order_read_u64_le(header + 8);
-    if (size > data_max || !generation || generation == UINT64_MAX ||
-        byte_order_read_u64_le(commit + 8) != generation ||
-        byte_order_read_u32_le(commit + 16) != byte_order_read_u32_le(header + 20) ||
-        !store->io.read(store->io.context, base + 32, data, size) ||
-        checksum_crc32(data, size) != byte_order_read_u32_le(header + 20) ||
-        !sdo_records_valid(data, size))
-        return false;
-    *length = size;
-    *written = snapshot_written_bytes(data, size);
-    *sequence = generation;
-    return true;
 }
 
 const SdoSnapshot *sdo_store_snapshot_info(const SdoStore *store, unsigned slot) {
@@ -142,7 +114,8 @@ void sdo_store_init(SdoStore *store, FlashStorage io) {
     for (unsigned slot = 0; slot < store->slot_count; ++slot) {
         SdoSnapshot *snapshot = &store->snapshots[slot];
         snapshot->valid = true;
-        uint8_t word[32], header[32], commit[32];
+        _Alignas(4) uint8_t word[32];
+        uint8_t header[32], commit[32];
         const uint32_t base = slot * store->slot_bytes;
         bool blank = true;
         for (uint32_t off = 0; off < store->slot_bytes; off += 32) {
@@ -351,7 +324,8 @@ int sdo_store_poll(SdoStore *store) {
             store->snapshots[i].valid = true;
         store->phase = 2;
     }
-    uint8_t word[32], verify[32];
+    _Alignas(4) uint8_t word[32];
+    uint8_t verify[32];
     memset(word, 255, sizeof(word));
     const uint32_t base = store->slot * slot_bytes;
     if (store->phase == 2) {

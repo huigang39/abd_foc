@@ -22,11 +22,11 @@ pub(super) fn draw_discover_tab(f: &mut Frame, app: &mut AppState, area: Rect) {
             let is_attached = app
                 .shared_session
                 .as_ref()
-                .is_some_and(|cur| cur.port == s.port)
+                .is_some_and(|cur| cur.shm_path == s.shm_path)
                 || app
                     .shared_ethercat
                     .as_ref()
-                    .is_some_and(|cur| cur.port == s.port);
+                    .is_some_and(|cur| cur.shm_path == s.shm_path);
             let tr_label = if s.identity.transport == "ethercat" {
                 "EtherCAT"
             } else {
@@ -150,7 +150,7 @@ pub(super) fn draw_discover_tab(f: &mut Frame, app: &mut AppState, area: Rect) {
         Block::default()
             .borders(Borders::ALL)
             .border_style(probe_border)
-            .title(" USB J-Link 调试器 (双击或 Enter 选择) "),
+            .title(" USB J-Link 调试器 (Enter 选择; 需先在终端执行 rtlink connect 建立共享会话) "),
     )
     .row_highlight_style(Style::default().bg(Color::Rgb(38, 52, 74)))
     .highlight_symbol("> ");

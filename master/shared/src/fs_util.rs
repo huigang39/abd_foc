@@ -1,8 +1,5 @@
-use std::io::{self, BufRead};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-pub const MAX_RPC_LINE_BYTES: usize = 32 * 1024 * 1024;
 
 pub fn is_windows_reserved_name(name: &str) -> bool {
     let stem = name
@@ -70,74 +67,12 @@ pub fn hide_console_window(cmd: &mut Command) {
     }
 }
 
-pub fn read_bounded_line<R: BufRead>(
-    reader: &mut R,
-    out: &mut String,
-    max_bytes: usize,
-) -> io::Result<usize> {
-    out.clear();
-    let mut raw = Vec::new();
-    loop {
-        let buf = reader.fill_buf()?;
-        if buf.is_empty() {
-            break;
-        }
-        if let Some(pos) = buf.iter().position(|&b| b == b'\n') {
-            let take = pos + 1;
-            if raw.len().saturating_add(take) > max_bytes {
-                reader.consume(take);
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "RPC 请求行超过大小上限",
-                ));
-            }
-            raw.extend_from_slice(&buf[..take]);
-            reader.consume(take);
-            break;
-        }
-        let len = buf.len();
-        if raw.len().saturating_add(len) > max_bytes {
-            reader.consume(len);
-            let mut drained = len;
-            let drain_limit = max_bytes.saturating_mul(2).max(64 * 1024);
-            while drained < drain_limit {
-                let tail = reader.fill_buf()?;
-                if tail.is_empty() {
-                    break;
-                }
-                if let Some(pos) = tail.iter().position(|&b| b == b'\n') {
-                    reader.consume(pos + 1);
-                    break;
-                }
-                let n = tail.len();
-                reader.consume(n);
-                drained = drained.saturating_add(n);
-            }
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "RPC 请求行超过大小上限",
-            ));
-        }
-        raw.extend_from_slice(buf);
-        reader.consume(len);
-    }
-    let count = raw.len();
-    if count == 0 {
-        return Ok(0);
-    }
-    let text = String::from_utf8(raw)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
-    *out = text;
-    Ok(count)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Cursor;
 
     #[test]
-    fn reserved_names_and_bounded_lines() {
+    fn reserved_names_validation() {
         for bad in [
             "CON", "con .txt", "NUL", "COM1", "LPT²", "CONIN$", "", ".", "..", "...",
         ] {
@@ -153,11 +88,5 @@ mod tests {
         ] {
             assert!(!is_windows_reserved_name(good), "{good}");
         }
-        let mut cursor = Cursor::new(b"hello\nworld\n".as_slice());
-        let mut line = String::new();
-        assert_eq!(read_bounded_line(&mut cursor, &mut line, 16).unwrap(), 6);
-        assert_eq!(line, "hello\n");
-        let mut big = Cursor::new(b"0123456789abcdef\n".as_slice());
-        assert!(read_bounded_line(&mut big, &mut line, 8).is_err());
     }
 }

@@ -15,7 +15,7 @@
           "valuePath": "$code/optionalScheduleTasks",
           "optionsPath": "$code/availableOptions/scheduleTasks",
           "onChange": {
-            "action": "rpc",
+            "action": "invoke",
             "service": "rtcode",
             "method": "project.mutate",
             "params": {
@@ -97,7 +97,7 @@
               "readonlyTextKey": "priorityText",
               "rowOptionsKey": "priorityOptions",
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -119,7 +119,7 @@
               "readonlyKey": "readonly",
               "readonlyTextKey": "rateText",
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {

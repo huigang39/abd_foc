@@ -6,7 +6,9 @@ impl ProjectService {
         let Some(key) = pointer.strip_prefix(&format!("/catalog/drivers/{idx}/")) else {
             return;
         };
-        if !crate::neo_pins::supported(&self.configuration) {
+        let is_neo = crate::neo_pins::supported(&self.configuration);
+        let is_yita = crate::neo_pins::is_yita(&self.configuration);
+        if !is_neo && !is_yita {
             return;
         }
         let drv = &mut self.configuration["catalog"]["drivers"][idx];
@@ -33,7 +35,9 @@ impl ProjectService {
             _ => return,
         };
         let periph = &mut self.configuration["instances"]["hw-peripherals"]["parameters"];
-        periph[setting] = value.clone();
+        if is_neo || setting != "currentGain" {
+            periph[setting] = value.clone();
+        }
         if let Some(rows) = periph["resources"].as_array_mut() {
             for row in rows.iter_mut().filter(|r| {
                 r["kind"] == "adc" && (setting == "adcBits" || r["preset"] == "phase-current")
@@ -59,8 +63,8 @@ impl ProjectService {
         let variants = neo_board_variants();
         let variant = variants
             .iter()
-            .find(|(vid, _, _)| *vid == canonical_target)
-            .map(|(_, _, asset)| *asset);
+            .find(|(vid, _, _)| vid == canonical_target)
+            .map(|(_, _, asset)| asset);
         let effective_id = if variant.is_some() {
             canonical_target
         } else {
@@ -71,14 +75,17 @@ impl ProjectService {
         } else {
             effective_id
         };
-        let found = configuration::catalog()["boardPresets"]
+        let cat = configuration::catalog();
+        let found = cat["boardPresets"]
             .as_array()
             .into_iter()
             .flatten()
             .find(|preset| preset["id"].as_str() == Some(base_id))
             .ok_or_else(|| format!("找不到驱动板预设 {target_id}"))?;
         let prev_defaults = crate::project_schema::build_default_faults(&self.configuration);
-        let keep_platform = variant.is_some() && crate::neo_pins::supported(&self.configuration);
+        let keep_platform = crate::neo_pins::supported(&self.configuration)
+            && found["driver"]["board"] == "NEO"
+            && (variant.is_some() || effective_id != "neo");
         let prev_drv_params = self.configuration["instances"]["hw-drivers"]["parameters"].clone();
         let prev_periph_resources =
             self.configuration["instances"]["hw-peripherals"]["parameters"]["resources"].clone();
@@ -190,45 +197,45 @@ impl ProjectService {
                 asset,
                 &asset["boardConfig"],
             )?;
-            if keep_platform
-                && had_torque
-                && let (Some(prev_obj), Some(cur_obj)) = (
-                    prev_drv_params.as_object(),
-                    self.configuration["instances"]["hw-drivers"]["parameters"].as_object_mut(),
-                )
-            {
-                let old_tq_res = prev_obj
-                    .get("torqueSensorResource")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned);
-                let new_tq_res = cur_obj
-                    .get("torqueSensorResource")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned);
-                for (k, v) in prev_obj {
-                    if k.starts_with("torque") {
-                        cur_obj.insert(k.clone(), v.clone());
-                    }
+        }
+        if keep_platform
+            && had_torque
+            && let (Some(prev_obj), Some(cur_obj)) = (
+                prev_drv_params.as_object(),
+                self.configuration["instances"]["hw-drivers"]["parameters"].as_object_mut(),
+            )
+        {
+            let old_tq_res = prev_obj
+                .get("torqueSensorResource")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            let new_tq_res = cur_obj
+                .get("torqueSensorResource")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            for (k, v) in prev_obj {
+                if k.starts_with("torque") {
+                    cur_obj.insert(k.clone(), v.clone());
                 }
-                if let (Some(old_id), Some(prev_res), Some(cur_res)) = (
-                    old_tq_res.as_deref(),
-                    prev_periph_resources.as_array(),
-                    self.configuration["instances"]["hw-peripherals"]["parameters"]["resources"]
-                        .as_array_mut(),
-                ) {
-                    if let Some(new_id) = new_tq_res.as_deref() {
-                        cur_res.retain(|r| r["id"].as_str() != Some(new_id));
-                    }
-                    cur_res.retain(|r| r["id"].as_str() != Some(old_id));
-                    cur_res.extend(
-                        prev_res
-                            .iter()
-                            .filter(|r| r["id"].as_str() == Some(old_id))
-                            .cloned(),
-                    );
+            }
+            if let (Some(old_id), Some(prev_res), Some(cur_res)) = (
+                old_tq_res.as_deref(),
+                prev_periph_resources.as_array(),
+                self.configuration["instances"]["hw-peripherals"]["parameters"]["resources"]
+                    .as_array_mut(),
+            ) {
+                if let Some(new_id) = new_tq_res.as_deref() {
+                    cur_res.retain(|r| r["id"].as_str() != Some(new_id));
                 }
+                cur_res.retain(|r| r["id"].as_str() != Some(old_id));
+                cur_res.extend(
+                    prev_res
+                        .iter()
+                        .filter(|r| r["id"].as_str() == Some(old_id))
+                        .cloned(),
+                );
             }
         }
         crate::project_schema::sync_default_faults(&mut self.configuration, &prev_defaults);
@@ -262,10 +269,8 @@ fn apply_defaults(project: &mut Value, defaults: &Value) {
 }
 
 pub(super) fn apply_default_device(project: &mut Value, role: &str, field: &str) {
-    let candidates = configuration::catalog()["devices"]
-        .as_array()
-        .into_iter()
-        .flatten();
+    let cat = configuration::catalog();
+    let candidates = cat["devices"].as_array().into_iter().flatten();
     if let Some(id) = candidates
         .filter(|d| d["parameters"][field].is_string())
         .find_map(|d| d["id"].as_str())

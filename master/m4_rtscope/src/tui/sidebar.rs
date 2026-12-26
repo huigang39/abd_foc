@@ -15,8 +15,16 @@ pub(super) fn draw_sidebar(
         SideTab::Stats => 0,
         SideTab::Control => 1,
     };
-    let stat_tab_title = format!(" 统计 ({}) ", stats.len());
-    let ctrl_tab_title = format!(" 控制 ({}) ", app.controls.len());
+    let stat_tab_title = if app.zh {
+        format!(" 统计 ({}) ", stats.len())
+    } else {
+        format!(" Stats ({}) ", stats.len())
+    };
+    let ctrl_tab_title = if app.zh {
+        format!(" 控制 ({}) ", app.controls.len())
+    } else {
+        format!(" Controls ({}) ", app.controls.len())
+    };
     app.hits.side_tabs_rect = Some(chunks[0]);
     app.hits.side_tab_split_x = chunks[0].x + cell_width(&stat_tab_title) as u16 + 2;
 
@@ -66,27 +74,39 @@ pub(super) fn draw_sidebar(
             )
             .column_spacing(1)
             .header(
-                Row::new(vec!["通道", "最新", "平均值", "最大值", "最小值", "有效值"]).style(
+                Row::new(vec![
+                    app.tr("Channel", "通道"),
+                    app.tr("Latest", "最新"),
+                    app.tr("Mean", "平均值"),
+                    app.tr("Max", "最大值"),
+                    app.tr("Min", "最小值"),
+                    app.tr("RMS", "有效值"),
+                ])
+                .style(
                     Style::default()
                         .fg(Color::Cyan)
                         .add_modifier(Modifier::BOLD),
                 ),
             )
-            .block(
-                Block::default()
-                    .borders(Borders::ALL)
-                    .title(" 统计 (左键显隐, 右键独显) "),
-            );
+            .block(Block::default().borders(Borders::ALL).title(app.tr(
+                " Stats (Left: Toggle, Right: Solo) ",
+                " 统计 (左键显隐, 右键独显) ",
+            )));
             f.render_stateful_widget(table, chunks[1], &mut app.stats_table);
         }
         SideTab::Control => {
             app.hits.stats_table_rect = None;
             app.hits.control_table_rect = Some(chunks[1]);
             if app.controls.is_empty() {
-                let hint = Paragraph::new(
+                let hint = Paragraph::new(app.tr(
+                    "  No controls configured.\n\n  Pass widgets via --widget / --controls,\n  or press p with --profile to sync parameters.",
                     "  尚未配置控制项.\n\n  可通过 --widget / --controls 传入控件,\n  或配置 --profile 后按 p 同步参数.",
-                )
-                .block(Block::default().borders(Borders::ALL).title(" 控制 "));
+                ))
+                .block(
+                    Block::default()
+                        .borders(Borders::ALL)
+                        .title(app.tr(" Controls ", " 控制 ")),
+                );
                 f.render_widget(hint, chunks[1]);
                 return;
             }
@@ -104,9 +124,9 @@ pub(super) fn draw_sidebar(
                             let on_v = c.get("on").cloned().unwrap_or_else(|| json!(true));
                             let is_on = c.get("value") == Some(&on_v);
                             if is_on {
-                                "[ ON ]".to_owned()
+                                app.tr("[ ON ]", "[ 开启 ]").to_owned()
                             } else {
-                                "[ OFF ]".to_owned()
+                                app.tr("[ OFF ]", "[ 关闭 ]").to_owned()
                             }
                         }
                         "select" => {
@@ -156,17 +176,20 @@ pub(super) fn draw_sidebar(
                 [Constraint::Percentage(44), Constraint::Percentage(56)],
             )
             .header(
-                Row::new(vec!["名称", "当前值 / 控件"]).style(
+                Row::new(vec![
+                    app.tr("Name", "名称"),
+                    app.tr("Value / Widget", "当前值 / 控件"),
+                ])
+                .style(
                     Style::default()
                         .fg(Color::Cyan)
                         .add_modifier(Modifier::BOLD),
                 ),
             )
-            .block(
-                Block::default()
-                    .borders(Borders::ALL)
-                    .title(" 控制 (点击/拖拽调节, 双击输入) "),
-            )
+            .block(Block::default().borders(Borders::ALL).title(app.tr(
+                " Controls (Click/Drag to adjust, Double-click to edit) ",
+                " 控制 (点击/拖拽调节, 双击输入) ",
+            )))
             .row_highlight_style(Style::default().bg(Color::Rgb(38, 52, 74)))
             .highlight_symbol("> ");
             f.render_stateful_widget(table, chunks[1], &mut app.control_table);

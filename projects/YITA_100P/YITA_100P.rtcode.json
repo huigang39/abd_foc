@@ -221,15 +221,15 @@
     "motor": {
       "polePairs": 14,
       "resistanceOhm": 0.095833333,
-      "inductanceDH": 0.000089633333333,
-      "inductanceQH": 0.0000932,
+      "inductanceDH": 8.9633333333e-05,
+      "inductanceQH": 9.32e-05,
       "fluxWb": 0.006063,
       "ratedCurrentA": 18,
       "maxCurrentA": 80,
       "ratedVelocityRpm": 1000.0,
       "maxVelocityRpm": 3000.0,
       "ntcModel": "B3900_100K",
-      "inertiaKgM2": 0.00001,
+      "inertiaKgM2": 1e-05,
       "ratedTorqueNm": 45.0,
       "maxTorqueNm": 90.0,
       "warningTemperatureC": 85.0,
@@ -264,7 +264,7 @@
             "dataType": "unsigned",
             "dataBits": 24,
             "byteOrder": "little",
-            "valueScale": 0.000047936899621426287,
+            "valueScale": 4.7936899621426287e-05,
             "valueOffset": 0.0,
             "checksum": "xor8",
             "checksumStart": 0,
@@ -303,7 +303,7 @@
             "dataType": "unsigned",
             "dataBits": 24,
             "byteOrder": "little",
-            "valueScale": 0.000011984224905356572,
+            "valueScale": 1.1984224905356572e-05,
             "valueOffset": 0.0,
             "checksum": "xor8",
             "checksumStart": 0,
@@ -359,7 +359,7 @@
           "profileVelocityRadS": 0.3
         }
       },
-      "app-control": {
+      "algo-control": {
         "enabled": true,
         "parameters": {
           "controlLoops": [
@@ -382,10 +382,6 @@
               "filterHz": 500.0
             }
           },
-          "ifCurrentA": 5.0,
-          "vfVoltsPerHz": 0.05,
-          "vfBoostV": 0.2,
-          "openLoopAccelerationRadS2": 20.0,
           "torqueReferenceCutoffHz": 0,
           "torqueMeasurementCutoffHz": 200,
           "torqueRateCutoffHz": 100,
@@ -411,7 +407,7 @@
           "protocolBusId": "comms-1"
         }
       },
-      "app-calibration": {
+      "algo-calibration": {
         "enabled": true,
         "parameters": {
           "procedures": [
@@ -425,10 +421,12 @@
             "friction"
           ],
           "electricalZeroCurrentA": 4,
+          "electricalZeroVelocityRadS": 0.03,
           "nonlinearCurrentA": 4,
           "nonlinearVelocityRadS": 0.3,
-          "frictionCurrentA": 2.0,
-          "frictionVelocityRadS": 5.0
+          "frictionVelocityRadS": 5.0,
+          "frictionHeatRate": 0.2,
+          "frictionHeatLimitA": 0.0
         }
       },
       "app-sdo": {
@@ -488,8 +486,7 @@
                 "source": "feedback.angle"
               },
               "parameters": {
-                "delayCycles": 1.5,
-                "delayUs": null
+                "delayCycles": 1.5
               }
             },
             {

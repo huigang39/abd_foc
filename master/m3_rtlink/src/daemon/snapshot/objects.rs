@@ -12,6 +12,18 @@ impl RtlinkDaemonState {
             } else {
                 "coe"
             }
+        } else if let Some(huayan) = &self.huayan_active {
+            if huayan.sdo.failed && huayan.sdo.entries.is_empty() {
+                "failed"
+            } else {
+                "coe"
+            }
+        } else if let Some(yt) = &self.yt_active {
+            if yt.sdo.failed && yt.sdo.entries.is_empty() {
+                "failed"
+            } else {
+                "coe"
+            }
         } else if self.has_canfd_pdo() || self.has_ethercat_pdo() {
             "unsupported"
         } else if !self.has_seqlock_mailbox() {
@@ -80,12 +92,16 @@ impl RtlinkDaemonState {
         let source = self.sdo_source();
         let preview = (!self.connected && self.transport == "serial")
             .then(|| external_device::preview_for(&self.serial_settings));
-        let sdo_entries = if let Some(dev) = &self.external_device {
+        let mut sdo_entries = if let Some(dev) = &self.external_device {
             dev.sdo_entries()
         } else if let Some(prev) = &preview {
             prev.sdo_entries.clone()
         } else if let Some(tchl) = &self.tchl_active {
             tchl.sdo.entries.clone()
+        } else if let Some(huayan) = &self.huayan_active {
+            huayan.sdo.entries.clone()
+        } else if let Some(yt) = &self.yt_active {
+            yt.sdo.entries.clone()
         } else if source == "firmware" {
             self.sdo.entries.clone().unwrap_or_default()
         } else {
@@ -95,6 +111,13 @@ impl RtlinkDaemonState {
                 .map(|entry| self.profile_sdo(entry, source))
                 .collect()
         };
+        if self.ethercat_pdo_active && self.ethercat_fsaneo_tuning {
+            ethercat_pdo::ensure_fsaneo_tuning_entries(
+                &mut sdo_entries,
+                self.ethercat_fsaneo_torque_bank,
+                &self.sdo_values,
+            );
+        }
         if source == "firmware"
             && !self.sdo.thermal_models.is_empty()
             && let Some(session) = &self.device_session
@@ -131,6 +154,18 @@ impl RtlinkDaemonState {
                     tchl.txpdo_entries.clone(),
                     tchl.rxpdo_entries.clone(),
                     tchl.host_command_entries.clone(),
+                )
+            } else if let Some(huayan) = &self.huayan_active {
+                (
+                    huayan.txpdo_entries.clone(),
+                    huayan.rxpdo_entries.clone(),
+                    huayan.host_command_entries.clone(),
+                )
+            } else if let Some(yt) = &self.yt_active {
+                (
+                    yt.txpdo_entries.clone(),
+                    yt.rxpdo_entries.clone(),
+                    yt.host_command_entries.clone(),
                 )
             } else {
                 (
@@ -174,6 +209,10 @@ impl RtlinkDaemonState {
             json!([0, dev.sdo_generation()])
         } else if let Some(tchl) = &self.tchl_active {
             json!([0, tchl.sdo.generation])
+        } else if let Some(huayan) = &self.huayan_active {
+            json!([0, huayan.sdo.generation])
+        } else if let Some(yt) = &self.yt_active {
+            json!([0, yt.sdo.generation])
         } else {
             json!([self.sdo.boot, self.sdo.revision])
         };

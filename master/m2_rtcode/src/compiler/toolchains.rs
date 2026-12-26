@@ -23,7 +23,7 @@ mod cache {
             return None;
         }
         let saved: Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
-        if saved["format"] != "abd-toolchains/1" || saved["bundle"] != bundle(root) {
+        if saved["format"] != "abd-toolchains/2" || saved["bundle"] != bundle(root) {
             return None;
         }
         let mut items = saved["items"].as_array()?.clone();
@@ -51,7 +51,7 @@ mod cache {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         let temp = parent.join(format!(".toolchains-{}.tmp", uuid::Uuid::new_v4()));
         let bytes = serde_json::to_vec(
-            &json!({"format":"abd-toolchains/1", "bundle":bundle(root), "items":items}),
+            &json!({"format":"abd-toolchains/2", "bundle":bundle(root), "items":items}),
         )
         .map_err(|error| error.to_string())?;
         let result = fs::write(&temp, bytes).and_then(|()| fs::rename(&temp, path));
@@ -123,6 +123,7 @@ pub fn sibling(compiler: &Path, stem: &str) -> Option<PathBuf> {
         .iter()
         .map(|name| compiler.parent().unwrap().join(name))
         .find(|p| p.is_file())
+        .map(|p| PathBuf::from(crate::compiler::text(&p)))
 }
 
 pub fn firmware_ready(item: &Value) -> bool {
@@ -447,8 +448,13 @@ fn inspect(file: &Path) -> Result<Value, String> {
             }
             Err(error) => return Err(error),
         };
-        let re=regex::Regex::new(r"(?i)(?:version|Compiler(?: for Embedded)?[,]?)\s*(\d+(?:\.\d+){1,3})(?:[^\r\n]*?build\s*(\d+))?").unwrap();
-        let cap = re
+        static ARM_VERSION_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+            regex::Regex::new(
+                r"(?i)(?:version|Compiler(?: for Embedded)?[,]?)\s*(\d+(?:\.\d+){1,3})(?:[^\r\n]*?build\s*(\d+))?",
+            )
+            .expect("valid arm compiler version regex")
+        });
+        let cap = ARM_VERSION_RE
             .captures(&description)
             .ok_or("无法识别 Arm Compiler 版本")?;
         let mut version = cap[1].to_string();
@@ -524,14 +530,14 @@ pub fn public(item: &Value) -> Value {
     v
 }
 
-fn target_architecture(project: &Value) -> &'static Value {
+fn target_architecture(project: &Value) -> Value {
     let mcu = project["target"]["mcu"].as_str().unwrap_or_default();
-    &crate::configuration::mcu_definition(mcu)["architecture"]
+    crate::configuration::mcu_definition(mcu)["architecture"].clone()
 }
 
 pub(crate) fn project_report(project: &Value, mut tools: Vec<Value>) -> Value {
     let mut target = project["target"].clone();
-    target["architecture"] = target_architecture(project).clone();
+    target["architecture"] = target_architecture(project);
     for tool in &mut tools {
         tool["matchesTarget"] = json!(matches_target(tool, project));
         tool["firmwareReady"] = json!(firmware_ready(tool));

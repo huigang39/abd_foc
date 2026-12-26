@@ -307,12 +307,12 @@ mod tests {
     #[test]
     fn encodes_utf8_song_name_safely_at_char_boundary() {
         let mut rt = MidiRuntime::default();
-        rt.song.name = "关节开机启动提示音效测试曲目名称很长".into();
+        rt.song.name = "设备开机启动提示音效测试曲目名称很长".into();
         let (blob, summary) = rt
             .encode_startup_chime(StartupChimeOptions::default(), 10.0)
             .expect("encode utf8 name");
         assert!(summary.name.len() <= STARTUP_SOUND_NAME_BYTES);
         assert!(std::str::from_utf8(&blob[16..40]).is_ok());
-        assert!(summary.name.starts_with("关节开机"));
+        assert!(summary.name.starts_with("设备开机"));
     }
 }

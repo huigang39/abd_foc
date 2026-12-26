@@ -90,8 +90,9 @@ pub(super) fn run_plot(args: &[String]) -> Result<Value, String> {
             let (col_query, explicit_pattern) = parse_series_token(raw_token);
             let (col_name, col_values) = resolve_column(&table, col_query)?;
             let slice = &col_values[start_idx..end_idx];
+            let ch_unit = infer_unit(col_name);
             if unit.is_empty() {
-                unit = infer_unit(col_name);
+                unit = ch_unit;
             }
             let pattern = explicit_pattern.unwrap_or_default();
             let color = palette_color(dark, color_counter);
@@ -107,11 +108,23 @@ pub(super) fn run_plot(args: &[String]) -> Result<Value, String> {
                 crate::daemon::decimate_minmax(&raw_points, (width as usize).clamp(400, 4096));
             let badge = if show_stats {
                 compute_metrics(slice).map(|m| {
-                    stats_json.insert(
-                        col_name.to_owned(),
-                        metrics_to_json(&m, infer_unit(col_name)),
-                    );
-                    format!("RMS {:.4} | 峰峰值 {:.4}", m.rms, m.peak_to_peak)
+                    stats_json.insert(col_name.to_owned(), metrics_to_json(&m, ch_unit));
+                    let u_sfx = if ch_unit.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" {ch_unit}")
+                    };
+                    if crate::is_zh() {
+                        format!(
+                            "有效值 {:.4}{u_sfx} | 峰峰值 {:.4}{u_sfx}",
+                            m.rms, m.peak_to_peak
+                        )
+                    } else {
+                        format!(
+                            "RMS {:.4}{u_sfx} | Pk-Pk {:.4}{u_sfx}",
+                            m.rms, m.peak_to_peak
+                        )
+                    }
                 })
             } else {
                 None
@@ -212,7 +225,7 @@ pub(super) fn run_plot(args: &[String]) -> Result<Value, String> {
             "dominantPeaks": peaks_report
         }));
         figure_panels.push(FigurePanel {
-            title: "FFT 频谱".into(),
+            title: crate::tr("FFT Spectrum", "FFT 频谱").into(),
             x_unit: "Hz".into(),
             y_unit: unit.into(),
             x_range,
@@ -224,21 +237,33 @@ pub(super) fn run_plot(args: &[String]) -> Result<Value, String> {
     }
 
     if figure_panels.is_empty() {
-        return Err("没有可绘制的有效波形面板".into());
+        return Err(crate::tr(
+            "No valid waveform panels to plot",
+            "没有可绘制的有效波形面板",
+        )
+        .into());
     }
 
     let subtitle = find_option(args, "--subtitle").or_else(|| {
-        Some(format!(
-            "{} | {} 点 @ {:.1} Hz | 窗口 {:.3}s – {:.3}s",
-            input_path
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or("waveform"),
-            window_time.len(),
-            table.rate_hz,
-            window_time.first().copied().unwrap_or(0.0),
-            window_time.last().copied().unwrap_or(0.0)
-        ))
+        let file_name = input_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("waveform");
+        let t0 = window_time.first().copied().unwrap_or(0.0);
+        let t1 = window_time.last().copied().unwrap_or(0.0);
+        Some(if crate::is_zh() {
+            format!(
+                "{file_name} | {} 点 @ {:.1} Hz | 窗口 {t0:.3} s ~ {t1:.3} s",
+                window_time.len(),
+                table.rate_hz
+            )
+        } else {
+            format!(
+                "{file_name} | {} samples @ {:.1} Hz | window {t0:.3} s ~ {t1:.3} s",
+                window_time.len(),
+                table.rate_hz
+            )
+        })
     });
 
     let figure = FigureSpec {

@@ -138,7 +138,7 @@ pub(super) fn custom_color(
                                 nsh_core::element::element_ref(),
                             )
                             .on_submit(move |_: &str| submit())
-                            .on_blur(commit)
+                            .on_blur(move || hex.set(value.get_untracked().to_hex()))
                             .label("十六进制色值")
                             .min_w(px(0.))
                             .flex_1()

@@ -1,12 +1,17 @@
 use super::*;
-use crate::ui::state::{DisplayColumn, PositionView, ScopeTimeView, ScopeViewMode};
+use crate::ui::state::{
+    DisplayColumn, DisplayUnits, PositionView, ScopeFreeView, ScopeTimeView, ScopeViewMode,
+};
 mod axes;
 use axes::Axes;
 mod control;
 pub(crate) mod history;
 mod spectrum;
 mod time_domain;
-use crate::ui::canvas_plot::{CurvePattern, ScopeCurve, ScopePlot, paint_scope_plot, scope_color};
+use crate::ui::canvas_plot::{
+    CurvePattern, PlotLayout, ScopeCurve, ScopePlot, paint_scope_base, paint_scope_hover,
+    scope_color,
+};
 use spectrum::build_fft_plot;
 use time_domain::{LocalScopeViewParams, build_time_plot};
 mod channels;
@@ -53,12 +58,14 @@ struct ChannelControls {
     trig_mode_sig: Signal<String>,
     trig_ch_sig: Signal<String>,
     channel_defs_memo: Memo<Vec<Value>>,
+    display_units: Signal<DisplayUnits>,
+    solo_restore: Signal<Option<(String, std::collections::BTreeSet<String>)>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 struct ScopeChannelStyle {
     color_pair: Option<(u32, u32)>,
-    pattern: String,
+    pattern: Option<String>,
     width: f32,
     show_points: bool,
     point_size: f32,
@@ -69,7 +76,7 @@ impl Default for ScopeChannelStyle {
     fn default() -> Self {
         Self {
             color_pair: None,
-            pattern: "solid".to_owned(),
+            pattern: None,
             width: 1.85,
             show_points: false,
             point_size: 4.0,
@@ -78,12 +85,22 @@ impl Default for ScopeChannelStyle {
     }
 }
 
+pub(super) fn default_channel_dashed(id: &str, def: &Value) -> bool {
+    def["dashed"].as_bool().unwrap_or_else(|| {
+        rt_shared::contracts::is_default_dashed_channel(
+            id,
+            def["group"].as_str(),
+            def["label"].as_str(),
+        )
+    })
+}
+
 const SCOPE_SWATCH_PAIRS: [(u32, u32); 9] = [
-    (0x629E12, 0xC8F26D),
+    (0x00B424, 0x00DC30),
     (0x3466CC, 0x7EA8FF),
-    (0xBA6E0C, 0xFFB547),
+    (0xE0AA00, 0xFFD400),
     (0x6E56C4, 0xB9A2FF),
-    (0xCE444A, 0xFF6B70),
+    (0xE61010, 0xFF2424),
     (0x188A86, 0x52D4C6),
     (0x984A9E, 0xE28EE4),
     (0x846238, 0xD2A870),
@@ -110,7 +127,9 @@ fn make_curve(
     style: Option<&ScopeChannelStyle>,
     is_dark: bool,
     right_axis: bool,
+    units: DisplayUnits,
 ) -> ScopeCurve {
+    let id = buf.channels.get(index).map(String::as_str).unwrap_or("");
     let def = buf.channel_defs.get(index).unwrap_or(&Value::Null);
     let color_index = def["colorIndex"].as_u64().map_or(index, |idx| idx as usize);
     let rgb = if let Some((light, dark)) = style.and_then(|s| s.color_pair) {
@@ -126,13 +145,14 @@ fn make_curve(
             .as_str()
             .unwrap_or(&buf.channels[index])
             .to_owned(),
-        unit: def["unit"].as_str().unwrap_or("").to_owned(),
+        unit: units.label_for(def["unit"].as_str().unwrap_or("")),
         rgb,
         right_axis,
-        pattern: match style.map(|s| s.pattern.as_str()) {
+        pattern: match style.and_then(|s| s.pattern.as_deref()) {
+            Some("solid") => CurvePattern::Solid,
             Some("dashed") => CurvePattern::Dashed,
             Some("dotted") => CurvePattern::Dotted,
-            None if def["dashed"] == true => CurvePattern::Dashed,
+            _ if default_channel_dashed(id, def) => CurvePattern::Dashed,
             _ => CurvePattern::Solid,
         },
         line_width: style.map_or(1.85, |s| s.width.clamp(0.5, 5.0)),
@@ -354,6 +374,211 @@ fn layout_switch(stacked: Signal<bool>) -> AnyElement {
     )
 }
 
+fn sub_overlay_icon_btn(
+    icon: &'static str,
+    label: String,
+    active: bool,
+    on_press: impl Fn() + 'static,
+) -> AnyElement {
+    button()
+        .accessibility_label(label.clone())
+        .app_class("transition duration-150 ease-out active:scale-[0.95]")
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(22.0))
+        .rounded(px(6.0))
+        .cursor(Cursor::Pointer)
+        .bg(if active {
+            pal::brand_soft()
+        } else {
+            pal::card_bg()
+        })
+        .border_1()
+        .border_color(if active {
+            pal::brand_border()
+        } else {
+            pal::control_border()
+        })
+        .hover(|h| {
+            h.bg(if active {
+                pal::brand_soft()
+            } else {
+                pal::HOVER_SURFACE
+            })
+        })
+        .tooltip(
+            view()
+                .px_2()
+                .py_1()
+                .rounded(px(5.5))
+                .bg(pal::POPOVER_BG)
+                .border_1()
+                .border_color(pal::control_border())
+                .app_class("shadow-md")
+                .child(
+                    text(label)
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(pal::TEXT_PRIMARY),
+                ),
+        )
+        .on_press(on_press)
+        .child(icon_svg(icon, 12.0).text_color(if active {
+            pal::brand_ink()
+        } else {
+            pal::TEXT_SECONDARY
+        }))
+        .into_element()
+}
+
+fn sub_scope_title_pill(default_title: String, custom_title: Signal<Option<String>>) -> AnyElement {
+    let editing = signal(false);
+    let draft = signal(String::new());
+    let last_click = Rc::new(std::cell::Cell::new(None::<Instant>));
+    view()
+        .flex_shrink_0()
+        .child(dynamic(move || {
+            if editing.get() {
+                let input_ref = nsh_core::element::element_ref();
+                let default_ph = default_title.clone();
+                let default_commit = default_title.clone();
+                let commit = move |raw: &str| {
+                    if !editing.get_untracked() {
+                        return;
+                    }
+                    editing.set(false);
+                    let trimmed = raw.trim();
+                    let next = if trimmed.is_empty() || trimmed == default_commit {
+                        None
+                    } else {
+                        Some(trimmed.to_owned())
+                    };
+                    if custom_title.get_untracked() != next {
+                        custom_title.set(next);
+                    }
+                };
+                let commit_blur = commit.clone();
+                return view()
+                    .test_id("sub-scope-title-editor")
+                    .focusable(false)
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .w(px(124.0))
+                    .h(px(22.0))
+                    .px_2()
+                    .rounded(px(6.0))
+                    .bg(pal::field_bg())
+                    .border_1()
+                    .border_color(pal::primary_border())
+                    .overflow_hidden()
+                    .child(
+                        crate::ui::widgets::editable_input(draft, input_ref)
+                            .test_id("sub-scope-title-input")
+                            .flex_1()
+                            .min_w(px(40.0))
+                            .text_xs()
+                            .text_color(pal::TEXT_PRIMARY)
+                            .bg(AdaptiveColor::TRANSPARENT)
+                            .auto_focus(true)
+                            .select_text_on_focus(true)
+                            .placeholder(default_ph)
+                            .on_key_press(move |key: &str| {
+                                if key == "Escape" {
+                                    editing.set(false);
+                                }
+                            })
+                            .on_submit(move |s: &str| {
+                                commit(s);
+                            })
+                            .on_blur(move || {
+                                commit_blur(&draft.get_untracked());
+                            }),
+                    )
+                    .into_element();
+            }
+
+            let shown = custom_title
+                .get()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| default_title.clone());
+            let default_dbl = default_title.clone();
+            let lc = Rc::clone(&last_click);
+            view()
+                .test_id("sub-scope-title")
+                .flex()
+                .flex_row()
+                .items_center()
+                .h(px(22.0))
+                .max_w(px(180.0))
+                .px_2()
+                .rounded(px(6.0))
+                .cursor(Cursor::Pointer)
+                .bg(pal::card_bg())
+                .border_1()
+                .border_color(pal::control_border())
+                .hover(|h| h.bg(pal::HOVER_SURFACE))
+                .tooltip(
+                    view()
+                        .px_2()
+                        .py_1()
+                        .rounded(px(5.5))
+                        .bg(pal::POPOVER_BG)
+                        .border_1()
+                        .border_color(pal::control_border())
+                        .app_class("shadow-md")
+                        .child(
+                            text("双击重命名")
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(pal::TEXT_PRIMARY),
+                        ),
+                )
+                .on_press(move |e: &PressEvent| {
+                    let now = Instant::now();
+                    let is_dbl = e.clicks >= 2
+                        || lc.get().is_some_and(|prev| {
+                            now.duration_since(prev) <= Duration::from_millis(380)
+                        });
+                    if is_dbl {
+                        lc.set(None);
+                        let cur = custom_title
+                            .get_untracked()
+                            .filter(|s| !s.trim().is_empty())
+                            .unwrap_or_else(|| default_dbl.clone());
+                        draft.set(cur);
+                        editing.set(true);
+                    } else {
+                        lc.set(Some(now));
+                    }
+                })
+                .child(
+                    text(shown)
+                        .min_w(px(0.0))
+                        .truncate()
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(pal::TEXT_PRIMARY),
+                )
+                .into_element()
+        }))
+        .into_element()
+}
+
+fn resolve_visible_pane_ids(children: &[u32], zoomed_sub: Option<u32>) -> (Vec<u32>, Option<u32>) {
+    let active_zoom =
+        zoomed_sub.filter(|z| !children.is_empty() && (*z == 0 || children.contains(z)));
+    if let Some(z) = active_zoom {
+        (vec![z], Some(z))
+    } else {
+        let mut all_ids = Vec::with_capacity(children.len() + 1);
+        all_ids.push(0);
+        all_ids.extend(children.iter().copied());
+        (all_ids, None)
+    }
+}
+
 #[derive(Clone, Copy)]
 struct ScopeSync {
     is_history: bool,
@@ -407,10 +632,9 @@ impl ScopeSync {
         let (default_win, restored_time) = {
             let b = scope_buf_rc.borrow();
             let span = b
-                .rows
-                .front()
-                .zip(b.rows.back())
-                .map(|(a, z)| (z[0] - a[0]).max(MIN_TIME_SPAN_S))
+                .front_time()
+                .zip(b.back_time())
+                .map(|(a, z)| (z - a).max(MIN_TIME_SPAN_S))
                 .unwrap_or(2.0);
             let time = if saved.time_view.generation == (b.epoch, b.clear_seq) {
                 saved.time_view
@@ -515,6 +739,17 @@ pub(super) fn render_oscilloscope_block(
         .unwrap_or_else(|| (Vec::new(), true));
     let group = signal(initial);
     let stacked = signal(initial_stack);
+    let zoomed_sub = signal(None::<u32>);
+    let root_epoch = signal(0u64);
+    let auto_dock_zoom = Rc::new(std::cell::Cell::new(false));
+    let pane_styles: Rc<
+        RefCell<
+            std::collections::BTreeMap<
+                String,
+                std::collections::BTreeMap<String, ScopeChannelStyle>,
+            >,
+        >,
+    > = Default::default();
     let container_size = signal((820.0_f32, 480.0_f32));
     let container_w = signal(820.0_f32);
     let container_h = signal(480.0_f32);
@@ -532,6 +767,21 @@ pub(super) fn render_oscilloscope_block(
             save_group_ctx.save_scope_state();
         }
     });
+    {
+        let dock_zoomed = ctx.dock_zoomed;
+        let auto_flag = Rc::clone(&auto_dock_zoom);
+        let watch_root = root.clone();
+        let was_dock_zoomed = std::cell::Cell::new(false);
+        effect(move || {
+            let cur = dock_zoomed.get();
+            let is_mine = cur.as_deref() == Some(watch_root.as_str());
+            if was_dock_zoomed.replace(is_mine) && !is_mine && zoomed_sub.get_untracked().is_some()
+            {
+                auto_flag.set(false);
+                zoomed_sub.set(None);
+            }
+        });
+    }
     let tab = tab.map(str::to_owned);
     let ctx = ctx.clone();
     let history_banner = history
@@ -612,18 +862,19 @@ pub(super) fn render_oscilloscope_block(
                 .child(dynamic(move || {
                     let children = group.get();
                     let is_stacked = stacked.get();
-                    let mut all_ids = Vec::with_capacity(children.len() + 1);
-                    all_ids.push(0);
-                    all_ids.extend(children.iter().copied());
-                    let rows = scope_pane_rows(&all_ids, is_stacked);
+                    let (visible_ids, active_zoom_sub) =
+                        resolve_visible_pane_ids(&children, zoomed_sub.get());
+                    let rows = scope_pane_rows(&visible_ids, is_stacked);
                     let row_count = rows.len();
-                    if row_weights.get_untracked().len() != row_count {
-                        row_weights.set(vec![1.0_f32; row_count]);
+                    if active_zoom_sub.is_none() {
+                        if row_weights.get_untracked().len() != row_count {
+                            row_weights.set(vec![1.0_f32; row_count]);
+                        }
+                        if row_heights.get_untracked().len() != row_count {
+                            row_heights.set(vec![SCROLL_ROW_DEFAULT_PX; row_count]);
+                        }
                     }
-                    if row_heights.get_untracked().len() != row_count {
-                        row_heights.set(vec![SCROLL_ROW_DEFAULT_PX; row_count]);
-                    }
-                    let scrollable = row_count > 3;
+                    let scrollable = active_zoom_sub.is_none() && row_count > 3;
                     let row_min_h = scrollable.then_some(110.0);
 
                     let mut container = view()
@@ -664,6 +915,8 @@ pub(super) fn render_oscilloscope_block(
                                     .unwrap_or(SCROLL_ROW_DEFAULT_PX))
                             })
                             .flex_shrink_0()
+                        } else if active_zoom_sub.is_some() {
+                            row.flex_1().min_h(px(0.)).overflow_hidden()
                         } else {
                             row.flex_1()
                                 .flex_grow(move || {
@@ -673,18 +926,152 @@ pub(super) fn render_oscilloscope_block(
                                 .overflow_hidden()
                         };
                         let multi_col = row_ids.len() == 2;
+                        let has_multi_panes = !children.is_empty();
                         for (col_idx, child) in row_ids.into_iter().enumerate() {
                             if col_idx > 0 {
                                 row = row.child(vertical_resize_handle(container_w, col_ratio));
                             }
                             let is_sub = child != 0;
+                            let is_pane_zoomed = active_zoom_sub == Some(child);
+                            let pane_ordinal = if child == 0 {
+                                1usize
+                            } else {
+                                children
+                                    .iter()
+                                    .position(|&id| id == child)
+                                    .map_or(child as usize + 1, |pos| pos + 2)
+                            };
                             let key = if is_sub {
                                 format!("{root}::sub{child}")
                             } else {
                                 root.clone()
                             };
                             let preset = if is_sub { None } else { tab.as_deref() };
-                            let pane_controls = if !is_sub {
+                            let make_sub_actions = || {
+                                let fs_ctx = ctx.clone();
+                                let fs_root = root.clone();
+                                let auto_flag_toggle = Rc::clone(&auto_dock_zoom);
+                                let toggle_sub_zoom = move || {
+                                    if zoomed_sub.get_untracked() == Some(child) {
+                                        zoomed_sub.set(None);
+                                        if auto_flag_toggle.replace(false)
+                                            && !fs_ctx.is_panel_floating(&fs_root)
+                                            && let Some(api) = fs_ctx.dock_ref.api::<DockAreaApi>()
+                                            && let Some(gid) =
+                                                api.group_of(PanelId::new(fs_root.clone()))
+                                            && api.zoomed_group() == Some(gid)
+                                        {
+                                            api.toggle_zoom(Some(gid));
+                                        }
+                                    } else {
+                                        zoomed_sub.set(Some(child));
+                                        if !fs_ctx.is_panel_floating(&fs_root)
+                                            && let Some(api) = fs_ctx.dock_ref.api::<DockAreaApi>()
+                                            && let Some(gid) =
+                                                api.group_of(PanelId::new(fs_root.clone()))
+                                            && api.zoomed_group() != Some(gid)
+                                        {
+                                            auto_flag_toggle.set(true);
+                                            api.toggle_zoom(Some(gid));
+                                        }
+                                    }
+                                };
+                                let close = ctx.clone();
+                                let close_root = root.clone();
+                                let auto_flag_close = Rc::clone(&auto_dock_zoom);
+                                let styles_for_close = Rc::clone(&pane_styles);
+                                let id = key.clone();
+                                let on_close_sub = move || {
+                                    if zoomed_sub.get_untracked() == Some(child) {
+                                        zoomed_sub.set(None);
+                                        if auto_flag_close.replace(false)
+                                            && !close.is_panel_floating(&close_root)
+                                            && let Some(api) = close.dock_ref.api::<DockAreaApi>()
+                                            && let Some(gid) =
+                                                api.group_of(PanelId::new(close_root.clone()))
+                                            && api.zoomed_group() == Some(gid)
+                                        {
+                                            api.toggle_zoom(Some(gid));
+                                        }
+                                    }
+                                    let mut panes = group.get_untracked();
+                                    if child == 0 {
+                                        let Some(promoted) =
+                                            (!panes.is_empty()).then(|| panes.remove(0))
+                                        else {
+                                            return;
+                                        };
+                                        let sub_key = format!("{close_root}::sub{promoted}");
+                                        {
+                                            let mut sels = close.scope_selections.borrow_mut();
+                                            let promoted_sel =
+                                                sels.remove(&sub_key).unwrap_or_default();
+                                            let entry = sels.entry(close_root.clone()).or_default();
+                                            entry.title = promoted_sel.title;
+                                            entry.channels = promoted_sel.channels;
+                                            entry.hidden = promoted_sel.hidden;
+                                        }
+                                        {
+                                            let mut specs = close.scope_spectra.borrow_mut();
+                                            let sub_spec = specs.panel(&sub_key).get();
+                                            specs.remove(&sub_key);
+                                            let mut cur = specs.panel(&close_root).get();
+                                            cur.band = sub_spec.band;
+                                            specs.panel(&close_root).set(cur);
+                                        }
+                                        {
+                                            let mut styles = styles_for_close.borrow_mut();
+                                            match styles.remove(&sub_key) {
+                                                Some(st) => {
+                                                    styles.insert(close_root.clone(), st);
+                                                }
+                                                None => {
+                                                    styles.remove(&close_root);
+                                                }
+                                            }
+                                        }
+                                        root_epoch.update(|n| *n = n.wrapping_add(1));
+                                    } else {
+                                        panes.retain(|v| *v != child);
+                                        close.scope_selections.borrow_mut().remove(&id);
+                                        close.scope_spectra.borrow_mut().remove(&id);
+                                        styles_for_close.borrow_mut().remove(&id);
+                                    }
+                                    close.scope_channels_rev.update(|n| *n = n.wrapping_add(1));
+                                    group.set(panes);
+                                    if !is_history {
+                                        close.save_scope_state();
+                                    }
+                                };
+                                view()
+                                    .flex()
+                                    .flex_row()
+                                    .flex_shrink_0()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(sub_overlay_icon_btn(
+                                        if is_pane_zoomed {
+                                            "minimize"
+                                        } else {
+                                            "maximize"
+                                        },
+                                        if is_pane_zoomed {
+                                            format!("退出子示波器 {pane_ordinal} 全屏")
+                                        } else {
+                                            format!("全屏查看子示波器 {pane_ordinal}")
+                                        },
+                                        is_pane_zoomed,
+                                        toggle_sub_zoom,
+                                    ))
+                                    .child(sub_overlay_icon_btn(
+                                        "x",
+                                        format!("关闭子示波器 {pane_ordinal}"),
+                                        false,
+                                        on_close_sub,
+                                    ))
+                                    .into_element()
+                            };
+                            let toolbar_controls = if !is_pane_zoomed && !is_sub {
                                 let setup = ctx.clone();
                                 let base = root.clone();
                                 let max_sub_scopes = 6usize;
@@ -695,73 +1082,40 @@ pub(super) fn render_oscilloscope_block(
                                     .flex_shrink_0()
                                     .items_center()
                                     .gap_1()
-                                    .child(compact_btn("+ 子示波器", at_limit, move || {
-                                        let mut panes = group.get_untracked();
-                                        if panes.len() >= max_sub_scopes {
-                                            return;
-                                        }
-                                        let id = (1..).find(|i| !panes.contains(i)).unwrap();
-                                        let mut selections = setup.scope_selections.borrow_mut();
-                                        let next = selections
-                                            .entry(format!("{base}::sub{id}"))
-                                            .or_default();
-                                        next.channels.clear();
-                                        next.hidden.clear();
-                                        drop(selections);
-                                        panes.push(id);
-                                        group.set(panes);
-                                    }));
+                                    .child(compact_btn_stateful(
+                                        None,
+                                        "+ 子示波器",
+                                        None,
+                                        false,
+                                        at_limit,
+                                        move || {
+                                            let mut panes = group.get_untracked();
+                                            if panes.len() >= max_sub_scopes {
+                                                return;
+                                            }
+                                            let id = (1..).find(|i| !panes.contains(i)).unwrap();
+                                            let mut selections =
+                                                setup.scope_selections.borrow_mut();
+                                            let next = selections
+                                                .entry(format!("{base}::sub{id}"))
+                                                .or_default();
+                                            next.title = None;
+                                            next.channels.clear();
+                                            next.hidden.clear();
+                                            drop(selections);
+                                            panes.push(id);
+                                            group.set(panes);
+                                        },
+                                    ));
                                 if children.len() >= 2 {
                                     controls = controls.child(layout_switch(stacked));
                                 }
                                 controls.into_element()
                             } else {
-                                let close = ctx.clone();
-                                let id = key.clone();
-                                button()
-                                    .accessibility_label(format!("关闭子示波器 {child}"))
-                                    .app_class(
-                                        "transition duration-150 ease-out active:scale-[0.95]",
-                                    )
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .size(px(22.0))
-                                    .rounded(px(6.0))
-                                    .cursor(Cursor::Pointer)
-                                    .bg(pal::card_bg())
-                                    .border_1()
-                                    .border_color(pal::control_border())
-                                    .hover(|h| h.bg(pal::HOVER_SURFACE))
-                                    .tooltip(
-                                        view()
-                                            .px_2()
-                                            .py_1()
-                                            .rounded(px(5.5))
-                                            .bg(pal::POPOVER_BG)
-                                            .border_1()
-                                            .border_color(pal::control_border())
-                                            .app_class("shadow-md")
-                                            .child(
-                                                text(format!("关闭子示波器 {child}"))
-                                                    .text_xs()
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .text_color(pal::TEXT_PRIMARY),
-                                            ),
-                                    )
-                                    .on_press(move || {
-                                        let mut panes = group.get_untracked();
-                                        panes.retain(|v| *v != child);
-                                        close.scope_selections.borrow_mut().remove(&id);
-                                        close.scope_spectra.borrow_mut().remove(&id);
-                                        group.set(panes);
-                                        if !is_history {
-                                            close.save_scope_state();
-                                        }
-                                    })
-                                    .child(icon_svg("x", 12.0).text_color(pal::TEXT_SECONDARY))
-                                    .into_element()
+                                view().into_element()
                             };
+                            let pane_overlay = has_multi_panes
+                                .then(|| (format!("子示波器 {pane_ordinal}"), make_sub_actions()));
                             let chart = render_scope_pane(
                                 &ctx,
                                 &key,
@@ -770,10 +1124,21 @@ pub(super) fn render_oscilloscope_block(
                                 pane_history.clone(),
                                 sync,
                                 is_sub,
-                                pane_controls,
+                                is_pane_zoomed,
+                                &pane_styles,
+                                toolbar_controls,
+                                pane_overlay,
                             );
                             let target = ctx.pdo_drag.pane(&key);
-                            let mut slot = pane_slot(row_min_h).element_ref(&target).child(chart);
+                            let slot_key = if is_sub {
+                                key.clone()
+                            } else {
+                                format!("{key}::r{}", root_epoch.get())
+                            };
+                            let mut slot = pane_slot(row_min_h)
+                                .key(slot_key)
+                                .element_ref(&target)
+                                .child(chart);
                             if multi_col {
                                 slot = slot.flex_grow(move || {
                                     let r = col_ratio.get();
@@ -819,7 +1184,17 @@ fn render_scope_pane(
     history: Option<Rc<crate::ui::state::HistoryScopeData>>,
     sync: ScopeSync,
     is_sub: bool,
-    pane_controls: AnyElement,
+    is_pane_zoomed: bool,
+    pane_styles: &Rc<
+        RefCell<
+            std::collections::BTreeMap<
+                String,
+                std::collections::BTreeMap<String, ScopeChannelStyle>,
+            >,
+        >,
+    >,
+    toolbar_controls: AnyElement,
+    pane_overlay: Option<(String, AnyElement)>,
 ) -> AnyElement {
     let time_chart_size = signal((820.0_f64, 420.0_f64));
     let time_hover_x = signal(None::<f64>);
@@ -846,6 +1221,7 @@ fn render_scope_pane(
                 .flatten()
         })
         .unwrap_or_default();
+    let custom_title = signal(saved.title.clone());
     let init_vis = if selection.is_some() {
         saved.channels
     } else if !is_sub && let Some(ref hist) = history {
@@ -857,7 +1233,25 @@ fn render_scope_pane(
     };
     let visible_channels = signal(init_vis);
     let hidden_channels = signal(saved.hidden);
-    let channel_styles = signal(std::collections::BTreeMap::<String, ScopeChannelStyle>::new());
+    let solo_restore = signal(None::<(String, std::collections::BTreeSet<String>)>);
+    let init_styles = pane_styles
+        .borrow()
+        .get(panel_id)
+        .cloned()
+        .unwrap_or_default();
+    let channel_styles = signal(init_styles);
+    {
+        let styles_store = Rc::clone(pane_styles);
+        let style_key = panel_id.to_owned();
+        effect(move || {
+            let cur = channel_styles.get();
+            if cur.is_empty() {
+                styles_store.borrow_mut().remove(&style_key);
+            } else {
+                styles_store.borrow_mut().insert(style_key.clone(), cur);
+            }
+        });
+    }
     let style_pop_ch = signal(None::<String>);
     let add_ch_pop_open = signal(false);
     let add_ch_query = signal(String::new());
@@ -899,12 +1293,14 @@ fn render_scope_pane(
         let panel = panel_id.to_owned();
         let buf_sel = Rc::clone(&scope_buf_rc);
         effect(move || {
+            let title = custom_title.get();
             let added = visible_channels.get();
             let hid = hidden_channels.get();
             let mode = view_mode_sig.get();
             let frozen_t = frozen_t_sig.get();
             let mut persist_changed = false;
             if user_customized.get()
+                || title.is_some()
                 || mode != ScopeViewMode::Follow
                 || paused_sig.get()
                 || win_s_sig.get() != 2.0
@@ -922,7 +1318,8 @@ fn render_scope_pane(
                 let mut views = view_ctx.scope_selections.borrow_mut();
                 let selection = views.entry(panel.clone()).or_default();
                 let b = buf_sel.borrow();
-                persist_changed = selection.channels != added
+                persist_changed = selection.title != title
+                    || selection.channels != added
                     || selection.hidden != hid
                     || selection.window != next_win
                     || selection.scale_mode != next_scale
@@ -932,6 +1329,7 @@ fn render_scope_pane(
                     mode,
                     frozen_t,
                 };
+                selection.title = title;
                 selection.channels = added.clone();
                 selection.hidden = hid.clone();
                 selection.window = next_win;
@@ -1024,6 +1422,20 @@ fn render_scope_pane(
 
     let show_value_labels = ctx.scope_value_labels;
     let position_view = ctx.position_view;
+    let display_units = ctx.display_units;
+    {
+        let prev_units = std::cell::Cell::new(display_units.get_untracked());
+        effect(move || {
+            let cur = display_units.get();
+            if prev_units.replace(cur) != cur
+                && let ScopeViewMode::Free(mut free) = view_mode_sig.get_untracked()
+            {
+                free.y_left = None;
+                free.y_right = None;
+                view_mode_sig.set(ScopeViewMode::Free(free));
+            }
+        });
+    }
     let fast_conn = ctx.link_fast;
     let scope_connected = computed(move || fast_conn.get()["connected"] == true);
     let buf_time = Rc::clone(&scope_buf_rc);
@@ -1059,6 +1471,7 @@ fn render_scope_pane(
                 is_dark: is_dark_mode,
                 show_value_labels: show_value_labels.get(),
                 position_view: position_view.get(),
+                display_units: display_units.get(),
                 win_s,
                 view_mode: vm,
                 scale_mode: &scale_m,
@@ -1110,9 +1523,8 @@ fn render_scope_pane(
             Some(
                 single_source
                     .borrow()
-                    .rows
-                    .back()
-                    .map_or(f64::NEG_INFINITY, |r| r[0]),
+                    .back_time()
+                    .unwrap_or(f64::NEG_INFINITY),
             )
         });
         effect(move || {
@@ -1131,18 +1543,35 @@ fn render_scope_pane(
     }
     let paints = Rc::clone(&ctx.scope_paints);
     let hover_samples = Rc::clone(&scope_buf_rc);
-    let time_drawing = computed(move || {
-        paints.set(paints.get().wrapping_add(1));
+    let time_base_memo = computed(move || {
         let (plot_doc, _, _) = time_plot_memo.get();
         let (w, h) = time_chart_size.get();
+        let (painter, layout) = paint_scope_base(&plot_doc, w, h, dark(), None);
+        (painter.finish(), Rc::new(layout))
+    });
+    let time_drawing = computed(move || {
+        paints.set(paints.get().wrapping_add(1));
+        let (base, layout) = time_base_memo.get();
+        let Some(hx) = time_hover_x.get() else {
+            return base;
+        };
+        let (plot_doc, _, _) = time_plot_memo.get();
         let frozen = frozen_samples.get();
         let live = hover_samples.borrow();
         let buf = frozen.as_deref().unwrap_or(&live);
         let view = position_view.get();
-        let read = |curve: &ScopeCurve, t| time_domain::hover_value(buf, curve, t, &view);
-        let (painter, _) =
-            paint_scope_plot(&plot_doc, w, h, dark(), time_hover_x.get(), Some(&read));
-        painter.finish()
+        let units = display_units.get();
+        let read = |curve: &ScopeCurve, t| time_domain::hover_value(buf, curve, t, &view, units);
+        paint_scope_hover(
+            Painter::from(base),
+            &plot_doc,
+            dark(),
+            Some(hx),
+            Some(&read),
+            &layout,
+        )
+        .0
+        .finish()
     });
     let cursor_summary_memo = computed(move || {
         if show_cursors_sig.get() {
@@ -1170,6 +1599,7 @@ fn render_scope_pane(
         let window = time_plot_memo.get().2;
         let pts = fft_points.get();
         let pos_view = position_view.get();
+        let units = display_units.get();
         let snapshot = frozen_samples.get();
         let key = {
             use std::hash::{Hash, Hasher};
@@ -1177,16 +1607,22 @@ fn render_scope_pane(
             vis.hash(&mut h);
             is_dark_mode.hash(&mut h);
             scale_m.hash(&mut h);
+            window.hash(&mut h);
             pts.hash(&mut h);
             pos_view.hash(&mut h);
+            units.hash(&mut h);
             paused.hash(&mut h);
+            for (k, st) in &styles_map {
+                k.hash(&mut h);
+                st.color_pair.hash(&mut h);
+                st.pattern.hash(&mut h);
+                st.y_axis.hash(&mut h);
+            }
             h.finish()
         };
-        if !is_history
-            && !paused
-            && let Some((at, prev_key, ref prev_doc)) = *fft_cache.borrow()
+        if let Some((at, prev_key, ref prev_doc)) = *fft_cache.borrow()
             && prev_key == key
-            && at.elapsed() < Duration::from_millis(100)
+            && (is_history || paused || at.elapsed() < Duration::from_millis(100))
         {
             return Some(Rc::clone(prev_doc));
         }
@@ -1200,6 +1636,7 @@ fn render_scope_pane(
             window,
             pts,
             pos_view,
+            units,
         ));
         *fft_cache.borrow_mut() = Some((Instant::now(), key, Rc::clone(&fft_doc)));
         Some(fft_doc)
@@ -1216,6 +1653,8 @@ fn render_scope_pane(
         trig_mode_sig,
         trig_ch_sig,
         channel_defs_memo,
+        display_units,
+        solo_restore,
     };
 
     let toolbar = ScopeToolbar {
@@ -1237,32 +1676,26 @@ fn render_scope_pane(
         show_channels,
         frozen_samples,
         time_plot_memo,
+        time_chart_size,
         resume_after_measurement,
     };
     toolbar.bind_controls(ctx, panel_id, &scope_buf_rc);
-    let (main_toolbar, sub_overlay) = if is_sub {
-        (
-            None,
-            Some(
-                view()
-                    .absolute()
-                    .top(px(6.0))
-                    .right(px(6.0))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_1()
-                    .child(picker::channel_picker_compact(controls))
-                    .child(pane_controls)
-                    .into_element(),
-            ),
-        )
-    } else {
-        (
-            Some(toolbar.render(ctx, &scope_buf_rc, history, pane_controls)),
-            None,
-        )
-    };
+    let main_toolbar = (!is_sub || is_pane_zoomed)
+        .then(|| toolbar.render(ctx, &scope_buf_rc, history, toolbar_controls));
+    let sub_overlay = pane_overlay.map(|(default_title, ov_btns)| {
+        view()
+            .absolute()
+            .top(px(6.0))
+            .right(px(6.0))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_1()
+            .child(sub_scope_title_pill(default_title, custom_title))
+            .child(picker::channel_picker_compact(controls))
+            .child(ov_btns)
+            .into_element()
+    });
     view()
         .relative()
         .flex()
@@ -1311,7 +1744,12 @@ fn render_scope_pane(
             let lw_wheel = Rc::clone(&last_wheel);
             let last_press_track: Rc<RefCell<Option<(Instant, f64, f64)>>> =
                 Rc::new(RefCell::new(None));
+            let pan_anchor: Rc<RefCell<Option<(PlotLayout, ScopeFreeView)>>> =
+                Rc::new(RefCell::new(None));
+            let pa_start = Rc::clone(&pan_anchor);
+            let pa_move = Rc::clone(&pan_anchor);
             view()
+                .relative()
                 .flex()
                 .flex_col()
                 .flex_1()
@@ -1320,19 +1758,24 @@ fn render_scope_pane(
                 .p_1()
                 .gap_1()
                 .child(
-                    pannable_plot(
+                    pannable_plot_2d(
                         time_hover_x,
                         1.5,
-                        move |dx| {
+                        move || {
                             let (plot, _, _) = time_plot_memo.get_untracked();
-                            let (_, width, x_min, x_max) =
-                                plot.x_bounds(time_chart_size.get_untracked(), None);
-                            if width > 10.0 {
-                                let dt = -dx * (x_max - x_min) / width;
-                                view_mode_sig.set(ScopeViewMode::Manual {
-                                    x_min: x_min + dt,
-                                    x_max: x_max + dt,
-                                });
+                            let has_pts = plot.curves.iter().any(|c| !c.points.is_empty());
+                            let layout = plot.layout(time_chart_size.get_untracked(), None);
+                            let free =
+                                snapshot_free_view(view_mode_sig.get_untracked(), &layout, has_pts);
+                            *pa_start.borrow_mut() = Some((layout, free));
+                        },
+                        move |origin, delta| {
+                            if let Some((ref layout, base_free)) = *pa_move.borrow() {
+                                let next = pan_free_view(layout, base_free, origin, delta);
+                                if let Some((x0, x1)) = next.x {
+                                    win_s_sig.set((x1 - x0).max(MIN_TIME_SPAN_S));
+                                }
+                                view_mode_sig.set(ScopeViewMode::Free(next));
                             }
                         },
                         {
@@ -1355,8 +1798,9 @@ fn render_scope_pane(
                                         ScopeViewMode::All
                                     } else {
                                         match view_mode_sig.get_untracked() {
-                                            ScopeViewMode::Follow
-                                            | ScopeViewMode::Manual { .. } => ScopeViewMode::All,
+                                            ScopeViewMode::Follow | ScopeViewMode::Free(_) => {
+                                                ScopeViewMode::All
+                                            }
                                             ScopeViewMode::All => ScopeViewMode::Follow,
                                         }
                                     };
@@ -1408,15 +1852,18 @@ fn render_scope_pane(
                         let factor = if zoom_in { 1.18 } else { 1.0 / 1.18 };
 
                         let (plot, _, _) = time_plot_memo.get_untracked();
-                        let size = time_chart_size.get_untracked();
-                        let (left, plot_width, min, max) = plot.x_bounds(size, None);
-                        let fraction =
-                            ((f64::from(e.position.x.0) - left) / plot_width).clamp(0., 1.);
-                        let (next, span) = wheel_view(
+                        let has_pts = plot.curves.iter().any(|c| !c.points.is_empty());
+                        let layout = plot.layout(time_chart_size.get_untracked(), None);
+                        let cursor = (f64::from(e.position.x.0), f64::from(e.position.y.0));
+                        let x_only_mod = e.modifiers.ctrl || e.modifiers.alt || e.modifiers.cmd;
+                        let (next, span) = wheel_scope_view(
                             view_mode_sig.get_untracked(),
                             paused_sig.get_untracked() || is_history,
-                            (min, max),
-                            fraction,
+                            &layout,
+                            has_pts,
+                            cursor,
+                            e.modifiers.shift,
+                            x_only_mod,
                             factor,
                         );
                         win_s_sig.set(span);
@@ -1426,17 +1873,25 @@ fn render_scope_pane(
                         canvas(move || Painter::from(time_drawing.get()))
                             .w_full()
                             .h_full(),
-                    ),
+                    )
+                    .child(dynamic(move || {
+                        let (plot, _, _) = time_plot_memo.get();
+                        let Some(hint) = plot.axes["emptyHint"].as_str().filter(|s| !s.is_empty())
+                        else {
+                            return view().into_element();
+                        };
+                        empty_state_overlay("scope", hint)
+                    })),
                 )
                 .child(dynamic(move || {
                     if show_fft_sig.get() {
-                        spectrum::panel(fft_plot, fft_band)
+                        spectrum::panel(fft_plot, fft_band, fft_points)
                     } else {
                         view().into_element()
                     }
                 }))
+                .when_some(sub_overlay, |v, ov| v.child(ov))
         })
-        .when_some(sub_overlay, |v, ov| v.child(ov))
         .into_element()
 }
 
@@ -1491,7 +1946,226 @@ fn pannable_plot(
         })
 }
 
+fn pannable_plot_2d(
+    hover: Signal<Option<f64>>,
+    threshold: f64,
+    begin_pan: impl Fn() + 'static,
+    pan: impl Fn((f64, f64), (f64, f64)) + 'static,
+    click: impl Fn(&PressEvent) + 'static,
+) -> View {
+    let dragged = signal(false);
+    let origin = signal(None::<(f64, f64)>);
+    view()
+        .relative()
+        .flex_1()
+        .w_full()
+        .min_h(px(0.))
+        .rounded_lg()
+        .overflow_hidden()
+        .cursor(Cursor::Crosshair)
+        .on_press_down(move |e: &PressEvent| {
+            dragged.set(false);
+            origin.set(Some((f64::from(e.position.x.0), f64::from(e.position.y.0))));
+            begin_pan();
+        })
+        .on_mouse_move(move |e: &MouseEvent| {
+            let x = f64::from(e.position.x.0);
+            let y = f64::from(e.position.y.0);
+            if e.pressed_button == Some(MouseButton::Left) {
+                let Some((ox, oy)) = origin.get_untracked() else {
+                    return;
+                };
+                let dx = x - ox;
+                let dy = y - oy;
+                if dragged.get_untracked() || dx.hypot(dy) >= threshold {
+                    dragged.set(true);
+                    pan((ox, oy), (dx, dy));
+                }
+            } else if origin.get_untracked().is_some() {
+                origin.set(None);
+            }
+            if hover.get_untracked() != Some(x) {
+                hover.set(Some(x));
+            }
+        })
+        .on_press(move |e: &PressEvent| {
+            if !dragged.get_untracked() {
+                click(e);
+            }
+        })
+        .on_mouse_up(move |_: &MouseEvent| origin.set(None))
+        .on_mouse_leave(move |_: &MouseEvent| {
+            origin.set(None);
+            hover.set(None);
+        })
+}
+
 const MIN_TIME_SPAN_S: f64 = 0.005;
+const MAX_TIME_SPAN_S: f64 = 1e6;
+const MIN_Y_SPAN: f64 = 1e-9;
+const MAX_Y_SPAN: f64 = 1e12;
+
+pub(super) fn snapshot_free_view(
+    mode: ScopeViewMode,
+    layout: &PlotLayout,
+    has_points: bool,
+) -> ScopeFreeView {
+    let (_, _, x0, x1) = layout.x_bounds;
+    let y_left_cur = (layout.left.min, layout.left.min + layout.left.span);
+    let y_right_cur = layout.right.as_ref().map(|a| (a.min, a.min + a.span));
+    match mode {
+        ScopeViewMode::Free(existing) => ScopeFreeView {
+            x: existing.x.or(Some((x0, x1))),
+            y_left: existing.y_left.or(has_points.then_some(y_left_cur)),
+            y_right: existing
+                .y_right
+                .or_else(|| has_points.then_some(y_right_cur).flatten()),
+        },
+        ScopeViewMode::Follow | ScopeViewMode::All => ScopeFreeView {
+            x: Some((x0, x1)),
+            y_left: has_points.then_some(y_left_cur),
+            y_right: has_points.then_some(y_right_cur).flatten(),
+        },
+    }
+}
+
+fn pan_free_view(
+    layout: &PlotLayout,
+    base: ScopeFreeView,
+    (ox, oy): (f64, f64),
+    (dx, dy): (f64, f64),
+) -> ScopeFreeView {
+    let (pad_l, plot_w, lx0, lx1) = layout.x_bounds;
+    let pad_t = f64::from(layout.top);
+    let plot_h = f64::from(layout.height);
+    let in_left_y = ox < pad_l && oy <= pad_t + plot_h;
+    let in_right_y = layout.right.is_some() && ox > pad_l + plot_w && oy <= pad_t + plot_h;
+    let in_bottom_x = oy > pad_t + plot_h;
+    let (pan_x, pan_yl, pan_yr) = if in_left_y {
+        (false, true, false)
+    } else if in_right_y {
+        (false, false, true)
+    } else if in_bottom_x {
+        (true, false, false)
+    } else {
+        (true, true, true)
+    };
+    let mut out = base;
+    if pan_x && plot_w > 10.0 {
+        let (x0, x1) = base.x.unwrap_or((lx0, lx1));
+        let dt = -dx * (x1 - x0) / plot_w;
+        out.x = Some((x0 + dt, x1 + dt));
+    }
+    if pan_yl && plot_h > 10.0 {
+        let (y0, y1) = base
+            .y_left
+            .unwrap_or((layout.left.min, layout.left.min + layout.left.span));
+        let dv = dy * (y1 - y0) / plot_h;
+        out.y_left = Some((y0 + dv, y1 + dv));
+    }
+    if pan_yr
+        && plot_h > 10.0
+        && let Some(ref right_ax) = layout.right
+    {
+        let (y0, y1) = base
+            .y_right
+            .unwrap_or((right_ax.min, right_ax.min + right_ax.span));
+        let dv = dy * (y1 - y0) / plot_h;
+        out.y_right = Some((y0 + dv, y1 + dv));
+    }
+    out
+}
+
+fn zoom_range(
+    (lo, hi): (f64, f64),
+    fraction: f64,
+    factor: f64,
+    min_span: f64,
+    max_span: f64,
+) -> (f64, f64) {
+    let previous = (hi - lo).max(min_span);
+    let scaled = previous / factor;
+    let span = if scaled.is_finite() {
+        scaled.clamp(min_span, max_span)
+    } else {
+        previous
+    };
+    let start = lo + fraction.clamp(0.0, 1.0) * (previous - span);
+    (start, start + span)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn wheel_scope_view(
+    mode: ScopeViewMode,
+    paused: bool,
+    layout: &PlotLayout,
+    has_points: bool,
+    (px_x, px_y): (f64, f64),
+    shift: bool,
+    x_only_mod: bool,
+    factor: f64,
+) -> (ScopeViewMode, f64) {
+    let (pad_l, plot_w, x_min, x_max) = layout.x_bounds;
+    let pad_t = f64::from(layout.top);
+    let plot_h = f64::from(layout.height);
+    let x_frac = ((px_x - pad_l) / plot_w.max(1.0)).clamp(0.0, 1.0);
+    let y_frac = ((pad_t + plot_h - px_y) / plot_h.max(1.0)).clamp(0.0, 1.0);
+
+    let in_left_y = px_x < pad_l && px_y <= pad_t + plot_h;
+    let in_right_y = layout.right.is_some() && px_x > pad_l + plot_w && px_y <= pad_t + plot_h;
+    let in_bottom_x = px_y > pad_t + plot_h;
+
+    if !paused
+        && matches!(mode, ScopeViewMode::All | ScopeViewMode::Follow)
+        && !in_left_y
+        && !in_right_y
+        && !shift
+    {
+        return wheel_view(mode, false, (x_min, x_max), x_frac, factor);
+    }
+
+    let mut free = snapshot_free_view(mode, layout, has_points);
+    let (zoom_x, zoom_yl, zoom_yr) = if in_left_y {
+        (false, true, false)
+    } else if in_right_y {
+        (false, false, true)
+    } else if in_bottom_x || x_only_mod {
+        (true, false, false)
+    } else if shift {
+        (false, true, true)
+    } else {
+        (true, true, true)
+    };
+
+    if zoom_x {
+        let cur_x = free.x.unwrap_or((x_min, x_max));
+        free.x = Some(zoom_range(
+            cur_x,
+            x_frac,
+            factor,
+            MIN_TIME_SPAN_S,
+            MAX_TIME_SPAN_S,
+        ));
+    }
+    if zoom_yl {
+        let cur_yl = free
+            .y_left
+            .unwrap_or((layout.left.min, layout.left.min + layout.left.span));
+        free.y_left = Some(zoom_range(cur_yl, y_frac, factor, MIN_Y_SPAN, MAX_Y_SPAN));
+    }
+    if zoom_yr && let Some(ref right_ax) = layout.right {
+        let cur_yr = free
+            .y_right
+            .unwrap_or((right_ax.min, right_ax.min + right_ax.span));
+        free.y_right = Some(zoom_range(cur_yr, y_frac, factor, MIN_Y_SPAN, MAX_Y_SPAN));
+    }
+    let span = free
+        .x
+        .map_or((x_max - x_min).max(MIN_TIME_SPAN_S), |(a, b)| {
+            (b - a).max(MIN_TIME_SPAN_S)
+        });
+    (ScopeViewMode::Free(free), span)
+}
 
 fn wheel_view(
     mode: ScopeViewMode,
@@ -1500,22 +2174,26 @@ fn wheel_view(
     fraction: f64,
     factor: f64,
 ) -> (ScopeViewMode, f64) {
-    let previous = (max - min).max(MIN_TIME_SPAN_S);
-    let scaled = previous / factor;
-    let span = if scaled.is_finite() {
-        scaled.max(MIN_TIME_SPAN_S)
-    } else {
-        previous
-    };
+    let (start, end) = zoom_range(
+        (min, max),
+        fraction,
+        factor,
+        MIN_TIME_SPAN_S,
+        MAX_TIME_SPAN_S,
+    );
+    let span = (end - start).max(MIN_TIME_SPAN_S);
     if !paused && matches!(mode, ScopeViewMode::All | ScopeViewMode::Follow) {
         return (ScopeViewMode::Follow, span);
     }
-    let start = min + fraction * (previous - span);
+    let base = match mode {
+        ScopeViewMode::Free(existing) => existing,
+        ScopeViewMode::Follow | ScopeViewMode::All => ScopeFreeView::default(),
+    };
     (
-        ScopeViewMode::Manual {
-            x_min: start,
-            x_max: start + span,
-        },
+        ScopeViewMode::Free(ScopeFreeView {
+            x: Some((start, start + span)),
+            ..base
+        }),
         span,
     )
 }
@@ -1537,27 +2215,181 @@ mod zoom_tests {
     fn wheel_preserves_cursor_time_when_paused_or_panned() {
         let (mode, w) = wheel_view(ScopeViewMode::All, true, (9., 129.), 0.3, 1.2);
         assert_eq!(w, 100.);
-        assert!(
-            mode == ScopeViewMode::Manual {
-                x_min: 15.,
-                x_max: 115.
-            }
+        assert_eq!(
+            mode,
+            ScopeViewMode::Free(ScopeFreeView {
+                x: Some((15., 115.)),
+                y_left: None,
+                y_right: None,
+            })
         );
         let (panned, _) = wheel_view(mode, false, (15., 115.), 0.3, 2.);
         assert_eq!(
             panned,
-            ScopeViewMode::Manual {
-                x_min: 30.,
-                x_max: 80.
-            }
+            ScopeViewMode::Free(ScopeFreeView {
+                x: Some((30., 80.)),
+                y_left: None,
+                y_right: None,
+            })
         );
         let (mode, w) = wheel_view(ScopeViewMode::Follow, true, (10., 70.), 0.5, 0.5);
         assert_eq!(w, 120.);
-        assert!(
-            mode == ScopeViewMode::Manual {
-                x_min: -20.,
-                x_max: 100.
-            }
+        assert_eq!(
+            mode,
+            ScopeViewMode::Free(ScopeFreeView {
+                x: Some((-20., 100.)),
+                y_left: None,
+                y_right: None,
+            })
+        );
+    }
+
+    #[test]
+    fn free_mode_zooms_and_pans_both_axes_and_respects_gutters() {
+        let mut plot = ScopePlot {
+            axes: json!({"compact": true, "xMin": 0.0, "xMax": 10.0, "yMin": -20.0, "yMax": 20.0, "y2Min": 0.0, "y2Max": 100.0}),
+            curves: vec![
+                ScopeCurve {
+                    source_col: 1,
+                    normalization: None,
+                    label: "v".into(),
+                    unit: "V".into(),
+                    rgb: [0, 200, 0],
+                    right_axis: false,
+                    pattern: CurvePattern::Solid,
+                    line_width: 1.5,
+                    point_size: 0.0,
+                    points: vec![[0.0, -10.0], [10.0, 10.0]],
+                    overview: Vec::new(),
+                    latest: None,
+                },
+                ScopeCurve {
+                    source_col: 2,
+                    normalization: None,
+                    label: "i".into(),
+                    unit: "A".into(),
+                    rgb: [0, 100, 255],
+                    right_axis: true,
+                    pattern: CurvePattern::Solid,
+                    line_width: 1.5,
+                    point_size: 0.0,
+                    points: vec![[0.0, 10.0], [10.0, 90.0]],
+                    overview: Vec::new(),
+                    latest: None,
+                },
+            ],
+        };
+        let layout = plot.layout((800.0, 400.0), None);
+        let (pad_l, plot_w, _, _) = layout.x_bounds;
+        let pad_t = f64::from(layout.top);
+        let plot_h = f64::from(layout.height);
+        let center = (pad_l + plot_w * 0.5, pad_t + plot_h * 0.5);
+
+        let init_free = snapshot_free_view(ScopeViewMode::Follow, &layout, true);
+        let panned = pan_free_view(&layout, init_free, center, (plot_w * 0.25, plot_h * 0.25));
+        assert_eq!(panned.x, Some((-2.5, 7.5)));
+        assert_eq!(panned.y_left, Some((-10.0, 30.0)));
+        assert_eq!(panned.y_right, Some((25.0, 125.0)));
+
+        let left_only = pan_free_view(
+            &layout,
+            init_free,
+            (pad_l * 0.5, center.1),
+            (50.0, plot_h * 0.5),
+        );
+        assert_eq!(left_only.x, Some((0.0, 10.0)));
+        assert_eq!(left_only.y_left, Some((0.0, 40.0)));
+        assert_eq!(left_only.y_right, Some((0.0, 100.0)));
+
+        let (zoomed_mode, span) = wheel_scope_view(
+            ScopeViewMode::Free(init_free),
+            false,
+            &layout,
+            true,
+            center,
+            false,
+            false,
+            2.0,
+        );
+        assert!((span - 5.0).abs() < 1e-9);
+        assert_eq!(
+            zoomed_mode,
+            ScopeViewMode::Free(ScopeFreeView {
+                x: Some((2.5, 7.5)),
+                y_left: Some((-10.0, 10.0)),
+                y_right: Some((25.0, 75.0)),
+            })
+        );
+
+        plot.axes["yMin"] = json!(-10.0);
+        plot.axes["yMax"] = json!(10.0);
+        let zoomed_layout = plot.layout((800.0, 400.0), None);
+        assert!((zoomed_layout.left.min - -10.0).abs() < 1e-9);
+        assert!((zoomed_layout.left.span - 20.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn sub_scope_zoom_isolates_selected_sub_pane_and_falls_back_when_removed() {
+        assert_eq!(
+            resolve_visible_pane_ids(&[1, 2, 3], None),
+            (vec![0, 1, 2, 3], None)
+        );
+        assert_eq!(
+            resolve_visible_pane_ids(&[1, 2, 3], Some(2)),
+            (vec![2], Some(2))
+        );
+        assert_eq!(
+            resolve_visible_pane_ids(&[1, 3], Some(2)),
+            (vec![0, 1, 3], None)
+        );
+        assert_eq!(
+            resolve_visible_pane_ids(&[1, 2], Some(0)),
+            (vec![0], Some(0))
+        );
+        assert_eq!(resolve_visible_pane_ids(&[], Some(0)), (vec![0], None));
+    }
+
+    #[test]
+    fn tx_channels_default_to_solid_and_rx_or_host_commands_default_to_dashed() {
+        let mut buf = ScopeSampleBuffer::default();
+        buf.ingest_delta(&json!({
+            "seq": 1,
+            "channels": ["em_torque_nm", "rx_iq_a", "cmd_iq_a", "rx_mode", "pd_kp"],
+            "channelDefs": [
+                {"id": "em_torque_nm", "label": "Tx 电磁力矩", "group": "TxPDO · 输出轴", "unit": "N·m", "dashed": false},
+                {"id": "rx_iq_a", "label": "Rx q 轴电流", "group": "RxPDO · 实际接收", "unit": "A", "dashed": true},
+                {"id": "cmd_iq_a", "label": "下发 q 轴电流", "group": "工作台 · 下发指令", "unit": "A", "dashed": true},
+                {"id": "rx_mode", "label": "Rx 控制模式", "unit": ""},
+                {"id": "pd_kp", "label": "PD 环 Kp", "unit": ""}
+            ],
+            "rows": [[0.0, 1.0, 2.0, 3.0, 9.0, 10.0]]
+        }));
+        let units = DisplayUnits::default();
+        assert_eq!(
+            make_curve(&buf, 0, None, false, false, units).pattern,
+            CurvePattern::Solid
+        );
+        for idx in 1..5 {
+            assert_eq!(
+                make_curve(&buf, idx, None, false, false, units).pattern,
+                CurvePattern::Dashed
+            );
+        }
+        let color_only = ScopeChannelStyle {
+            color_pair: Some((0x112233, 0x445566)),
+            ..Default::default()
+        };
+        assert_eq!(
+            make_curve(&buf, 1, Some(&color_only), false, false, units).pattern,
+            CurvePattern::Dashed
+        );
+        let forced_solid = ScopeChannelStyle {
+            pattern: Some("solid".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            make_curve(&buf, 1, Some(&forced_solid), false, false, units).pattern,
+            CurvePattern::Solid
         );
     }
 }
@@ -1682,5 +2514,167 @@ mod pane_tests {
         assert!((resize_ratio(0.5, 100.0, 500.0) - 0.7).abs() < 1e-5);
         assert_eq!(resize_ratio(0.5, 900.0, 500.0), 0.85);
         assert_eq!(resize_ratio(0.5, -900.0, 500.0), 0.15);
+    }
+
+    #[test]
+    fn sub_scope_title_pill_supports_double_click_inline_edit_and_escape_cancel() {
+        use nsh_core::ViewKind;
+
+        thread_local! {
+            static LAST_TITLE: RefCell<Option<String>> = const { RefCell::new(None) };
+        }
+        #[component]
+        fn TitleDemo(_props: PaneDemoProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+            let custom = signal(None::<String>);
+            effect(move || {
+                LAST_TITLE.with_borrow_mut(|slot| *slot = custom.get());
+            });
+            sub_scope_title_pill("子示波器 1".into(), custom)
+        }
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(400.), px(120.)));
+        core.mount_root(&Root::new::<TitleDemo>(PaneDemoProps::default));
+        let initial = core.commit().unwrap();
+        assert!(initial.items.iter().any(|item| matches!(
+            item,
+            MountItem::Text { text, .. } if text.text == "子示波器 1"
+        )));
+        assert!(!initial.items.iter().any(|item| matches!(
+            item,
+            MountItem::Create {
+                kind: ViewKind::Input,
+                ..
+            }
+        )));
+
+        let pill_id = initial
+            .items
+            .iter()
+            .find_map(|item| match item {
+                MountItem::Create { id, .. } if core.listens(*id, EventKind::Press) => Some(*id),
+                _ => None,
+            })
+            .unwrap();
+
+        assert!(core.component_event(
+            pill_id,
+            EventKind::Press,
+            &EventPayload::Press(PressEvent {
+                clicks: 1,
+                ..Default::default()
+            }),
+        ));
+        assert!(
+            core.commit()
+                .is_none_or(|b| !b.items.iter().any(|item| matches!(
+                    item,
+                    MountItem::Create {
+                        kind: ViewKind::Input,
+                        ..
+                    }
+                )))
+        );
+
+        assert!(core.component_event(
+            pill_id,
+            EventKind::Press,
+            &EventPayload::Press(PressEvent {
+                clicks: 2,
+                ..Default::default()
+            }),
+        ));
+        let edit_batch = core.commit().expect("inline input mounted on double click");
+        let input_id = edit_batch
+            .items
+            .iter()
+            .find_map(|item| match item {
+                MountItem::Create {
+                    id,
+                    kind: ViewKind::Input,
+                    ..
+                } => Some(*id),
+                _ => None,
+            })
+            .unwrap();
+
+        core.component_event(
+            input_id,
+            EventKind::ChangeText,
+            &EventPayload::Text {
+                text: "力矩环波形".into(),
+                count: 1,
+            },
+        );
+        core.commit();
+        core.component_event(
+            input_id,
+            EventKind::SubmitEditing,
+            &EventPayload::Text {
+                text: "力矩环波形".into(),
+                count: 1,
+            },
+        );
+        let committed = core.commit().expect("reverted to display pill");
+        assert!(committed.items.iter().any(|item| matches!(
+            item,
+            MountItem::Text { text, .. } if text.text == "力矩环波形"
+        )));
+        LAST_TITLE.with_borrow(|slot| {
+            assert_eq!(slot.as_deref(), Some("力矩环波形"));
+        });
+
+        let pill_id_2 = committed
+            .items
+            .iter()
+            .find_map(|item| match item {
+                MountItem::Create { id, .. } if core.listens(*id, EventKind::Press) => Some(*id),
+                _ => None,
+            })
+            .unwrap();
+        core.component_event(
+            pill_id_2,
+            EventKind::Press,
+            &EventPayload::Press(PressEvent {
+                clicks: 2,
+                ..Default::default()
+            }),
+        );
+        let edit_batch_2 = core.commit().unwrap();
+        let input_id_2 = edit_batch_2
+            .items
+            .iter()
+            .find_map(|item| match item {
+                MountItem::Create {
+                    id,
+                    kind: ViewKind::Input,
+                    ..
+                } => Some(*id),
+                _ => None,
+            })
+            .unwrap();
+        core.component_event(
+            input_id_2,
+            EventKind::ChangeText,
+            &EventPayload::Text {
+                text: "临时名字".into(),
+                count: 1,
+            },
+        );
+        core.commit();
+        core.component_event(
+            input_id_2,
+            EventKind::KeyPress,
+            &EventPayload::Map(vec![(
+                "key",
+                nsh_core::PayloadValue::Str("Escape".to_owned()),
+            )]),
+        );
+        let cancelled = core.commit().expect("reverted to display pill on Escape");
+        assert!(cancelled.items.iter().any(|item| matches!(
+            item,
+            MountItem::Text { text, .. } if text.text == "力矩环波形"
+        )));
+        LAST_TITLE.with_borrow(|slot| {
+            assert_eq!(slot.as_deref(), Some("力矩环波形"));
+        });
     }
 }

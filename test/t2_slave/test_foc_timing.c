@@ -1,6 +1,6 @@
 #include "board_peripherals.h"
 #include "encoder.h"
-#include "fault_flags.h"
+#include "fault_bits.h"
 #include "hardware_runtime.h"
 #include "platform.h"
 #include "torque_sensor.h"
@@ -283,5 +283,55 @@ int main(void) {
     publish_reference(&current, session, 1u, false);
     run_frame(6500u);
     assert((last_source_faults & FAULT_TIMING) == 0u);
+
+    hardware_runtime_stop();
+    const HardwareRuntimeConfig multi_cfg = {.control_budget_us = 40u,
+                                             .reference_timeout_us = 20000u,
+                                             .foc_budget_us = 40u,
+                                             .foc_max_overruns = 3u,
+                                             .fault_warning_mask = 0u,
+                                             .fault_brake_mask = 0u,
+                                             .encoder_enabled = false};
+    gate_off_calls = 0u;
+    last_source_faults = 0u;
+    assert(hardware_runtime_init(&current, &hardware, &multi_cfg, noop_notify, NULL));
+    assert(hardware_runtime_set_current_executor(fake_executor));
+    assert(hardware_runtime_start());
+
+    now_us += 40u;
+    publish_reference(&current, session, 2u, false);
+    run_frame(25000u);
+    assert(gate_off_calls == 0u);
+
+    now_us += 40u;
+    publish_reference(&current, session, 2u, false);
+    run_frame(25000u);
+    assert(gate_off_calls == 0u);
+
+    now_us += 40u;
+    publish_reference(&current, session, 2u, false);
+    run_frame(6500u);
+    assert((last_source_faults & FAULT_TIMING) == 0u);
+    assert(gate_off_calls == 0u);
+
+    now_us += 40u;
+    publish_reference(&current, session, 2u, false);
+    run_frame(25000u);
+    now_us += 40u;
+    publish_reference(&current, session, 2u, false);
+    run_frame(25000u);
+    assert(gate_off_calls == 0u);
+
+    now_us += 40u;
+    publish_reference(&current, session, 2u, false);
+    run_frame(25000u);
+    assert(gate_off_calls >= 1u);
+
+    now_us += 40u;
+    publish_reference(&current, session, 2u, false);
+    run_frame(6500u);
+    assert((last_source_faults & FAULT_TIMING) != 0u);
+    timing = poll_timing(&hardware, session, &telemetry_seq);
+    assert(timing.overruns == 5u);
     return 0;
 }

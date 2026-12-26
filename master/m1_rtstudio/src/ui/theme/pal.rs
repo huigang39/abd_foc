@@ -79,40 +79,40 @@ pub const TEXT_SECONDARY: AdaptiveColor = AdaptiveColor::rgb(0x4E525A, 0xB4B8C0)
 pub const TEXT_MUTED: AdaptiveColor = AdaptiveColor::rgb(0x5F636A, 0x9A9EA5);
 pub const TEXT_FAINT: AdaptiveColor = AdaptiveColor::rgb(0x9A9DA3, 0x6B6F76);
 
-pub const PRIMARY: AdaptiveColor = AdaptiveColor::rgb(0xB4E04A, 0xC4EC6A);
-pub const PRIMARY_HOVER: AdaptiveColor = AdaptiveColor::rgb(0xA7D53B, 0xD0F280);
-pub const PRIMARY_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x8CBA22, 0x9EC944);
-pub const PRIMARY_FG: AdaptiveColor = AdaptiveColor::rgb(0x13160C, 0x13160C);
+pub const PRIMARY: AdaptiveColor = AdaptiveColor::rgb(0x00B424, 0x00DC30);
+pub const PRIMARY_HOVER: AdaptiveColor = AdaptiveColor::rgb(0x009A1F, 0x22EB4E);
+pub const PRIMARY_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00851B, 0x00B828);
+pub const PRIMARY_FG: AdaptiveColor = AdaptiveColor::rgb(0xFFFFFF, 0x041A08);
 
-pub const BRAND_INK: AdaptiveColor = AdaptiveColor::rgb(0x4A840A, 0xC8F26D);
-pub const BRAND_SOFT: AdaptiveColor = AdaptiveColor::rgb(0xEAF4D3, 0x252E1D);
-pub const BRAND_BORDER: AdaptiveColor = AdaptiveColor::rgb(0xB5D86E, 0x4D6624);
+pub const BRAND_INK: AdaptiveColor = AdaptiveColor::rgb(0x009E20, 0x1EE64A);
+pub const BRAND_SOFT: AdaptiveColor = AdaptiveColor::rgb(0xE6FAEA, 0x0F2B15);
+pub const BRAND_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x7BE392, 0x186628);
 
 pub const ACCENT_BLUE: AdaptiveColor = AdaptiveColor::rgb(0x3D63D1, 0x7EA8FF);
 pub const ACCENT_BLUE_SOFT: AdaptiveColor = AdaptiveColor::rgb(0xECF0FC, 0x1E263B);
 pub const ACCENT_BLUE_BORDER: AdaptiveColor = AdaptiveColor::rgb(0xC3D1F7, 0x354878);
 
-pub const SUCCESS: AdaptiveColor = AdaptiveColor::rgb(0x4F8F1A, 0x9FD94C);
-pub const SUCCESS_SOFT: AdaptiveColor = AdaptiveColor::rgb(0xECF5E4, 0x1F2A1A);
-pub const SUCCESS_BORDER: AdaptiveColor = AdaptiveColor::rgb(0xB7DB98, 0x3F5C27);
+pub const SUCCESS: AdaptiveColor = AdaptiveColor::rgb(0x00A822, 0x00E034);
+pub const SUCCESS_SOFT: AdaptiveColor = AdaptiveColor::rgb(0xE6FAEA, 0x0F2B15);
+pub const SUCCESS_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x7BE392, 0x186628);
 
-pub const WARNING: AdaptiveColor = AdaptiveColor::rgb(0xB26A00, 0xFFB547);
-pub const WARNING_SOFT: AdaptiveColor = AdaptiveColor::rgb(0xFCF3E3, 0x2E2417);
-pub const WARNING_BORDER: AdaptiveColor = AdaptiveColor::rgb(0xF2D29B, 0x63481F);
+pub const WARNING: AdaptiveColor = AdaptiveColor::rgb(0xE0AA00, 0xFFD400);
+pub const WARNING_SOFT: AdaptiveColor = AdaptiveColor::rgb(0xFFF9D6, 0x2E2604);
+pub const WARNING_BORDER: AdaptiveColor = AdaptiveColor::rgb(0xFFDA47, 0x8A7000);
 
-pub const DANGER: AdaptiveColor = AdaptiveColor::rgb(0xD43A4A, 0xFF6170);
-pub const DANGER_SOFT: AdaptiveColor = AdaptiveColor::rgb(0xFCEBEC, 0x2F1B20);
-pub const DANGER_BORDER: AdaptiveColor = AdaptiveColor::rgb(0xF4BFC5, 0x662B34);
+pub const DANGER: AdaptiveColor = AdaptiveColor::rgb(0xE61010, 0xFF2424);
+pub const DANGER_SOFT: AdaptiveColor = AdaptiveColor::rgb(0xFFECEC, 0x330E0E);
+pub const DANGER_BORDER: AdaptiveColor = AdaptiveColor::rgb(0xFF9E9E, 0x851818);
 
-pub const DROP_ZONE_BG: AdaptiveColor = AdaptiveColor::rgb(0xEAF4D3, 0x252E1D);
-pub const DROP_ZONE_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x6FA819, 0xC4EC6A);
+pub const DROP_ZONE_BG: AdaptiveColor = AdaptiveColor::rgb(0xE6FAEA, 0x0F2B15);
+pub const DROP_ZONE_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00B424, 0x00DC30);
 
 pub const SCOPE_LIGHT_PALETTE: [[u8; 3]; 9] = [
-    [98, 158, 18],
+    [0, 180, 36],
     [52, 102, 204],
-    [186, 110, 12],
+    [224, 170, 0],
     [110, 86, 196],
-    [206, 68, 74],
+    [230, 16, 16],
     [24, 138, 134],
     [152, 74, 158],
     [132, 98, 56],
@@ -120,11 +120,11 @@ pub const SCOPE_LIGHT_PALETTE: [[u8; 3]; 9] = [
 ];
 
 pub const SCOPE_DARK_PALETTE: [[u8; 3]; 9] = [
-    [200, 242, 109],
+    [0, 220, 48],
     [126, 168, 255],
-    [255, 181, 71],
+    [255, 212, 0],
     [185, 162, 255],
-    [255, 107, 112],
+    [255, 36, 36],
     [82, 212, 198],
     [226, 142, 228],
     [210, 168, 112],

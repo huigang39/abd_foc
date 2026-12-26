@@ -4,7 +4,7 @@ use crate::ui::{
     theme::{icon_svg, pal},
     widgets::{
         BtnTone, action_btn, compact_btn, compact_icon_btn, editable_input, empty_state,
-        page_header_bar, page_header_title,
+        page_header_bar, page_header_title, sidebar_toggle_btn,
     },
 };
 use nsh_core::{
@@ -235,10 +235,15 @@ fn changes(chat: Chat, ctx: StudioCtx, r: Rc<Review>) -> AnyElement {
                 .child(view().flex_1())
                 .child({
                     let patch_copied = signal(false);
+                    let copy_btn_w = crate::ui::widgets::estimate_compact_btn_width(
+                        &["复制补丁", "已复制"],
+                        true,
+                    );
                     dynamic(move || {
                         let done = patch_copied.get();
                         let patches = patches.clone();
-                        crate::ui::widgets::compact_btn_with_icon(
+                        crate::ui::widgets::compact_btn_with_icon_fixed(
+                            copy_btn_w,
                             if done { "已复制" } else { "复制补丁" },
                             Some(if done { "check" } else { "copy" }),
                             done,
@@ -279,7 +284,7 @@ fn changes(chat: Chat, ctx: StudioCtx, r: Rc<Review>) -> AnyElement {
                         chat.history.update(|h| {
                             h.push(Message::new(
                                 "ABD-FOC",
-                                "已放弃暂存修改, 下一次发送将新建会话.",
+                                "已放弃暂存修改, 下一次发送将新建会话",
                             ))
                         });
                         chat.archive.save(chat);
@@ -349,6 +354,7 @@ pub(crate) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
         })
     });
     let bar = page_header_bar()
+        .child(sidebar_toggle_btn(ctx, "assistant", "历史对话栏"))
         .child(page_header_title("sparkles", "AI 助手"))
         .child(dynamic(move || {
             let show_dev = chat.dev.get();
@@ -386,19 +392,23 @@ pub(crate) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
                 );
             }
             if let Some(r) = review {
+                let change_lbl = format!("查看变更 ({})", r.diff.len());
+                let toggle_w = crate::ui::widgets::estimate_compact_btn_width(
+                    &["返回对话", &change_lbl],
+                    true,
+                );
                 let btn = if reviewing.get() {
-                    crate::ui::widgets::compact_btn_with_icon(
+                    crate::ui::widgets::compact_btn_with_icon_fixed(
+                        toggle_w,
                         "返回对话",
                         Some("guide-left"),
                         false,
                         move || chat.tab.set(Tab::Chat),
                     )
                 } else {
-                    compact_btn(
-                        format!("查看变更 ({})", r.diff.len()),
-                        true,
-                        move || chat.tab.set(Tab::Changes),
-                    )
+                    crate::ui::widgets::compact_btn_fixed(toggle_w, change_lbl, true, move || {
+                        chat.tab.set(Tab::Changes)
+                    })
                 };
                 row = row.child(btn);
             }
@@ -440,26 +450,39 @@ pub(crate) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
                 .text_color(color)
                 .text_xs()
         }))
-        .child(dynamic(move || {
-            match chat.running.get() {
-                Some(Task::Probe) => return view().into_element(),
-                Some(Task::Login) => {
-                    return compact_btn("取消登录", false, move || chat.cancel());
+        .child({
+            let auth_btn_w =
+                crate::ui::widgets::estimate_compact_btn_width(&["登录", "取消登录"], false);
+            dynamic(move || {
+                let probing = matches!(chat.running.get(), Some(Task::Probe)) || chat.is_probing();
+                if matches!(chat.running.get(), Some(Task::Login)) {
+                    return crate::ui::widgets::compact_btn_fixed(
+                        auth_btn_w,
+                        "取消登录",
+                        false,
+                        move || chat.cancel(),
+                    );
                 }
-                _ => {}
-            }
-            if chat.models.get().is_empty() {
-                if chat.is_probing() {
-                    view().into_element()
+                if chat.models.get().is_empty() {
+                    crate::ui::widgets::compact_btn_stateful(
+                        Some(auth_btn_w),
+                        "登录",
+                        None,
+                        false,
+                        probing,
+                        move || chat.launch(Task::Login),
+                    )
                 } else {
-                    compact_btn("登录", false, move || chat.launch(Task::Login))
+                    crate::ui::widgets::compact_icon_btn_stateful(
+                        "refresh",
+                        "刷新模型和额度",
+                        false,
+                        probing,
+                        move || chat.launch(Task::Probe),
+                    )
                 }
-            } else {
-                compact_icon_btn("refresh", "刷新模型和额度", false, move || {
-                    chat.launch(Task::Probe)
-                })
-            }
-        }));
+            })
+        });
 
     view()
         .flex()
@@ -587,6 +610,7 @@ fn composer(ctx: &StudioCtx, chat: Chat) -> AnyElement {
                     false,
                     move || chat.pick(&files_ctx),
                 ))
+                .child(models::picker(chat))
                 .child(dynamic(move || {
                     if chat.importing.get() {
                         return text("正在添加附件...")
@@ -603,32 +627,40 @@ fn composer(ctx: &StudioCtx, chat: Chat) -> AnyElement {
                         })
                     }
                 }))
-                .child(models::picker(chat))
                 .child(view().flex_1())
-                .child(dynamic(move || {
-                    if chat.asking.get() {
-                        action_btn(
-                            "停止回答",
-                            Some("stop"),
-                            BtnTone::Danger,
-                            false,
-                            move || chat.cancel(),
-                        )
-                    } else {
-                        let send = send_ctx.clone();
-                        action_btn(
-                            "发送",
-                            Some("send"),
-                            BtnTone::Primary,
-                            chat.busy.get()
-                                || chat.importing.get()
-                                || !chat
-                                    .draft
-                                    .with(|s| chat.files.with(|files| data::can_send(s, files))),
-                            move || commands.submit(&send, &chat.draft.get_untracked()),
-                        )
-                    }
-                })),
+                .child({
+                    let send_btn_w = crate::ui::widgets::estimate_action_btn_width(
+                        &["发送", "停止回答"],
+                        true,
+                        false,
+                    );
+                    dynamic(move || {
+                        if chat.asking.get() {
+                            crate::ui::widgets::action_btn_fixed(
+                                send_btn_w,
+                                "停止回答",
+                                Some("stop"),
+                                BtnTone::Danger,
+                                false,
+                                move || chat.cancel(),
+                            )
+                        } else {
+                            let send = send_ctx.clone();
+                            crate::ui::widgets::action_btn_fixed(
+                                send_btn_w,
+                                "发送",
+                                Some("send"),
+                                BtnTone::Primary,
+                                chat.busy.get()
+                                    || chat.importing.get()
+                                    || !chat.draft.with(|s| {
+                                        chat.files.with(|files| data::can_send(s, files))
+                                    }),
+                                move || commands.submit(&send, &chat.draft.get_untracked()),
+                            )
+                        }
+                    })
+                }),
         );
     view()
         .flex()

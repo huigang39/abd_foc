@@ -1,7 +1,8 @@
 if ((!ref->forced || ref->sound_only) && !ref->status.calibrating &&
     !(ref->sensorless && ref->sensorless_config.startup && realtime->sensorless.output.blend < 1)) {
     const float limit = ref->current.current_limit_a;
-    const bool pcm_active = !ref->forced && sound_pcm_stream.magic == SOUND_PCM_MAGIC &&
+    const bool pcm_active = (!ref->forced || ref->sound_only) &&
+                            sound_pcm_stream.magic == SOUND_PCM_MAGIC &&
                             ((sound_pcm_stream.flags & SOUND_PCM_FLAG_ACTIVE) != 0u ||
                              realtime->sound.pcm.fade_gain > 1e-4f);
     const bool split_axis = pcm_active
@@ -45,18 +46,24 @@ if ((!ref->forced || ref->sound_only) && !ref->status.calibrating &&
             pcm_amp = realtime->sound.output_amplitude_a;
         }
         float synth_d_a = 0.0f, synth_q_a = 0.0f, synth_ff_d_v = 0.0f, synth_ff_q_v = 0.0f;
-        high_frequency_injection_step_axes(&realtime->sound,
-                                           &ref->sound,
-                                           sample_frame->now_us,
-                                           room,
-                                           ref->current.inductance_d_h,
-                                           ref->current.inductance_q_h,
-                                           voltage_limit,
-                                           &synth_d_a,
-                                           &synth_q_a,
-                                           &synth_ff_d_v,
-                                           &synth_ff_q_v);
-        const float synth_amp = realtime->sound.output_amplitude_a;
+        float synth_amp = 0.0f;
+        if (ref->sound.duration_us != 0u || realtime->sound.sequence != 0u) {
+            const float prev_ff = realtime->sound.output_feedforward_v;
+            high_frequency_injection_step_axes(&realtime->sound,
+                                               &ref->sound,
+                                               sample_frame->now_us,
+                                               room,
+                                               ref->current.inductance_d_h,
+                                               ref->current.inductance_q_h,
+                                               voltage_limit,
+                                               &synth_d_a,
+                                               &synth_q_a,
+                                               &synth_ff_d_v,
+                                               &synth_ff_q_v);
+            synth_amp = realtime->sound.output_amplitude_a;
+            if (pcm_active && fabsf(prev_ff) > fabsf(realtime->sound.output_feedforward_v))
+                realtime->sound.output_feedforward_v = prev_ff;
+        }
 
         float sound_d_a = pcm_d_a + synth_d_a;
         float sound_q_a = pcm_q_a + synth_q_a;

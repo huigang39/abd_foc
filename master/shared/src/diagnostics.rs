@@ -108,6 +108,15 @@ pub fn message(
     text
 }
 
+pub fn with_detail(summary: impl AsRef<str>, detail: impl std::fmt::Display) -> String {
+    let detail_text = detail.to_string();
+    let (head, existing_detail) = split(&detail_text);
+    match existing_detail {
+        Some(rest) if !head.is_empty() => message(summary, "", format!("{head}\n{rest}")),
+        _ => message(summary, "", detail_text),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

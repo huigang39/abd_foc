@@ -156,7 +156,7 @@ impl Op {
                         1 => format!(
                             "设备参数区剩余空间不足 (剩余 {free} 字节 / 最多约 {max_notes} 音符, 当前片段需 {needed} 字节 / {note_count} 音符), 请缩短选取片段"
                         ),
-                        2 => "设备 Flash 参数区拒绝写入 (可能正忙或上次写入异常, 请重启关节后重试)"
+                        2 => "设备 Flash 参数区拒绝写入 (可能正忙或上次写入异常, 请重启设备后重试)"
                             .into(),
                         3 => "设备 Flash 擦写或校验失败, 请检查供电后重试".into(),
                         _ => format!(
@@ -276,7 +276,7 @@ pub(super) fn begin(
     params: &Value,
 ) -> Result<StartupSoundReply, String> {
     if !state.connected {
-        return Err("请先连接关节设备".into());
+        return Err("请先连接设备".into());
     }
     if !state.has_seqlock_mailbox() || address(&state.profile).is_none() {
         return Err("当前连接方式暂不支持在线写入上电音效, 请通过 J-Link 参数邮箱连接".into());
@@ -337,7 +337,7 @@ pub(super) fn begin(
                 ""
             };
             let msg = format!(
-                "已写入关节上电音效: {} ({:.2}s · {} 音符 · {:.2} A){trunc}",
+                "已写入设备上电音效: {} ({:.2}s · {} 音符 · {:.2} A){trunc}",
                 summary.name,
                 f64::from(summary.duration_ms) / 1000.0,
                 summary.note_count,
@@ -350,22 +350,22 @@ pub(super) fn begin(
             cmd[3] = SUBOP_SET_ENABLED;
             cmd[4] = u32::from(enabled);
             let msg = if enabled {
-                "已开启关节上电音效".to_owned()
+                "已开启设备上电音效".to_owned()
             } else {
-                "已关闭关节上电音效 (曲目仍保留在 Flash 中)".to_owned()
+                "已关闭设备上电音效 (曲目仍保留在 Flash 中)".to_owned()
             };
             (Op::set_enabled(tx), Some(msg))
         }
         "sound.startup_clear" => {
             cmd[3] = SUBOP_CLEAR;
-            (Op::clear(tx), Some("已清除关节上电音效".to_owned()))
+            (Op::clear(tx), Some("已清除设备上电音效".to_owned()))
         }
         "sound.startup_preview" => {
             let start = params["start"].as_bool().unwrap_or(true);
             cmd[3] = SUBOP_PREVIEW;
             cmd[4] = u32::from(start);
             let msg = if start {
-                "开始试播关节 Flash 中的上电音效".to_owned()
+                "开始试播设备 Flash 中的上电音效".to_owned()
             } else {
                 "已停止试播上电音效".to_owned()
             };

@@ -40,10 +40,10 @@ fn project_rtstudio_json_inherits_template_and_resolves_four_companion_files() {
     assert_eq!(workspaces[2]["title"], "测试");
     assert_eq!(workspaces[2]["kind"], "single_page");
     assert_eq!(workspaces[2]["block"]["kind"], "hardware_test_panel");
-    assert_eq!(workspaces[3]["id"], "shelf");
+    assert_eq!(workspaces[3]["id"], "database");
     assert_eq!(workspaces[3]["title"], "数据库");
     assert_eq!(workspaces[3]["kind"], "single_page");
-    assert_eq!(workspaces[3]["block"]["kind"], "shelf_panel");
+    assert_eq!(workspaces[3]["block"]["kind"], "database_panel");
     assert_eq!(workspaces[4]["id"], "assistant");
     assert_eq!(workspaces[4]["kind"], "single_page");
     assert_eq!(workspaces[4]["block"]["kind"], "assistant_panel");
@@ -61,7 +61,7 @@ fn project_rtstudio_json_inherits_template_and_resolves_four_companion_files() {
 }
 
 #[test]
-fn every_declarative_rpc_in_workbench_template_uses_supported_backend_methods() {
+fn every_declarative_invoke_in_workbench_template_uses_supported_backend_methods() {
     crate::install();
     let wb_file = project_profiles::yita_dir().join("YITA_100P.rtstudio.json");
     let loaded = workbench::load_workbench(Some(&wb_file), None, None);
@@ -123,10 +123,10 @@ fn every_declarative_rpc_in_workbench_template_uses_supported_backend_methods() 
         "scope.ingest",
     ];
 
-    fn walk_rpc_specs(v: &serde_json::Value, count: &mut usize) {
+    fn walk_invoke_specs(v: &serde_json::Value, count: &mut usize) {
         match v {
             serde_json::Value::Object(map) => {
-                if map.get("action").and_then(|x| x.as_str()) == Some("rpc") {
+                if map.get("action").and_then(|x| x.as_str()) == Some("invoke") {
                     let service = map
                         .get("service")
                         .and_then(|x| x.as_str())
@@ -135,38 +135,38 @@ fn every_declarative_rpc_in_workbench_template_uses_supported_backend_methods() 
                     match service {
                         "rtcode" => assert!(
                             RTCODE_METHODS.contains(&method),
-                            "Unsupported rtcode RPC method in template: {method}"
+                            "Unsupported rtcode action method in template: {method}"
                         ),
                         "rtlink" => assert!(
                             RTLINK_METHODS.contains(&method),
-                            "Unsupported rtlink RPC method in template: {method}"
+                            "Unsupported rtlink action method in template: {method}"
                         ),
                         "rtscope" => assert!(
                             method.is_empty() || RTSCOPE_METHODS.contains(&method),
-                            "Unsupported rtscope RPC method in template: {method}"
+                            "Unsupported rtscope action method in template: {method}"
                         ),
-                        other => panic!("Unknown RPC service in template: {other}"),
+                        other => panic!("Unknown service in template: {other}"),
                     }
                     *count += 1;
                 }
                 for child in map.values() {
-                    walk_rpc_specs(child, count);
+                    walk_invoke_specs(child, count);
                 }
             }
             serde_json::Value::Array(arr) => {
                 for item in arr {
-                    walk_rpc_specs(item, count);
+                    walk_invoke_specs(item, count);
                 }
             }
             _ => {}
         }
     }
 
-    let mut rpc_count = 0usize;
-    walk_rpc_specs(&loaded.doc, &mut rpc_count);
+    let mut invoke_count = 0usize;
+    walk_invoke_specs(&loaded.doc, &mut invoke_count);
     assert!(
-        rpc_count >= 35,
-        "expected at least 35 declarative RPC bindings, got {rpc_count}"
+        invoke_count >= 35,
+        "expected at least 35 declarative invoke bindings, got {invoke_count}"
     );
 }
 
@@ -536,13 +536,13 @@ fn build_page_header_exposes_build_and_flash_actions_and_stats_headers_are_bilin
     assert_eq!(
         headers,
         vec![
-            "通道 (Channel)",
-            "最新值 (Latest)",
-            "平均值 (Mean)",
-            "有效值 (RMS)",
-            "峰峰值 (Pk-Pk)",
-            "最大值 (Max)",
-            "最小值 (Min)",
+            "通道",
+            "最新值",
+            "平均值",
+            "有效值",
+            "峰峰值",
+            "最大值",
+            "最小值"
         ]
     );
 }
@@ -561,7 +561,7 @@ fn user_mode_hides_project_workspace_and_menus_and_exposes_settings_and_schedule
         .filter(|w| w["developerOnly"] != true)
         .filter_map(|w| w["id"].as_str())
         .collect();
-    assert_eq!(user_ws, vec!["operate", "test", "shelf", "assistant"]);
+    assert_eq!(user_ws, vec!["operate", "test", "database", "assistant"]);
 
     let (default_user_ws, _, _) = state::initial_workspace_states(&loaded.doc, None, None, None);
     assert_eq!(default_user_ws, "operate");
@@ -603,10 +603,7 @@ fn user_mode_hides_project_workspace_and_menus_and_exposes_settings_and_schedule
         .filter(|item| item["developerOnly"] != true)
         .filter_map(|item| item["onClick"]["action"].as_str())
         .collect();
-    assert_eq!(
-        user_settings_actions,
-        vec!["toggle_developer_mode", "open_tools_modal"]
-    );
+    assert_eq!(user_settings_actions, vec!["toggle_developer_mode"]);
     let dev_settings_actions: Vec<&str> = settings["items"]
         .as_array()
         .unwrap()
@@ -615,11 +612,7 @@ fn user_mode_hides_project_workspace_and_menus_and_exposes_settings_and_schedule
         .collect();
     assert_eq!(
         dev_settings_actions,
-        vec![
-            "toggle_developer_mode",
-            "open_components",
-            "open_tools_modal"
-        ]
+        vec!["toggle_developer_mode", "open_components"]
     );
 
     let help = menus.iter().find(|m| m["id"] == "help").unwrap();
@@ -645,5 +638,99 @@ fn embedded_ui_fonts_decode_to_misans() {
         let decoded = nsh_core::font_data(raw).expect("WOFF2 font must decode");
         assert_eq!(&decoded[..4], b"OTTO");
         assert_eq!(nsh_core::font_family(&decoded).unwrap(), "MiSans");
+    }
+}
+
+#[test]
+fn all_page_workspaces_share_single_outer_border_frame() {
+    use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+    use std::cell::RefCell;
+
+    thread_local! {
+        static WS_CASE: RefCell<(serde_json::Value, String)> =
+            const { RefCell::new((serde_json::Value::Null, String::new())) };
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct WorkspaceFrameProbeProps {}
+
+    #[component]
+    fn WorkspaceFrameProbe(
+        _props: WorkspaceFrameProbeProps,
+        _cx: Scope<NoEvent>,
+    ) -> impl IntoElement {
+        let (doc, ws_id) = WS_CASE.with(|slot| slot.borrow().clone());
+        let ctx = crate::ui::state::StudioCtx::new_headless(doc.clone(), true);
+        crate::panels::bind(&ctx);
+        let ws_spec = doc["workspaces"]
+            .as_array()
+            .and_then(|arr| arr.iter().find(|w| w["id"].as_str() == Some(&ws_id)))
+            .cloned()
+            .expect("workspace spec");
+        view()
+            .size_full()
+            .child(crate::ui::renderer::render_workspace(&ctx, &ws_spec))
+    }
+
+    crate::install();
+    let wb_file = project_profiles::yita_dir().join("YITA_100P.rtstudio.json");
+    let loaded = workbench::load_workbench(Some(&wb_file), None, None);
+
+    let mut baseline_pos = None;
+    for (ws_id, expected_title) in [
+        ("configure", "工程"),
+        ("test", "测试"),
+        ("database", "数据库"),
+        ("assistant", "AI 助手"),
+    ] {
+        WS_CASE.with(|slot| *slot.borrow_mut() = (loaded.doc.clone(), ws_id.to_owned()));
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(1200.0), px(800.0)));
+        core.mount_root(&Root::new::<WorkspaceFrameProbe>(
+            WorkspaceFrameProbeProps::default,
+        ));
+        let commit = core.commit().expect("workspace mount commit");
+
+        let has_single_inset = commit.items.iter().any(|item| match item {
+            MountItem::Create { id, .. } => core.measure(*id).is_some_and(|b| {
+                (b.page.x.0 - 1.0).abs() < 0.1
+                    && (b.page.y.0 - 1.0).abs() < 0.1
+                    && (b.frame.size.width.0 - 1198.0).abs() < 0.1
+            }),
+            _ => false,
+        });
+        assert!(
+            has_single_inset,
+            "workspace {ws_id} must render inside a 1px outer border frame"
+        );
+
+        let has_double_inset = commit.items.iter().any(|item| match item {
+            MountItem::Create { id, .. } => core.measure(*id).is_some_and(|b| {
+                (b.page.x.0 - 2.0).abs() < 0.1
+                    && (b.page.y.0 - 2.0).abs() < 0.1
+                    && (b.frame.size.width.0 - 1196.0).abs() < 0.1
+            }),
+            _ => false,
+        });
+        assert!(
+            !has_double_inset,
+            "workspace {ws_id} must not render a nested double outer border"
+        );
+
+        let title_pos = commit
+            .items
+            .iter()
+            .find_map(|item| match item {
+                MountItem::Text { id, text, .. } if text.text.as_str() == expected_title => {
+                    core.measure(*id).map(|b| (b.page.x.0, b.page.y.0))
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing header title {expected_title} in {ws_id}"));
+        let expected_pos = *baseline_pos.get_or_insert(title_pos);
+        assert!(
+            (title_pos.0 - expected_pos.0).abs() < 0.1
+                && (title_pos.1 - expected_pos.1).abs() < 0.1,
+            "header title position for {ws_id} ({title_pos:?}) diverged from baseline ({expected_pos:?})"
+        );
     }
 }

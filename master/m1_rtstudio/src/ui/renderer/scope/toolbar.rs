@@ -21,6 +21,7 @@ pub(super) struct ScopeToolbar {
     pub show_channels: Signal<bool>,
     pub frozen_samples: Memo<Option<Rc<ScopeSampleBuffer>>>,
     pub time_plot_memo: Memo<(Rc<ScopePlot>, Option<Value>, std::ops::Range<usize>)>,
+    pub time_chart_size: Signal<(f64, f64)>,
 }
 
 impl ScopeToolbar {
@@ -39,7 +40,7 @@ impl ScopeToolbar {
             trig_edge_sig,
             trig_lvl_sig,
             show_fft_sig,
-            fft_points,
+            fft_points: _,
             paused_sig,
             frozen_t_sig,
             local_min_t_sig: _,
@@ -51,6 +52,7 @@ impl ScopeToolbar {
             show_channels,
             frozen_samples,
             time_plot_memo,
+            time_chart_size,
         } = self;
         let ChannelControls {
             scale_mode_sig,
@@ -96,6 +98,7 @@ impl ScopeToolbar {
         let labels = ctx.scope_value_labels;
         let position_ctx = ctx.clone();
         let position_view = ctx.position_view;
+        let display_units = ctx.display_units;
         let display = ctx.clone();
         let label_shortcut = ctx.clone();
         let b50 = Rc::clone(scope_buf_rc);
@@ -127,6 +130,9 @@ impl ScopeToolbar {
                     .flex()
                     .flex_row()
                     .items_center()
+                    .justify_between()
+                    .w(px(if is_history { 118.0 } else { 130.0 }))
+                    .flex_shrink_0()
                     .gap_1()
                     .h(px(26.0))
                     .px_2()
@@ -136,33 +142,50 @@ impl ScopeToolbar {
                     .border_1()
                     .border_color(pal::control_border())
                     .hover(|h| h.bg(pal::HOVER_SURFACE))
-                    .child(icon_svg("sliders", 13.0).text_color(pal::TEXT_SECONDARY))
-                    .child(dynamic(move || {
-                        let label = if is_history {
-                            let scale = match scale_mode_sig.get().as_str() {
-                                "single" => "单轴",
-                                "normalized" => "归一化",
-                                _ => "双轴",
-                            };
-                            if trig_mode_sig.get() == "normal" {
-                                format!("{scale} · 边沿")
-                            } else {
-                                scale.to_owned()
-                            }
-                        } else {
-                            let mode = match trig_mode_sig.get().as_str() {
-                                "normal" => "边沿",
-                                "single" => "单次",
-                                _ => "连续",
-                            };
-                            format!("{} Hz · {mode}", sample_hz_sig.get().round())
-                        };
-                        text(label)
-                            .text_xs()
-                            .text_color(pal::TEXT_PRIMARY)
-                            .into_element()
-                    }))
-                    .child(icon_svg("chevron-down", 11.0).text_color(pal::TEXT_MUTED)),
+                    .child(
+                        icon_svg("sliders", 13.0)
+                            .flex_shrink_0()
+                            .text_color(pal::TEXT_SECONDARY),
+                    )
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .child(dynamic(move || {
+                                let label = if is_history {
+                                    let scale = match scale_mode_sig.get().as_str() {
+                                        "single" => "单轴",
+                                        "normalized" => "归一化",
+                                        _ => "双轴",
+                                    };
+                                    if trig_mode_sig.get() == "normal" {
+                                        format!("{scale} · 边沿")
+                                    } else {
+                                        scale.to_owned()
+                                    }
+                                } else {
+                                    let mode = match trig_mode_sig.get().as_str() {
+                                        "normal" => "边沿",
+                                        "single" => "单次",
+                                        _ => "连续",
+                                    };
+                                    format!("{} Hz · {mode}", sample_hz_sig.get().round())
+                                };
+                                text(label)
+                                    .app_class("tabular-nums")
+                                    .min_w(px(0.0))
+                                    .truncate()
+                                    .text_xs()
+                                    .text_color(pal::TEXT_PRIMARY)
+                                    .into_element()
+                            })),
+                    )
+                    .child(
+                        icon_svg("chevron-down", 11.0)
+                            .flex_shrink_0()
+                            .text_color(pal::TEXT_MUTED),
+                    ),
             )
             .child(
                 view()
@@ -217,7 +240,16 @@ impl ScopeToolbar {
                                 ],
                                 true,
                                 false,
-                                move |m| scale_mode_sig.set(m),
+                                move |m| {
+                                    scale_mode_sig.set(m);
+                                    if let ScopeViewMode::Free(mut free) =
+                                        view_mode_sig.get_untracked()
+                                    {
+                                        free.y_left = None;
+                                        free.y_right = None;
+                                        view_mode_sig.set(ScopeViewMode::Free(free));
+                                    }
+                                },
                             )),
                     )
                     .child(
@@ -334,17 +366,32 @@ impl ScopeToolbar {
                                         text("触发电平").text_xs().text_color(pal::TEXT_SECONDARY),
                                     )
                                     .child(dynamic(move || {
-                                        let lvl = trig_lvl_sig.get();
+                                        let defs = channel_defs_memo.get();
+                                        let tc = trig_ch_sig.get();
+                                        let native_u = defs
+                                            .iter()
+                                            .find(|d| d["id"].as_str() == Some(tc.as_str()))
+                                            .and_then(|d| d["unit"].as_str())
+                                            .unwrap_or("");
+                                        let (disp_u, scale) =
+                                            display_units.get().convert_unit(native_u);
+                                        let lvl = trig_lvl_sig.get() * scale;
                                         view()
                                             .w(px(110.0))
                                             .child(num_input_box(
                                                 Some(lvl),
-                                                "",
+                                                &disp_u,
                                                 None,
                                                 false,
                                                 None,
                                                 false,
-                                                move |n| trig_lvl_sig.set(n),
+                                                move |n| {
+                                                    trig_lvl_sig.set(if scale == 1.0 {
+                                                        n
+                                                    } else {
+                                                        n / scale
+                                                    });
+                                                },
                                             ))
                                             .into_element()
                                     }))
@@ -355,16 +402,22 @@ impl ScopeToolbar {
                                         let tc = trig_ch_sig.get_untracked();
                                         if let Some(pos) = b.channels.iter().position(|c| c == &tc)
                                         {
-                                            let col = DisplayColumn::new(
+                                            let native_u = b.channel_unit(pos);
+                                            let units = display_units.get_untracked();
+                                            let scale = units.scale_for(native_u);
+                                            let col = DisplayColumn::with_units(
                                                 pos + 1,
                                                 &tc,
+                                                native_u,
                                                 &position_view.get_untracked(),
+                                                units,
                                             );
-                                            let take_n = b.rows.len().min(512);
+                                            let end = b.len();
+                                            let start = end.saturating_sub(512);
                                             let mut lo = f64::INFINITY;
                                             let mut hi = f64::NEG_INFINITY;
-                                            for r in b.rows.iter().rev().take(take_n) {
-                                                if let Some(v) = col.read(r)
+                                            for i in start..end {
+                                                if let Some(v) = b.display_at(i, col)
                                                     && v.is_finite()
                                                 {
                                                     lo = lo.min(v);
@@ -372,9 +425,13 @@ impl ScopeToolbar {
                                                 }
                                             }
                                             if lo.is_finite() && hi.is_finite() {
-                                                trig_lvl_sig.set(
-                                                    ((lo + hi) * 0.5 * 1000.0).round() / 1000.0,
-                                                );
+                                                let mid_disp =
+                                                    ((lo + hi) * 0.5 * 1000.0).round() / 1000.0;
+                                                trig_lvl_sig.set(if scale == 1.0 {
+                                                    mid_disp
+                                                } else {
+                                                    mid_disp / scale
+                                                });
                                             }
                                         }
                                     })),
@@ -435,60 +492,104 @@ impl ScopeToolbar {
                         move |v| {
                             let span = v.max(MIN_TIME_SPAN_S);
                             win_s_sig.set(span);
-                            if is_history {
-                                let (doc, _, _) = time_plot_memo.get_untracked();
-                                let (lo, hi) = doc.x_range();
-                                let center = (lo + hi) * 0.5;
-                                view_mode_sig.set(ScopeViewMode::Manual {
-                                    x_min: center - span * 0.5,
-                                    x_max: center + span * 0.5,
-                                });
-                            } else {
-                                match view_mode_sig.get_untracked() {
-                                    ScopeViewMode::Manual { x_min, x_max }
-                                        if paused_sig.get_untracked() =>
-                                    {
-                                        let center = (x_min + x_max) * 0.5;
-                                        view_mode_sig.set(ScopeViewMode::Manual {
-                                            x_min: center - span * 0.5,
-                                            x_max: center + span * 0.5,
-                                        });
-                                    }
-                                    _ => {
-                                        view_mode_sig.set(ScopeViewMode::Follow);
-                                    }
+                            match view_mode_sig.get_untracked() {
+                                ScopeViewMode::Free(mut free) => {
+                                    let (lo, hi) = free.x.unwrap_or_else(|| {
+                                        let (doc, _, _) = time_plot_memo.get_untracked();
+                                        doc.x_range()
+                                    });
+                                    let center = (lo + hi) * 0.5;
+                                    free.x = Some((center - span * 0.5, center + span * 0.5));
+                                    view_mode_sig.set(ScopeViewMode::Free(free));
+                                }
+                                _ if is_history => {
+                                    let (doc, _, _) = time_plot_memo.get_untracked();
+                                    let (lo, hi) = doc.x_range();
+                                    let center = (lo + hi) * 0.5;
+                                    view_mode_sig.set(ScopeViewMode::Free(ScopeFreeView {
+                                        x: Some((center - span * 0.5, center + span * 0.5)),
+                                        y_left: None,
+                                        y_right: None,
+                                    }));
+                                }
+                                _ => {
+                                    view_mode_sig.set(ScopeViewMode::Follow);
                                 }
                             }
                         },
                     )))
                     .child(if is_history {
                         let bf = Rc::clone(&bfit);
-                        compact_btn("全览", false, move || {
-                            let b = bf.borrow();
-                            if let (Some(a), Some(z)) = (b.rows.front(), b.rows.back()) {
-                                win_s_sig.set((z[0] - a[0]).max(MIN_TIME_SPAN_S));
-                            }
-                            view_mode_sig.set(ScopeViewMode::All);
-                        })
+                        choice_bar_reactive(
+                            move || {
+                                match view_mode_sig.get() {
+                                    ScopeViewMode::Free(_) => "free",
+                                    _ => "all",
+                                }
+                                .to_owned()
+                            },
+                            &[("free", "自由"), ("all", "全览")],
+                            true,
+                            false,
+                            move |mode| {
+                                if mode == "free" {
+                                    if !matches!(
+                                        view_mode_sig.get_untracked(),
+                                        ScopeViewMode::Free(_)
+                                    ) {
+                                        let (plot, _, _) = time_plot_memo.get_untracked();
+                                        let has_pts =
+                                            plot.curves.iter().any(|c| !c.points.is_empty());
+                                        let layout =
+                                            plot.layout(time_chart_size.get_untracked(), None);
+                                        view_mode_sig.set(ScopeViewMode::Free(snapshot_free_view(
+                                            view_mode_sig.get_untracked(),
+                                            &layout,
+                                            has_pts,
+                                        )));
+                                    }
+                                } else {
+                                    let b = bf.borrow();
+                                    if let (Some(a), Some(z)) = (b.front_time(), b.back_time()) {
+                                        win_s_sig.set((z - a).max(MIN_TIME_SPAN_S));
+                                    }
+                                    view_mode_sig.set(ScopeViewMode::All);
+                                }
+                            },
+                        )
                     } else {
                         choice_bar_reactive(
                             move || {
                                 match view_mode_sig.get() {
+                                    ScopeViewMode::Free(_) => "free",
                                     ScopeViewMode::Follow => "follow",
                                     ScopeViewMode::All => "all",
-                                    _ => "",
                                 }
                                 .to_owned()
                             },
-                            &[("follow", "跟随"), ("all", "全览")],
+                            &[("free", "自由"), ("follow", "跟随"), ("all", "全览")],
                             true,
                             false,
-                            move |mode| {
-                                view_mode_sig.set(if mode == "all" {
-                                    ScopeViewMode::All
-                                } else {
-                                    ScopeViewMode::Follow
-                                });
+                            move |mode| match mode.as_str() {
+                                "free" => {
+                                    if !matches!(
+                                        view_mode_sig.get_untracked(),
+                                        ScopeViewMode::Free(_)
+                                    ) {
+                                        let (plot, _, _) = time_plot_memo.get_untracked();
+                                        let has_pts =
+                                            plot.curves.iter().any(|c| !c.points.is_empty());
+                                        let layout =
+                                            plot.layout(time_chart_size.get_untracked(), None);
+                                        view_mode_sig.set(ScopeViewMode::Free(snapshot_free_view(
+                                            view_mode_sig.get_untracked(),
+                                            &layout,
+                                            has_pts,
+                                        )));
+                                    }
+                                }
+                                "all" => view_mode_sig.set(ScopeViewMode::All),
+                                _ => view_mode_sig.set(ScopeViewMode::Follow),
                             },
                         )
                     })
@@ -550,30 +651,6 @@ impl ScopeToolbar {
                         })
                     }))
                     .child(dynamic(move || {
-                        if !show_fft_sig.get() {
-                            return view().into_element();
-                        }
-                        let sizes = spectrum::FFT_SIZES
-                            .iter()
-                            .map(|n| json!({"label":format!("{n} 点"),"value":n}))
-                            .collect::<Vec<_>>();
-                        view()
-                            .w(px(98.))
-                            .flex_shrink_0()
-                            .child(dropdown_select(
-                                &json!(fft_points.get()),
-                                &sizes,
-                                "FFT 点数",
-                                98.,
-                                move |value| {
-                                    if let Some(n) = value.as_u64() {
-                                        fft_points.set(n as usize);
-                                    }
-                                },
-                            ))
-                            .into_element()
-                    }))
-                    .child(dynamic(move || {
                         let on = labels.get();
                         let panel = label_shortcut.clone();
                         compact_icon_btn(
@@ -624,10 +701,6 @@ impl ScopeToolbar {
                     .when_some(history_csv_target, |bar, (records_db, flag, rec_id)| {
                         let c_hist_csv = c_csv_cb.clone();
                         bar.child(compact_icon_btn("upload", "导出 CSV", false, move || {
-                            let Some(bin) = c_hist_csv.orch.discovered().rtlink_bin else {
-                                c_hist_csv.push_toast("warning", "找不到 RTLink", "请检查工具路径");
-                                return;
-                            };
                             let owner = c_hist_csv.clone();
                             let db = records_db.clone();
                             let is_curve = flag == "--calibration";
@@ -653,7 +726,6 @@ impl ScopeToolbar {
                                 };
                                 let res = nsh_core::element::blocking(move || {
                                     crate::connection::records::read(
-                                        &bin,
                                         &db,
                                         None,
                                         None,

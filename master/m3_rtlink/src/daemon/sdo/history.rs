@@ -27,8 +27,8 @@ pub(super) struct Snapshot {
 }
 
 impl Snapshot {
-    pub(super) fn view(self, entries: &[Value]) -> Result<Value, String> {
-        let rows = records::decode(&self.bytes, entries)?;
+    pub(super) fn view(self, entries: &[Value], diagnostics: &Value) -> Result<Value, String> {
+        let rows = records::decode(&self.bytes, entries, diagnostics)?;
         let versions: Vec<_> = self
             .slots
             .iter()

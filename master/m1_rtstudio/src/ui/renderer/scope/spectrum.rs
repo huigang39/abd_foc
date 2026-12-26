@@ -13,9 +13,10 @@ pub(super) fn build_fft_plot(
     samples: std::ops::Range<usize>,
     n_fft: usize,
     view: PositionView,
+    units: DisplayUnits,
 ) -> ScopePlot {
-    let range = samples.start..samples.end.min(buf.rows.len());
-    let Some(mut fft) = crate::ui::spectrum_math::WindowFft::new(range, n_fft, |i| buf.rows[i][0])
+    let range = samples.start..samples.end.min(buf.len());
+    let Some(mut fft) = crate::ui::spectrum_math::WindowFft::new(range, n_fft, |i| buf.time_at(i))
     else {
         return ScopePlot {
             axes: json!({"compact":true, "xMin": 0.0, "xMax": 500.0, "binHz": 0.0, "emptyHint": "样本不足, 等待更多采样数据以计算频谱"}),
@@ -33,15 +34,16 @@ pub(super) fn build_fft_plot(
         }
         let col = c_idx + 1;
         let ch_def = buf.channel_defs.get(c_idx);
+        let native_unit = ch_def.and_then(|d| d["unit"].as_str()).unwrap_or("");
         let ch_style = styles.get(ch_id);
         let right_axis = axes.right(ch_id, ch_def, ch_style);
 
-        let display = DisplayColumn::new(col, ch_id, &view);
-        let Some((mean, pts)) = fft.spectrum(|i| display.read(&buf.rows[i])) else {
+        let display = DisplayColumn::with_units(col, ch_id, native_unit, &view, units);
+        let Some((mean, pts)) = fft.spectrum(|i| buf.display_at(i, display)) else {
             continue;
         };
         means.insert(col.to_string(), json!(mean));
-        let mut curve = make_curve(buf, c_idx, ch_style, is_dark, right_axis);
+        let mut curve = make_curve(buf, c_idx, ch_style, is_dark, right_axis, units);
         curve.points = pts;
         series_arr.push(curve);
     }
@@ -63,7 +65,11 @@ pub(super) fn build_fft_plot(
     }
 }
 
-pub(super) fn panel(data: Memo<Option<Rc<ScopePlot>>>, window: Signal<Band>) -> AnyElement {
+pub(super) fn panel(
+    data: Memo<Option<Rc<ScopePlot>>>,
+    window: Signal<Band>,
+    fft_points: Signal<usize>,
+) -> AnyElement {
     let size = signal((820., 240.));
     let hover = signal(None::<f64>);
     let dimensions = computed(move || {
@@ -78,17 +84,35 @@ pub(super) fn panel(data: Memo<Option<Rc<ScopePlot>>>, window: Signal<Band>) -> 
             doc.x_bounds(size.get(), Some((band.start, band.start + band.span)));
         Some((left, width, limit, bin, band))
     });
-    let drawing = computed(move || {
-        let Some(plot) = data.get() else {
-            return Painter::new().finish();
-        };
+    let base_layer = computed(move || {
+        let plot = data.get()?;
         let (w, h) = size.get();
         let range = dimensions
             .get()
             .map(|(_, _, _, _, band)| (band.start, band.start + band.span));
-        crate::ui::canvas_plot::paint_scope_range(&plot, w, h, dark(), hover.get(), range).finish()
+        let (painter, layout) =
+            crate::ui::canvas_plot::paint_scope_base(&plot, w, h, dark(), range);
+        Some((plot, painter.finish(), Rc::new(layout)))
     });
-    pannable_plot(
+    let drawing = computed(move || {
+        let Some((plot, base, layout)) = base_layer.get() else {
+            return Painter::new().finish();
+        };
+        let Some(hx) = hover.get() else {
+            return base;
+        };
+        crate::ui::canvas_plot::paint_scope_hover(
+            Painter::from(base),
+            &plot,
+            dark(),
+            Some(hx),
+            None,
+            &layout,
+        )
+        .0
+        .finish()
+    });
+    let plot = pannable_plot(
         hover,
         0.,
         move |dx| {
@@ -133,7 +157,48 @@ pub(super) fn panel(data: Memo<Option<Rc<ScopePlot>>>, window: Signal<Band>) -> 
         }
     })
     .child(canvas(move || Painter::from(drawing.get())).size_full())
-    .into_element()
+    .child(dynamic(move || {
+        let Some(doc) = data.get() else {
+            return view().into_element();
+        };
+        let Some(hint) = doc.axes["emptyHint"].as_str().filter(|s| !s.is_empty()) else {
+            return view().into_element();
+        };
+        empty_state_overlay("spectrum", hint)
+    }));
+
+    let sizes: Vec<Value> = FFT_SIZES
+        .iter()
+        .map(|n| json!({"label": format!("{n} 点"), "value": n}))
+        .collect();
+    view()
+        .relative()
+        .flex()
+        .flex_1()
+        .w_full()
+        .min_h(px(0.0))
+        .child(plot)
+        .child(
+            view()
+                .absolute()
+                .top(px(6.0))
+                .right(px(8.0))
+                .w(px(98.0))
+                .child(dynamic(move || {
+                    dropdown_select(
+                        &json!(fft_points.get()),
+                        &sizes,
+                        "FFT 点数",
+                        98.0,
+                        move |value| {
+                            if let Some(n) = value.as_u64() {
+                                fft_points.set(n as usize);
+                            }
+                        },
+                    )
+                })),
+        )
+        .into_element()
 }
 
 #[cfg(test)]
@@ -146,7 +211,7 @@ mod tests {
         buf.channel_defs
             .push(json!({"label":"驱动板温度","unit":"°C"}));
         for k in 0..n {
-            buf.rows.push_back(Rc::from([k as f64 / 1024., f(k)]));
+            buf.push_row(&[k as f64 / 1024., f(k)]);
         }
         build_fft_plot(
             &buf,
@@ -157,6 +222,7 @@ mod tests {
             0..n,
             n,
             PositionView::default(),
+            DisplayUnits::default(),
         )
     }
 
@@ -187,7 +253,7 @@ mod tests {
                 256..384 => 4.,
                 _ => 900.,
             };
-            buf.rows.push_back(Rc::from([i as f64 / 1024., val]));
+            buf.push_row(&[i as f64 / 1024., val]);
         }
         let fft = |range, n| {
             build_fft_plot(
@@ -199,6 +265,7 @@ mod tests {
                 range,
                 n,
                 PositionView::default(),
+                DisplayUnits::default(),
             )
         };
         let padded = fft(256..384, 512);

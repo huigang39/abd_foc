@@ -755,7 +755,7 @@
         },
         {
           "key": "profileVelocityRadS",
-          "label": "速度上限",
+          "label": "速度限幅",
           "type": "number",
           "unit": "rad/s",
           "phase": "init",
@@ -784,8 +784,6 @@
             "csv",
             "cst",
             "pd",
-            "if",
-            "vf",
             "asc"
           ],
           "cia402DefaultMode": [
@@ -798,17 +796,15 @@
             "csv",
             "cst",
             "pd",
-            "if",
-            "vf",
             "asc"
           ]
         }
       }
     },
     {
-      "id": "app-control",
-      "layer": "app",
-      "order": 3,
+      "id": "algo-control",
+      "layer": "algo",
+      "order": 2,
       "title": "控制环",
       "summary": "力矩环 · PD 环 · 速度环 · 位置环",
       "role": "在正常控制与校准来源之间选择唯一给定源; 按模式执行位置, 速度, 力矩或 PD 控制, 动态限值及模式切换",
@@ -829,7 +825,7 @@
           "rate": "event",
           "fields": [
             {
-              "id": "app-control-input-dynamic_pid",
+              "id": "algo-control-input-dynamic_pid",
               "name": "dynamic_pid",
               "type": "bool",
               "count": 1,
@@ -837,7 +833,7 @@
               "meaning": "使用通信 PID 增益"
             },
             {
-              "id": "app-control-input-velocity_kp",
+              "id": "algo-control-input-velocity_kp",
               "name": "velocity_kp",
               "type": "f32",
               "count": 1,
@@ -845,7 +841,7 @@
               "meaning": "通信速度比例增益"
             },
             {
-              "id": "app-control-input-velocity_ki",
+              "id": "algo-control-input-velocity_ki",
               "name": "velocity_ki",
               "type": "f32",
               "count": 1,
@@ -853,7 +849,7 @@
               "meaning": "通信速度积分增益"
             },
             {
-              "id": "app-control-input-position_kp",
+              "id": "algo-control-input-position_kp",
               "name": "position_kp",
               "type": "f32",
               "count": 1,
@@ -861,7 +857,7 @@
               "meaning": "通信位置比例增益"
             },
             {
-              "id": "app-control-input-torque_kt",
+              "id": "algo-control-input-torque_kt",
               "name": "torque_kt",
               "type": "f32",
               "count": 1,
@@ -869,7 +865,7 @@
               "meaning": "通信力矩比例增益"
             },
             {
-              "id": "app-control-input-torque_ks",
+              "id": "algo-control-input-torque_ks",
               "name": "torque_ks",
               "type": "f32",
               "count": 1,
@@ -877,7 +873,7 @@
               "meaning": "通信力矩微分增益"
             },
             {
-              "id": "app-control-input-torque_kv",
+              "id": "algo-control-input-torque_kv",
               "name": "torque_kv",
               "type": "f32",
               "count": 1,
@@ -885,7 +881,7 @@
               "meaning": "通信力矩阻尼增益"
             },
             {
-              "id": "app-control-input-dynamic_pd",
+              "id": "algo-control-input-dynamic_pd",
               "name": "dynamic_pd",
               "type": "bool",
               "count": 1,
@@ -893,7 +889,7 @@
               "meaning": "使用通信 PD 增益"
             },
             {
-              "id": "app-control-input-pd_kp",
+              "id": "algo-control-input-pd_kp",
               "name": "pd_kp",
               "type": "f32",
               "count": 1,
@@ -901,7 +897,7 @@
               "meaning": "通信位置增益"
             },
             {
-              "id": "app-control-input-pd_kd",
+              "id": "algo-control-input-pd_kd",
               "name": "pd_kd",
               "type": "f32",
               "count": 1,
@@ -909,7 +905,7 @@
               "meaning": "通信速度增益"
             },
             {
-              "id": "app-control-input-mode",
+              "id": "algo-control-input-mode",
               "name": "mode",
               "type": "u8",
               "count": 1,
@@ -917,7 +913,7 @@
               "meaning": "0 电流 / 1 速度 / 2 位置 / 3 力矩 / 4 PD"
             },
             {
-              "id": "app-control-input-requested_position",
+              "id": "algo-control-input-requested_position",
               "name": "requested_position",
               "type": "f32",
               "count": 1,
@@ -925,7 +921,7 @@
               "meaning": "输出轴目标位置"
             },
             {
-              "id": "app-control-input-joint_position",
+              "id": "algo-control-input-joint_position",
               "name": "joint_position",
               "type": "f32",
               "count": 1,
@@ -933,7 +929,7 @@
               "meaning": "输出轴位置反馈"
             },
             {
-              "id": "app-control-input-requested_torque",
+              "id": "algo-control-input-requested_torque",
               "name": "requested_torque",
               "type": "f32",
               "count": 1,
@@ -941,7 +937,7 @@
               "meaning": "负载力矩给定"
             },
             {
-              "id": "app-control-input-load_torque",
+              "id": "algo-control-input-load_torque",
               "name": "load_torque",
               "type": "f32",
               "count": 1,
@@ -949,7 +945,7 @@
               "meaning": "独立传感器负载力矩"
             },
             {
-              "id": "app-control-input-torque_valid",
+              "id": "algo-control-input-torque_valid",
               "name": "torque_valid",
               "type": "bool",
               "count": 1,
@@ -957,7 +953,7 @@
               "meaning": "力矩反馈有效"
             },
             {
-              "id": "app-control-input-requested_velocity",
+              "id": "algo-control-input-requested_velocity",
               "name": "requested_velocity",
               "type": "f32",
               "count": 1,
@@ -965,7 +961,7 @@
               "meaning": "输出轴目标速度"
             },
             {
-              "id": "app-control-input-motor_velocity",
+              "id": "algo-control-input-motor_velocity",
               "name": "motor_velocity",
               "type": "f32",
               "count": 1,
@@ -973,7 +969,7 @@
               "meaning": "电机编码器速度"
             },
             {
-              "id": "app-control-input-dt",
+              "id": "algo-control-input-dt",
               "name": "dt",
               "type": "f32",
               "count": 1,
@@ -981,7 +977,7 @@
               "meaning": "外环周期"
             },
             {
-              "id": "app-control-input-velocity_mode",
+              "id": "algo-control-input-velocity_mode",
               "name": "velocity_mode",
               "type": "bool",
               "count": 1,
@@ -989,7 +985,7 @@
               "meaning": "选择速度模式"
             },
             {
-              "id": "app-control-input-feedback_valid",
+              "id": "algo-control-input-feedback_valid",
               "name": "feedback_valid",
               "type": "bool",
               "count": 1,
@@ -997,7 +993,7 @@
               "meaning": "速度反馈有效"
             },
             {
-              "id": "app-control-input-requested_iq",
+              "id": "algo-control-input-requested_iq",
               "name": "requested_iq",
               "type": "f32",
               "count": 1,
@@ -1005,7 +1001,7 @@
               "meaning": "通过应用命令仲裁后的 q 轴给定"
             },
             {
-              "id": "app-control-input-dynamic_limit",
+              "id": "algo-control-input-dynamic_limit",
               "name": "dynamic_limit",
               "type": "f32",
               "count": 1,
@@ -1013,7 +1009,7 @@
               "meaning": "上层动态电流边界"
             },
             {
-              "id": "app-control-input-enabled",
+              "id": "algo-control-input-enabled",
               "name": "enabled",
               "type": "bool",
               "count": 1,
@@ -1021,7 +1017,7 @@
               "meaning": "应用与生命周期允许运行"
             },
             {
-              "id": "app-control-input-command_valid",
+              "id": "algo-control-input-command_valid",
               "name": "command_valid",
               "type": "bool",
               "count": 1,
@@ -1035,7 +1031,7 @@
           "rate": "event",
           "fields": [
             {
-              "id": "app-control-output-reference_dq",
+              "id": "algo-control-output-reference_dq",
               "name": "reference_dq",
               "type": "f32",
               "count": 2,
@@ -1043,7 +1039,7 @@
               "meaning": "受限的 d/q 轴给定"
             },
             {
-              "id": "app-control-output-valid",
+              "id": "algo-control-output-valid",
               "name": "valid",
               "type": "bool",
               "count": 1,
@@ -1057,7 +1053,7 @@
           "rate": "event",
           "fields": [
             {
-              "id": "app-control-state-previous_mode",
+              "id": "algo-control-state-previous_mode",
               "name": "previous_mode",
               "type": "u8",
               "count": 1,
@@ -1065,7 +1061,7 @@
               "meaning": "控制模式切换复位"
             },
             {
-              "id": "app-control-state-position_integral",
+              "id": "algo-control-state-position_integral",
               "name": "position_integral",
               "type": "f32",
               "count": 1,
@@ -1073,7 +1069,7 @@
               "meaning": "位置积分"
             },
             {
-              "id": "app-control-state-torque_integral",
+              "id": "algo-control-state-torque_integral",
               "name": "torque_integral",
               "type": "f32",
               "count": 1,
@@ -1081,7 +1077,7 @@
               "meaning": "力矩积分"
             },
             {
-              "id": "app-control-state-filtered_position",
+              "id": "algo-control-state-filtered_position",
               "name": "filtered_position",
               "type": "f32",
               "count": 1,
@@ -1089,7 +1085,7 @@
               "meaning": "上次原始位置测量, 用于微分"
             },
             {
-              "id": "app-control-state-filtered_torque",
+              "id": "algo-control-state-filtered_torque",
               "name": "filtered_torque",
               "type": "f32",
               "count": 1,
@@ -1097,7 +1093,7 @@
               "meaning": "上次原始力矩测量, 用于微分"
             },
             {
-              "id": "app-control-state-position_active",
+              "id": "algo-control-state-position_active",
               "name": "position_active",
               "type": "bool",
               "count": 1,
@@ -1105,7 +1101,7 @@
               "meaning": "上次位置测量有效"
             },
             {
-              "id": "app-control-state-torque_active",
+              "id": "algo-control-state-torque_active",
               "name": "torque_active",
               "type": "bool",
               "count": 1,
@@ -1113,7 +1109,7 @@
               "meaning": "上次力矩测量有效"
             },
             {
-              "id": "app-control-state-velocity_reference",
+              "id": "algo-control-state-velocity_reference",
               "name": "velocity_reference",
               "type": "f32",
               "count": 1,
@@ -1121,7 +1117,7 @@
               "meaning": "限幅后的输出轴目标"
             },
             {
-              "id": "app-control-state-filtered_velocity",
+              "id": "algo-control-state-filtered_velocity",
               "name": "filtered_velocity",
               "type": "f32",
               "count": 1,
@@ -1129,7 +1125,7 @@
               "meaning": "上次原始输出轴速度, 用于微分"
             },
             {
-              "id": "app-control-state-integral",
+              "id": "algo-control-state-integral",
               "name": "integral",
               "type": "f32",
               "count": 1,
@@ -1137,7 +1133,7 @@
               "meaning": "速度积分电流"
             },
             {
-              "id": "app-control-state-velocity_active",
+              "id": "algo-control-state-velocity_active",
               "name": "velocity_active",
               "type": "bool",
               "count": 1,
@@ -1145,7 +1141,7 @@
               "meaning": "用于切换与重新使能时复位"
             },
             {
-              "id": "app-control-state-last_iq",
+              "id": "algo-control-state-last_iq",
               "name": "last_iq",
               "type": "f32",
               "count": 1,
@@ -1425,59 +1421,6 @@
           "defaultValue": {}
         },
         {
-          "key": "ifCurrentA",
-          "label": "I/F 励磁电流",
-          "type": "number",
-          "unit": "A",
-          "phase": "init",
-          "defaultValue": null,
-          "min": 0,
-          "operationModes": [
-            "if"
-          ],
-          "description": "I/F, V/F 的速度指令为输出轴机械速度; 电角频率按减速比和极对数换算"
-        },
-        {
-          "key": "vfVoltsPerHz",
-          "label": "V/F 电压频率比",
-          "type": "number",
-          "unit": "V/Hz",
-          "phase": "init",
-          "defaultValue": null,
-          "min": 0,
-          "operationModes": [
-            "vf"
-          ],
-          "description": "I/F, V/F 的速度指令为输出轴机械速度; 电角频率按减速比和极对数换算"
-        },
-        {
-          "key": "vfBoostV",
-          "label": "V/F 零速补偿电压",
-          "type": "number",
-          "unit": "V",
-          "phase": "init",
-          "defaultValue": null,
-          "min": 0,
-          "operationModes": [
-            "vf"
-          ],
-          "description": "I/F, V/F 的速度指令为输出轴机械速度; 电角频率按减速比和极对数换算"
-        },
-        {
-          "key": "openLoopAccelerationRadS2",
-          "label": "开环加减速度",
-          "type": "number",
-          "unit": "rad/s²",
-          "phase": "init",
-          "defaultValue": null,
-          "min": 0,
-          "operationModes": [
-            "if",
-            "vf"
-          ],
-          "description": "I/F, V/F 的速度指令为输出轴机械速度; 电角频率按减速比和极对数换算"
-        },
-        {
           "key": "torqueClosedLoop",
           "label": "力矩闭环",
           "type": "boolean",
@@ -1647,7 +1590,7 @@
     {
       "id": "app-communication",
       "layer": "app",
-      "order": 4,
+      "order": 3,
       "title": "通信",
       "summary": "协议适配 · 命令校验 · 遥测",
       "role": "解码命令并校验来源, 序号和有效期; 隔离具体总线, 发布标准命令和遥测. 升级接收与启动管理协作, 停机后执行镜像事务",
@@ -1881,9 +1824,9 @@
       }
     },
     {
-      "id": "app-calibration",
-      "layer": "app",
-      "order": 5,
+      "id": "algo-calibration",
+      "layer": "algo",
+      "order": 7,
       "title": "校准",
       "summary": "编码器校准 · 摩擦辨识",
       "role": "编排编码器校准和摩擦辨识, 检查运动范围与结果, 处理取消及故障. 电角度零位和方向保存到校准区, 摩擦辨识结果保存到参数区",
@@ -1895,7 +1838,7 @@
       "executionDomain": "application",
       "dependencies": [
         "app-scheduler",
-        "app-control",
+        "algo-control",
         "app-sdo"
       ],
       "contracts": {
@@ -1904,7 +1847,7 @@
           "rate": "control",
           "fields": [
             {
-              "id": "app-calibration-input-motor_angle",
+              "id": "algo-calibration-input-motor_angle",
               "name": "motor_angle",
               "type": "f32",
               "count": 1,
@@ -1912,7 +1855,7 @@
               "meaning": "原始电机机械角度"
             },
             {
-              "id": "app-calibration-input-dt",
+              "id": "algo-calibration-input-dt",
               "name": "dt",
               "type": "f32",
               "count": 1,
@@ -1920,7 +1863,7 @@
               "meaning": "调用周期"
             },
             {
-              "id": "app-calibration-input-sample_valid",
+              "id": "algo-calibration-input-sample_valid",
               "name": "sample_valid",
               "type": "bool",
               "count": 1,
@@ -1928,7 +1871,7 @@
               "meaning": "新鲜编码器反馈"
             },
             {
-              "id": "app-calibration-input-start",
+              "id": "algo-calibration-input-start",
               "name": "start",
               "type": "bool",
               "count": 1,
@@ -1936,7 +1879,7 @@
               "meaning": "停机状态的启动边沿"
             },
             {
-              "id": "app-calibration-input-cancel",
+              "id": "algo-calibration-input-cancel",
               "name": "cancel",
               "type": "bool",
               "count": 1,
@@ -1944,7 +1887,7 @@
               "meaning": "取消并撤销激励"
             },
             {
-              "id": "app-calibration-input-permitted",
+              "id": "algo-calibration-input-permitted",
               "name": "permitted",
               "type": "bool",
               "count": 1,
@@ -1958,7 +1901,7 @@
           "rate": "control",
           "fields": [
             {
-              "id": "app-calibration-output-forced_angle",
+              "id": "algo-calibration-output-forced_angle",
               "name": "forced_angle",
               "type": "f32",
               "count": 1,
@@ -1966,7 +1909,7 @@
               "meaning": "校准的强制电角度"
             },
             {
-              "id": "app-calibration-output-reference_id",
+              "id": "algo-calibration-output-reference_id",
               "name": "reference_id",
               "type": "f32",
               "count": 1,
@@ -1974,7 +1917,7 @@
               "meaning": "受限 d 轴激励"
             },
             {
-              "id": "app-calibration-output-direction",
+              "id": "algo-calibration-output-direction",
               "name": "direction",
               "type": "i32",
               "count": 1,
@@ -1982,7 +1925,7 @@
               "meaning": "编码器机械方向 +1/-1"
             },
             {
-              "id": "app-calibration-output-offset",
+              "id": "algo-calibration-output-offset",
               "name": "offset",
               "type": "f32",
               "count": 1,
@@ -1990,7 +1933,7 @@
               "meaning": "方向修正后的电角度偏置"
             },
             {
-              "id": "app-calibration-output-complete",
+              "id": "algo-calibration-output-complete",
               "name": "complete",
               "type": "bool",
               "count": 1,
@@ -1998,7 +1941,7 @@
               "meaning": "结果有效"
             },
             {
-              "id": "app-calibration-output-busy",
+              "id": "algo-calibration-output-busy",
               "name": "busy",
               "type": "bool",
               "count": 1,
@@ -2006,7 +1949,7 @@
               "meaning": "校准占用给定"
             },
             {
-              "id": "app-calibration-output-error",
+              "id": "algo-calibration-output-error",
               "name": "error",
               "type": "u32",
               "count": 1,
@@ -2014,7 +1957,7 @@
               "meaning": "1 取消/禁止, 2 反馈/时基, 3 行程/方向, 4 偏置离散, 5 超时"
             },
             {
-              "id": "app-calibration-output-phase",
+              "id": "algo-calibration-output-phase",
               "name": "phase",
               "type": "u32",
               "count": 1,
@@ -2028,7 +1971,7 @@
           "rate": "control",
           "fields": [
             {
-              "id": "app-calibration-state-phase",
+              "id": "algo-calibration-state-phase",
               "name": "phase",
               "type": "u32",
               "count": 1,
@@ -2036,7 +1979,7 @@
               "meaning": "校准阶段"
             },
             {
-              "id": "app-calibration-state-elapsed",
+              "id": "algo-calibration-state-elapsed",
               "name": "elapsed",
               "type": "f32",
               "count": 1,
@@ -2044,7 +1987,7 @@
               "meaning": "阶段时间"
             },
             {
-              "id": "app-calibration-state-total",
+              "id": "algo-calibration-state-total",
               "name": "total",
               "type": "f32",
               "count": 1,
@@ -2052,7 +1995,7 @@
               "meaning": "总时间"
             },
             {
-              "id": "app-calibration-state-angle",
+              "id": "algo-calibration-state-angle",
               "name": "angle",
               "type": "f32",
               "count": 1,
@@ -2060,7 +2003,7 @@
               "meaning": "强制电角度"
             },
             {
-              "id": "app-calibration-state-last_raw",
+              "id": "algo-calibration-state-last_raw",
               "name": "last_raw",
               "type": "f32",
               "count": 1,
@@ -2068,7 +2011,7 @@
               "meaning": "上次机械角度"
             },
             {
-              "id": "app-calibration-state-travel",
+              "id": "algo-calibration-state-travel",
               "name": "travel",
               "type": "f32",
               "count": 1,
@@ -2076,7 +2019,7 @@
               "meaning": "展开的机械行程"
             },
             {
-              "id": "app-calibration-state-forward_travel",
+              "id": "algo-calibration-state-forward_travel",
               "name": "forward_travel",
               "type": "f32",
               "count": 1,
@@ -2084,7 +2027,7 @@
               "meaning": "正扫终点"
             },
             {
-              "id": "app-calibration-state-sum_sin",
+              "id": "algo-calibration-state-sum_sin",
               "name": "sum_sin",
               "type": "f32",
               "count": 1,
@@ -2092,7 +2035,7 @@
               "meaning": "偏置圆均值正弦"
             },
             {
-              "id": "app-calibration-state-sum_cos",
+              "id": "algo-calibration-state-sum_cos",
               "name": "sum_cos",
               "type": "f32",
               "count": 1,
@@ -2100,7 +2043,7 @@
               "meaning": "偏置圆均值余弦"
             },
             {
-              "id": "app-calibration-state-count",
+              "id": "algo-calibration-state-count",
               "name": "count",
               "type": "u32",
               "count": 1,
@@ -2108,7 +2051,7 @@
               "meaning": "偏置样本数"
             },
             {
-              "id": "app-calibration-state-candidate_direction",
+              "id": "algo-calibration-state-candidate_direction",
               "name": "candidate_direction",
               "type": "i32",
               "count": 1,
@@ -2116,7 +2059,7 @@
               "meaning": "候选方向"
             },
             {
-              "id": "app-calibration-state-start_previous",
+              "id": "algo-calibration-state-start_previous",
               "name": "start_previous",
               "type": "bool",
               "count": 1,
@@ -2150,7 +2093,7 @@
             },
             {
               "value": "friction",
-              "label": "摩擦辨识"
+              "label": "摩擦与齿槽辨识"
             },
             {
               "value": "torque_ripple",
@@ -2186,7 +2129,7 @@
             },
             {
               "value": "friction",
-              "label": "摩擦辨识"
+              "label": "摩擦与齿槽辨识"
             },
             {
               "value": "torque_ripple",
@@ -2211,7 +2154,7 @@
         },
         {
           "key": "electricalZeroCurrentA",
-          "label": "强拖电流",
+          "label": "强拖 d 轴电流",
           "type": "number",
           "unit": "A",
           "phase": "init",
@@ -2222,8 +2165,20 @@
           "exclusiveMin": true
         },
         {
+          "key": "electricalZeroVelocityRadS",
+          "label": "校准速度",
+          "unit": "rad/s",
+          "type": "number",
+          "phase": "init",
+          "description": "电角度零位校准开环强拖时的输出轴峰值角速度",
+          "required": false,
+          "defaultValue": null,
+          "min": 0,
+          "exclusiveMin": true
+        },
+        {
           "key": "nonlinearSource",
-          "label": "标定方式",
+          "label": "校准方式",
           "type": "text",
           "phase": "runtime",
           "description": "强拖使用开环电流拖动; 无感跟随观测器当前所选磁链或滑模观测器",
@@ -2232,11 +2187,11 @@
         },
         {
           "key": "nonlinearCurrentA",
-          "label": "标定电流",
+          "label": "强拖 d 轴电流",
           "type": "number",
           "unit": "A",
           "phase": "init",
-          "description": "强拖时作为拖动电流, 无感时作为标定电流上限, 仍受控制与保护电流边界约束",
+          "description": "强拖时作为拖动电流, 无感时作为校准电流限幅, 仍受控制与保护电流边界约束",
           "required": false,
           "defaultValue": null,
           "min": 0,
@@ -2256,7 +2211,7 @@
         },
         {
           "key": "nonlinearVelocityRadS",
-          "label": "标定速度",
+          "label": "校准速度",
           "unit": "rad/s",
           "type": "number",
           "min": 0,
@@ -2287,18 +2242,8 @@
           "defaultValue": "lugre"
         },
         {
-          "key": "frictionCurrentA",
-          "label": "电流限幅",
-          "unit": "A",
-          "type": "number",
-          "min": 0.01,
-          "defaultValue": 2.0,
-          "required": false,
-          "phase": "init"
-        },
-        {
           "key": "frictionVelocityRadS",
-          "label": "最高速度",
+          "label": "速度限幅",
           "unit": "rad/s",
           "type": "number",
           "min": 0.02,
@@ -2307,8 +2252,41 @@
           "phase": "init"
         },
         {
+          "key": "frictionHeatRate",
+          "label": "目标温升率",
+          "unit": "°C/s",
+          "type": "number",
+          "min": 0.04,
+          "max": 0.45,
+          "defaultValue": 0.2,
+          "required": false,
+          "phase": "init",
+          "description": "多温点摩擦辨识预热阶段的目标温升速率"
+        },
+        {
+          "key": "frictionHeatLimitA",
+          "label": "d 轴电流限幅",
+          "unit": "A",
+          "type": "number",
+          "min": 0,
+          "defaultValue": 0,
+          "required": false,
+          "phase": "init",
+          "description": "多温点摩擦辨识预热时的 d 轴电流限幅, 0 表示按电机额定相电流与温升率自动估算"
+        },
+        {
+          "key": "rippleVelocityRadS",
+          "label": "辨识速度",
+          "unit": "rad/s",
+          "type": "number",
+          "min": 0.01,
+          "defaultValue": 0.1,
+          "required": false,
+          "phase": "init"
+        },
+        {
           "key": "rippleCurrentA",
-          "label": "电流限幅",
+          "label": "q 轴电流限幅",
           "unit": "A",
           "type": "number",
           "min": 0.01,
@@ -2317,12 +2295,12 @@
           "phase": "init"
         },
         {
-          "key": "rippleVelocityRadS",
-          "label": "辨识速度",
-          "unit": "rad/s",
+          "key": "coggingCurrentA",
+          "label": "q 轴电流限幅",
+          "unit": "A",
           "type": "number",
           "min": 0.01,
-          "defaultValue": 0.0872664626,
+          "defaultValue": 2,
           "required": false,
           "phase": "init"
         }
@@ -2342,7 +2320,7 @@
     {
       "id": "app-sdo",
       "layer": "app",
-      "order": 6,
+      "order": 4,
       "title": "备份",
       "summary": "参数字典 · 标零 · 数据恢复",
       "role": "管理参数类型, 单位, 范围和修改条件, 以及输出轴标零, 力矩标零; 为校准, 参数, 日志提供独立的数据格式, 提交与恢复策略",
@@ -2594,7 +2572,7 @@
     {
       "id": "app-fault",
       "layer": "app",
-      "order": 7,
+      "order": 5,
       "title": "故障",
       "summary": "全程有效 · 故障锁存 · 恢复",
       "role": "监控温度, 行程, 通信超时等运行条件; 汇总算法与硬件故障, 决定降额, 停机, 锁存与恢复. 按策略捕获诊断上下文",
@@ -3144,8 +3122,9 @@
               "label": "无感"
             },
             {
-              "value": "forced",
-              "label": "强拖"
+              "value": "smo",
+              "label": "无感 (滑模)",
+              "hidden": true
             }
           ],
           "phase": "init",
@@ -3173,8 +3152,9 @@
         ],
         "options": {
           "angleSource": [
-            "forced",
-            "encoder"
+            "encoder",
+            "flux",
+            "smo"
           ]
         }
       }
@@ -3182,7 +3162,7 @@
     {
       "id": "algo-modulation",
       "layer": "algo",
-      "order": 2,
+      "order": 3,
       "title": "调制器",
       "summary": "Clarke / Park · 调制 · 约束",
       "role": "在电流环前后完成相应坐标变换与反变换, 并生成归一化占空比; 处理调制约束, 匹配采样拓扑及允许采样窗口",
@@ -3354,7 +3334,7 @@
     {
       "id": "algo-observer",
       "layer": "algo",
-      "order": 3,
+      "order": 4,
       "title": "观测器",
       "summary": "状态估算 · 相位提取 · 结果选择",
       "role": "按链路估计电气或机械状态. 滑模估计反电动势, 磁链观测估计转子磁链; 各链路独立选择 PLL 或反正切提取角度与速度. 结果可单独发布或融合, 启用观测不自动接管控制",
@@ -3924,7 +3904,7 @@
         },
         {
           "key": "startupCurrentA",
-          "label": "强拖电流",
+          "label": "强拖 d 轴电流",
           "type": "number",
           "defaultValue": 1.2,
           "group": "无感",
@@ -3993,9 +3973,118 @@
       }
     },
     {
-      "id": "algo-filter",
+      "id": "algo-compensator",
       "layer": "algo",
       "order": 5,
+      "title": "补偿器",
+      "summary": "角度修正 · 电流修正 · 摩擦补偿 · 负载力矩补偿 · 振动抑制",
+      "role": "按补偿对象启用角度, 电流或摩擦子模块; 明确反馈修正与给定叠加位置, 并保留有效性与限幅状态",
+      "inputs": "输出轴机械角速度, 摩擦辨识参数, 补偿开关与电流限值",
+      "outputs": "摩擦补偿电流, 限幅状态与数据有效性",
+      "boundary": "摩擦辨识由应用校准管理完成, 补偿模块只使用参数. 电机侧力矩到电流的换算, 控制注入点与真实电流环实现仍需定义; 不把手填系数视为已校准结果",
+      "required": false,
+      "runtimeSwitchable": true,
+      "executionDomain": "fast",
+      "dependencies": [
+        "algo-current"
+      ],
+      "contracts": {
+        "input": {
+          "name": "FrictionInput",
+          "rate": "event",
+          "fields": [
+            {
+              "id": "algo-compensator-input-joint_velocity",
+              "name": "joint_velocity",
+              "type": "f32",
+              "count": 1,
+              "unit": "rad/s",
+              "meaning": "输出轴机械角速度"
+            },
+            {
+              "id": "algo-compensator-input-valid",
+              "name": "valid",
+              "type": "bool",
+              "count": 1,
+              "unit": "",
+              "meaning": "速度反馈有效"
+            },
+            {
+              "id": "algo-compensator-input-enable",
+              "name": "enable",
+              "type": "bool",
+              "count": 1,
+              "unit": "",
+              "meaning": "运行期开关"
+            }
+          ]
+        },
+        "output": {
+          "name": "FrictionOutput",
+          "rate": "event",
+          "fields": [
+            {
+              "id": "algo-compensator-output-torque",
+              "name": "torque",
+              "type": "f32",
+              "count": 1,
+              "unit": "N·m",
+              "meaning": "限幅后的摩擦补偿力矩"
+            },
+            {
+              "id": "algo-compensator-output-valid",
+              "name": "valid",
+              "type": "bool",
+              "count": 1,
+              "unit": "",
+              "meaning": "补偿输出有效"
+            }
+          ]
+        },
+        "state": {
+          "name": "FrictionState",
+          "rate": "event",
+          "fields": [
+            {
+              "id": "algo-compensator-state-last_torque",
+              "name": "last_torque",
+              "type": "f32",
+              "count": 1,
+              "unit": "N·m",
+              "meaning": "最近一次补偿力矩"
+            }
+          ]
+        }
+      },
+      "params": [
+        {
+          "key": "children",
+          "label": "子模块",
+          "type": "algorithm-children",
+          "hidden": true,
+          "required": false,
+          "defaultValue": [],
+          "phase": "compile",
+          "description": "补偿器内部的补偿子模块集合"
+        }
+      ],
+      "firmware": {
+        "sourceRoots": [
+          "s3_algorithms/compensator"
+        ],
+        "functions": [
+          "angle_delay",
+          "cogging",
+          "friction",
+          "torque_harmonic",
+          "vibration_damping"
+        ]
+      }
+    },
+    {
+      "id": "algo-filter",
+      "layer": "algo",
+      "order": 6,
       "title": "滤波器",
       "summary": "信号选择 · 独立滤波参数",
       "role": "对选定信号配置滤波实例, 保持信号的物理量, 角度域和轴侧",
@@ -4133,114 +4222,6 @@
           "load_torque_low_pass",
           "load_torque_motor_velocity_notch",
           "temperature_low_pass"
-        ]
-      }
-    },
-    {
-      "id": "algo-compensator",
-      "layer": "algo",
-      "order": 4,
-      "title": "补偿器",
-      "summary": "角度修正 · 电流修正 · 摩擦补偿 · 负载力矩补偿 · 振动抑制",
-      "role": "按补偿对象启用角度, 电流或摩擦子模块; 明确反馈修正与给定叠加位置, 并保留有效性与限幅状态",
-      "inputs": "输出轴机械角速度, 摩擦辨识参数, 补偿开关与电流限值",
-      "outputs": "摩擦补偿电流, 限幅状态与数据有效性",
-      "boundary": "摩擦辨识由应用校准管理完成, 补偿模块只使用参数. 电机侧力矩到电流的换算, 控制注入点与真实电流环实现仍需定义; 不把手填系数视为已校准结果",
-      "required": false,
-      "runtimeSwitchable": true,
-      "executionDomain": "fast",
-      "dependencies": [
-        "algo-current"
-      ],
-      "contracts": {
-        "input": {
-          "name": "FrictionInput",
-          "rate": "event",
-          "fields": [
-            {
-              "id": "algo-compensator-input-joint_velocity",
-              "name": "joint_velocity",
-              "type": "f32",
-              "count": 1,
-              "unit": "rad/s",
-              "meaning": "输出轴机械角速度"
-            },
-            {
-              "id": "algo-compensator-input-valid",
-              "name": "valid",
-              "type": "bool",
-              "count": 1,
-              "unit": "",
-              "meaning": "速度反馈有效"
-            },
-            {
-              "id": "algo-compensator-input-enable",
-              "name": "enable",
-              "type": "bool",
-              "count": 1,
-              "unit": "",
-              "meaning": "运行期开关"
-            }
-          ]
-        },
-        "output": {
-          "name": "FrictionOutput",
-          "rate": "event",
-          "fields": [
-            {
-              "id": "algo-compensator-output-torque",
-              "name": "torque",
-              "type": "f32",
-              "count": 1,
-              "unit": "N·m",
-              "meaning": "限幅后的摩擦补偿力矩"
-            },
-            {
-              "id": "algo-compensator-output-valid",
-              "name": "valid",
-              "type": "bool",
-              "count": 1,
-              "unit": "",
-              "meaning": "补偿输出有效"
-            }
-          ]
-        },
-        "state": {
-          "name": "FrictionState",
-          "rate": "event",
-          "fields": [
-            {
-              "id": "algo-compensator-state-last_torque",
-              "name": "last_torque",
-              "type": "f32",
-              "count": 1,
-              "unit": "N·m",
-              "meaning": "最近一次补偿力矩"
-            }
-          ]
-        }
-      },
-      "params": [
-        {
-          "key": "children",
-          "label": "子模块",
-          "type": "algorithm-children",
-          "hidden": true,
-          "required": false,
-          "defaultValue": [],
-          "phase": "compile",
-          "description": "补偿器内部的补偿子模块集合"
-        }
-      ],
-      "firmware": {
-        "sourceRoots": [
-          "s3_algorithms/compensator"
-        ],
-        "functions": [
-          "angle_delay",
-          "friction",
-          "torque_harmonic",
-          "vibration_damping"
         ]
       }
     },
@@ -8963,15 +8944,6 @@
             "max": 1
           },
           {
-            "key": "slewNmS",
-            "label": "变化率限幅",
-            "unit": "N·m/s",
-            "type": "number",
-            "defaultValue": 0,
-            "min": 0,
-            "max": 1000
-          },
-          {
             "key": "limitNm",
             "label": "力矩限幅",
             "unit": "N·m",
@@ -8990,8 +8962,7 @@
           "parameters": {
             "cutoffHz": 5,
             "gain": 0,
-            "limitNm": 1,
-            "slewNmS": 0
+            "limitNm": 1
           }
         }
       }
@@ -9330,15 +9301,6 @@
             "type": "number",
             "min": 0,
             "defaultValue": 1.5
-          },
-          {
-            "key": "delayUs",
-            "label": "旧采样延迟",
-            "unit": "μs",
-            "type": "number",
-            "min": 0,
-            "hidden": true,
-            "defaultValue": null
           }
         ],
         "template": {
@@ -9351,8 +9313,7 @@
             "source": "feedback.angle"
           },
           "parameters": {
-            "delayCycles": 1.5,
-            "delayUs": null
+            "delayCycles": 1.5
           }
         }
       },
@@ -9416,7 +9377,7 @@
           },
           {
             "key": "limitA",
-            "label": "电流限幅",
+            "label": "q 轴电流限幅",
             "unit": "A",
             "type": "number",
             "defaultValue": 1,
@@ -9440,15 +9401,51 @@
         },
         "fixedFunction": true,
         "moduleId": "algo-compensator",
-        "source": "sensor.motor_angle",
-        "inputs": [
+        "source": "feedback.velocity",
+        "inputs": [],
+        "outputs": []
+      },
+      {
+        "id": "cogging",
+        "title": "齿槽转矩补偿",
+        "fields": [
           {
-            "key": "motorAngle",
-            "reference": "sensor.motor_angle",
-            "quantity": "motor-angle",
-            "unit": "rad"
+            "key": "gain",
+            "label": "增益",
+            "unit": "",
+            "type": "number",
+            "defaultValue": 1,
+            "min": 0,
+            "max": 2
+          },
+          {
+            "key": "limitA",
+            "label": "q 轴电流限幅",
+            "unit": "A",
+            "type": "number",
+            "defaultValue": 1,
+            "min": 1e-06,
+            "max": 1000000
           }
         ],
+        "template": {
+          "id": "cogging",
+          "type": "cogging",
+          "name": "齿槽转矩补偿",
+          "compiled": true,
+          "enabled": true,
+          "routing": {
+            "source": "feedback.angle"
+          },
+          "parameters": {
+            "gain": 1,
+            "limitA": 1
+          }
+        },
+        "fixedFunction": true,
+        "moduleId": "algo-compensator",
+        "source": "feedback.angle",
+        "inputs": [],
         "outputs": []
       },
       {
@@ -9640,8 +9637,7 @@
         "compiled": false,
         "enabled": false,
         "parameters": {
-          "delayCycles": null,
-          "delayUs": null
+          "delayCycles": null
         }
       },
       {
@@ -10463,7 +10459,8 @@
       "icon": "target",
       "description": "开环强拖对齐电机磁轴与编码器零位, 自动辨识电角度零偏与编码器计数方向",
       "fields": [
-        "electricalZeroCurrentA"
+        "electricalZeroCurrentA",
+        "electricalZeroVelocityRadS"
       ]
     },
     {
@@ -10483,15 +10480,17 @@
     },
     {
       "id": "friction",
-      "title": "摩擦辨识",
+      "title": "摩擦与齿槽辨识",
       "procedures": [
         "friction"
       ],
       "icon": "rotor",
-      "description": "按输出轴空载多段正反角速度匀速运行, 直接拟合实测 q 轴电流 (A) — 输出轴角速度库仑+黏滞摩擦模型",
+      "description": "正反双向低速扫描建立 512 点零均值齿槽转矩前馈表, 并按多段正反角速度拟合摩擦补偿模型",
       "fields": [
-        "frictionCurrentA",
-        "frictionVelocityRadS"
+        "frictionVelocityRadS",
+        "frictionHeatRate",
+        "frictionHeatLimitA",
+        "coggingCurrentA"
       ]
     },
     {
@@ -10503,8 +10502,8 @@
       "icon": "wave",
       "description": "低速整周扫描辨识与转子位置相关的齿槽/负载倍频力矩脉动谐波",
       "fields": [
-        "rippleCurrentA",
-        "rippleVelocityRadS"
+        "rippleVelocityRadS",
+        "rippleCurrentA"
       ]
     }
   ],
@@ -10974,13 +10973,13 @@
     {
       "id": "calibration_travel",
       "title": "校准转动行程异常",
-      "source": "app-calibration",
+      "source": "algo-calibration",
       "icon": "shield",
       "fields": [],
       "template": {
         "id": "fault-calibration_travel",
         "name": "CALIBRATION_TRAVEL",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -10993,13 +10992,13 @@
     {
       "id": "calibration_direction",
       "title": "校准编码器方向不一致",
-      "source": "app-calibration",
+      "source": "algo-calibration",
       "icon": "shield",
       "fields": [],
       "template": {
         "id": "fault-calibration_direction",
         "name": "CALIBRATION_DIRECTION",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -11012,13 +11011,13 @@
     {
       "id": "calibration_angle",
       "title": "校准电角度偏差超限",
-      "source": "app-calibration",
+      "source": "algo-calibration",
       "icon": "shield",
       "fields": [],
       "template": {
         "id": "fault-calibration_angle",
         "name": "CALIBRATION_ANGLE",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -11031,13 +11030,13 @@
     {
       "id": "calibration_output",
       "title": "校准输出轴运动不匹配",
-      "source": "app-calibration",
+      "source": "algo-calibration",
       "icon": "shield",
       "fields": [],
       "template": {
         "id": "fault-calibration_output",
         "name": "CALIBRATION_OUTPUT",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -11050,13 +11049,13 @@
     {
       "id": "calibration_coherence",
       "title": "校准测量结果过于分散",
-      "source": "app-calibration",
+      "source": "algo-calibration",
       "icon": "shield",
       "fields": [],
       "template": {
         "id": "fault-calibration_coherence",
         "name": "CALIBRATION_COHERENCE",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -11665,11 +11664,11 @@
         "defaultValue": null,
         "required": false,
         "min": 0,
-        "description": "电机轴电磁力矩常数 Kt (未启用力矩标定表时用于电流—力矩换算)"
+        "description": "电机轴电磁力矩常数 Kt (未启用电流力矩数据时用于电流力矩换算)"
       },
       {
         "key": "ratedCurrentA",
-        "label": "额定电流",
+        "label": "额定相电流",
         "unit": "A",
         "type": "number",
         "defaultValue": null,
@@ -11679,7 +11678,7 @@
       },
       {
         "key": "maxCurrentA",
-        "label": "峰值电流",
+        "label": "峰值相电流",
         "unit": "A",
         "type": "number",
         "defaultValue": null,
@@ -11741,7 +11740,7 @@
       },
       {
         "key": "inertiaKgM2",
-        "label": "转动惯量",
+        "label": "转子惯量",
         "unit": "kg·m²",
         "type": "number",
         "defaultValue": null,
@@ -11835,7 +11834,7 @@
         "defaultValue": null,
         "required": false,
         "min": 0,
-        "description": "关节输出轴额定连续输出力矩"
+        "description": "执行器输出轴额定连续输出力矩"
       },
       {
         "key": "maxOutputTorqueNm",
@@ -11845,7 +11844,7 @@
         "defaultValue": null,
         "required": false,
         "min": 0,
-        "description": "关节输出轴允许的最大峰值力矩"
+        "description": "执行器输出轴允许的最大峰值力矩"
       },
       {
         "key": "peakTorqueMargin",
@@ -11881,7 +11880,7 @@
       },
       {
         "key": "maxCurrentA",
-        "label": "峰值电流",
+        "label": "峰值相电流",
         "unit": "A",
         "type": "number",
         "defaultValue": null,
@@ -12210,8 +12209,8 @@
       "pages": [
         {
           "id": "actuator",
-          "title": "关节总成",
-          "description": "配置电机本体电磁参数, 减速器传动参数与电流—力矩标定表",
+          "title": "执行器总成",
+          "description": "配置电机本体电磁参数, 减速器传动参数与电流力矩数据",
           "sections": [
             "actuator-preset",
             "motor",
@@ -12246,7 +12245,7 @@
           "description": "配置 d/q 轴电流 PI 控制器带宽, 增益, 前馈解耦及电角度反馈来源"
         },
         {
-          "id": "app-control",
+          "id": "algo-control",
           "title": "运动控制",
           "description": "配置速度环, 位置环, PD 力位混合环, 力矩闭环控制器及速度反馈解算参数"
         },
@@ -12271,7 +12270,7 @@
           "description": "配置速度, 负载力矩, 温度低通滤波器及机械谐振陷波器"
         },
         {
-          "id": "app-calibration",
+          "id": "algo-calibration",
           "title": "校准",
           "description": "配置电角度零位, 编码器非线性, 摩擦辨识与负载力矩倍频辨识流程及限幅参数"
         }

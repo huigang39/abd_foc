@@ -87,6 +87,8 @@ const OP_SAVE: u32 = 3;
 const OP_DEFAULTS: u32 = 5;
 const OP_INFO: u32 = 6;
 const OP_DIAGNOSTICS: u32 = 8;
+const OP_HISTORY: u32 = 9;
+const OP_READ: u32 = 10;
 const OP_FRICTION: u32 = 11;
 const OP_TUNE: u32 = 12;
 const OP_STARTUP_SOUND: u32 = 13;
@@ -184,6 +186,7 @@ enum ActiveCalibration {
     ElectricalZero,
     EncoderJoint { mask: u32 },
     FrictionId,
+    Cogging,
     TorqueRipple,
     TorqueZero,
 }
@@ -194,6 +197,7 @@ impl ActiveCalibration {
             Self::ElectricalZero => 5,
             Self::EncoderJoint { .. } => 17,
             Self::FrictionId => 94,
+            Self::Cogging => 5,
             Self::TorqueRipple => 5,
             Self::TorqueZero => 5,
         }
@@ -204,6 +208,7 @@ impl ActiveCalibration {
             Self::ElectricalZero => 1,
             Self::EncoderJoint { mask } => mask,
             Self::FrictionId => 16,
+            Self::Cogging => 4096,
             Self::TorqueRipple => 32,
             Self::TorqueZero => 8,
         }
@@ -235,6 +240,10 @@ struct VirtualActuatorInner {
     cmd_target_pos: f32,
     cmd_target_vel: f32,
     cmd_target_trq: f32,
+    cmd_target_id: f32,
+    lease_us: u32,
+    last_command_at: Instant,
+    timed_out: bool,
     pp_goal_rad: f64,
     pp_acknowledged: bool,
     prev_flags: u8,
@@ -281,6 +290,18 @@ struct VirtualActuatorInner {
     profile_slots: [VirtualProfileSlot; 16],
     isr_events: VirtualEventRing,
     fg_events: VirtualEventRing,
+    bench_active: bool,
+    bench_locked_rotor: bool,
+    bench_speed_clamp_rad_s: Option<f64>,
+    bench_load_torque_nm: f64,
+    nominal_bus_v: f64,
+    phase_r_ohm: f64,
+    flux_wb: f64,
+    rated_current_a: f64,
+    max_current_a: f64,
+    bench_dc_current_a: f64,
+    bench_input_power_w: f64,
+    bench_back_emf_v: f64,
     params: Vec<VirtualSdo>,
 }
 
@@ -373,6 +394,48 @@ impl VirtualActuatorInner {
                 5.0,
                 0.0,
             ),
+            VirtualSdo::f32(0xD101, "故障保护", "母线过压阈值", "V", 1, 20.0, 80.0, 62.0),
+            VirtualSdo::f32(0xD102, "故障保护", "母线欠压阈值", "V", 1, 10.0, 50.0, 18.0),
+            VirtualSdo::f32(
+                0xD201,
+                "故障保护",
+                "电机预警温度",
+                "°C",
+                0,
+                30.0,
+                130.0,
+                75.0,
+            ),
+            VirtualSdo::f32(
+                0xD202,
+                "故障保护",
+                "电机过温阈值",
+                "°C",
+                0,
+                40.0,
+                150.0,
+                90.0,
+            ),
+            VirtualSdo::f32(
+                0xD401,
+                "故障保护",
+                "超速保护阈值",
+                "rad/s",
+                0,
+                0.5,
+                300.0,
+                30.0,
+            ),
+            VirtualSdo::f32(
+                0xDF01,
+                "校准数据",
+                "输出轴零位",
+                "rad",
+                2 | 4,
+                -6.2832,
+                6.2832,
+                0.0,
+            ),
         ];
         let mut inner = Self {
             mbox_base,
@@ -396,6 +459,10 @@ impl VirtualActuatorInner {
             cmd_target_pos: 0.0,
             cmd_target_vel: 0.0,
             cmd_target_trq: 0.0,
+            cmd_target_id: 0.0,
+            lease_us: 500_000,
+            last_command_at: now,
+            timed_out: false,
             pp_goal_rad: 0.0,
             pp_acknowledged: false,
             prev_flags: 0,
@@ -418,7 +485,7 @@ impl VirtualActuatorInner {
             inverter_temp_c: 30.0,
             electrical_angle_rad: 0.0,
             electrical_zero_rad: 0.42,
-            completed_calibrations: 0,
+            completed_calibrations: 1,
             cal_active: None,
             cal_pending: None,
             cal_tick: 0,
@@ -439,6 +506,18 @@ impl VirtualActuatorInner {
             profile_slots: default_virtual_profile_slots(),
             isr_events: VirtualEventRing::default(),
             fg_events: VirtualEventRing::default(),
+            bench_active: false,
+            bench_locked_rotor: false,
+            bench_speed_clamp_rad_s: None,
+            bench_load_torque_nm: 0.0,
+            nominal_bus_v: 48.0,
+            phase_r_ohm: 0.15,
+            flux_wb: 0.008,
+            rated_current_a: 10.0,
+            max_current_a: 25.0,
+            bench_dc_current_a: 0.05,
+            bench_input_power_w: 2.4,
+            bench_back_emf_v: 0.0,
             params,
         };
         inner.record_fg_event(1, 0, 0, 1, inner.boot);
@@ -575,6 +654,9 @@ impl VirtualActuatorInner {
         let prev_owner = self.owner;
         let was_enabled = self.is_enabled();
         self.owner = req_session;
+        self.lease_us = get_u32(&self.mbox, 20).clamp(20_000, 1_000_000);
+        self.last_command_at = Instant::now();
+        self.timed_out = false;
         if prev_owner == 0 && self.owner != 0 {
             self.record_fg_event(8, 0, 1, 1, self.owner);
         }
@@ -594,6 +676,7 @@ impl VirtualActuatorInner {
         self.cmd_target_pos = get_f32(&self.mbox, 40);
         self.cmd_target_vel = get_f32(&self.mbox, 44);
         self.cmd_target_trq = get_f32(&self.mbox, 48);
+        self.cmd_target_id = get_f32(&self.mbox, 52);
 
         if tuning_write {
             let mask = get_u32(&self.mbox, 88);
@@ -749,9 +832,37 @@ impl VirtualActuatorInner {
                 }
             }
 
-            16 | 129 => {
+            16 => {
+                if self.latched_faults == 0 && !self.is_enabled() {
+                    let zero_offset = self.output_pos_rad as f32;
+                    self.output_pos_rad = 0.0;
+                    self.motor_pos_rad = 0.0;
+                    self.pp_goal_rad = 0.0;
+                    if let Some(p) = self.params.iter_mut().find(|p| p.id == 0xDF01) {
+                        let clamped = zero_offset.clamp(p.min, p.max);
+                        p.value = clamped;
+                        p.saved = clamped;
+                        p.active = clamped;
+                    }
+                    self.completed_calibrations |= 64;
+                    self.revision = self.revision.wrapping_add(1);
+                }
+            }
+
+            129 => {
                 if self.latched_faults == 0 {
                     self.cal_active = Some(ActiveCalibration::TorqueRipple);
+                    self.cal_pending = None;
+                    self.cal_tick = 0;
+                    self.cal_progress_tenths = 0;
+                    self.pending_confirm_stage = 0;
+                    self.statusword = 0x0021;
+                }
+            }
+
+            133 => {
+                if self.latched_faults == 0 {
+                    self.cal_active = Some(ActiveCalibration::Cogging);
                     self.cal_pending = None;
                     self.cal_tick = 0;
                     self.cal_progress_tenths = 0;
@@ -808,6 +919,32 @@ impl VirtualActuatorInner {
             self.statusword = 0x0008;
         }
 
+        if self.owner != 0 && (self.is_enabled() || self.cal_active.is_some()) {
+            let active_timeout_us = self.lease_us.min(120_000).max(50_000);
+            if now.saturating_duration_since(self.last_command_at)
+                > Duration::from_micros(u64::from(active_timeout_us))
+            {
+                self.owner = 0;
+                self.timed_out = true;
+                self.cal_active = None;
+                self.cal_pending = None;
+                self.cmd_controlword = 6;
+                self.cmd_target_vel = 0.0;
+                self.cmd_target_trq = 0.0;
+                self.cmd_target_id = 0.0;
+                self.iq_a = 0.0;
+                self.id_a = 0.0;
+                self.em_torque_nm = 0.0;
+                self.load_torque_nm = 0.0;
+                self.statusword = if self.latched_faults != 0 {
+                    0x0008
+                } else {
+                    0x0021
+                };
+                self.record_fg_event(8, 1, 0, 4, active_timeout_us);
+            }
+        }
+
         if let Some(cal) = self.cal_active {
             self.cal_tick = self.cal_tick.saturating_add(1);
             let total = self.cal_total_ticks.max(2);
@@ -836,10 +973,143 @@ impl VirtualActuatorInner {
         }
 
         if self.is_enabled() {
-            let kt = f64::from(self.sdo_value(0x4202).unwrap_or(0.12)).max(0.01);
+            let kt_base = f64::from(self.sdo_value(0x4202).unwrap_or(0.12)).max(0.01);
             let vel_kp = f64::from(self.sdo_value(0x4402).unwrap_or(0.8)).max(0.05);
             let pos_kp = f64::from(self.sdo_value(0x4503).unwrap_or(20.0)).max(0.5);
-            let max_i = f64::from(self.sdo_value(0x1106).unwrap_or(25.0)).max(1.0);
+            let max_i = if self.bench_active {
+                self.max_current_a
+                    .max(f64::from(self.sdo_value(0x1106).unwrap_or(25.0)))
+            } else {
+                f64::from(self.sdo_value(0x1106).unwrap_or(25.0)).max(1.0)
+            };
+
+            let sat_factor = |iq: f64, rated: f64, peak: f64| -> f64 {
+                if !self.bench_active || iq.abs() <= rated {
+                    1.0
+                } else {
+                    let span = (peak - rated).max(1.0);
+                    let over = ((iq.abs() - rated) / span).clamp(0.0, 1.5);
+                    (1.0 - 0.13 * over * over).clamp(0.72, 1.0)
+                }
+            };
+            let voltage_current_ceiling = |vel_out_rad_s: f64| -> f64 {
+                if !self.bench_active {
+                    return max_i;
+                }
+                let omega_e = vel_out_rad_s.abs() * self.reducer_ratio * self.pole_pairs;
+                let back_emf = omega_e * self.flux_wb;
+                let v_max = (self.nominal_bus_v / 3.0_f64.sqrt()) * 0.96;
+                ((v_max - back_emf).max(0.0) / (self.phase_r_ohm + 0.04)).min(max_i)
+            };
+
+            if self.bench_active {
+                match self.mode {
+                    10 | 4 => {
+                        let i_cap = voltage_current_ceiling(self.output_vel_rad_s);
+                        let raw_iq =
+                            f64::from(self.cmd_target_trq) / (kt_base * self.reducer_ratio);
+                        let target_iq = raw_iq.clamp(-i_cap, i_cap);
+                        let target_id = if self.mode == 10 && self.cmd_target_id.is_finite() {
+                            f64::from(self.cmd_target_id).clamp(-max_i, max_i)
+                        } else {
+                            0.0
+                        };
+                        self.iq_a += (target_iq - self.iq_a) * (dt * 45.0).min(1.0);
+                        self.id_a += (target_id - self.id_a) * (dt * 45.0).min(1.0);
+                        let kt_eff = kt_base * sat_factor(self.iq_a, self.rated_current_a, max_i);
+                        self.em_torque_nm = self.iq_a * kt_eff * self.reducer_ratio;
+                        if self.bench_locked_rotor {
+                            self.output_vel_rad_s = 0.0;
+                            self.load_torque_nm = self.em_torque_nm * 0.96;
+                        } else if let Some(clamp_v) = self.bench_speed_clamp_rad_s {
+                            self.output_vel_rad_s +=
+                                (clamp_v - self.output_vel_rad_s) * (dt * 30.0).min(1.0);
+                            self.load_torque_nm = self.em_torque_nm * 0.94;
+                        } else {
+                            let opp = self.bench_load_torque_nm * self.em_torque_nm.signum();
+                            let net = self.em_torque_nm - opp - self.output_vel_rad_s * 0.35;
+                            self.output_vel_rad_s =
+                                (self.output_vel_rad_s + (net / 0.15) * dt).clamp(-35.0, 35.0);
+                            self.load_torque_nm = if self.bench_load_torque_nm.abs() > 1e-3 {
+                                self.em_torque_nm * 0.94
+                            } else {
+                                self.em_torque_nm * 0.92
+                            };
+                        }
+                    }
+                    _ => {
+                        let desired_vel = f64::from(self.cmd_target_vel);
+                        let omega_e_max =
+                            ((self.nominal_bus_v / 3.0_f64.sqrt()) * 0.96) / self.flux_wb.max(1e-5);
+                        let max_phys_vel =
+                            (omega_e_max / (self.reducer_ratio * self.pole_pairs)).max(0.5);
+                        let target_vel = if self.bench_locked_rotor {
+                            0.0
+                        } else if let Some(clamp_v) = self.bench_speed_clamp_rad_s {
+                            clamp_v.clamp(-max_phys_vel, max_phys_vel)
+                        } else {
+                            desired_vel.clamp(-max_phys_vel, max_phys_vel)
+                        };
+                        let i_cap = voltage_current_ceiling(self.output_vel_rad_s);
+                        let friction_iq = 0.18 * target_vel.signum() + target_vel * 0.035;
+                        let load_iq =
+                            self.bench_load_torque_nm / (kt_base * self.reducer_ratio).max(0.02);
+                        let vel_err = target_vel - self.output_vel_rad_s;
+                        let req_iq =
+                            (friction_iq + load_iq + vel_err * vel_kp * 1.5).clamp(-i_cap, i_cap);
+                        self.iq_a += (req_iq - self.iq_a) * (dt * 35.0).min(1.0);
+                        self.id_a = 0.0;
+                        let kt_eff = kt_base * sat_factor(self.iq_a, self.rated_current_a, max_i);
+                        self.em_torque_nm = self.iq_a * kt_eff * self.reducer_ratio;
+                        if self.bench_locked_rotor {
+                            self.output_vel_rad_s = 0.0;
+                            self.load_torque_nm = self.em_torque_nm * 0.96;
+                        } else {
+                            let reach_ratio = if load_iq.abs() > i_cap && load_iq.abs() > 1e-3 {
+                                (i_cap / load_iq.abs()).clamp(0.15, 1.0)
+                            } else {
+                                1.0
+                            };
+                            let eff_vel = target_vel * reach_ratio;
+                            self.output_vel_rad_s +=
+                                (eff_vel - self.output_vel_rad_s) * (dt * 25.0).min(1.0);
+                            self.load_torque_nm = if self.bench_load_torque_nm.abs() > 1e-3 {
+                                self.bench_load_torque_nm
+                                    .min(self.em_torque_nm.abs() * 0.95)
+                                    * self.em_torque_nm.signum().max(1.0)
+                            } else {
+                                self.output_vel_rad_s * 0.08
+                            };
+                        }
+                    }
+                }
+                self.output_pos_rad += self.output_vel_rad_s * dt;
+                self.motor_vel_rad_s = self.output_vel_rad_s * self.reducer_ratio;
+                self.motor_pos_rad = self.output_pos_rad * self.reducer_ratio;
+                self.electrical_angle_rad = (self.motor_pos_rad * self.pole_pairs
+                    + f64::from(self.electrical_zero_rad))
+                .rem_euclid(std::f64::consts::TAU);
+
+                let omega_e = self.motor_vel_rad_s.abs() * self.pole_pairs;
+                self.bench_back_emf_v = omega_e * self.flux_wb * 3.0_f64.sqrt();
+                let p_mech = (self.load_torque_nm * self.output_vel_rad_s).max(0.0);
+                let p_cu = 1.5 * (self.iq_a * self.iq_a + self.id_a * self.id_a) * self.phase_r_ohm;
+                let p_core = 2.8 + self.motor_vel_rad_s.abs() * 0.025 + self.iq_a.abs() * 0.35;
+                self.bench_input_power_w = (p_mech + p_cu + p_core).max(2.4);
+                self.bench_dc_current_a =
+                    (self.bench_input_power_w / self.nominal_bus_v.max(12.0)).max(0.05);
+                self.bus_voltage_v =
+                    (self.nominal_bus_v - self.bench_dc_current_a * 0.085).clamp(12.0, 80.0);
+                let steady_motor_t = 31.0 + p_cu * 0.42 + p_core * 0.22;
+                let steady_inv_t = 29.0 + self.iq_a.abs() * 0.55 + self.bench_dc_current_a * 0.25;
+                self.motor_temp_c += (steady_motor_t - self.motor_temp_c) * (dt * 0.45).min(1.0);
+                self.inverter_temp_c +=
+                    (steady_inv_t - self.inverter_temp_c) * (dt * 0.35).min(1.0);
+                self.publish_feedback();
+                return;
+            }
+
+            let kt = kt_base;
 
             let desired_vel = match self.mode {
                 9 | 3 => f64::from(self.cmd_target_vel),
@@ -865,7 +1135,13 @@ impl VirtualActuatorInner {
                 10 | 4 => {
                     let target_iq = (f64::from(self.cmd_target_trq) / (kt * self.reducer_ratio))
                         .clamp(-max_i, max_i);
+                    let target_id = if self.mode == 10 && self.cmd_target_id.is_finite() {
+                        f64::from(self.cmd_target_id).clamp(-max_i, max_i)
+                    } else {
+                        0.0
+                    };
                     self.iq_a += (target_iq - self.iq_a) * (dt * 40.0).min(1.0);
+                    self.id_a += (target_id - self.id_a) * (dt * 45.0).min(1.0);
                     self.em_torque_nm = self.iq_a * kt * self.reducer_ratio;
                     self.load_torque_nm = self.em_torque_nm * 0.92;
                     let accel = (self.em_torque_nm - self.output_vel_rad_s * 0.8) / 0.15;
@@ -876,7 +1152,6 @@ impl VirtualActuatorInner {
                     self.electrical_angle_rad = (self.motor_pos_rad * self.pole_pairs
                         + f64::from(self.electrical_zero_rad))
                     .rem_euclid(std::f64::consts::TAU);
-                    self.id_a = 0.0;
                     self.publish_feedback();
                     return;
                 }
@@ -936,6 +1211,15 @@ impl VirtualActuatorInner {
             self.id_a *= 1.0 - decay;
             self.em_torque_nm = 0.0;
             self.load_torque_nm = 0.0;
+            if self.bench_active {
+                self.bench_input_power_w = 2.4;
+                self.bench_dc_current_a = 2.4 / self.nominal_bus_v.max(12.0);
+                self.bench_back_emf_v = 0.0;
+                self.bus_voltage_v +=
+                    (self.nominal_bus_v - self.bus_voltage_v) * (dt * 8.0).min(1.0);
+                self.motor_temp_c += (31.0 - self.motor_temp_c) * (dt * 0.25).min(1.0);
+                self.inverter_temp_c += (29.0 - self.inverter_temp_c) * (dt * 0.25).min(1.0);
+            }
         }
 
         self.publish_feedback();
@@ -960,7 +1244,15 @@ impl VirtualActuatorInner {
         put_u32(&mut self.mbox, 8, 256);
 
         put_u32(&mut self.mbox, 100, self.publication);
-        put_u32(&mut self.mbox, 104, 1);
+        put_u32(
+            &mut self.mbox,
+            104,
+            if self.timed_out && self.owner == 0 {
+                4
+            } else {
+                1
+            },
+        );
         put_u32(&mut self.mbox, 108, CAP_ALL);
         put_u32(&mut self.mbox, 112, self.accepted_commit);
         put_u32(&mut self.mbox, 116, self.owner);
@@ -1308,6 +1600,84 @@ impl VirtualActuatorInner {
                         status = 2;
                     }
                 },
+                OP_HISTORY | OP_READ => {
+                    if arg0 >= 3 {
+                        status = 2;
+                    } else {
+                        let seq_no = (self.sdo_save_count + 1).max(1);
+                        let (rec_id, rec_val): (u32, f32) = match arg0 {
+                            0 => (
+                                0x3102,
+                                self.params
+                                    .iter()
+                                    .find(|p| p.id == 0x3102)
+                                    .map_or(1200.0, |p| p.saved),
+                            ),
+                            1 => (0xE101, self.electrical_zero_rad),
+                            _ => (0xF102, self.boot as f32),
+                        };
+                        let mut payload = [0u8; 28];
+                        put_u32(&mut payload, 0, rec_id);
+                        put_u32(&mut payload, 4, 0);
+                        put_u32(&mut payload, 8, 1);
+                        put_u32(&mut payload, 12, 4);
+                        put_u32(&mut payload, 16, seq_no as u32);
+                        put_u32(&mut payload, 20, (seq_no >> 32) as u32);
+                        put_u32(&mut payload, 24, rec_val.to_bits());
+                        let payload_crc = crc32_ieee(&payload);
+                        if op == OP_HISTORY {
+                            let total = 4u32;
+                            let start = arg1;
+                            if start >= total {
+                                status = 3;
+                            } else {
+                                let n = (total - start).min(4);
+                                put_u32(&mut resp, 7 * 4, 0x3154_5348);
+                                put_u32(&mut resp, 8 * 4, arg0);
+                                put_u32(&mut resp, 9 * 4, total);
+                                put_u32(&mut resp, 10 * 4, start);
+                                put_u32(&mut resp, 11 * 4, n);
+                                for i in 0..n {
+                                    let slot_idx = start + i;
+                                    let off = (12 + 8 * i as usize) * 4;
+                                    put_u32(&mut resp, off, slot_idx);
+                                    if slot_idx == 0 {
+                                        put_u32(&mut resp, off + 4, 1);
+                                        put_u32(&mut resp, off + 8, seq_no as u32);
+                                        put_u32(&mut resp, off + 12, (seq_no >> 32) as u32);
+                                        put_u32(&mut resp, off + 16, payload.len() as u32);
+                                        put_u32(&mut resp, off + 20, payload_crc);
+                                    } else {
+                                        put_u32(&mut resp, off + 4, 0);
+                                    }
+                                }
+                            }
+                        } else {
+                            let slot_idx = arg1;
+                            let byte_off = arg2 as usize;
+                            let req_seq = u64::from(arg3);
+                            if slot_idx != 0
+                                || req_seq != (seq_no & 0xffff_ffff)
+                                || byte_off > payload.len()
+                            {
+                                status = 5;
+                            } else {
+                                let count = (payload.len() - byte_off).min(112);
+                                put_u32(&mut resp, 7 * 4, 0x3144_5348);
+                                put_u32(&mut resp, 8 * 4, arg0);
+                                put_u32(&mut resp, 9 * 4, slot_idx);
+                                put_u32(&mut resp, 10 * 4, seq_no as u32);
+                                put_u32(&mut resp, 11 * 4, (seq_no >> 32) as u32);
+                                put_u32(&mut resp, 12 * 4, payload.len() as u32);
+                                put_u32(&mut resp, 13 * 4, byte_off as u32);
+                                put_u32(&mut resp, 14 * 4, count as u32);
+                                put_u32(&mut resp, 15 * 4, payload_crc);
+                                resp[64..64 + count]
+                                    .copy_from_slice(&payload[byte_off..byte_off + count]);
+                            }
+                        }
+                    }
+                }
                 OP_FRICTION | OP_STARTUP_SOUND => {
                     status = 2;
                 }
@@ -1343,6 +1713,9 @@ impl VirtualActuatorInner {
         self.cmd_target_pos = 0.0;
         self.cmd_target_vel = 0.0;
         self.cmd_target_trq = 0.0;
+        self.cmd_target_id = 0.0;
+        self.timed_out = false;
+        self.last_command_at = Instant::now();
         self.pp_goal_rad = self.output_pos_rad;
         self.pp_acknowledged = false;
         self.output_vel_rad_s = 0.0;
@@ -1487,6 +1860,59 @@ impl VirtualActuator {
             {
                 g.reducer_ratio = v;
             }
+            if let Some(v) = params["polePairs"].as_f64()
+                && v.is_finite()
+                && v >= 1.0
+            {
+                g.pole_pairs = v.round();
+            }
+            if let Some(v) = params["nominalBusV"].as_f64()
+                && v.is_finite()
+                && v > 5.0
+            {
+                g.nominal_bus_v = v;
+                g.bus_voltage_v = v;
+            }
+            if let Some(v) = params["resistanceOhm"].as_f64()
+                && v.is_finite()
+                && v > 0.0
+            {
+                g.phase_r_ohm = v;
+            }
+            if let Some(v) = params["fluxWb"].as_f64()
+                && v.is_finite()
+                && v > 0.0
+            {
+                g.flux_wb = v;
+            }
+            if let Some(v) = params["ratedCurrentA"].as_f64()
+                && v.is_finite()
+                && v > 0.0
+            {
+                g.rated_current_a = v;
+            }
+            if let Some(v) = params["maxCurrentA"].as_f64()
+                && v.is_finite()
+                && v > 0.0
+            {
+                g.max_current_a = v;
+                if let Some(p) = g.params.iter_mut().find(|p| p.id == 0x1106) {
+                    let c = (v as f32).clamp(p.min, p.max);
+                    p.value = c;
+                    p.saved = c;
+                    p.active = c;
+                }
+            }
+            if let Some(v) = params["ktMotorNmPerA"].as_f64()
+                && v.is_finite()
+                && v > 0.0
+                && let Some(p) = g.params.iter_mut().find(|p| p.id == 0x4202)
+            {
+                let c = (v as f32).clamp(p.min, p.max);
+                p.value = c;
+                p.saved = c;
+                p.active = c;
+            }
             if let Some(v) = params["profilingEnabled"].as_bool() {
                 g.profiling_enabled = v;
             }
@@ -1500,6 +1926,54 @@ impl VirtualActuator {
             }
             g.publish_feedback();
         }
+    }
+
+    pub fn configure_bench(&self, params: &Value) {
+        if let Ok(mut g) = self.inner.lock() {
+            if let Some(active) = params["active"].as_bool() {
+                g.bench_active = active;
+                if !active {
+                    g.bench_locked_rotor = false;
+                    g.bench_speed_clamp_rad_s = None;
+                    g.bench_load_torque_nm = 0.0;
+                    g.bus_voltage_v = g.nominal_bus_v;
+                }
+            }
+            if let Some(locked) = params["lockedRotor"].as_bool() {
+                g.bench_locked_rotor = locked;
+            }
+            if params.get("speedClampRadS").is_some() {
+                g.bench_speed_clamp_rad_s =
+                    params["speedClampRadS"].as_f64().filter(|v| v.is_finite());
+            }
+            if let Some(trq) = params["loadTorqueNm"].as_f64()
+                && trq.is_finite()
+            {
+                g.bench_load_torque_nm = trq;
+            }
+            g.publish_feedback();
+        }
+    }
+
+    pub fn bench_metrics(&self) -> Value {
+        let Ok(g) = self.inner.lock() else {
+            return Value::Null;
+        };
+        json!({
+            "active": g.bench_active,
+            "torqueNm": g.load_torque_nm,
+            "emTorqueNm": g.em_torque_nm,
+            "velocityRadS": g.output_vel_rad_s,
+            "motorVelRadS": g.motor_vel_rad_s,
+            "iqA": g.iq_a,
+            "idA": g.id_a,
+            "busVoltageV": g.bus_voltage_v,
+            "dcCurrentA": g.bench_dc_current_a,
+            "inputPowerW": g.bench_input_power_w,
+            "backEmfV": g.bench_back_emf_v,
+            "motorTempC": g.motor_temp_c,
+            "inverterTempC": g.inverter_temp_c,
+        })
     }
 
     pub fn snapshot(&self) -> Value {

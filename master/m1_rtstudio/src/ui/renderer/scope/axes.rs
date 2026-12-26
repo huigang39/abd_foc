@@ -10,7 +10,12 @@ fn group(definition: &Value) -> Option<&str> {
     definition["axisGroup"]
         .as_str()
         .filter(|name| !name.is_empty() && *name != "generic")
-        .or_else(|| definition["unit"].as_str().filter(|name| !name.is_empty()))
+        .or_else(|| {
+            let unit = definition["unit"]
+                .as_str()
+                .filter(|name| !name.is_empty())?;
+            DisplayUnits::axis_group_key(unit).or(Some(unit))
+        })
 }
 
 impl<'a> Axes<'a> {

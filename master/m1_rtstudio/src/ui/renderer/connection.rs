@@ -27,18 +27,7 @@ pub fn render_connection_settings_popover(ctx: &StudioCtx, spec: &Value) -> AnyE
         let Some(idx) = active_idx.get() else {
             return popover_shell(
                 popover_header(&c, &fallback_icon, &fallback_title, &[]),
-                view()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .py_6()
-                    .px_4()
-                    .child(
-                        text("暂无可用连接设置")
-                            .text_xs()
-                            .text_color(pal::TEXT_MUTED),
-                    )
-                    .into_element(),
+                empty_state_compact("link", "暂无可用连接设置"),
             );
         };
         render_connection_card(&c, &blocks[idx], &fallback_icon, &fallback_title)
@@ -74,7 +63,11 @@ fn render_realtime_mode_toggle(ctx: &StudioCtx) -> AnyElement {
     let c_set = ctx.clone();
     choice_bar_reactive(
         move || mode_memo.get(),
-        &[("normal", "普通"), ("high_performance", "高性能")],
+        &[
+            ("normal", "普通"),
+            ("high_performance", "性能"),
+            ("extreme", "顶级"),
+        ],
         true,
         false,
         move |next| {
@@ -85,7 +78,7 @@ fn render_realtime_mode_toggle(ctx: &StudioCtx) -> AnyElement {
             }
             c_set.execute_action(
                 &json!({
-                    "action": "rpc",
+                    "action": "invoke",
                     "service": "rtlink",
                     "method": "device.configure",
                     "params": { "realtimeMode": "$value" }
@@ -422,7 +415,8 @@ mod tests {
         let opened = core.commit().expect("popover mounted");
         assert!(has_text(&opened.items, "J-Link 连接设置"));
         assert!(has_text(&opened.items, "普通"));
-        assert!(has_text(&opened.items, "高性能"));
+        assert!(has_text(&opened.items, "性能"));
+        assert!(has_text(&opened.items, "顶级"));
         assert!(has_text(&opened.items, "调试器"));
         assert!(has_text(&opened.items, "采样模式"));
         assert!(has_text(&opened.items, "符号文件"));
@@ -499,7 +493,8 @@ mod tests {
         let serial_batch = core.commit().expect("serial transport switched");
         assert!(has_text(&serial_batch.items, "Serial 连接设置"));
         assert!(has_text(&serial_batch.items, "普通"));
-        assert!(has_text(&serial_batch.items, "高性能"));
+        assert!(has_text(&serial_batch.items, "性能"));
+        assert!(has_text(&serial_batch.items, "顶级"));
         assert!(has_text(&serial_batch.items, "波特率"));
         assert!(has_text(&serial_batch.items, "设备地址"));
 

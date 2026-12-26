@@ -33,10 +33,11 @@ fn frequency(project: &Value, task: &Value) -> Value {
         _ => task["frequencyHz"].clone(),
     }
 }
-fn entry(id: &str) -> Option<&'static Value> {
+fn entry(id: &str) -> Option<Value> {
     array(&catalog()["entries"])
         .iter()
         .find(|item| item["id"] == id)
+        .cloned()
 }
 pub fn module_core(project: &Value, id: &str) -> String {
     let explicit = text(&project["execution"]["assignments"][id]);
@@ -119,7 +120,11 @@ fn effective(project: &Value) -> Result<Vec<Value>, String> {
             task["priority"] = json!(if task["trigger"] == "current" {
                 0
             } else {
-                order.iter().position(|item| *item == index).unwrap() + 1
+                order
+                    .iter()
+                    .position(|item| *item == index)
+                    .ok_or("调度任务优先级排序缺失")?
+                    + 1
             });
         }
     }
@@ -134,7 +139,6 @@ pub fn scheduled_tasks(project: &Value) -> Result<Vec<Value>, String> {
                 .iter()
                 .filter_map(|id| entry(text(id)))
                 .filter(|item| enabled(project, text(&item["moduleId"])))
-                .cloned()
                 .collect();
             let mut cores = Vec::<String>::new();
             for item in &entries {
@@ -486,14 +490,14 @@ mod validation {
                         module,
                     );
                 }
-                if module == "app-control" && task["trigger"] != "control" {
+                if module == "algo-control" && task["trigger"] != "control" {
                     report(
                         &mut issues,
                         "motion-domain",
                         "error",
                         "控制环入口需要控制环任务",
                         "控制环周期由调度器统一配置",
-                        "app-control",
+                        "algo-control",
                     );
                 }
             }

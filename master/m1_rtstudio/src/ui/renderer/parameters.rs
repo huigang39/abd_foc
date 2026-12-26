@@ -16,26 +16,92 @@ pub(super) enum ParameterColumns {
     Plain,
 }
 
+pub(super) fn label_text_width(label: &str) -> f32 {
+    label
+        .chars()
+        .map(|c| {
+            if matches!(c, ' ' | '.' | ':' | ',' | ';' | '!' | '|') {
+                5.0
+            } else if c == '·' {
+                9.5
+            } else if c.is_ascii() {
+                7.5
+            } else {
+                13.0
+            }
+        })
+        .sum::<f32>()
+        .ceil()
+        + 16.0
+}
+
+fn estimate_label_width(rows: &[ParameterRow], min_width: f32, max_width: f32) -> f32 {
+    let widest = rows
+        .iter()
+        .map(|row| label_text_width(&row.name))
+        .fold(0.0_f32, f32::max);
+    widest.clamp(min_width, max_width)
+}
+
+fn estimate_declared_label_width(items: &[Value], min_width: f32, max_width: f32) -> Option<f32> {
+    let widest = items
+        .iter()
+        .filter_map(|item| item["label"].as_str())
+        .filter(|s| !s.is_empty() && !s.contains("{{"))
+        .map(label_text_width)
+        .fold(0.0_f32, f32::max);
+    (widest > min_width).then(|| widest.clamp(min_width, max_width))
+}
+
+fn range_text_width(range: &str) -> f32 {
+    range
+        .chars()
+        .map(|c| if c.is_ascii() { 7.4 } else { 12.5 })
+        .sum::<f32>()
+        .ceil()
+        + 12.0
+}
+
 fn estimate_range_width(rows: &[ParameterRow], max_width: f32) -> f32 {
     let compact_range = rows
         .iter()
-        .all(|row| row.span_range || row.range.is_empty() || row.range == "-");
+        .all(|row| row.span_range || row.range.is_empty() || row.range == "-" || row.range == "—");
     if compact_range {
         return 44.0;
     }
     let widest = rows
         .iter()
         .filter(|row| !row.span_range)
-        .map(|row| {
-            row.range
-                .chars()
-                .map(|c| if c.is_ascii() { 7.4 } else { 12.5 })
-                .sum::<f32>()
-                .ceil()
-                + 12.0
-        })
+        .map(|row| range_text_width(&row.range))
         .fold(0.0_f32, f32::max);
     widest.clamp(56.0, max_width)
+}
+
+fn estimate_declared_range_width(items: &[Value], max_width: f32) -> Option<f32> {
+    let mut widest = 0.0_f32;
+    let mut has_non_compact = false;
+    for item in items {
+        let control_kind = item["control"].as_str().unwrap_or("text");
+        if matches!(control_kind, "multiselect" | "array") {
+            continue;
+        }
+        let range = if let Some(r) = item["rangeText"].as_str().filter(|s| !s.is_empty()) {
+            r.to_owned()
+        } else if matches!(control_kind, "number" | "integer" | "slider_number") {
+            format_range_bounds(
+                item["min"].as_f64(),
+                item["exclusiveMin"].as_bool().unwrap_or(false),
+                item["max"].as_f64(),
+            )
+        } else {
+            String::new()
+        };
+        if !range.is_empty() && range != "-" {
+            has_non_compact = true;
+            widest = widest.max(range_text_width(&range));
+        }
+    }
+    has_non_compact.then(|| widest.clamp(56.0, max_width))
 }
 
 pub(super) fn parameter_table(
@@ -43,17 +109,45 @@ pub(super) fn parameter_table(
     columns: ParameterColumns,
     value_heading: &'static str,
 ) -> AnyElement {
+    parameter_table_sized(rows, columns, value_heading, None, None)
+}
+
+pub(super) fn parameter_table_sized(
+    mut rows: Vec<ParameterRow>,
+    columns: ParameterColumns,
+    value_heading: &'static str,
+    min_label_width: Option<f32>,
+    min_range_width: Option<f32>,
+) -> AnyElement {
     if rows.is_empty() {
         return view().into_element();
     }
-    let (index_width, label_width, max_range_width) = match columns {
-        ParameterColumns::Indexed { compact: true } => (78., 124., 210.),
-        ParameterColumns::Indexed { compact: false } => (80., 156., 260.),
-        ParameterColumns::Stored { compact: true } => (78., 124., 92.),
-        ParameterColumns::Stored { compact: false } => (80., 156., 136.),
-        ParameterColumns::Plain => (0., 156., 136.),
+    if matches!(columns, ParameterColumns::Indexed { .. }) {
+        sort_rows_by_sdo_index(&mut rows);
+    }
+    let (base_index_width, base_label_width, max_label_width, max_range_width) = match columns {
+        ParameterColumns::Indexed { compact: true } => (78., 124., 208., 210.),
+        ParameterColumns::Indexed { compact: false } => (80., 156., 240., 260.),
+        ParameterColumns::Stored { compact: true } => (78., 124., 224., 92.),
+        ParameterColumns::Stored { compact: false } => (80., 156., 260., 136.),
+        ParameterColumns::Plain => (0., 156., 240., 136.),
     };
-    let range_width = estimate_range_width(&rows, max_range_width);
+    let index_width = if base_index_width > 0. {
+        rows.iter()
+            .filter_map(|row| row.index.as_deref())
+            .flat_map(str::lines)
+            .map(|line| (line.chars().count() as f32 * 7.4).ceil() + 12.0)
+            .fold(base_index_width, f32::max)
+            .min(120.0)
+    } else {
+        0.
+    };
+    let label_width = estimate_label_width(&rows, base_label_width, max_label_width)
+        .max(min_label_width.unwrap_or(0.0))
+        .min(max_label_width);
+    let range_width = estimate_range_width(&rows, max_range_width)
+        .max(min_range_width.unwrap_or(0.0))
+        .min(max_range_width);
     let value_width = 144.;
     let hdr = view()
         .flex()
@@ -70,6 +164,7 @@ pub(super) fn parameter_table(
                     .w(px(index_width))
                     .flex_shrink_0()
                     .pr_2()
+                    .whitespace_nowrap()
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(pal::TEXT_MUTED),
@@ -80,6 +175,7 @@ pub(super) fn parameter_table(
                 .w(px(label_width))
                 .flex_shrink_0()
                 .pr_3()
+                .whitespace_nowrap()
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(pal::TEXT_MUTED),
@@ -89,6 +185,7 @@ pub(super) fn parameter_table(
                 .flex_1()
                 .min_w(px(value_width))
                 .pr_3()
+                .whitespace_nowrap()
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(pal::TEXT_MUTED),
@@ -148,6 +245,7 @@ pub(super) fn parameter_table(
                         cell = cell.child(
                             text(value.to_owned())
                                 .app_class("tabular-nums")
+                                .whitespace_nowrap()
                                 .text_xs()
                                 .text_color(pal::TEXT_SECONDARY),
                         );
@@ -268,6 +366,12 @@ pub(super) fn render_param_table_block(ctx: &StudioCtx, block: &Value) -> AnyEle
         })
     });
 
+    let max_range_width = match columns {
+        ParameterColumns::Plain => 136.,
+        _ => 260.,
+    };
+    let declared_label_width = estimate_declared_label_width(&items, 156., 240.);
+    let declared_range_width = estimate_declared_range_width(&items, max_range_width);
     let c = ctx.clone();
     dynamic(move || {
         let active_rows = rows_meta.get();
@@ -286,7 +390,16 @@ pub(super) fn render_param_table_block(ctx: &StudioCtx, block: &Value) -> AnyEle
             }
             rows.push(template_parameter_row(&c, item, lbl, index, is_disabled));
         }
-        parameter_table(rows, columns, "数值")
+        if matches!(columns, ParameterColumns::Indexed { .. }) {
+            sort_rows_by_sdo_index(&mut rows);
+        }
+        parameter_table_sized(
+            rows,
+            columns,
+            "数值",
+            declared_label_width,
+            declared_range_width,
+        )
     })
     .into_element()
 }
@@ -332,6 +445,37 @@ pub(super) fn template_parameter_row(
     }
 }
 
+pub(super) fn sort_rows_by_sdo_index(rows: &mut Vec<ParameterRow>) {
+    let mut order: Vec<(usize, u32)> = rows
+        .iter()
+        .enumerate()
+        .filter_map(|(i, row)| {
+            let hex = row.index.as_deref()?.lines().next()?.trim();
+            let raw = hex.strip_prefix("0x").or_else(|| hex.strip_prefix("0X"))?;
+            Some((i, u32::from_str_radix(raw, 16).ok()?))
+        })
+        .collect();
+    if order.len() < 2 {
+        return;
+    }
+    let slots: Vec<usize> = order.iter().map(|(i, _)| *i).collect();
+    order.sort_by_key(|(_, code)| *code);
+    if order.iter().zip(&slots).all(|((src, _), &dst)| *src == dst) {
+        return;
+    }
+    let mut source: Vec<Option<ParameterRow>> = rows.drain(..).map(Some).collect();
+    let mut dest: Vec<Option<ParameterRow>> = (0..source.len()).map(|_| None).collect();
+    for (&dst, (src, _)) in slots.iter().zip(order) {
+        dest[dst] = source[src].take();
+    }
+    for (i, item) in source.into_iter().enumerate() {
+        if item.is_some() {
+            dest[i] = item;
+        }
+    }
+    rows.extend(dest.into_iter().flatten());
+}
+
 pub(super) fn build_schema_param_table<'a>(
     ctx: &StudioCtx,
     fields: impl IntoIterator<Item = &'a Value>,
@@ -340,12 +484,7 @@ pub(super) fn build_schema_param_table<'a>(
     let fields = fields.into_iter();
     let mut rows = Vec::with_capacity(fields.size_hint().0);
     append_schema_rows(&mut rows, ctx, fields, readonly);
-    rows.sort_by_key(|row| {
-        matches!(
-            row.name.as_str(),
-            "限幅" | "力矩限幅" | "电流限幅" | "输出限幅"
-        )
-    });
+    sort_rows_by_sdo_index(&mut rows);
     parameter_table(rows, ParameterColumns::Indexed { compact: false }, "数值")
 }
 
@@ -523,12 +662,7 @@ fn build_reactive_schema_param_table(
             span_range: matches!(ty, "multiselect" | "array"),
         });
     }
-    rows.sort_by_key(|row| {
-        matches!(
-            row.name.as_str(),
-            "限幅" | "力矩限幅" | "电流限幅" | "输出限幅"
-        )
-    });
+    sort_rows_by_sdo_index(&mut rows);
     parameter_table(rows, ParameterColumns::Indexed { compact: false }, "数值")
 }
 
@@ -828,7 +962,7 @@ mod tests {
                 },
                 ParameterRow {
                     index: Some("0x6201".into()),
-                    name: "最高速度".into(),
+                    name: "速度限幅".into(),
                     field: text("10").text_xs().into_element(),
                     range: "≥ 0.02".into(),
                     disabled: false,
@@ -888,19 +1022,19 @@ mod tests {
         let field = json!({
             "key": "effectiveMaxCurrentA",
             "faultId": "fault-phase-current",
-            "label": "峰值电流",
+            "label": "峰值相电流",
             "type": "number",
             "unit": "A",
             "value": 33.234,
             "disabled": true,
             "readonly": true,
-            "rangeText": "min(电机峰值电流, 驱动板峰值电流)"
+            "rangeText": "min(电机峰值相电流, 驱动板峰值相电流)"
         });
         let mut rows = Vec::new();
         append_schema_rows(&mut rows, &ctx, [&field], false);
         assert_eq!(rows.len(), 1);
         assert!(rows[0].disabled);
-        assert_eq!(rows[0].range, "min(电机峰值电流, 驱动板峰值电流)");
+        assert_eq!(rows[0].range, "min(电机峰值相电流, 驱动板峰值相电流)");
         parameter_table(rows, ParameterColumns::Indexed { compact: false }, "数值")
     }
 
@@ -924,14 +1058,14 @@ mod tests {
             let right = left + bounds.frame.size.width.0;
             if text.text.as_str() == "A" {
                 unit_right = Some(right);
-            } else if text.text.as_str() == "min(电机峰值电流, 驱动板峰值电流)" {
+            } else if text.text.as_str() == "min(电机峰值相电流, 驱动板峰值相电流)" {
                 range_left = Some(left);
             }
         }
-        assert!(texts.contains(&"峰值电流"), "texts={texts:?}");
+        assert!(texts.contains(&"峰值相电流"), "texts={texts:?}");
         assert!(texts.contains(&"33.234"), "texts={texts:?}");
         assert!(
-            texts.contains(&"min(电机峰值电流, 驱动板峰值电流)"),
+            texts.contains(&"min(电机峰值相电流, 驱动板峰值相电流)"),
             "texts={texts:?}"
         );
         let unit_right = unit_right.expect("unit text");
@@ -939,6 +1073,40 @@ mod tests {
         assert!(
             range_left - unit_right < 48.0,
             "input box did not stretch to match value column: unit_right={unit_right}, range_left={range_left}"
+        );
+    }
+
+    #[test]
+    fn sort_rows_orders_indexed_rows_strictly_by_sdo_index_and_keeps_unindexed_slots() {
+        let make = |index: Option<&str>, name: &str| ParameterRow {
+            index: index.map(str::to_owned),
+            name: name.to_owned(),
+            field: view().into_element(),
+            range: "-".to_owned(),
+            disabled: false,
+            span_range: false,
+        };
+        let mut rows = vec![
+            make(Some("0x9304"), "d 轴电流限幅"),
+            make(None, "计算项"),
+            make(Some("0x9302"), "速度限幅"),
+            make(Some("0x9301"), "辨识模型"),
+            make(Some("0x9303"), "目标温升率"),
+        ];
+        sort_rows_by_sdo_index(&mut rows);
+        let got: Vec<(Option<&str>, &str)> = rows
+            .iter()
+            .map(|r| (r.index.as_deref(), r.name.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (Some("0x9301"), "辨识模型"),
+                (None, "计算项"),
+                (Some("0x9302"), "速度限幅"),
+                (Some("0x9303"), "目标温升率"),
+                (Some("0x9304"), "d 轴电流限幅"),
+            ]
         );
     }
 
@@ -1150,6 +1318,94 @@ mod tests {
                             if props.accessibility.role == AccessibilityRole::Combobox
                     )),
                     "width={width}: segmented rows should fit without falling back to dropdown"
+                );
+            }
+        }
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct FaultWordTableProps {
+        compact: bool,
+    }
+
+    #[component]
+    fn FaultWordTableView(props: FaultWordTableProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+        parameter_table(
+            vec![
+                ParameterRow {
+                    index: Some("0xF205".into()),
+                    name: "故障字 · 校准 · 力矩传感器".into(),
+                    field: text("无").text_xs().into_element(),
+                    range: "—".into(),
+                    disabled: false,
+                    span_range: false,
+                },
+                ParameterRow {
+                    index: Some("0xF235".into()),
+                    name: "已解除故障 · 校准 · 力矩传感器".into(),
+                    field: text("无").text_xs().into_element(),
+                    range: "—".into(),
+                    disabled: false,
+                    span_range: false,
+                },
+                ParameterRow {
+                    index: Some("0xF261".into()),
+                    name: "故障码".into(),
+                    field: text("0x0000").text_xs().into_element(),
+                    range: "—".into(),
+                    disabled: false,
+                    span_range: false,
+                },
+            ],
+            ParameterColumns::Stored {
+                compact: props.compact,
+            },
+            "保存值",
+        )
+    }
+
+    #[test]
+    fn stored_parameter_table_widens_label_column_so_fault_word_titles_stay_single_line() {
+        for (compact, width) in [(false, 840.0_f32), (true, 620.0_f32)] {
+            let mut core = Core::new(ApproxTextEngine, Size::new(px(width), px(260.0)));
+            core.mount_root(&Root::new::<FaultWordTableView>(move || {
+                FaultWordTableProps { compact }
+            }));
+            let mount = core.commit().expect("mount fault word table");
+            let mut heights = std::collections::HashMap::new();
+            let mut rights = std::collections::HashMap::new();
+            let mut value_x = None;
+            for item in &mount.items {
+                let MountItem::Text { id, text, .. } = item else {
+                    continue;
+                };
+                let b = core.measure(*id).unwrap();
+                match text.text.as_str() {
+                    "保存值" => value_x = Some(b.page.x.0),
+                    s @ ("故障码"
+                    | "故障字 · 校准 · 力矩传感器"
+                    | "已解除故障 · 校准 · 力矩传感器") => {
+                        heights.insert(s, b.frame.size.height.0);
+                        rights.insert(s, b.page.x.0 + b.frame.size.width.0);
+                    }
+                    _ => {}
+                }
+            }
+            let single_h = heights["故障码"];
+            let value_x = value_x.expect("保存值 header");
+            for label in [
+                "故障字 · 校准 · 力矩传感器",
+                "已解除故障 · 校准 · 力矩传感器",
+            ] {
+                let h = heights[label];
+                let right = rights[label];
+                assert!(
+                    (h - single_h).abs() <= 1.0,
+                    "compact={compact}: {label:?} wrapped (height={h}, single_line={single_h})"
+                );
+                assert!(
+                    right < value_x,
+                    "compact={compact}: {label:?} right {right} overlaps value_x {value_x}"
                 );
             }
         }

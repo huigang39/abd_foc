@@ -131,14 +131,10 @@ fn render_uninstalled() -> AnyElement {
                                 .text_color(pal::brand_ink()),
                         ),
                 )
-                .child(
-                    text("本地开发构建")
-                        .text_xs()
-                        .text_color(pal::TEXT_MUTED),
-                ),
+                .child(text("本地版本").text_xs().text_color(pal::TEXT_MUTED)),
         )
         .child(
-            text("当前运行目录缺少发布清单 (rtstudio-release.json), 仅正式安装包支持在线检查更新, 版本切换与离线更新.")
+            text("安装正式版后可使用在线更新与版本切换")
                 .text_xs()
                 .text_color(pal::TEXT_SECONDARY),
         )
@@ -359,25 +355,28 @@ fn render(ctx: &StudioCtx, store: Store, actions: Actions) -> AnyElement {
         } else {
             String::new()
         };
-        let mut card = view()
+        let footer = view()
             .flex()
-            .flex_col()
-            .gap_2()
-            .px_3()
-            .py_2()
-            .rounded_md()
-            .bg(pal::card_subtle())
-            .child(bar);
-        if working {
-            card = card.child(
+            .flex_row()
+            .items_center()
+            .w_full()
+            .h(px(20.0))
+            .child(if working {
                 dynamic(move || {
                     let (label, fraction) = progress_label(busy.get().as_ref(), progress.get());
                     view()
                         .flex()
                         .flex_row()
                         .items_center()
+                        .w_full()
                         .gap_3()
-                        .child(text(label).text_xs().text_color(pal::TEXT_SECONDARY))
+                        .child(
+                            text(label)
+                                .app_class("tabular-nums")
+                                .flex_shrink_0()
+                                .text_xs()
+                                .text_color(pal::TEXT_SECONDARY),
+                        )
                         .when_some(fraction, |row, f| {
                             row.child(
                                 view()
@@ -395,21 +394,32 @@ fn render(ctx: &StudioCtx, store: Store, actions: Actions) -> AnyElement {
                             )
                         })
                 })
-                .into_element(),
-            );
-        } else if !msg.is_empty() {
-            card = card.child(
+                .into_element()
+            } else if !msg.is_empty() {
                 text(msg)
+                    .min_w(px(0.0))
+                    .truncate()
                     .text_xs()
                     .text_color(if error.is_some() {
                         pal::DANGER
                     } else {
                         pal::TEXT_SECONDARY
                     })
-                    .into_element(),
-            );
-        }
-        card.into_element()
+                    .into_element()
+            } else {
+                view().into_element()
+            });
+        view()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .px_3()
+            .py_2()
+            .rounded_md()
+            .bg(pal::card_subtle())
+            .child(bar)
+            .child(footer)
+            .into_element()
     })
     .into_element()
 }

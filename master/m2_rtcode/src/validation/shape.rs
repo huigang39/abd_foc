@@ -101,8 +101,9 @@ pub(super) fn parameter(value: &Value, field: &Value, location: &str) -> Result<
 fn check_children(value: &Value, module: &str) -> Result<(), String> {
     unique_rows(value, 32, "算法子模块")?;
     let mut types = HashSet::new();
+    let meta = metadata();
     for child in array(value) {
-        let kind = array(&metadata()["childTypes"][module])
+        let kind = array(&meta["childTypes"][module])
             .iter()
             .find(|kind| kind["id"] == child["type"])
             .ok_or("算法子模块类型无效")?;
@@ -157,7 +158,7 @@ fn check_children(value: &Value, module: &str) -> Result<(), String> {
             }
         }
         if let Some(routing) = child.get("routing").filter(|v| !v.is_null()) {
-            let defaults = &metadata()["childDesigns"][text(&child["type"])]["defaults"];
+            let defaults = &meta["childDesigns"][text(&child["type"])]["defaults"];
             for (key, value) in routing.as_object().ok_or("子模块连接字段无效")? {
                 if defaults.get(key).is_none() || !value.is_string() {
                     return Err("子模块连接字段无效".into());
@@ -181,8 +182,8 @@ fn check_children(value: &Value, module: &str) -> Result<(), String> {
                             .iter()
                             .any(|s| s["id"] == reference)
                 } else {
-                    let spec = &metadata()["childDesigns"][text(&child["type"])];
-                    array(&metadata()["signals"]).iter().any(|s| {
+                    let spec = &meta["childDesigns"][text(&child["type"])];
+                    array(&meta["signals"]).iter().any(|s| {
                         s["id"] == reference
                             && s["child"] != child["type"]
                             && (array(&spec["quantities"]).contains(&s["quantity"])
@@ -311,7 +312,6 @@ pub(super) fn check(project: &Value) -> Result<(), String> {
             "target",
             "instances",
             "provenance",
-            "compatibility",
             "performance",
             "build",
             "design",
@@ -374,7 +374,8 @@ pub(super) fn check(project: &Value) -> Result<(), String> {
             .ok_or_else(|| format!("target 缺少字段: {key}"))?;
         parameter(value, field, &format!("target.{key}"))?;
     }
-    let modules = array(&catalog()["modules"]);
+    let cat = catalog();
+    let modules = array(&cat["modules"]);
     exact(
         &project["instances"],
         &modules.iter().map(|m| text(&m["id"])).collect::<Vec<_>>(),

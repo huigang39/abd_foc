@@ -28,8 +28,7 @@ fn fixture() -> RtlinkDaemonState {
 fn start(s: &mut RtlinkDaemonState) -> Instant {
     let t = Instant::now();
     s.observe_motion_feedback(t, Some(0));
-    let reply = handle_rpc_request(s, &json!({"method": "gravity.start_id", "params": {}}));
-    assert!(reply.get("error").is_none(), "{reply}");
+    execute_state_action(s, "gravity.start_id", &json!({})).unwrap();
     assert_eq!(s.rxpdo_values["target"], 1.83);
     s.txpdo_values.insert("statusword".into(), 39.);
     s.txpdo_values.insert("feedback_mode".into(), 8.);
@@ -52,13 +51,8 @@ fn invalid_start_never_requests_enable_or_reuses_motor_angle() {
     assert!(s.prepare_gravity_id(s.gravity.reference_rad).is_err());
     s.observe_motion_feedback(Instant::now(), None);
     s.gravity.reference_rad = Some(1.85);
-    let res = handle_rpc_request(&mut s, &json!({"method":"gravity.start_id","params":{}}));
-    assert!(
-        res["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("偏离基准")
-    );
+    let err = execute_state_action(&mut s, "gravity.start_id", &json!({})).unwrap_err();
+    assert!(err.contains("偏离基准"));
     assert_stopped(&s);
     s.gravity.reference_rad = Some(1.831);
     s.observe_motion_feedback(Instant::now(), None);
@@ -84,13 +78,13 @@ fn preflight_checks_a_previous_reference_without_writing_or_enabling() {
     let before = s.rxpdo_values.clone();
     for (reference, ready) in [(1.805, false), (1.832, true)] {
         s.observe_motion_feedback(Instant::now(), None);
-        let res = handle_rpc_request(
+        let res = execute_state_action(
             &mut s,
-            &json!({
-                "method":"gravity.check_id", "params":{"referenceRad":reference}
-            }),
-        );
-        assert_eq!(res["result"]["ready"], ready, "{res}");
+            "gravity.check_id",
+            &json!({"referenceRad": reference}),
+        )
+        .unwrap();
+        assert_eq!(res["ready"], ready, "{res}");
         assert_eq!(s.rxpdo_values, before);
         assert_eq!(s.gravity.reference_rad, Some(1.83));
         assert_stopped(&s);
@@ -100,22 +94,16 @@ fn preflight_checks_a_previous_reference_without_writing_or_enabling() {
 #[test]
 fn restoring_the_previous_reference_never_recenters_or_enables_the_drive() {
     let mut s = fixture();
-    let restore = json!({"method":"gravity.set_params","params":{"referenceRad":1.805}});
-    let result = handle_rpc_request(&mut s, &restore);
-    assert!(result.get("error").is_none());
+    let restore = json!({"referenceRad": 1.805});
+    execute_state_action(&mut s, "gravity.set_params", &restore).unwrap();
     assert_eq!(s.gravity.reference_rad, Some(1.805));
     s.observe_motion_feedback(Instant::now(), None);
-    let res = handle_rpc_request(&mut s, &json!({"method":"gravity.check_id"}));
-    assert_eq!(res["result"]["ready"], false);
-    assert!(
-        res["result"]["reason"]
-            .as_str()
-            .unwrap()
-            .contains("偏离基准")
-    );
+    let res = execute_state_action(&mut s, "gravity.check_id", &Value::Null).unwrap();
+    assert_eq!(res["ready"], false);
+    assert!(res["reason"].as_str().unwrap().contains("偏离基准"));
     assert_stopped(&s);
     s.txpdo_values.insert("statusword".into(), 39.);
-    assert!(handle_rpc_request(&mut s, &restore)["error"].is_object());
+    assert!(execute_state_action(&mut s, "gravity.set_params", &restore).is_err());
 }
 
 #[test]
@@ -191,7 +179,7 @@ fn waiting_for_enable_has_a_deadline_and_can_be_cancelled() {
         let t = start(&mut s);
         s.txpdo_values.insert("statusword".into(), 33.);
         if cancel {
-            handle_rpc_request(&mut s, &json!({"method":"device.enable","params":{}}));
+            let _ = execute_state_action(&mut s, "device.enable", &json!({}));
         } else {
             for i in 1..=102 {
                 s.observe_motion_feedback(t + Duration::from_millis(i * 10), None);
@@ -212,17 +200,18 @@ fn reject_concurrent_commands_but_honor_explicit_disable() {
         ("workflow.start", json!({"id":"electrical_zero"})),
         ("gravity.start_id", json!({})),
     ] {
-        let reply = handle_rpc_request(&mut s, &json!({"method":method,"params":params}));
-        assert!(reply["error"].is_object(), "{method}");
+        assert!(
+            execute_state_action(&mut s, method, &params).is_err(),
+            "{method}"
+        );
     }
     assert_eq!(s.rxpdo_values["target"], 1.83);
-    let reply = handle_rpc_request(
+    execute_state_action(
         &mut s,
-        &json!({
-            "method":"pdo.write","params":{"writes":{"rxpdo.controlword":6}}
-        }),
-    );
-    assert!(reply.get("error").is_none());
+        "pdo.write",
+        &json!({"writes":{"rxpdo.controlword":6}}),
+    )
+    .unwrap();
     assert_stopped(&s);
 }
 
@@ -234,8 +223,7 @@ fn compensation_stops_on_missing_position_or_gap() {
         s.gravity.max_effort = 1.05;
         let t = Instant::now();
         s.observe_motion_feedback(t, Some(0));
-        let res = handle_rpc_request(&mut s, &json!({"method":"gravity.toggle_comp","params":{}}));
-        assert!(res.get("error").is_none(), "{res}");
+        execute_state_action(&mut s, "gravity.toggle_comp", &json!({})).unwrap();
         let mode = s.rxpdo_values["mode"].as_f64().unwrap();
         s.txpdo_values.insert("statusword".into(), 39.);
         s.txpdo_values.insert("feedback_mode".into(), mode);
@@ -258,11 +246,8 @@ fn full_turn_starts_from_any_resting_angle_and_completes_model() {
     s.gravity.ramp_velocity_rad_s = 0.5;
     s.gravity.reference_rad = Some(0.1);
     let mut t = start(&mut s);
-    let reject = handle_rpc_request(
-        &mut s,
-        &json!({"method": "gravity.set_params", "params": {"idMode": "swing"}}),
-    );
-    assert!(reject["error"].is_object());
+    let reject = execute_state_action(&mut s, "gravity.set_params", &json!({"idMode": "swing"}));
+    assert!(reject.is_err());
 
     let true_g = 4.2_f64;
     let true_zero = 0.55_f64;
@@ -300,7 +285,6 @@ fn full_turn_starts_from_any_resting_angle_and_completes_model() {
     s.txpdo_values.insert("feedback_mode".into(), 9.);
     s.txpdo_values.insert("output_velocity_rad_s".into(), 0.);
     s.observe_motion_feedback(Instant::now(), Some(seq));
-    let restart = handle_rpc_request(&mut s, &json!({"method": "gravity.start_id", "params": {}}));
-    assert!(restart.get("error").is_none(), "{restart}");
+    execute_state_action(&mut s, "gravity.start_id", &json!({})).unwrap();
     assert!(s.gravity.identifying());
 }

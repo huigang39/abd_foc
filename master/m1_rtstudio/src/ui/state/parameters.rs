@@ -5,6 +5,15 @@ pub fn live_parameter(
     method: &'static str,
     key: &'static str,
 ) -> impl Fn(f64) + Clone {
+    live_parameter_extra(ctx, method, key, Value::Null)
+}
+
+pub fn live_parameter_extra(
+    ctx: StudioCtx,
+    method: &'static str,
+    key: &'static str,
+    extra: Value,
+) -> impl Fn(f64) + Clone {
     let pending = Rc::new(std::cell::Cell::new(None::<f64>));
     let busy = Rc::new(std::cell::Cell::new(false));
     move |v| {
@@ -15,18 +24,31 @@ pub fn live_parameter(
         let queue = pending.clone();
         let running = busy.clone();
         let sender = ctx.clone();
-        let fast_rpc = matches!(method, "sound.set" | "audio.mic_set" | "gravity.set_params");
+        let extra = extra.clone();
+        let fast_rpc = matches!(
+            method,
+            "sound.set"
+                | "audio.mic_set"
+                | "gravity.set_params"
+                | "sysid.set_params"
+                | "band.set_params"
+                | "band.set_track"
+                | "acoustic.set_params"
+        );
         ctx.spawn_task(async move {
             while let Some(value) = queue.take() {
                 let orch = sender.orch.clone();
-                let params = if fast_rpc {
-                    json!({(key): value, "fast": true})
-                } else {
-                    json!({(key): value})
+                let mut params = match &extra {
+                    Value::Object(map) => Value::Object(map.clone()),
+                    _ => json!({}),
                 };
+                params[key] = json!(value);
+                if fast_rpc {
+                    params["fast"] = json!(true);
+                }
                 let reply = nsh_core::element::blocking(move || {
                     let reply = orch.call("rtlink", method, params);
-                    std::thread::sleep(Duration::from_millis(33));
+                    std::thread::sleep(Duration::from_millis(16));
                     reply
                 })
                 .await;

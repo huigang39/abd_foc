@@ -1,13 +1,32 @@
 use crate::generator;
 use serde_json::{Value, json};
-use std::path::Path;
+use std::{path::Path, sync::LazyLock};
+
+static EMBEDDED_SDO_CATALOG: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../shared/catalog/sdo.json"))
+        .expect("bundled sdo.json")
+});
 
 pub fn sdo_catalog(root: &Path) -> Result<Value, String> {
+    let default_root = crate::workspace_root();
+    if root == default_root
+        || root
+            .canonicalize()
+            .ok()
+            .zip(default_root.canonicalize().ok())
+            .is_some_and(|(a, b)| a == b)
+    {
+        return Ok(EMBEDDED_SDO_CATALOG.clone());
+    }
     let shared = root.join("master/shared/catalog/sdo.json");
     let path = if shared.is_file() {
         shared
     } else {
-        root.join("catalog/sdo.json")
+        let local = root.join("catalog/sdo.json");
+        if !local.is_file() {
+            return Ok(EMBEDDED_SDO_CATALOG.clone());
+        }
+        local
     };
     let bytes = std::fs::read(&path)
         .map_err(|e| format!("无法读取 SDO 字典目录 {}: {e}", path.display()))?;

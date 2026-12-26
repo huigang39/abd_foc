@@ -5,13 +5,14 @@
 #include <stdint.h>
 #include "current_types.h"
 #include "modulation.h"
-#include "fault_flags.h"
+#include "fault_bits.h"
 #include "detection_limits.h"
 #include "scheduler.h"
 #include "calibration.h"
 #include "friction_identification.h"
 #include "friction_temperature.h"
 #include "torque_ripple_identification.h"
+#include "cogging_identification.h"
 #include "temperature.h"
 #include "current_feedback.h"
 #include "actuator.h"
@@ -21,6 +22,12 @@
 #include "control.h"
 #include "sound.h"
 #include "composition/drive_feedback_types.inc"
+
+#if defined(CORE_CM7)
+#define COLD_RAM __attribute__((section(".bss.cold_ram")))
+#else
+#define COLD_RAM
+#endif
 
 #define OSCILLATION_MAX_REVERSALS 64u
 
@@ -40,9 +47,11 @@ typedef struct DriveConfig {
     bool friction_identification_enabled, friction_configured;
     TorqueRippleIdentificationConfig torque_ripple_identification;
     bool torque_ripple_identification_enabled, harmonic_configured;
+    CoggingIdentificationConfig cogging_identification;
+    bool cogging_configured;
     TemperatureProtection motor_temperature, inverter_temperature;
     uint32_t motor_temperature_filter_us, inverter_temperature_filter_us;
-    uint32_t control_interval_limit_us, control_budget_us, foc_budget_us;
+    uint32_t control_interval_limit_us, control_budget_us, foc_budget_us, foc_max_overruns;
     uint32_t fault_enabled_mask, fault_warning_mask, fault_brake_mask;
     uint32_t fault_restart_mask, fault_latched_mask;
     uint8_t fault_word_bits[FAULT_CANONICAL_COUNT];
@@ -73,6 +82,7 @@ typedef struct DriveConfig {
     float actuator_peak_current_a, board_peak_current_a, board_rated_current_a;
     float board_shunt_ohm, board_amp_gain, phase_scale_a, board_bus_scale;
     float board_bus_nominal_v, board_terminal_scale;
+    uint32_t board_hardware_profile;
     uint32_t board_pwm_hz, board_deadtime_ns, board_adc_bits, board_adc_trigger_divider;
     uint32_t board_pwm_timer, board_pwm_pins[6];
     bool board_gain_fixed;
@@ -85,7 +95,8 @@ typedef struct DriveConfig {
     uint32_t torque_uart_instance, torque_uart_tx, torque_uart_rx, torque_uart_de;
     uint32_t board_ntc_model, motor_fresh_timeout_us, output_fresh_timeout_us;
     uint32_t checksum_failure_us, torque_fresh_us, torque_checksum_us;
-    float actuator_rated_current_a, motor_rated_velocity_rpm, motor_max_velocity_rpm;
+    float actuator_rated_current_a, motor_inertia_kg_m2, motor_rated_velocity_rpm,
+        motor_max_velocity_rpm;
     float rated_output_torque_nm, max_output_torque_nm;
     uint32_t motor_ntc_model, encoder_model, encoder_baud, torque_sensor_model, torque_sensor_baud;
     FluxObserverConfig flux_observer;
@@ -143,6 +154,10 @@ typedef struct DriveState {
     SoundSynthesis sound_synthesis;
     StartupSoundState startup_sound;
     uint32_t sound_pcm_addr;
+    bool sound_pcm_active;
+    float sound_angle_rad;
+    uint32_t sound_hfi_wait_us;
+    bool sound_angle_locked;
     DriveConfig config;
     DriveSample sample;
     DriveCommand command;
@@ -150,7 +165,12 @@ typedef struct DriveState {
     FrictionTable friction_table;
     FrictionThermal thermal;
     TorqueRippleIdentificationState torque_ripple_identification;
-    float calibration_time_s, calibration_angle_rad, calibration_id_a;
+    CoggingIdentificationState cogging_identification;
+    double friction_sensorless_anchor_rad;
+    uint32_t friction_sensorless_settle_us;
+    float calibration_cogging_ff_a;
+    bool friction_waiting_sensorless, cogging_captured_this_run;
+    float calibration_time_s, calibration_time_comp_s, calibration_angle_rad, calibration_id_a;
     float calibration_start_angle_rad, calibration_previous_motor, calibration_motion;
     float calibration_previous_output, calibration_output_motion, output_encoder_direction;
     double calibration_sin_sum, calibration_cos_sum;
@@ -176,7 +196,7 @@ typedef struct DriveState {
     double sensorless_position_offset;
     bool phase_loss_active, phase_have_angle;
     float phase_previous_angle, phase_span, phase_direction;
-    double phase_square[3], phase_weighted[3], phase_sum[3], phase_weight;
+    float phase_square[3], phase_weighted[3], phase_sum[3], phase_weight;
     uint32_t phase_samples, phase_elapsed_us, phase_suspect_us, phase_candidate;
     bool overvelocity_active, overvelocity_have_angle;
     float overvelocity_prev_angle, overvelocity_filtered_rad_s;
@@ -184,7 +204,7 @@ typedef struct DriveState {
     bool oscillation_active;
     OscillationTracker oscillation_cmd, oscillation_meas;
     bool stall_active;
-    float stall_accumulator;
+    float stall_accumulator, stall_accumulator_comp;
     bool calibration_output_valid, output_direction_ready;
     CalibrationAlignmentBackup calibration_backup;
     ControlMode previous_mode;
@@ -201,6 +221,15 @@ typedef struct DriveState {
     uint32_t control_mode_sequence;
 #include "composition/drive_feedback_state.inc"
 } DriveState;
+
+static inline void drive_kahan_add(float *sum, float *comp, float delta) {
+    const float y = delta - *comp;
+    const volatile float t = *sum + y;
+    const float next = t;
+    const volatile float diff = next - *sum;
+    *comp = diff - y;
+    *sum = next;
+}
 
 static inline bool drive_requests_brake(const DriveState *state, uint32_t core_faults) {
     const uint32_t core = core_faults & FAULT_CORE_MASK;

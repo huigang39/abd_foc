@@ -4,6 +4,8 @@ pub(in crate::daemon) const CONTROLWORD_TUNING_WRITE: u16 = 0x1000;
 pub(in crate::daemon) const CANFD_TUNING_COB_BASE: u16 = 0x240;
 pub(in crate::daemon) const SLOT_COUNT: usize = 9;
 pub(in crate::daemon) const TUNING_TORQUE_LIMIT: u32 = 1 << 8;
+pub(in crate::daemon) const FSANEO_TUNING_MASK: u32 =
+    (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::daemon) struct SlotSpec {
@@ -60,7 +62,7 @@ pub(in crate::daemon) const SLOTS: [SlotSpec; SLOT_COUNT] = [
         slot: 5,
         bit: 1 << 5,
         pdo_key: "torque_kt",
-        sdo_keys: &["sdo.4202"],
+        sdo_keys: &["sdo.4203"],
         min: 0.0,
         max: 1000.0,
     },
@@ -68,7 +70,7 @@ pub(in crate::daemon) const SLOTS: [SlotSpec; SLOT_COUNT] = [
         slot: 6,
         bit: 1 << 6,
         pdo_key: "torque_ks",
-        sdo_keys: &["sdo.4203"],
+        sdo_keys: &["sdo.4204"],
         min: 0.0,
         max: 100.0,
     },
@@ -76,7 +78,7 @@ pub(in crate::daemon) const SLOTS: [SlotSpec; SLOT_COUNT] = [
         slot: 7,
         bit: 1 << 7,
         pdo_key: "torque_kv",
-        sdo_keys: &["sdo.4204"],
+        sdo_keys: &["sdo.4205"],
         min: 0.0,
         max: 1000.0,
     },
@@ -84,7 +86,7 @@ pub(in crate::daemon) const SLOTS: [SlotSpec; SLOT_COUNT] = [
         slot: 8,
         bit: TUNING_TORQUE_LIMIT,
         pdo_key: "torque_limit",
-        sdo_keys: &["sdo.4205"],
+        sdo_keys: &["sdo.420C"],
         min: 0.0,
         max: 1e6,
     },
@@ -122,7 +124,8 @@ impl RtlinkDaemonState {
             return true;
         }
         if self.has_ethercat_pdo() {
-            return self.ethercat_pdo_active && self.ethercat_has_rx_tuning;
+            return self.ethercat_pdo_active
+                && (self.ethercat_has_rx_tuning || self.ethercat_fsaneo_tuning);
         }
         false
     }
@@ -132,9 +135,17 @@ impl RtlinkDaemonState {
         spec: &SlotSpec,
         raw: f64,
     ) -> Result<(), String> {
-        let value = raw as f32;
+        let mut value = raw as f32;
         if !raw.is_finite() || !value.is_finite() {
             return Err(format!("参数 {} 数值无效", spec.pdo_key));
+        }
+        let fsaneo_coe_only =
+            self.ethercat_pdo_active && self.ethercat_fsaneo_tuning && !self.ethercat_has_rx_tuning;
+        if fsaneo_coe_only && (spec.bit & !FSANEO_TUNING_MASK) != 0 {
+            return Err(format!(
+                "FSANeo CoE (0x2400..0x2418) 不支持在线修改参数 {}",
+                spec.pdo_key
+            ));
         }
         let mut min = spec.min;
         let mut max = spec.max;
@@ -162,6 +173,10 @@ impl RtlinkDaemonState {
         if !(min..=max).contains(&val64) {
             return Err(format!("参数 {} 超出范围 [{min}, {max}]", spec.pdo_key));
         }
+        if fsaneo_coe_only && spec.slot <= 1 {
+            value = crate::ethercat::float16::decode(crate::ethercat::float16::encode(value));
+        }
+        let val64 = f64::from(value);
         self.pending_tuning_mask |= spec.bit;
         self.pending_tuning_values[spec.slot] = value;
         self.rxpdo_values
@@ -230,13 +245,15 @@ impl RtlinkDaemonState {
             if let Some(val) = live.filter(|v| v.is_finite()) {
                 let v = val as f32;
                 self.rxpdo_values.insert(spec.pdo_key.to_owned(), json!(v));
+                self.rxpdo_actual_values
+                    .insert(format!("rx_{}", spec.pdo_key), f64::from(v));
             }
         }
     }
 
     pub(in crate::daemon) fn apply_pdo_tuning_rpc(&mut self, params: &Value) -> Result<(), String> {
         if !self.connected {
-            return Err("尚未连接关节设备, 无法动态修改调参 PDO".into());
+            return Err("尚未连接设备, 无法动态修改调参 PDO".into());
         }
         if self.tchl_active.is_some() {
             return self.apply_tchl_pdo_tuning_rpc(params);
@@ -268,10 +285,17 @@ impl RtlinkDaemonState {
             .filter(|m| !m.is_empty())
             .ok_or("缺少调参参数 values")?;
 
+        let fsaneo_coe_only =
+            self.ethercat_pdo_active && self.ethercat_fsaneo_tuning && !self.ethercat_has_rx_tuning;
         let mut parsed: Vec<(&'static SlotSpec, f64)> = Vec::with_capacity(values.len());
         for (key, val) in values {
             let spec =
                 find_slot(key).ok_or_else(|| format!("不支持通过 PDO 动态修改参数 {key}"))?;
+            if fsaneo_coe_only && (spec.bit & !FSANEO_TUNING_MASK) != 0 {
+                return Err(format!(
+                    "FSANeo CoE (0x2400..0x2418) 不支持在线修改参数 {key}"
+                ));
+            }
             let num = as_f64(val).ok_or_else(|| format!("参数 {key} 必须是有效数值"))?;
             let value = num as f32;
             if !num.is_finite() || !value.is_finite() {
@@ -293,7 +317,7 @@ impl RtlinkDaemonState {
         self.revision += 1;
         self.push_log(
             "info",
-            "control",
+            LogSource::Control,
             format!("PDO 动态调参: {}", summary_parts.join(", ")),
         );
         Ok(())
@@ -358,7 +382,7 @@ impl RtlinkDaemonState {
         self.revision += 1;
         self.push_log(
             "info",
-            "control",
+            LogSource::Control,
             format!("MIT PDO 动态调参: {}", summary_parts.join(", ")),
         );
         Ok(())
@@ -379,10 +403,10 @@ mod tests {
         assert_eq!(find_slot("sdo.4405").unwrap().slot, 3);
         assert_eq!(find_slot("sdo.4503").unwrap().slot, 4);
         assert_eq!(find_slot("torque_kt").unwrap().slot, 5);
-        assert_eq!(find_slot("sdo.4203").unwrap().slot, 6);
+        assert_eq!(find_slot("sdo.4204").unwrap().slot, 6);
         assert_eq!(find_slot("torque_kv").unwrap().slot, 7);
         assert_eq!(find_slot("torque_limit").unwrap().slot, 8);
-        assert_eq!(find_slot("sdo.4205").unwrap().bit, TUNING_TORQUE_LIMIT);
+        assert_eq!(find_slot("sdo.420C").unwrap().bit, TUNING_TORQUE_LIMIT);
         assert!(find_slot("velocity_kd").is_none());
         assert!(find_slot("position_ki").is_none());
         assert!(find_slot("position_kd").is_none());

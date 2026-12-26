@@ -516,7 +516,7 @@
           "profileVelocityRadS": 0.3
         }
       },
-      "app-control": {
+      "algo-control": {
         "enabled": true,
         "parameters": {
           "controlLoops": [
@@ -541,10 +541,6 @@
               "filterHz": null
             }
           },
-          "ifCurrentA": 1.1,
-          "vfVoltsPerHz": 0.05012096919537156,
-          "vfBoostV": 0.6,
-          "openLoopAccelerationRadS2": 0.05,
           "torqueKt": 1.0,
           "torqueKs": 0.0,
           "torqueKv": 8,
@@ -577,7 +573,7 @@
           "protocolBusId": "ethercat"
         }
       },
-      "app-calibration": {
+      "algo-calibration": {
         "enabled": true,
         "parameters": {
           "procedures": [
@@ -592,14 +588,16 @@
             "friction",
             "torque_ripple"
           ],
-          "electricalZeroCurrentA": 1,
+          "electricalZeroCurrentA": 1.0,
           "nonlinearSource": "observer:flux:flux.angle",
-          "nonlinearCurrentA": 1.2,
+          "nonlinearCurrentA": 1.5,
           "nonlinearVelocityRadS": 0.3,
-          "frictionCurrentA": 2.0,
           "frictionVelocityRadS": 5.0,
           "rippleCurrentA": 2.0,
-          "rippleVelocityRadS": 0.08726646259971647
+          "rippleVelocityRadS": 0.1,
+          "electricalZeroVelocityRadS": 0.02,
+          "frictionHeatRate": 0.2,
+          "frictionHeatLimitA": 0.0
         }
       },
       "app-sdo": {
@@ -651,8 +649,7 @@
               "parameters": {
                 "cutoffHz": 10,
                 "gain": 1,
-                "limitNm": 11,
-                "slewNmS": 60
+                "limitNm": 11
               }
             },
             {
@@ -686,7 +683,7 @@
             {
               "id": "load_torque_low_pass",
               "type": "load_torque_low_pass",
-              "name": "$i18n:reference.catalog.children.alg-filter.2.template.name",
+              "name": "负载力矩低通滤波器",
               "compiled": true,
               "enabled": true,
               "routing": {},
@@ -697,7 +694,7 @@
             {
               "id": "load_torque_motor_velocity_notch",
               "type": "load_torque_motor_velocity_notch",
-              "name": "$i18n:reference.catalog.children.alg-filter.4.template.name",
+              "name": "负载力矩动态陷波器",
               "compiled": true,
               "enabled": true,
               "routing": {},
@@ -747,7 +744,7 @@
             {
               "id": "friction",
               "type": "friction",
-              "name": "$i18n:reference.catalog.children.alg-compensator.2.template.name",
+              "name": "摩擦补偿",
               "compiled": true,
               "enabled": true,
               "routing": {
@@ -768,8 +765,7 @@
                 "source": "feedback.angle"
               },
               "parameters": {
-                "delayCycles": 1.5,
-                "delayUs": null
+                "delayCycles": 1.5
               }
             },
             {
@@ -1096,7 +1092,7 @@
       {
         "id": "fault-calibration_0501",
         "name": "标零前未停稳",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1108,7 +1104,7 @@
       {
         "id": "fault-calibration_0502",
         "name": "标零启动条件不满足",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1120,7 +1116,7 @@
       {
         "id": "fault-calibration_0503",
         "name": "运动或采样超时",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1132,7 +1128,7 @@
       {
         "id": "fault-calibration_0504",
         "name": "未稳定回到标零位置",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1144,7 +1140,7 @@
       {
         "id": "fault-calibration_0505",
         "name": "编码器或力矩反馈无效",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1156,7 +1152,7 @@
       {
         "id": "fault-calibration_0506",
         "name": "力矩采样波动过大",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1168,7 +1164,7 @@
       {
         "id": "fault-calibration_0507",
         "name": "力矩采样持续漂移",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1180,7 +1176,7 @@
       {
         "id": "fault-calibration_0508",
         "name": "正反向力矩差值过大",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1192,7 +1188,7 @@
       {
         "id": "fault-calibration_0509",
         "name": "多次标零结果不一致",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1204,7 +1200,7 @@
       {
         "id": "fault-calibration_050a",
         "name": "采样未停稳或电流未归零",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",
@@ -1216,7 +1212,7 @@
       {
         "id": "fault-calibration_050b",
         "name": "回弹或零点重复性超限",
-        "source": "app-calibration",
+        "source": "algo-calibration",
         "action": "stop",
         "latched": true,
         "recovery": "command",

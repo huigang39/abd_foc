@@ -1,3 +1,4 @@
+use super::acoustic::{ACOUSTIC_MAX_BANDS, AcousticCompFilter, BiquadCoeffs};
 use std::f64::consts::TAU;
 
 pub const EQ_MIN_DB: f64 = -12.0;
@@ -792,6 +793,11 @@ pub struct ToneProcessor {
     retro_counter: u32,
     retro_hold: f32,
     retro_step: u32,
+    acoustic_bands: [ToneBiquad; ACOUSTIC_MAX_BANDS],
+    acoustic_count: usize,
+    acoustic_makeup: f64,
+    acoustic_active: bool,
+    acoustic_sig: u64,
 }
 
 impl ToneProcessor {
@@ -841,11 +847,59 @@ impl ToneProcessor {
             retro_counter: 0,
             retro_hold: 0.0,
             retro_step,
+            acoustic_bands: [ToneBiquad::identity(); ACOUSTIC_MAX_BANDS],
+            acoustic_count: 0,
+            acoustic_makeup: 1.0,
+            acoustic_active: false,
+            acoustic_sig: 0,
         }
     }
 
     pub fn settings(&self) -> ToneSettings {
         self.settings
+    }
+
+    pub fn is_acoustic_active(&self) -> bool {
+        self.acoustic_active
+    }
+
+    pub fn is_bypass(&self) -> bool {
+        self.settings.is_neutral() && !self.acoustic_active
+    }
+
+    pub fn set_acoustic_comp(&mut self, filter: Option<&AcousticCompFilter>) {
+        let Some(f) = filter.filter(|f| !f.is_empty()) else {
+            if self.acoustic_active {
+                self.acoustic_active = false;
+                self.acoustic_count = 0;
+                self.acoustic_makeup = 1.0;
+                self.acoustic_sig = 0;
+                for b in &mut self.acoustic_bands {
+                    b.set_identity();
+                    b.reset();
+                }
+            }
+            return;
+        };
+        let sig = f.signature().max(1);
+        if self.acoustic_active && self.acoustic_sig == sig {
+            return;
+        }
+        let fs = self.sample_rate_hz;
+        let count = f.bands.len().min(ACOUSTIC_MAX_BANDS);
+        for (i, slot) in self.acoustic_bands.iter_mut().enumerate() {
+            if i < count {
+                let c = BiquadCoeffs::from_band(f.bands[i], fs);
+                slot.set_coeffs(c.b0, c.b1, c.b2, c.a1, c.a2);
+            } else {
+                slot.set_identity();
+                slot.reset();
+            }
+        }
+        self.acoustic_count = count;
+        self.acoustic_makeup = 10.0_f64.powf(f.makeup_gain_db.clamp(-12.0, 12.0) / 20.0);
+        self.acoustic_active = true;
+        self.acoustic_sig = sig;
     }
 
     pub fn reset(&mut self) {
@@ -882,6 +936,9 @@ impl ToneProcessor {
         self.dc_prev_y = 0.0;
         self.retro_counter = 0;
         self.retro_hold = 0.0;
+        for b in &mut self.acoustic_bands[..self.acoustic_count] {
+            b.reset();
+        }
     }
 
     pub fn update(&mut self, next: ToneSettings) {
@@ -987,98 +1044,109 @@ impl ToneProcessor {
 
     #[inline]
     pub fn process_sample(&mut self, sample: f32) -> f32 {
-        if self.settings.is_neutral() {
+        if self.is_bypass() {
             return sample;
         }
-        let mut x = f64::from(if sample.is_finite() { sample } else { 0.0 });
-        if self.settings.has_eq() {
-            x = self.bass.process(x);
-            x = self.mid.process(x);
-            x = self.treble.process(x);
-        }
-        let mut y = x as f32;
-
-        let autotune = self.settings.has(SoundEffect::AutoTune);
-        if (autotune || self.settings.voice_pitch_st != 0)
-            && let Some(pitch) = &mut self.pitch
-        {
-            y = pitch.process(y, autotune, self.settings.voice_pitch_st);
-        }
-
-        if self.settings.has(SoundEffect::Robot) {
-            let p = self.robot_phase;
-            self.robot_phase += self.robot_inc;
-            if self.robot_phase >= TAU {
-                self.robot_phase -= TAU;
+        let mut y = if sample.is_finite() { sample } else { 0.0 };
+        if !self.settings.is_neutral() {
+            let mut x = f64::from(y);
+            if self.settings.has_eq() {
+                x = self.bass.process(x);
+                x = self.mid.process(x);
+                x = self.treble.process(x);
             }
-            let carrier = (p.sin() + 0.28 * (2.0 * p).sin()) as f32;
-            let ring = y * carrier;
-            let metallic = self
-                .robot_comb
-                .as_mut()
-                .map_or(0.0, |c| c.process(y * 0.65 + ring * 0.35, 0.58, 0.25));
-            y = y * 0.24 + ring * 0.62 + metallic * 0.38;
-        }
+            y = x as f32;
 
-        if self.settings.has(SoundEffect::Overdrive) {
-            let pre = self.drive_mid.process(f64::from(y)) as f32;
-            let fuzz = ((pre * 4.2 + 0.16).tanh() - 0.16_f32.tanh()) * 0.92;
-            let cab = self.drive_lp.process(f64::from(fuzz)) as f32;
-            y = y * 0.15 + cab * 0.85;
-        }
-
-        if self.settings.has(SoundEffect::Warm) {
-            let shaped = self.warm_hi.process(self.warm_lo.process(f64::from(y))) as f32;
-            let sat = (shaped * 1.25).tanh() + 0.14 * shaped * shaped;
-            let dc_free = sat - self.dc_prev_x + 0.995 * self.dc_prev_y;
-            self.dc_prev_x = sat;
-            self.dc_prev_y = dc_free;
-            y = dc_free * 0.90;
-        }
-
-        if self.settings.has(SoundEffect::Vocal) {
-            y = (self.vocal_mid.process(self.vocal_hp.process(f64::from(y))) as f32) * 1.05;
-        }
-
-        if self.settings.has(SoundEffect::Retro) {
-            if self.retro_counter == 0 {
-                let levels = 14.0_f32;
-                self.retro_hold = (y.clamp(-1.0, 1.0) * levels).round() / levels;
+            let autotune = self.settings.has(SoundEffect::AutoTune);
+            if (autotune || self.settings.voice_pitch_st != 0)
+                && let Some(pitch) = &mut self.pitch
+            {
+                y = pitch.process(y, autotune, self.settings.voice_pitch_st);
             }
-            self.retro_counter += 1;
-            if self.retro_counter >= self.retro_step {
-                self.retro_counter = 0;
+
+            if self.settings.has(SoundEffect::Robot) {
+                let p = self.robot_phase;
+                self.robot_phase += self.robot_inc;
+                if self.robot_phase >= TAU {
+                    self.robot_phase -= TAU;
+                }
+                let carrier = (p.sin() + 0.28 * (2.0 * p).sin()) as f32;
+                let ring = y * carrier;
+                let metallic = self
+                    .robot_comb
+                    .as_mut()
+                    .map_or(0.0, |c| c.process(y * 0.65 + ring * 0.35, 0.58, 0.25));
+                y = y * 0.24 + ring * 0.62 + metallic * 0.38;
             }
-            y = self.retro_hold * 0.95;
+
+            if self.settings.has(SoundEffect::Overdrive) {
+                let pre = self.drive_mid.process(f64::from(y)) as f32;
+                let fuzz = ((pre * 4.2 + 0.16).tanh() - 0.16_f32.tanh()) * 0.92;
+                let cab = self.drive_lp.process(f64::from(fuzz)) as f32;
+                y = y * 0.15 + cab * 0.85;
+            }
+
+            if self.settings.has(SoundEffect::Warm) {
+                let shaped = self.warm_hi.process(self.warm_lo.process(f64::from(y))) as f32;
+                let sat = (shaped * 1.25).tanh() + 0.14 * shaped * shaped;
+                let dc_free = sat - self.dc_prev_x + 0.995 * self.dc_prev_y;
+                self.dc_prev_x = sat;
+                self.dc_prev_y = dc_free;
+                y = dc_free * 0.90;
+            }
+
+            if self.settings.has(SoundEffect::Vocal) {
+                y = (self.vocal_mid.process(self.vocal_hp.process(f64::from(y))) as f32) * 1.05;
+            }
+
+            if self.settings.has(SoundEffect::Retro) {
+                if self.retro_counter == 0 {
+                    let levels = 14.0_f32;
+                    self.retro_hold = (y.clamp(-1.0, 1.0) * levels).round() / levels;
+                }
+                self.retro_counter += 1;
+                if self.retro_counter >= self.retro_step {
+                    self.retro_counter = 0;
+                }
+                y = self.retro_hold * 0.95;
+            }
+
+            if self.settings.has(SoundEffect::Radio) {
+                let bp = self.radio_lp.process(self.radio_hp.process(f64::from(y))) as f32;
+                y = (bp * 1.85).tanh() * 0.90;
+            }
+
+            if self.settings.has(SoundEffect::Flanger)
+                && let Some(flanger) = &mut self.flanger
+            {
+                y = flanger.process(y);
+            }
+
+            if self.settings.has(SoundEffect::Echo)
+                && let Some(echo) = &mut self.echo
+            {
+                let delayed = echo.process(y, 0.44, 0.30);
+                y = y * 0.80 + delayed * 0.48;
+            }
+
+            if self.settings.has(SoundEffect::Reverb)
+                && let Some(reverb) = &mut self.reverb
+            {
+                let dry = y;
+                let c1 = reverb[0].process(dry, 0.56, 0.35);
+                let c2 = reverb[1].process(dry, 0.54, 0.38);
+                let c3 = reverb[2].process(dry, 0.52, 0.42);
+                let wet = (c1 + c2 + c3) * 0.36;
+                y = dry * 0.78 + wet * 0.42;
+            }
         }
 
-        if self.settings.has(SoundEffect::Radio) {
-            let bp = self.radio_lp.process(self.radio_hp.process(f64::from(y))) as f32;
-            y = (bp * 1.85).tanh() * 0.90;
-        }
-
-        if self.settings.has(SoundEffect::Flanger)
-            && let Some(flanger) = &mut self.flanger
-        {
-            y = flanger.process(y);
-        }
-
-        if self.settings.has(SoundEffect::Echo)
-            && let Some(echo) = &mut self.echo
-        {
-            let delayed = echo.process(y, 0.44, 0.30);
-            y = y * 0.80 + delayed * 0.48;
-        }
-
-        if self.settings.has(SoundEffect::Reverb)
-            && let Some(reverb) = &mut self.reverb
-        {
-            let dry = y;
-            let c1 = reverb[0].process(dry, 0.56, 0.35);
-            let c2 = reverb[1].process(dry, 0.54, 0.38);
-            let c3 = reverb[2].process(dry, 0.52, 0.42);
-            let wet = (c1 + c2 + c3) * 0.36;
-            y = dry * 0.78 + wet * 0.42;
+        if self.acoustic_active {
+            let mut ax = f64::from(y);
+            for b in &mut self.acoustic_bands[..self.acoustic_count] {
+                ax = b.process(ax);
+            }
+            y = (ax * self.acoustic_makeup) as f32;
         }
 
         if y.abs() > 0.85 {
@@ -1227,5 +1295,54 @@ mod tests {
         assert!(tone.midi_freq_gain(110.0) > 1.5);
         assert!(tone.midi_freq_gain(900.0) < 0.7);
         assert!(tone.midi_freq_gain(4000.0) > 1.5);
+    }
+
+    #[test]
+    fn acoustic_compensation_filter_applies_exact_biquad_gain_in_tone_processor() {
+        use super::super::acoustic::{AcousticBandKind, AcousticBiquadBand, AcousticCompFilter};
+        let fs = 16_000;
+        let filter = AcousticCompFilter {
+            bands: vec![
+                AcousticBiquadBand {
+                    kind: AcousticBandKind::Peaking,
+                    fc_hz: 2250.0,
+                    q: 3.5,
+                    gain_db: -10.0,
+                },
+                AcousticBiquadBand {
+                    kind: AcousticBandKind::Peaking,
+                    fc_hz: 600.0,
+                    q: 1.5,
+                    gain_db: 6.0,
+                },
+            ],
+            makeup_gain_db: 0.0,
+        };
+        let mut flat = ToneProcessor::new(fs);
+        let mut comp = ToneProcessor::new(fs);
+        comp.set_acoustic_comp(Some(&filter));
+        assert!(comp.is_acoustic_active());
+        assert!(!comp.is_bypass());
+
+        let base_peak = measure_sine_rms(&mut flat, 2250.0, fs);
+        let comp_peak = measure_sine_rms(&mut comp, 2250.0, fs);
+        let meas_cut_db = 20.0 * f64::from(comp_peak / base_peak).log10();
+        let pred_cut_db = filter.magnitude_db_at(2250.0, f64::from(fs));
+        assert!(
+            (meas_cut_db - pred_cut_db).abs() < 0.6,
+            "measured={meas_cut_db:.2} dB vs predicted={pred_cut_db:.2} dB"
+        );
+
+        let base_lo = measure_sine_rms(&mut flat, 600.0, fs);
+        let comp_lo = measure_sine_rms(&mut comp, 600.0, fs);
+        let meas_boost_db = 20.0 * f64::from(comp_lo / base_lo).log10();
+        let pred_boost_db = filter.magnitude_db_at(600.0, f64::from(fs));
+        assert!(
+            (meas_boost_db - pred_boost_db).abs() < 0.6,
+            "measured={meas_boost_db:.2} dB vs predicted={pred_boost_db:.2} dB"
+        );
+
+        comp.set_acoustic_comp(None);
+        assert!(comp.is_bypass());
     }
 }

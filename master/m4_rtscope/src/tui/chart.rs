@@ -4,7 +4,7 @@ pub(super) fn draw_panels(
     f: &mut Frame,
     app: &mut ScopeTuiApp,
     channels: &[String],
-    rows: &[Vec<f64>],
+    ring: &PyramidRing,
     t0: f64,
     t1: f64,
     area: Rect,
@@ -19,7 +19,7 @@ pub(super) fn draw_panels(
         let empty_block = Block::default()
             .borders(Borders::ALL)
             .border_style(Style::default().fg(Color::DarkGray))
-            .title(" 暂无子示波器 ");
+            .title(app.tr(" No Panels ", " 暂无子示波器 "));
         let inner = empty_block.inner(area);
         f.render_widget(empty_block, area);
         if inner.height >= 2 {
@@ -28,7 +28,10 @@ pub(super) fn draw_panels(
             app.hits.empty_add_panel_rect = Some(area);
             f.render_widget(
                 Paragraph::new(Line::from(Span::styled(
-                    "  当前示波器页面暂无子示波器, 点击此处或 [+子示波器] (快捷键 n) 新建",
+                    app.tr(
+                        "  No panels on this scope page. Click here or [+Panel] (key: n) to add one",
+                        "  当前示波器页面暂无子示波器, 点击此处或 [+子示波器] (快捷键 n) 新建",
+                    ),
                     Style::default().fg(Color::Gray),
                 ))),
                 msg_rect,
@@ -54,6 +57,9 @@ pub(super) fn draw_panels(
 
     let t0 = t0.max(0.0);
     let x_hi = if t1 > t0 { t1 } else { t0 + 1.0 };
+    let t_span = (x_hi - t0).max(1e-9);
+    let start_row = ring.partition_point_time(|t| t < t0);
+    let end_row = ring.partition_point_time(|t| t <= x_hi).max(start_row);
 
     for (p_idx, (p_title, p_channels, p_hidden)) in panels_snapshot.iter().enumerate() {
         let rect = rects[p_idx];
@@ -63,7 +69,7 @@ pub(super) fn draw_panels(
                 .iter()
                 .enumerate()
                 .filter(|(_, c)| !p_hidden.contains(*c))
-                .map(|(i, c)| (i + 1, c.clone(), SERIES_COLORS[i % SERIES_COLORS.len()]))
+                .map(|(i, c)| (i, c.clone(), SERIES_COLORS[i % SERIES_COLORS.len()]))
                 .collect()
         } else {
             p_channels
@@ -73,7 +79,7 @@ pub(super) fn draw_panels(
                     channels
                         .iter()
                         .position(|x| x == c)
-                        .map(|i| (i + 1, c.clone(), SERIES_COLORS[i % SERIES_COLORS.len()]))
+                        .map(|i| (i, c.clone(), SERIES_COLORS[i % SERIES_COLORS.len()]))
                 })
                 .collect()
         };
@@ -81,64 +87,26 @@ pub(super) fn draw_panels(
         let mut y_min = f64::INFINITY;
         let mut y_max = f64::NEG_INFINITY;
         let max_buckets = (rect.width.saturating_sub(10) as usize * 2).max(64);
-        let mut series_segments: Vec<(Color, Vec<(f64, f64)>)> = Vec::new();
-
-        let start_row = rows.partition_point(|r| r.first().copied().unwrap_or(0.0) < t0);
-        let end_row = rows.partition_point(|r| r.first().copied().unwrap_or(0.0) <= x_hi);
-        let slice = &rows[start_row.min(rows.len())..end_row.min(rows.len())];
+        let mut series_segments: Vec<(Color, Vec<[f64; 2]>)> = Vec::new();
 
         for &(col, _, color) in &active_chs {
-            let mut pts = Vec::new();
-            if slice.len() <= max_buckets {
-                for r in slice {
-                    if let (Some(&t), Some(&v)) = (r.first(), r.get(col))
-                        && t.is_finite()
-                        && v.is_finite()
-                        && t >= 0.0
-                    {
-                        y_min = y_min.min(v);
-                        y_max = y_max.max(v);
-                        pts.push((t, v));
-                    }
-                }
-            } else {
-                let step = (slice.len() / (max_buckets / 2).max(1)).max(1);
-                for chunk in slice.chunks(step) {
-                    let mut c_min: Option<(f64, f64)> = None;
-                    let mut c_max: Option<(f64, f64)> = None;
-                    for r in chunk {
-                        if let (Some(&t), Some(&v)) = (r.first(), r.get(col))
-                            && t.is_finite()
-                            && v.is_finite()
-                            && t >= 0.0
-                        {
-                            y_min = y_min.min(v);
-                            y_max = y_max.max(v);
-                            if c_min.is_none_or(|(_, mv)| v < mv) {
-                                c_min = Some((t, v));
-                            }
-                            if c_max.is_none_or(|(_, mv)| v > mv) {
-                                c_max = Some((t, v));
-                            }
-                        }
-                    }
-                    match (c_min, c_max) {
-                        (Some(a), Some(b)) => {
-                            if a.0 <= b.0 {
-                                pts.push(a);
-                                if (b.0 - a.0).abs() > 1e-12 || (b.1 - a.1).abs() > 1e-12 {
-                                    pts.push(b);
-                                }
-                            } else {
-                                pts.push(b);
-                                pts.push(a);
-                            }
-                        }
-                        (Some(a), None) | (None, Some(a)) => pts.push(a),
-                        (None, None) => {}
-                    }
-                }
+            if let Some((lo, hi)) = ring.column_bounds(col, start_row..end_row, false, 1.0) {
+                y_min = y_min.min(lo);
+                y_max = y_max.max(hi);
             }
+            let pts = if end_row - start_row <= max_buckets {
+                ring.extract_raw_points(col, false, 1.0, start_row..end_row)
+            } else {
+                ring.envelope(
+                    col,
+                    false,
+                    1.0,
+                    start_row..end_row,
+                    t0,
+                    t_span,
+                    (max_buckets / 2).max(1),
+                )
+            };
             if !pts.is_empty() {
                 series_segments.push((color, pts));
             }
@@ -158,7 +126,7 @@ pub(super) fn draw_panels(
         }
 
         let legend = if active_chs.is_empty() {
-            "无激活通道".to_owned()
+            app.tr("No active channels", "无激活通道").to_owned()
         } else {
             active_chs
                 .iter()
@@ -256,10 +224,10 @@ pub(super) fn draw_panels(
                 for (color, pts) in &series_segments {
                     for w in pts.windows(2) {
                         ctx.draw(&CanvasLine {
-                            x1: w[0].0,
-                            y1: w[0].1,
-                            x2: w[1].0,
-                            y2: w[1].1,
+                            x1: w[0][0],
+                            y1: w[0][1],
+                            x2: w[1][0],
+                            y2: w[1][1],
                             color: *color,
                         });
                     }
@@ -273,7 +241,7 @@ pub(super) fn draw_panels(
                     .direction(Direction::Horizontal)
                     .constraints([Constraint::Length(y_gutter_w), Constraint::Min(10)])
                     .split(xr);
-                let unit_lbl = format!("{:>width$}┘", "t(s)", width = (y_gutter_w - 1) as usize);
+                let unit_lbl = format!("{:>width$}┘", "t (s)", width = (y_gutter_w - 1) as usize);
                 f.render_widget(
                     Paragraph::new(Line::from(Span::styled(
                         unit_lbl,

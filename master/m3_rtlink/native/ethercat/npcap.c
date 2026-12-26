@@ -76,20 +76,24 @@ pcap_t *pcap_open(const char *source,
                   struct pcap_rmtauth *auth,
                   char *error) {
     (void)timeout;
+    char fallback_error[PCAP_ERRBUF_SIZE] = {0};
+    char *err_out = error ? error : fallback_error;
     if (!ethercat_available()) {
-        strcpy_s(error, PCAP_ERRBUF_SIZE, "Npcap is not installed");
+        if (error)
+            strcpy_s(error, PCAP_ERRBUF_SIZE, "Npcap is not installed");
         return NULL;
     }
-    pcap_t *p = open_fn(source, snaplen, flags, 1, auth, error);
+    pcap_t *p = open_fn(source, snaplen, flags, 1, auth, err_out);
     if (!p)
         return NULL;
     if (min_to_copy_fn && min_to_copy_fn(p, 0) != 0) {
-        snprintf(error, PCAP_ERRBUF_SIZE, "%s", error_fn(p));
+        if (error)
+            snprintf(error, PCAP_ERRBUF_SIZE, "%s", error_fn(p));
         close_fn(p);
         return NULL;
     }
     struct bpf_program filter;
-    if (nonblock_fn(p, 1, error) != 0) {
+    if (nonblock_fn(p, 1, err_out) != 0) {
         close_fn(p);
         return NULL;
     }
@@ -220,11 +224,13 @@ void pcap_close(pcap_t *p) {
 }
 
 int pcap_findalldevs(pcap_if_t **list, char *error) {
+    char fallback_error[PCAP_ERRBUF_SIZE] = {0};
     if (!ethercat_available()) {
-        strcpy_s(error, PCAP_ERRBUF_SIZE, "Npcap is not installed");
+        if (error)
+            strcpy_s(error, PCAP_ERRBUF_SIZE, "Npcap is not installed");
         return -1;
     }
-    return find_fn(list, error);
+    return find_fn(list, error ? error : fallback_error);
 }
 
 void pcap_freealldevs(pcap_if_t *list) {

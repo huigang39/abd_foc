@@ -1,10 +1,11 @@
 #include "flux_observer.h"
 #include "observer_math.h"
+#include <stddef.h>
 #include <string.h>
 
 static const float tau = 6.28318530717958647692f;
 
-bool flux_observer_validate(const FluxObserverConfig *config) {
+COLD_FUNC bool flux_observer_validate(const FluxObserverConfig *config) {
     if (!config || !isfinite(config->resistance_ohm) || config->resistance_ohm < 0 ||
         !isfinite(config->inductance_d_h) || config->inductance_d_h <= 0 ||
         !isfinite(config->inductance_q_h) || config->inductance_q_h <= 0 ||
@@ -20,12 +21,12 @@ bool flux_observer_validate(const FluxObserverConfig *config) {
     return false;
 }
 
-void flux_observer_reset(FluxObserverState *state) {
+COLD_FUNC void flux_observer_reset(FluxObserverState *state) {
     if (state)
         memset(state, 0, sizeof(*state));
 }
 
-static inline bool flux_config_equal(const FluxObserverConfig *a, const FluxObserverConfig *b) {
+static bool flux_config_equal(const FluxObserverConfig *a, const FluxObserverConfig *b) {
     return a->resistance_ohm == b->resistance_ohm && a->inductance_d_h == b->inductance_d_h &&
            a->inductance_q_h == b->inductance_q_h && a->magnet_flux_wb == b->magnet_flux_wb &&
            a->drift_cutoff_hz == b->drift_cutoff_hz && a->pll_bandwidth_hz == b->pll_bandwidth_hz &&
@@ -34,25 +35,37 @@ static inline bool flux_config_equal(const FluxObserverConfig *a, const FluxObse
            a->extraction == b->extraction;
 }
 
-bool flux_observer_seed(const FluxObserverConfig *config,
-                        FluxObserverState *state,
-                        float alpha_a,
-                        float beta_a,
-                        float angle_rad) {
+COLD_FUNC bool flux_observer_seed(const FluxObserverConfig *config,
+                                  FluxObserverState *state,
+                                  float alpha_a,
+                                  float beta_a,
+                                  float angle_rad) {
     if (!state)
         return false;
-    flux_observer_reset(state);
-    if (!flux_observer_validate(config) || !isfinite(alpha_a) || !isfinite(beta_a) ||
-        !isfinite(angle_rad))
+    const bool config_cached =
+        config && state->configuration_valid &&
+        (config == &state->configuration || flux_config_equal(config, &state->configuration));
+    if (config_cached)
+        memset(state, 0, offsetof(FluxObserverState, configuration_valid));
+    else
+        flux_observer_reset(state);
+    if ((!config_cached && !flux_observer_validate(config)) || !isfinite(alpha_a) ||
+        !isfinite(beta_a) || !isfinite(angle_rad)) {
+        if (config_cached)
+            flux_observer_reset(state);
         return false;
+    }
     angle_rad = observer_wrap_angle(angle_rad);
     float sine, cosine;
     angle_sincos(angle_rad, &sine, &cosine);
     const float id_a = cosine * alpha_a + sine * beta_a;
     const float active =
         config->magnet_flux_wb + (config->inductance_d_h - config->inductance_q_h) * id_a;
-    if (!isfinite(active) || active <= config->signal_floor_wb)
+    if (!isfinite(active) || active <= config->signal_floor_wb) {
+        if (config_cached)
+            flux_observer_reset(state);
         return false;
+    }
     state->stator_alpha_wb = config->inductance_q_h * alpha_a + active * cosine;
     state->stator_beta_wb = config->inductance_q_h * beta_a + active * sine;
     if (!isfinite(state->stator_alpha_wb) || !isfinite(state->stator_beta_wb)) {
@@ -63,12 +76,14 @@ bool flux_observer_seed(const FluxObserverConfig *config,
     state->previous_beta_a = beta_a;
     state->previous_angle_rad = state->angle_rad = angle_rad;
     state->initialized = state->have_angle = true;
-    state->configuration = *config;
-    state->configuration_valid = true;
+    if (!config_cached) {
+        state->configuration = *config;
+        state->configuration_valid = true;
+    }
     return true;
 }
 
-static bool invalid(FluxObserverState *state, FluxObserverOutput *output) {
+COLD_FUNC static bool invalid(FluxObserverState *state, FluxObserverOutput *output) {
     flux_observer_reset(state);
     if (output)
         *output = (FluxObserverOutput){0};
@@ -83,7 +98,8 @@ FAST_FUNC bool flux_observer_step(const FluxObserverConfig *config,
         !isfinite(input->current_beta_a) || !isfinite(input->voltage_alpha_v) ||
         !isfinite(input->voltage_beta_v) || !input->elapsed_us || input->elapsed_us > 1000000u)
         return invalid(state, output);
-    if (!state->configuration_valid || !flux_config_equal(config, &state->configuration)) {
+    if (!state->configuration_valid ||
+        (config != &state->configuration && !flux_config_equal(config, &state->configuration))) {
         if (!flux_observer_validate(config))
             return invalid(state, output);
         state->configuration = *config;
@@ -177,15 +193,16 @@ FAST_FUNC bool flux_observer_step(const FluxObserverConfig *config,
     state->previous_angle_rad = angle;
     if (!isfinite(state->angle_rad) || !isfinite(state->velocity_rad_s) || !isfinite(state->emf_v))
         return invalid(state, output);
-    const bool qualified = magnitude >= config->signal_floor_wb && ratio >= 0.65f &&
-                           ratio <= 1.35f && fabsf(phase_error) <= 0.75f &&
+    const bool qualified = magnitude >= config->signal_floor_wb && ratio >= 0.55f &&
+                           ratio <= 1.45f && fabsf(phase_error) <= 0.75f &&
                            fabsf(state->velocity_rad_s) > state->minimum_velocity_rad_s &&
                            state->emf_v > state->minimum_emf_v;
     const uint32_t lock_step_us =
         !qualified ? input->elapsed_us
-        : (fabsf(state->velocity_rad_s) > 250.0f && state->emf_v > state->minimum_emf_v * 3.0f)
+        : (fabsf(state->velocity_rad_s) > 180.0f && fabsf(phase_error) <= 0.45f &&
+           state->emf_v > state->minimum_emf_v * 3.0f)
             ? input->elapsed_us * 8u
-        : (fabsf(state->velocity_rad_s) > 120.0f && fabsf(phase_error) <= 0.65f &&
+        : (fabsf(state->velocity_rad_s) > 80.0f && fabsf(phase_error) <= 0.55f &&
            state->emf_v > state->minimum_emf_v * 2.0f)
             ? input->elapsed_us * 4u
             : input->elapsed_us;

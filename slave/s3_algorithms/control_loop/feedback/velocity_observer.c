@@ -1,4 +1,5 @@
 #include "velocity_observer.h"
+#include "angle_math.h"
 
 #include <float.h>
 #include <math.h>
@@ -8,13 +9,9 @@
 #define OBSERVER_PI 3.14159265358979323846f
 #define OBSERVER_TAU 6.28318530717958647692f
 
-static double wrap_phase(double phase) {
-    const double pi = 3.14159265358979323846;
-    const double tau = 6.28318530717958647692;
-    if (phase >= -pi && phase < pi)
-        return phase;
-    const double wrapped = remainder(phase, tau);
-    return wrapped >= pi ? wrapped - tau : wrapped;
+static inline float wrap_phase(float phase) {
+    const float wrapped = angle_wrap_signed(phase);
+    return wrapped >= OBSERVER_PI ? wrapped - OBSERVER_TAU : wrapped;
 }
 
 static VelocityObserverOutput output(const VelocityObserverState *state, bool valid) {
@@ -67,7 +64,7 @@ bool velocity_observer_init(VelocityObserverState *state, const VelocityObserver
     return true;
 }
 
-static VelocityObserverOutput acquire(VelocityObserverState *state, double angle) {
+static VelocityObserverOutput acquire(VelocityObserverState *state, float angle) {
     velocity_observer_reset(state);
     state->phase_rad = angle;
     state->rate_phase_rad = angle;
@@ -84,7 +81,8 @@ VelocityObserverOutput velocity_observer_update(VelocityObserverState *state,
         return output(state, false);
     }
     const bool usable = input.valid && isfinite(input.angle_rad);
-    const double measured = usable ? wrap_phase(input.angle_rad) * state->config.direction : 0.0;
+    const float measured =
+        usable ? wrap_phase(input.angle_rad) * (float)state->config.direction : 0.0f;
     if (!state->initialized) {
         return usable ? acquire(state, wrap_phase(measured)) : output(state, false);
     }
@@ -101,11 +99,11 @@ VelocityObserverOutput velocity_observer_update(VelocityObserverState *state,
             state->rate_travel_rad += wrap_phase(measured - state->rate_phase_rad);
             state->rate_phase_rad = measured;
             if (state->rate_elapsed_s >= 0.02f) {
-                const float velocity = (float)(state->rate_travel_rad / state->rate_elapsed_s);
+                const float velocity = state->rate_travel_rad / state->rate_elapsed_s;
                 const float weight = state->rate_elapsed_s / (0.02f + state->rate_elapsed_s);
                 state->rate_velocity_rad_s += weight * (velocity - state->rate_velocity_rad_s);
-                state->rate_elapsed_s = 0;
-                state->rate_travel_rad = 0;
+                state->rate_elapsed_s = 0.0f;
+                state->rate_travel_rad = 0.0f;
             }
         }
         const float rate = fmaxf(fabsf(state->rate_velocity_rad_s), fabsf(state->velocity_rad_s));
@@ -114,7 +112,7 @@ VelocityObserverOutput velocity_observer_update(VelocityObserverState *state,
             fminf(state->config.bandwidth_hz,
                   fmaxf(minimum_bandwidth, rate / (32.0f * state->config.resolution_rad)));
         if (usable &&
-            fabs(wrap_phase(measured - state->phase_rad)) > 32.0 * state->config.resolution_rad)
+            fabsf(wrap_phase(measured - state->phase_rad)) > 32.0f * state->config.resolution_rad)
             state->active_bandwidth_hz = state->config.bandwidth_hz;
         pole = OBSERVER_TAU * state->active_bandwidth_hz;
     }

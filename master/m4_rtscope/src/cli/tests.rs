@@ -23,13 +23,14 @@ fn ragged_columns_keep_the_original_timeline_and_values() {
 }
 
 #[test]
-fn fft_plot_and_analysis_use_the_same_peaks() {
+fn fft_plot_and_analysis_use_the_same_peaks_and_clean_ascii_range_copy() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("capture.json");
+    let svg_path = dir.path().join("chart.svg");
     let y: Vec<f64> = (0..128)
         .map(|i| (std::f64::consts::TAU * i as f64 / 16.).sin())
         .collect();
-    fs::write(&path, json!({"columns":{"level":y}}).to_string()).unwrap();
+    fs::write(&path, json!({"columns":{"iq_a":y}}).to_string()).unwrap();
     let mut args = vec![
         "analyze".into(),
         "--input".into(),
@@ -38,13 +39,14 @@ fn fft_plot_and_analysis_use_the_same_peaks() {
         "--fft".into(),
     ];
     let report = run(&args).unwrap();
-    let peaks = &report["channels"]["level"]["fftPeaks"];
+    let peaks = &report["channels"]["iq_a"]["fftPeaks"];
     assert_eq!(peaks[0]["freqHz"], 8.);
     args[0] = "plot".into();
     args.extend([
         "--output".into(),
-        dir.path().join("chart.svg").display().to_string(),
-        "--fft-panel=level".into(),
+        svg_path.display().to_string(),
+        "--panel=iq_a".into(),
+        "--fft-panel=iq_a".into(),
     ]);
     let plot = run(&args).unwrap();
     let spectrum = plot["panels"]
@@ -53,5 +55,30 @@ fn fft_plot_and_analysis_use_the_same_peaks() {
         .iter()
         .find(|p| p["kind"] == "fft")
         .unwrap();
-    assert_eq!(spectrum["dominantPeaks"]["level"], *peaks);
+    assert_eq!(spectrum["dominantPeaks"]["iq_a"], *peaks);
+    let svg_text = fs::read_to_string(&svg_path).unwrap();
+    assert!(!svg_text.contains('\u{2013}') && !svg_text.contains('\u{2014}'));
+    assert!(svg_text.contains(" s ~ "));
+    assert!(svg_text.contains(" A | "));
+}
+
+#[test]
+fn removed_fault_and_warning_commands_report_spaced_unknown_command_error() {
+    for cmd in ["fault", "warning"] {
+        let err = run(&[cmd.into()]).unwrap_err();
+        assert!(
+            err.contains(&format!("\"{cmd}\"")),
+            "expected quoted token in {err}"
+        );
+        assert!(
+            err.contains(&format!(" \"{cmd}\"")),
+            "expected space before quoted token in {err}"
+        );
+    }
+    let cmds = schema()["commands"].as_array().unwrap().clone();
+    assert!(
+        !cmds
+            .iter()
+            .any(|c| c["name"] == "fault" || c["name"] == "warning")
+    );
 }

@@ -278,8 +278,8 @@ impl Updates {
             return Ok(());
         }
         let name = crate::platforms::for_mcu(mcu)
-            .map(|p| label(&p.id))
-            .unwrap_or(mcu);
+            .map(|p| label(&p.id).to_owned())
+            .unwrap_or_else(|| mcu.to_owned());
         Err(format!("此工程需要 {name}, 请先在\"组件管理\"中安装或导入"))
     }
 
@@ -327,8 +327,9 @@ impl Updates {
                 .join("master/m2_rtcode/catalog/project_options.json")
                 .is_file()
                 || self.root.join("catalog/project_options.json").is_file());
+        let reg = crate::platforms::registry();
         let mut sdk_roots = BTreeMap::new();
-        for platform in &crate::platforms::registry().platforms {
+        for platform in &reg.platforms {
             let sdk = if let Some(dir) = paths::configured_sdk(&platform.id) {
                 crate::compiler::sdk::validate_for_platform(platform, &dir).map(Some)
             } else if dev || platform.backend == crate::platforms::Backend::Generic {
@@ -362,7 +363,7 @@ impl Updates {
             .and_then(|p| read_json(&p.join("components-installed.json")).ok())
             .unwrap_or_default();
         self.rows.clear();
-        let extra = crate::platforms::registry()
+        let extra = reg
             .platforms
             .iter()
             .filter(|p| !COMPONENTS.iter().any(|(id, _)| *id == p.id))

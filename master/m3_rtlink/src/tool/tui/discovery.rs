@@ -56,10 +56,11 @@ impl AppState {
 
     pub(super) fn rebind_watches_for_transport(&mut self) {
         for w in &mut self.watches {
-            if let Ok(b) = w
-                .entry
-                .resolve_for_transport(self.transport, Some(&self.symbols))
-            {
+            if let Ok(b) = w.entry.resolve_for_transport_with_mailbox(
+                self.transport,
+                Some(&self.symbols),
+                self.mailbox_base,
+            ) {
                 w.binding = Some(b);
             }
         }
@@ -105,6 +106,12 @@ impl AppState {
                 self.symbols = loaded.variables;
                 self.rebuild_symbol_filter();
             }
+            if self.mailbox_base.is_none()
+                && let Some(prof_str) = sess.extras.profile.as_deref()
+                && let Ok(Some(prof)) = DeviceProfile::discover_optional(Some(prof_str))
+            {
+                self.mailbox_base = prof.mailbox_base_address();
+            }
             self.shared_session = Some(sess.clone());
             self.rebind_watches_for_transport();
             self.paused = self.watches.is_empty();
@@ -129,14 +136,14 @@ impl AppState {
                     if self
                         .shared_session
                         .as_ref()
-                        .is_some_and(|s| s.port == sel.port)
+                        .is_some_and(|s| s.shm_path == sel.shm_path)
                     {
                         self.shared_session = None;
                     }
                     if self
                         .shared_ethercat
                         .as_ref()
-                        .is_some_and(|s| s.port == sel.port)
+                        .is_some_and(|s| s.shm_path == sel.shm_path)
                     {
                         self.shared_ethercat = None;
                     }
@@ -197,11 +204,23 @@ impl AppState {
                     .selected()
                     .and_then(|i| self.discover_probes.get(i).copied())
                 {
-                    self.disconnect();
-                    self.transport = Some(TransportKind::Jlink);
-                    self.probe = Some(sel);
-                    self.rebind_watches_for_transport();
-                    self.set_status(format!("已选择 J-Link 调试器 S/N {sel}"), false);
+                    if let Some(sess_idx) = self.discover_sessions.iter().position(|s| {
+                        s.identity.transport == "jlink" && s.identity.probe == Some(sel)
+                    }) {
+                        self.attach_shared_session_at(sess_idx);
+                    } else {
+                        self.disconnect();
+                        self.transport = Some(TransportKind::Jlink);
+                        self.probe = Some(sel);
+                        self.rebind_watches_for_transport();
+                        let dev_hint = self.device.as_deref().unwrap_or("<芯片型号>");
+                        self.set_status(
+                            format!(
+                                "已选择 J-Link S/N {sel}: 请先在终端执行 `rtlink connect --probe {sel} --device {dev_hint} --confirm-core-halt` 建立共享会话, 再按 r 接入"
+                            ),
+                            false,
+                        );
+                    }
                 }
             }
             DiscoverFocus::Adapters => {

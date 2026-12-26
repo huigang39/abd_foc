@@ -179,13 +179,19 @@ pub(crate) fn modal(ctx: &StudioCtx) -> AnyElement {
                             .text_color(pal::TEXT_PRIMARY)
                             .on_submit(move |_: &str| enter()),
                     )
-                    .child(dynamic(move || {
-                        if let Some(msg) = error.get() {
-                            text(msg).text_xs().text_color(pal::DANGER).into_element()
-                        } else {
-                            view().into_element()
-                        }
-                    }))
+                    .child(
+                        view()
+                            .min_h(px(18.0))
+                            .flex()
+                            .items_center()
+                            .child(dynamic(move || {
+                                if let Some(msg) = error.get() {
+                                    text(msg).text_xs().text_color(pal::DANGER).into_element()
+                                } else {
+                                    view().into_element()
+                                }
+                            })),
+                    )
                     .child(
                         view()
                             .flex()
@@ -200,24 +206,32 @@ pub(crate) fn modal(ctx: &StudioCtx) -> AnyElement {
                                 false,
                                 move || close_prompt(&c_cancel),
                             ))
-                            .child(dynamic(move || {
-                                let confirm = submit.clone();
-                                let chat_busy = c_dis
-                                    .app_owner
-                                    .run(use_context::<Chat>)
-                                    .is_some_and(|ch| ch.busy.get());
-                                action_btn(
-                                    if checking.get() {
-                                        "验证中..."
-                                    } else {
-                                        "进入"
-                                    },
-                                    None,
-                                    BtnTone::Primary,
-                                    checking.get() || chat_busy || value.with(String::is_empty),
-                                    confirm,
-                                )
-                            })),
+                            .child({
+                                let enter_w = crate::ui::widgets::estimate_action_btn_width(
+                                    &["进入", "验证中..."],
+                                    false,
+                                    false,
+                                );
+                                dynamic(move || {
+                                    let confirm = submit.clone();
+                                    let chat_busy = c_dis
+                                        .app_owner
+                                        .run(use_context::<Chat>)
+                                        .is_some_and(|ch| ch.busy.get());
+                                    crate::ui::widgets::action_btn_fixed(
+                                        enter_w,
+                                        if checking.get() {
+                                            "验证中..."
+                                        } else {
+                                            "进入"
+                                        },
+                                        None,
+                                        BtnTone::Primary,
+                                        checking.get() || chat_busy || value.with(String::is_empty),
+                                        confirm,
+                                    )
+                                })
+                            }),
                     ),
             )
             .into_element()

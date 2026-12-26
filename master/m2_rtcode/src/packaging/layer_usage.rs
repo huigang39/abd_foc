@@ -164,6 +164,7 @@ fn layer_from_object_name(object_name: &str) -> Option<Layer> {
     }
     if base.ends_with("_algo.o")
         || base.contains("_algo_")
+        || base.contains("_algospill_")
         || base.contains("layer_algo")
         || base.contains("_lto_algo_")
     {

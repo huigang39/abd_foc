@@ -236,10 +236,11 @@ pub(super) fn canonical_neo_board_name(name: &str) -> &str {
     name
 }
 
-pub(super) fn neo_board_variants() -> Vec<(&'static str, &'static str, &'static Value)> {
+pub(super) fn neo_board_variants() -> Vec<(String, String, Value)> {
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
-    for item in configuration::items(&configuration::catalog()["actuatorPresets"]) {
+    let cat = configuration::catalog();
+    for item in configuration::items(&cat["actuatorPresets"]) {
         let asset = item.get("asset").unwrap_or(item);
         if !asset["boardConfig"].is_object() {
             continue;
@@ -248,9 +249,9 @@ pub(super) fn neo_board_variants() -> Vec<(&'static str, &'static str, &'static 
             continue;
         };
         let id = canonical_neo_board_id(raw_id);
-        if seen.insert(id) {
+        if seen.insert(id.to_owned()) {
             let name = canonical_neo_board_name(asset["name"].as_str().unwrap_or(raw_id));
-            out.push((id, name, asset));
+            out.push((id.to_owned(), name.to_owned(), asset.clone()));
         }
     }
     out
@@ -260,7 +261,7 @@ pub(super) fn selected_board_preset(board: &Value) -> Value {
     let raw_id = board["id"].as_str().unwrap_or_default();
     let id = canonical_neo_board_id(raw_id);
     if id != "neo"
-        && (neo_board_variants().iter().any(|(vid, _, _)| *vid == id)
+        && (neo_board_variants().iter().any(|(vid, _, _)| vid == id)
             || configuration::items(&configuration::catalog()["boardPresets"])
                 .iter()
                 .any(|b| b["id"] == id))
@@ -477,7 +478,7 @@ pub(super) fn build_clock_field_list(config: &Value, core_fields: &Value) -> Vec
         let mut timer = localize_param_schema(
             "hw-platform",
             key,
-            configuration::field("hw-platform", key),
+            &configuration::field("hw-platform", key),
             hw_plat,
         );
         if !matches!(timer["value"].as_str(), Some("TIM2" | "TIM5")) {

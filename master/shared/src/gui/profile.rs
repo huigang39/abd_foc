@@ -1,5 +1,14 @@
-use super::{GuiChannelSpec, widgets::parse_json_scalar};
+use super::widgets::parse_json_scalar;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GuiChannelSpec {
+    pub name: String,
+    #[serde(default)]
+    pub unit: String,
+}
 
 pub struct ControlField<'a> {
     pub key: &'a str,

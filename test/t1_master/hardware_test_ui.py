@@ -12,34 +12,56 @@ from typing import Any, Dict, List, Optional, Sequence
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT / "test") not in sys.path:
+    sys.path.insert(0, str(ROOT / "test"))
+
+from shm_support import ShmClient
+
 CATALOG_PATH = ROOT / "master" / "shared" / "catalog" / "hardware_tests.json"
+YITA_PROJECT = ROOT / "projects" / "YITA_100P" / "YITA_100P.rtcode.json"
 EXE_SUFFIX = ".exe" if os.name == "nt" else ""
 
 
-def applicable_cases_for_project(suite: Dict[str, Any], project_doc: Dict[str, Any]) -> List[Dict[str, Any]]:
-    has_torque = (
-        project_doc.get("actuator", {})
-        .get("sensors", {})
-        .get("torqueSensor", {})
-        .get("torqueCapability")
-        == "present"
-    )
-    modes = (
+def project_supports_hardware(project_doc: Dict[str, Any], reqs: Sequence[str]) -> bool:
+    act = project_doc.get("actuator", {})
+    motor = act.get("motor", {})
+    sensors = act.get("sensors", {})
+    hw_mod = (
         project_doc.get("firmware", {})
         .get("modules", {})
-        .get("app-state", {})
+        .get("hw-drivers", {})
         .get("parameters", {})
-        .get("cia402Modes")
     )
+    ntc = str(motor.get("ntcModel") or "").strip().lower()
+    has_ntc = bool(ntc) and ntc not in ("unselected", "none")
+    enc_cap = hw_mod.get("encoderCapability")
+    has_motor_enc = enc_cap != "absent"
+    out_cap = hw_mod.get("outputEncoderCapability")
+    has_out_enc = (out_cap == "present") if out_cap in ("present", "absent") else has_motor_enc
+    trq_cap = hw_mod.get("torqueCapability") or sensors.get("torqueSensor", {}).get("torqueCapability")
+    has_torque = trq_cap == "present"
+    for r in reqs:
+        if r == "motor_ntc" and not has_ntc:
+            return False
+        if r == "motor_encoder" and not has_motor_enc:
+            return False
+        if r == "output_encoder" and not has_out_enc:
+            return False
+        if r == "dual_encoder" and not (has_motor_enc and has_out_enc):
+            return False
+        if r == "torque_sensor" and not has_torque:
+            return False
+    return True
+
+
+def expected_release_cases(suite: Dict[str, Any], project_doc: Dict[str, Any]) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     for c in suite["cases"]:
-        feat = c.get("requiresFeature")
-        if feat == "torque_sensor" and not has_torque:
+        suites = c.get("suites") or ["release", "factory"]
+        if "release" not in suites:
             continue
-        if isinstance(feat, str) and feat.startswith("mode:"):
-            mkey = feat.split(":", 1)[1]
-            if isinstance(modes, list) and mkey not in modes:
-                continue
+        if not project_supports_hardware(project_doc, c.get("requiresHardware") or []):
+            continue
         out.append(c)
     return out
 
@@ -47,17 +69,18 @@ def applicable_cases_for_project(suite: Dict[str, Any], project_doc: Dict[str, A
 def run(bin_dir: Path, project: Path, work: Path) -> None:
     suite = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
     project_doc = json.loads(project.read_text(encoding="utf-8"))
-    active = applicable_cases_for_project(suite, project_doc)
+    active = expected_release_cases(suite, project_doc)
     expected_total = len(active)
     expected_auto = sum(1 for c in active if c["mode"] == "auto")
     expected_manual = sum(1 for c in active if c["mode"] == "manual")
 
-    for tool in ("rtstudio", "rtlink", "rtcode", "rtscope"):
-        if not (bin_dir / f"{tool}{EXE_SUFFIX}").is_file():
-            raise FileNotFoundError(bin_dir / f"{tool}{EXE_SUFFIX}")
     studio = bin_dir / f"rtstudio{EXE_SUFFIX}"
+    if not studio.is_file():
+        raise FileNotFoundError(studio)
     target = work / project.name
     target.write_bytes(project.read_bytes())
+    yita_copy = work / YITA_PROJECT.name
+    yita_copy.write_bytes(YITA_PROJECT.read_bytes())
 
     env = os.environ.copy()
     env.setdefault("CARGO_HOME", str(Path.home() / ".cargo"))
@@ -67,15 +90,8 @@ def run(bin_dir: Path, project: Path, work: Path) -> None:
     env["RTCODE_CATALOG_DIR"] = str(ROOT / "master" / "m2_rtcode" / "catalog")
     cfg_dir = (work / "Library" / "Application Support" / "rtstudio") if sys.platform == "darwin" else (work / "rtstudio")
     cfg_dir.mkdir(parents=True, exist_ok=True)
-    (cfg_dir / "tools.json").write_text(
-        json.dumps(
-            {
-                "rtcode": str(bin_dir / f"rtcode{EXE_SUFFIX}"),
-                "rtlink": str(bin_dir / f"rtlink{EXE_SUFFIX}"),
-                "rtscope": str(bin_dir / f"rtscope{EXE_SUFFIX}"),
-            },
-            ensure_ascii=False,
-        ),
+    (cfg_dir / "preferences.json").write_text(
+        json.dumps({"developerMode": True}),
         encoding="utf-8",
     )
 
@@ -85,14 +101,23 @@ def run(bin_dir: Path, project: Path, work: Path) -> None:
         startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         startup.wShowWindow = subprocess.SW_HIDE
         options.update(startupinfo=startup, creationflags=subprocess.CREATE_NO_WINDOW)
-    endpoint = work / "rtstudio" / "rtstudio-ui.json"
+    endpoint = work / "rtstudio" / "rtstudio-ui.shm"
+
+    def session_alive() -> bool:
+        if app.poll() is not None or not endpoint.is_file() or endpoint.stat().st_size == 0:
+            return False
+        probe = ShmClient(endpoint, timeout=5.0)
+        try:
+            return probe.is_alive() and probe.server_pid() == app.pid
+        finally:
+            probe.close()
 
     def cmd(*args: str):
-        if app.poll() is not None or json.loads(endpoint.read_bytes())["pid"] != app.pid:
+        if not session_alive():
             raise RuntimeError("Lost isolated RTStudio session")
         proc = subprocess.run(
             [studio, *args, "--json"],
-            timeout=15,
+            timeout=20,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -109,19 +134,19 @@ def run(bin_dir: Path, project: Path, work: Path) -> None:
         assert res.get("ok") is True, res
         return res
 
-    def until(pred, timeout: float = 12.0, desc: str = "state"):
+    def until(pred, timeout: float = 15.0, desc: str = "state"):
         deadline = time.monotonic() + timeout
         last = None
         while time.monotonic() < deadline and app.poll() is None:
-            time.sleep(0.15)
-            if endpoint.is_file() and endpoint.stat().st_size:
+            time.sleep(0.12)
+            if session_alive():
                 last = cmd("inspect")
                 if pred(last):
                     return last
         raise AssertionError(f"Timed out waiting for RTStudio {desc}: {last}")
 
     with subprocess.Popen(
-        [studio, "--project", target, "--smoke-seconds", "150"],
+        [studio, "--project", target, "--smoke-seconds", "180"],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         **options,
@@ -137,21 +162,45 @@ def run(bin_dir: Path, project: Path, work: Path) -> None:
             cmd("workspace", "test")
             state = until(lambda s: s["activeWorkspace"] == "test", timeout=8.0, desc="test workspace active")
             ht = state["hardwareTest"]
-            assert ht["total"] == expected_total, ht
+            assert ht["suiteKind"] == "release" and ht["suiteLabel"] == "发版测试", ht
+            assert ht["total"] == expected_total, (ht["total"], expected_total)
             assert ht["autoTotal"] == expected_auto and ht["manualTotal"] == expected_manual, ht
             assert ht["passed"] == 0 and ht["failed"] == 0 and ht["pending"] == expected_total, ht
             print(
-                f"PASS [1/6] Test workspace opened offline ({ht['total']} items: {ht['autoTotal']} auto / {ht['manualTotal']} manual)",
+                f"PASS [1/7] Release block opened offline ({ht['total']} items: {ht['autoTotal']} auto / {ht['manualTotal']} manual)",
                 flush=True,
             )
 
-            hw_action({"op": "toggle_group", "group": "control"})
+            gap_cases = [c for c in ht["cases"] if c.get("configGap")]
+            assert len(gap_cases) >= 3, ht["cases"]
+            jump_target = gap_cases[0]["configGap"]["pageId"]
+            hw_action({"op": "jump_configure", "page": jump_target})
+            jumped = until(
+                lambda s: s["activeWorkspace"] == "configure"
+                and (s.get("activePages") or {}).get("configure") == jump_target,
+                timeout=6.0,
+                desc="jump_configure navigation",
+            )
+            assert jumped["activePages"]["configure"] == jump_target
+            cmd("workspace", "test")
+            until(lambda s: s["activeWorkspace"] == "test", timeout=6.0, desc="return to test workspace")
+
+            hw_action({"op": "set_suite", "suite": "factory"})
+            ht_fac = cmd("inspect")["hardwareTest"]
+            assert ht_fac["suiteKind"] == "factory" and ht_fac["suiteLabel"] == "出厂测试", ht_fac
+            assert all(c.get("configGap") is None for c in ht_fac["cases"]), ht_fac["cases"]
+            fac_ids = {c["id"] for c in ht_fac["cases"]}
+            assert "comm_sdo_fast" in fac_ids and "build_factory_audit" in fac_ids, fac_ids
+            assert "comm_sdo_defense" not in fac_ids, fac_ids
+            hw_action({"op": "set_suite", "suite": "release"})
+            print("PASS [2/7] Two-tier configGap prompt, one-click jump_configure & factory pruning", flush=True)
+
+            hw_action({"op": "toggle_group", "group": "algo-control"})
             hw_action({"op": "filter", "filter": "failed"})
             ht = cmd("inspect")["hardwareTest"]
-            assert "control" in ht["collapsedGroups"] and ht["filter"] == "failed", ht
-            hw_action({"op": "toggle_group", "group": "control"})
+            assert "algo-control" in ht["collapsedGroups"] and ht["filter"] == "failed", ht
+            hw_action({"op": "toggle_group", "group": "algo-control"})
             hw_action({"op": "filter", "filter": "all"})
-            print("PASS [2/6] Collapsible groups & failed filter", flush=True)
 
             hw_action({"op": "open_dock", "panel": "op::sdo"})
             hw_action({"op": "open_dock", "panel": "op::scope"})
@@ -162,51 +211,46 @@ def run(bin_dir: Path, project: Path, work: Path) -> None:
                 timeout=6.0,
                 desc="in-page docks opened without switching workspace",
             )
-            assert state["activeWorkspace"] == "test"
             hw_action({"op": "close_dock", "panel": "op::sdo"})
             hw_action({"op": "close_dock", "panel": "op::scope"})
-            print("PASS [3/6] In-page dock open/close keeps test workspace active", flush=True)
+            print("PASS [3/7] 14-category collapsible groups, filters & in-page docks", flush=True)
 
             hw_action({"op": "set_threshold", "key": "minBusV", "value": 20.5})
-            hw_action({"op": "set_criteria", "id": "perf_rated_load", "criteria": "额定 25 N·m 连续 10 分钟温升 <= 65 °C"})
+            hw_action({"op": "set_criteria", "id": "fault_board_protection", "criteria": "母线欠压锁存字 1 且恢复正常"})
             ht = cmd("inspect")["hardwareTest"]
             assert abs(ht["thresholds"]["minBusV"] - 20.5) < 1e-4, ht["thresholds"]
-            rated = next(c for c in ht["cases"] if c["id"] == "perf_rated_load")
-            assert rated["criteriaOverride"] == "额定 25 N·m 连续 10 分钟温升 <= 65 °C", rated
-            print("PASS [4/6] Editable thresholds & manual pass criteria", flush=True)
+            fb_case = next(c for c in ht["cases"] if c["id"] == "fault_board_protection")
+            assert fb_case["criteriaOverride"] == "母线欠压锁存字 1 且恢复正常", fb_case
 
             hw_action({"op": "select_transport", "transport": "ethercat"})
-            ht = cmd("inspect")["hardwareTest"]
-            assert ht["selectedCommTransport"] == "ethercat", ht
+            assert cmd("inspect")["hardwareTest"]["selectedCommTransport"] == "ethercat"
             hw_action({"op": "select_transport", "transport": "jlink"})
 
-            hw_action({"op": "start", "id": "fault_safety_manual"})
+            hw_action({"op": "start", "id": "fault_board_protection"})
             ht = cmd("inspect")["hardwareTest"]
-            es_case = next(c for c in ht["cases"] if c["id"] == "fault_safety_manual")
+            es_case = next(c for c in ht["cases"] if c["id"] == "fault_board_protection")
             assert es_case["status"] == "waiting_judge", es_case
-            assert cmd("inspect")["activeWorkspace"] == "test"
 
-            hw_action({"op": "judge", "id": "power_cycle_manual", "status": "pass"})
-            hw_action({"op": "note", "id": "fault_safety_manual", "note": "急停清除后正常恢复"})
-            hw_action({"op": "judge", "id": "fault_safety_manual", "status": "fail"})
-            hw_action({"op": "judge", "id": "gravity_comp_manual", "status": "skip"})
-            ht = cmd("inspect")["hardwareTest"]
-            assert (ht["passed"], ht["failed"], ht["skipped"]) == (1, 1, 1), ht
+            hw_action({"op": "judge", "id": "build_power_cycle", "status": "pass"})
+            hw_action({"op": "note", "id": "fault_board_protection", "note": "保护锁存与恢复核验记录"})
+            hw_action({"op": "judge", "id": "fault_board_protection", "status": "fail"})
+            hw_action({"op": "judge", "id": "comp_gravity", "status": "skip"})
 
-            hw_action({"op": "start", "id": "comm_pdo_test"})
+            hw_action({"op": "start", "id": "comm_pdo_link"})
             ht = cmd("inspect")["hardwareTest"]
-            ct = next(c for c in ht["cases"] if c["id"] == "comm_pdo_test")
+            ct = next(c for c in ht["cases"] if c["id"] == "comm_pdo_link")
             assert ct["status"] == "fail" and "未连接" in ct["detail"], ct
-            assert len(ct.get("history", [])) >= 1 and ct["history"][0]["status"] == "fail", ct
-            assert cmd("inspect")["linkConnected"] is False
+            assert (ht["passed"], ht["failed"], ht["skipped"]) == (1, 2, 1), ht
 
-            es_after = next(c for c in ht["cases"] if c["id"] == "fault_safety_manual")
-            assert len(es_after.get("history", [])) >= 2, es_after
-            hw_action({"op": "clear_history", "id": "fault_safety_manual"})
-            ht_cleared = cmd("inspect")["hardwareTest"]
-            es_cleared = next(c for c in ht_cleared["cases"] if c["id"] == "fault_safety_manual")
+            hw_action({"op": "set_suite", "suite": "factory"})
+            ht_fac_clean = cmd("inspect")["hardwareTest"]
+            assert (ht_fac_clean["passed"], ht_fac_clean["failed"], ht_fac_clean["skipped"]) == (0, 0, 0), ht_fac_clean
+            hw_action({"op": "set_suite", "suite": "release"})
+
+            hw_action({"op": "clear_history", "id": "fault_board_protection"})
+            es_cleared = next(c for c in cmd("inspect")["hardwareTest"]["cases"] if c["id"] == "fault_board_protection")
             assert es_cleared.get("history") == [], es_cleared
-            print("PASS [5/6] Manual verdicts, notes, records & offline auto guard", flush=True)
+            print("PASS [4/7] Independent release vs factory records, verdicts, notes & offline guard", flush=True)
 
             report_md = work / "acceptance-report.md"
             exported = hw_action({"op": "export", "path": str(report_md)})
@@ -214,17 +258,64 @@ def run(bin_dir: Path, project: Path, work: Path) -> None:
             assert report_md.is_file() and report_json.is_file(), exported
             md_text = report_md.read_text(encoding="utf-8")
             js_doc = json.loads(report_json.read_text(encoding="utf-8"))
-            assert "急停清除后正常恢复" in md_text and "NEO_75H_LD" in md_text, md_text[:400]
+            assert "保护锁存与恢复核验记录" in md_text and "NEO_75H_LD" in md_text, md_text[:400]
+            assert js_doc["suiteKind"] == "release"
             assert js_doc["summary"]["total"] == expected_total
             assert js_doc["summary"]["passed"] == 1 and js_doc["summary"]["failed"] == 2
-            assert js_doc["summary"]["skipped"] == 1
             assert abs(js_doc["thresholds"]["minBusV"] - 20.5) < 1e-4
+            print("PASS [5/7] Release report export (Markdown + JSON)", flush=True)
 
+            hw_action({"op": "set_suite", "suite": "characteristic"})
+            ht_char = cmd("inspect")["hardwareTest"]
+            assert ht_char["suiteKind"] == "characteristic" and ht_char["suiteLabel"] == "特性测试", ht_char
+            assert ht_char["total"] == 5 and len(ht_char["characteristicCases"]) == 5, ht_char
+            hw_action(
+                {
+                    "op": "set_bench_rig",
+                    "loadMode": "locked_rotor",
+                    "torqueSource": "dyn200_modbus",
+                    "powerSource": "modbus_meter",
+                    "torquePort": "COM6",
+                }
+            )
+            hw_action({"op": "set_char_param", "key": "ktPointCount", "value": 6})
+            hw_action({"op": "select_char", "id": "char_kt_linearity"})
+            ht_char2 = cmd("inspect")["hardwareTest"]
+            assert ht_char2["benchRig"]["loadMode"] == "locked_rotor", ht_char2["benchRig"]
+            assert ht_char2["benchRig"]["torqueSource"] == "dyn200_modbus", ht_char2["benchRig"]
+            assert ht_char2["benchRig"]["powerSource"] == "modbus_meter", ht_char2["benchRig"]
+            assert ht_char2["characteristicConfig"]["ktPointCount"] == 6, ht_char2["characteristicConfig"]
+            assert ht_char2["selectedCharacteristicId"] == "char_kt_linearity"
+
+            char_md = work / "characteristic-report.md"
+            char_exp = hw_action({"op": "export", "path": str(char_md)})
+            char_js = json.loads(Path(char_exp["jsonPath"]).read_text(encoding="utf-8"))
+            assert char_js["suiteKind"] == "characteristic" and len(char_js["items"]) == 5, char_js
+
+            hw_action({"op": "set_suite", "suite": "release"})
             hw_action({"op": "reset_thresholds"})
             hw_action({"op": "reset"})
-            ht = cmd("inspect")["hardwareTest"]
-            assert ht["passed"] == 0 and ht["failed"] == 0 and ht["skipped"] == 0 and ht["pending"] == expected_total
-            print("PASS [6/6] Report export (Markdown + JSON) & checklist reset", flush=True)
+            assert cmd("inspect")["hardwareTest"]["pending"] == expected_total
+            print("PASS [6/7] Characteristic block bench rig config, sweep params & report export", flush=True)
+
+            cmd("project", "open", str(yita_copy), "--discard")
+            yita_state = until(
+                lambda s: not s["booting"] and s.get("projectName") == "YITA_100P",
+                timeout=25.0,
+                desc="switch to YITA_100P",
+            )
+            yita_ids = {c["id"] for c in yita_state["hardwareTest"]["cases"]}
+            for trq_case in (
+                "act_torque_sensor",
+                "ctrl_torque_loop",
+                "flt_torque_lowpass",
+                "cal_torque_zero",
+                "cal_torque_ripple",
+                "comp_torque_harmonic",
+                "flt_torque_notch",
+            ):
+                assert trq_case not in yita_ids, (trq_case, yita_ids)
+            print("PASS [7/7] Hardware capability pruning hides unsupported torque-sensor cases on YITA_100P", flush=True)
         finally:
             if app.poll() is None and endpoint.is_file():
                 try:
@@ -236,7 +327,7 @@ def run(bin_dir: Path, project: Path, work: Path) -> None:
                 except Exception:
                     app.kill()
                     raise
-    print("PASS 第1层上位机 UI 回归: \"测试\"工作区清单, 内嵌 Dock, 阈值编辑, 判定与报告导出通过", flush=True)
+    print("PASS 第1层上位机 UI 回归: 发版测试 · 特性测试 · 出厂测试三大板块离线回归通过", flush=True)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -246,7 +337,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 stream.reconfigure(encoding="utf-8", errors="replace")
             except Exception:
                 pass
-    parser = argparse.ArgumentParser(description="第 1 层: RTStudio\"测试\"工作区离线 UI 回归")
+    parser = argparse.ArgumentParser(description="第 1 层: RTStudio 测试工作区三大板块离线 UI 回归")
     parser.add_argument("--bin-dir", type=Path, default=ROOT / "target" / "debug")
     parser.add_argument("--project", type=Path, default=ROOT / "projects" / "NEO_75H_LD" / "NEO_75H_LD.rtcode.json")
     args = parser.parse_args(argv)

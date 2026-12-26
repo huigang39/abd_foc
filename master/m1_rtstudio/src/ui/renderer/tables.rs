@@ -172,14 +172,17 @@ pub(super) fn render_table_details_toggle(ctx: &StudioCtx, cards_path: &str) -> 
         let open_count = ids.iter().filter(|id| expanded.contains(*id)).count();
         let all_open = open_count == ids.len();
         let sig = c.fault_expanded;
-        let mut bar = view().flex().flex_row().items_center().gap_1p5();
-        if open_count > 0 {
-            let ids_collapse = ids.clone();
-            bar = bar.child(action_btn(
+        let ids_collapse = ids.clone();
+        view()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_1p5()
+            .child(action_btn(
                 "收起全部",
                 Some("minimize"),
                 BtnTone::Ghost,
-                false,
+                open_count == 0,
                 move || {
                     let mut next = sig.get_untracked();
                     for id in &ids_collapse {
@@ -187,14 +190,12 @@ pub(super) fn render_table_details_toggle(ctx: &StudioCtx, cards_path: &str) -> 
                     }
                     sig.set(next);
                 },
-            ));
-        }
-        if !all_open {
-            bar = bar.child(action_btn(
+            ))
+            .child(action_btn(
                 "展开全部参数",
                 Some("sliders"),
                 BtnTone::Ghost,
-                false,
+                all_open,
                 move || {
                     let mut next = sig.get_untracked();
                     for id in &ids {
@@ -202,9 +203,8 @@ pub(super) fn render_table_details_toggle(ctx: &StudioCtx, cards_path: &str) -> 
                     }
                     sig.set(next);
                 },
-            ));
-        }
-        bar.into_element()
+            ))
+            .into_element()
     })
     .into_element()
 }
@@ -387,11 +387,7 @@ fn render_data_table_inner(
                     detail_compact,
                 );
             };
-            let toc_for_groups = if sdo.is_none() {
-                saved_toc.as_ref()
-            } else {
-                None
-            };
+            let toc_for_groups = saved_toc.as_ref();
             let mut sub_order = 0u32;
             let mut groups = view().flex().flex_col().w_full().gap_4();
             for group in rows.chunk_by(|a, b| a[key] == b[key]) {
@@ -1340,7 +1336,7 @@ impl FaultDrag {
                 selected.set(None);
                 if let Some(to) = target.filter(|&to| to != index) {
                     c.execute_action(&json!({
-                        "action":"rpc","service":"rtcode","method":"project.mutate",
+                        "action":"invoke","service":"rtcode","method":"project.mutate",
                         "params":{"op":drop.op.as_ref(),"faultId":drop.ids[index],"targetId":drop.ids[to]}
                     }), Value::Null, None);
                 }
@@ -1678,7 +1674,7 @@ mod tests {
             assert!(
                 card["tocTitle"]
                     .as_str()
-                    .is_some_and(|s| s.starts_with(&format!("字{idx}")))
+                    .is_some_and(|s| s.starts_with(&format!("字 {idx}")))
             );
             let table = &card["children"][0];
             assert_eq!(table["filter"]["key"], "wordIndex");

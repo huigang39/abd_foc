@@ -6,6 +6,7 @@ pub(super) struct LocalScopeViewParams<'a> {
     pub is_dark: bool,
     pub show_value_labels: bool,
     pub position_view: PositionView,
+    pub display_units: DisplayUnits,
     pub win_s: f64,
     pub view_mode: ScopeViewMode,
     pub scale_mode: &'a str,
@@ -33,20 +34,27 @@ fn find_local_trigger_t(
     }
     let trig_ch = params.trig_ch;
     let rising = params.trig_edge != "falling";
-    let level = params.trig_lvl;
-    let idx = buf.channels.iter().position(|c| c == trig_ch)? + 1;
-    let col = DisplayColumn::new(idx, trig_ch, &params.position_view);
-    let latest_t = buf.rows.get(end_idx - 1)?.first().copied()?;
+    let pos = buf.channels.iter().position(|c| c == trig_ch)?;
+    let native_unit = buf.channel_unit(pos);
+    let level = params
+        .display_units
+        .from_native(native_unit, params.trig_lvl);
+    let col = DisplayColumn::with_units(
+        pos + 1,
+        trig_ch,
+        native_unit,
+        &params.position_view,
+        params.display_units,
+    );
+    let latest_t = buf.time_at(end_idx - 1);
     let search_lo_t = (latest_t - win_s * 2.2).max(min_t);
     let lo_idx = buf
-        .rows
-        .partition_point(|r| r.first().copied().unwrap_or(0.0) < search_lo_t)
+        .partition_point_time(|t| t < search_lo_t)
         .min(end_idx.saturating_sub(1));
     let target_latest = latest_t - win_s * 0.5;
 
     let high = buf
-        .rows
-        .partition_point(|row| row[0] <= target_latest)
+        .partition_point_time(|t| t <= target_latest)
         .saturating_add(1)
         .min(end_idx);
     buf.latest_crossing(col, lo_idx..high, rising, level, target_latest)
@@ -59,19 +67,16 @@ fn raw_sample(
     begin: usize,
     end: usize,
 ) -> Option<f64> {
-    if begin >= end || tx < buf.rows[begin][0] || tx > buf.rows[end - 1][0] {
+    if begin >= end || tx < buf.time_at(begin) || tx > buf.time_at(end - 1) {
         return None;
     }
-    let right = buf
-        .rows
-        .partition_point(|row| row[0] < tx)
-        .clamp(begin, end - 1);
-    let idx = if right > begin && tx - buf.rows[right - 1][0] < buf.rows[right][0] - tx {
+    let right = buf.partition_point_time(|t| t < tx).clamp(begin, end - 1);
+    let idx = if right > begin && tx - buf.time_at(right - 1) < buf.time_at(right) - tx {
         right - 1
     } else {
         right
     };
-    col.read(&buf.rows[idx]).filter(|v| v.is_finite())
+    buf.display_at(idx, col)
 }
 
 pub(super) fn hover_value(
@@ -79,19 +84,36 @@ pub(super) fn hover_value(
     curve: &ScopeCurve,
     time: f64,
     view: &PositionView,
+    units: DisplayUnits,
 ) -> Option<(f64, String)> {
-    let id = buf.channels.get(curve.source_col.checked_sub(1)?)?;
-    let col = DisplayColumn::new(curve.source_col, id, view);
-    let value = raw_sample(buf, col, time, 0, buf.rows.len())?;
-    let unit = buf
-        .channel_defs
-        .get(curve.source_col - 1)
-        .and_then(|d| d["unit"].as_str())
-        .unwrap_or("");
+    let idx = curve.source_col.checked_sub(1)?;
+    let id = buf.channels.get(idx)?;
+    let native_unit = buf.channel_unit(idx);
+    let col = DisplayColumn::with_units(curve.source_col, id, native_unit, view, units);
+    let value = if let Some(v) = raw_sample(buf, col, time, 0, buf.len()) {
+        v
+    } else if buf.has_archive()
+        && buf.front_time().is_some_and(|ft| time < ft)
+        && curve.points.first().is_some_and(|pt| time >= pt[0])
+    {
+        let pos = curve.points.partition_point(|pt| pt[0] < time);
+        let cand = &curve.points[pos.saturating_sub(1)..(pos + 1).min(curve.points.len())];
+        let &[_, y_disp] = cand
+            .iter()
+            .min_by(|a, b| (a[0] - time).abs().total_cmp(&(b[0] - time).abs()))?;
+        if let Some((mid, half)) = curve.normalization {
+            mid + (y_disp / 90.0) * half
+        } else {
+            y_disp
+        }
+    } else {
+        return None;
+    };
+    let disp_unit = units.label_for(native_unit);
     let y = curve
         .normalization
         .map_or(value, |(mid, half)| (value - mid) / half * 90.);
-    Some((y, endpoint_text(value, unit)))
+    Some((y, endpoint_text(value, &disp_unit)))
 }
 
 fn decimate_column_envelope(
@@ -109,17 +131,8 @@ fn decimate_column_envelope(
     }
     let max_raw = buckets.saturating_mul(2).max(256);
     if count <= max_raw {
-        let mut out = Vec::with_capacity(count);
-        for row in buf.rows.range(start_idx..end_idx) {
-            let t = row[0];
-            let y = col.read(row).unwrap_or(f64::NAN);
-            if t.is_finite() && y.is_finite() {
-                out.push([t, y]);
-            }
-        }
-        return out;
+        return buf.extract_raw_points(col, start_idx..end_idx);
     }
-
     buf.envelope(col, start_idx..end_idx, x_min, x_span, buckets.max(128))
 }
 
@@ -129,21 +142,42 @@ pub(super) fn build_time_plot(
 ) -> (ScopePlot, Option<Value>, std::ops::Range<usize>) {
     let win_s = p.win_s.max(MIN_TIME_SPAN_S);
     let min_cut = p.min_t_cut.unwrap_or(f64::NEG_INFINITY);
-    let first_valid_idx = buf
-        .rows
-        .partition_point(|r| r.first().copied().unwrap_or(0.0) < min_cut);
+    let first_valid_idx = buf.partition_point_time(|t| t < min_cut);
     let end_idx = if let Some(ft) = p.frozen_t {
-        buf.rows
-            .partition_point(|r| r.first().copied().unwrap_or(0.0) <= ft)
-            .max(first_valid_idx)
+        buf.partition_point_time(|t| t <= ft).max(first_valid_idx)
     } else {
-        buf.rows.len()
+        buf.len()
     };
 
     if end_idx <= first_valid_idx || buf.channels.is_empty() {
+        let (ex0, ex1) = match p.view_mode {
+            ScopeViewMode::Free(free) => free
+                .x
+                .filter(|(a, b)| a.is_finite() && b.is_finite() && *b > *a + 1e-9)
+                .unwrap_or((0.0, win_s)),
+            _ => (0.0, win_s),
+        };
+        let mut axes_empty =
+            json!({"compact":true, "xMin": ex0, "xMax": ex1, "scaleMode": p.scale_mode});
+        if let ScopeViewMode::Free(free) = p.view_mode {
+            if let Some((y0, y1)) = free
+                .y_left
+                .filter(|(a, b)| a.is_finite() && b.is_finite() && *b > *a)
+            {
+                axes_empty["yMin"] = json!(y0);
+                axes_empty["yMax"] = json!(y1);
+            }
+            if let Some((y0, y1)) = free
+                .y_right
+                .filter(|(a, b)| a.is_finite() && b.is_finite() && *b > *a)
+            {
+                axes_empty["y2Min"] = json!(y0);
+                axes_empty["y2Max"] = json!(y1);
+            }
+        }
         return (
             ScopePlot {
-                axes: json!({"compact":true, "xMin": 0.0, "xMax": win_s, "scaleMode": p.scale_mode}),
+                axes: axes_empty,
                 curves: Vec::new(),
             },
             None,
@@ -151,25 +185,46 @@ pub(super) fn build_time_plot(
         );
     }
 
-    let first_t = buf.rows[first_valid_idx][0];
-    let latest_t = buf.rows[end_idx - 1][0];
+    let raw_first_t = buf.time_at(first_valid_idx);
+    let use_session_archive = buf.has_archive()
+        && first_valid_idx == 0
+        && buf
+            .session_start_time()
+            .is_some_and(|st| st >= min_cut && st < raw_first_t);
+    let first_t = if use_session_archive {
+        buf.session_start_time().unwrap_or(raw_first_t)
+    } else {
+        raw_first_t
+    };
+    let latest_t = buf.time_at(end_idx - 1);
 
     let mut trig_t: Option<f64> = None;
     if p.trig_mode != "auto" && !p.trig_ch.is_empty() {
-        trig_t = find_local_trigger_t(buf, end_idx, first_t, win_s, p);
+        trig_t = find_local_trigger_t(buf, end_idx, raw_first_t, win_s, p);
     }
 
     let (x_min, x_max) = match p.view_mode {
-        ScopeViewMode::Manual { x_min, x_max } if x_max > x_min + 1e-6 => {
-            let span = x_max - x_min;
-            let lo = x_min.clamp(first_t, (latest_t - span).max(first_t));
-            (lo, lo + span)
+        ScopeViewMode::Free(free) => {
+            if let Some((xm0, xm1)) = free
+                .x
+                .filter(|(a, b)| a.is_finite() && b.is_finite() && *b > *a + 1e-9)
+            {
+                (xm0, xm1)
+            } else if p.frozen_t.is_none() && latest_t - first_t > win_s {
+                (latest_t - win_s, latest_t)
+            } else {
+                let span = (latest_t - first_t).max(MIN_TIME_SPAN_S);
+                (
+                    first_t,
+                    first_t + if p.frozen_t.is_some() { span } else { win_s },
+                )
+            }
         }
         ScopeViewMode::All => {
             let span = (latest_t - first_t).max(0.05);
             (first_t, first_t + span)
         }
-        _ => {
+        ScopeViewMode::Follow => {
             if let Some(tt) = trig_t {
                 let lo = (tt - win_s * 0.5).max(first_t);
                 (lo, lo + win_s)
@@ -181,13 +236,9 @@ pub(super) fn build_time_plot(
         }
     };
 
-    let win_start_idx = buf
-        .rows
-        .partition_point(|r| r.first().copied().unwrap_or(0.0) < x_min)
-        .max(first_valid_idx);
+    let win_start_idx = buf.partition_point_time(|t| t < x_min).max(first_valid_idx);
     let win_end_idx = buf
-        .rows
-        .partition_point(|r| r.first().copied().unwrap_or(0.0) <= x_max)
+        .partition_point_time(|t| t <= x_max)
         .min(end_idx)
         .max(win_start_idx);
 
@@ -195,7 +246,14 @@ pub(super) fn build_time_plot(
     let normalized = p.scale_mode == "normalized";
     let ov_total = end_idx.saturating_sub(first_valid_idx);
 
-    let mut trigger_level = (!normalized).then_some(p.trig_lvl);
+    let trig_native_unit = buf
+        .channels
+        .iter()
+        .position(|ch| ch == p.trig_ch)
+        .map(|i| buf.channel_unit(i))
+        .unwrap_or("");
+    let trig_lvl_disp = p.display_units.from_native(trig_native_unit, p.trig_lvl);
+    let mut trigger_level = (!normalized).then_some(trig_lvl_disp);
     let mut series_arr = Vec::new();
     let mut cursor_details = Vec::new();
 
@@ -203,29 +261,55 @@ pub(super) fn build_time_plot(
         if !p.visible.iter().any(|v| v == ch_id) {
             continue;
         }
-        let col = DisplayColumn::new(c_idx + 1, ch_id, &p.position_view);
         let ch_def = buf.channel_defs.get(c_idx);
-        let unit = ch_def.and_then(|d| d["unit"].as_str()).unwrap_or("");
+        let native_unit = ch_def.and_then(|d| d["unit"].as_str()).unwrap_or("");
+        let disp_unit = p.display_units.label_for(native_unit);
+        let col = DisplayColumn::with_units(
+            c_idx + 1,
+            ch_id,
+            native_unit,
+            &p.position_view,
+            p.display_units,
+        );
         let label = ch_def.and_then(|d| d["label"].as_str()).unwrap_or(ch_id);
         let ch_style = p.styles.get(ch_id);
         let right_axis = axes.right(ch_id, ch_def, ch_style);
 
-        let mut pts = decimate_column_envelope(
-            buf,
-            win_start_idx,
-            win_end_idx,
-            col,
-            x_min,
-            (x_max - x_min).max(1e-6),
-            p.px_cols,
-        );
+        let x_span = (x_max - x_min).max(1e-6);
+        let mut pts = if use_session_archive && x_min < raw_first_t {
+            let mut full = buf.session_envelope(col, x_min, x_span, p.px_cols.max(128));
+            if let Some(ft) = p.frozen_t {
+                full.retain(|pt| pt[0] <= ft);
+            }
+            full
+        } else {
+            decimate_column_envelope(
+                buf,
+                win_start_idx,
+                win_end_idx,
+                col,
+                x_min,
+                x_span,
+                p.px_cols,
+            )
+        };
 
         let latest = if p.show_value_labels {
-            pts.last().map(|pt| endpoint_text(pt[1], unit))
+            pts.last().map(|pt| endpoint_text(pt[1], &disp_unit))
         } else {
             None
         };
-        let mut curve = make_curve(buf, c_idx, ch_style, p.is_dark, right_axis);
+        if matches!(p.view_mode, ScopeViewMode::Free(_))
+            && pts.len() < 2
+            && end_idx.saturating_sub(first_valid_idx) >= 2
+            && x_max >= raw_first_t
+            && x_min <= latest_t
+        {
+            let b_start = win_start_idx.saturating_sub(1).max(first_valid_idx);
+            let b_end = (win_end_idx + 1).min(end_idx);
+            pts = buf.extract_raw_points(col, b_start..b_end);
+        }
+        let mut curve = make_curve(buf, c_idx, ch_style, p.is_dark, right_axis, p.display_units);
         if normalized && !pts.is_empty() {
             let mut lo = f64::INFINITY;
             let mut hi = f64::NEG_INFINITY;
@@ -237,7 +321,7 @@ pub(super) fn build_time_plot(
             let half = ((hi - lo) * 0.5).max(1e-6);
             curve.normalization = Some((mid, half));
             if p.trig_mode != "auto" && p.trig_ch == ch_id {
-                trigger_level = Some(((p.trig_lvl - mid) / half) * 90.0);
+                trigger_level = Some(((trig_lvl_disp - mid) / half) * 90.0);
             }
             for pt in &mut pts {
                 pt[1] = ((pt[1] - mid) / half) * 90.0;
@@ -251,15 +335,31 @@ pub(super) fn build_time_plot(
                 raw_sample(buf, col, cb, first_valid_idx, end_idx),
             )
         {
-            cursor_details.push(format!("{label} Δ{} {unit}", format_smart_num(yb - ya)));
+            cursor_details.push(format!(
+                "{label} Δ{} {disp_unit}",
+                format_smart_num(yb - ya)
+            ));
         }
-        let mut ov_pts = if p.show_overview && ov_total >= 2 {
-            buf.overview(
-                col,
-                first_valid_idx,
-                end_idx,
-                crate::ui::canvas_plot::OVERVIEW_WIDTH,
-            )
+        let mut ov_pts = if p.show_overview && (ov_total >= 2 || use_session_archive) {
+            if use_session_archive {
+                let mut ov = buf.session_overview(
+                    col,
+                    first_t,
+                    latest_t,
+                    crate::ui::canvas_plot::OVERVIEW_WIDTH,
+                );
+                if let Some(ft) = p.frozen_t {
+                    ov.retain(|pt| pt[0] <= ft);
+                }
+                ov
+            } else {
+                buf.overview(
+                    col,
+                    first_valid_idx,
+                    end_idx,
+                    crate::ui::canvas_plot::OVERVIEW_WIDTH,
+                )
+            }
         } else {
             Vec::new()
         };
@@ -284,12 +384,29 @@ pub(super) fn build_time_plot(
 
     let mut plot_doc = json!({
         "xLabel": "",
-        "compact":true, "xMin": x_min,
+        "compact": true,
+        "xMin": x_min,
         "xMax": x_max,
         "fullXMin": first_t,
         "fullXMax": latest_t,
         "scaleMode": p.scale_mode,
     });
+    if let ScopeViewMode::Free(free) = p.view_mode {
+        if let Some((y0, y1)) = free
+            .y_left
+            .filter(|(a, b)| a.is_finite() && b.is_finite() && *b > *a)
+        {
+            plot_doc["yMin"] = json!(y0);
+            plot_doc["yMax"] = json!(y1);
+        }
+        if let Some((y0, y1)) = free
+            .y_right
+            .filter(|(a, b)| a.is_finite() && b.is_finite() && *b > *a)
+        {
+            plot_doc["y2Min"] = json!(y0);
+            plot_doc["y2Max"] = json!(y1);
+        }
+    }
 
     if p.trig_mode != "auto" {
         let trigger = buf
@@ -361,6 +478,7 @@ mod tests {
             is_dark: false,
             show_value_labels: true,
             position_view: PositionView::default(),
+            display_units: DisplayUnits::default(),
             win_s: 5.,
             view_mode: ScopeViewMode::All,
             scale_mode: "single",
@@ -377,7 +495,7 @@ mod tests {
         };
         let full = build_time_plot(&buf, &params).0.x_range();
         (params.view_mode, params.win_s) = wheel_view(params.view_mode, false, full, 0.5, 2.);
-        buf.rows.push_back(Rc::from([6., 60.]));
+        buf.push_row(&[6., 60.]);
         let (live, _, window) = build_time_plot(&buf, &params);
         assert_eq!(params.view_mode, ScopeViewMode::Follow);
         assert_eq!(live.x_range(), (4., 6.));
@@ -407,6 +525,7 @@ mod tests {
             is_dark: false,
             show_value_labels: true,
             position_view: PositionView::default(),
+            display_units: DisplayUnits::default(),
             win_s: 4.,
             view_mode: ScopeViewMode::Follow,
             scale_mode: "single",
@@ -424,7 +543,7 @@ mod tests {
         for (factor, end, span) in [(2., 6., 2.), (0.5, 7., 4.), (10000., 8., MIN_TIME_SPAN_S)] {
             let bounds = build_time_plot(&buf, &p).0.x_range();
             (p.view_mode, p.win_s) = wheel_view(p.view_mode, false, bounds, 0.1, factor);
-            buf.rows.push_back(Rc::from([end, end * 10.]));
+            buf.push_row(&[end, end * 10.]);
             assert_eq!(p.view_mode, ScopeViewMode::Follow);
             assert_eq!(build_time_plot(&buf, &p).0.x_range(), (end - span, end));
         }
@@ -441,6 +560,7 @@ mod tests {
                 is_dark: false,
                 show_value_labels: true,
                 position_view: PositionView::default(),
+                display_units: DisplayUnits::default(),
                 win_s: 2.,
                 view_mode: ScopeViewMode::Follow,
                 scale_mode: mode,
@@ -459,12 +579,27 @@ mod tests {
             assert_eq!(plot.curves[1].right_axis, mode == "dual");
             assert_eq!(plot.curves[0].latest.as_deref(), Some("8 V"));
             assert_eq!(
-                hover_value(&buf, &plot.curves[0], 2.93, &params.position_view)
-                    .unwrap()
-                    .1,
+                hover_value(
+                    &buf,
+                    &plot.curves[0],
+                    2.93,
+                    &params.position_view,
+                    params.display_units
+                )
+                .unwrap()
+                .1,
                 "6 V"
             );
-            assert!(hover_value(&buf, &plot.curves[0], 4.1, &params.position_view).is_none());
+            assert!(
+                hover_value(
+                    &buf,
+                    &plot.curves[0],
+                    4.1,
+                    &params.position_view,
+                    params.display_units
+                )
+                .is_none()
+            );
             assert_eq!(plot.curves[1].latest.as_deref(), Some("-4 A"));
             assert_eq!(plot.curves[0].overview.first().unwrap()[0], 0.);
             assert_eq!(plot.curves[0].overview.last().unwrap()[0], 4.);
@@ -474,10 +609,11 @@ mod tests {
                     .unwrap()
                     .contains("Δ2 V")
             );
-            params.view_mode = ScopeViewMode::Manual {
-                x_min: 1.,
-                x_max: 2.,
-            };
+            params.view_mode = ScopeViewMode::Free(ScopeFreeView {
+                x: Some((1., 2.)),
+                y_left: None,
+                y_right: None,
+            });
             let (plot, _, _) = build_time_plot(&buf, &params);
             assert_eq!(plot.curves[0].latest.as_deref(), Some("4 V"));
             params.frozen_t = Some(1.);
@@ -500,6 +636,7 @@ mod tests {
             assert_eq!(narrow.curves[0].points, plot.curves[0].points);
         }
     }
+
     #[test]
     fn single_turn_applies_before_plot_trigger_and_cursor_measurement() {
         use std::f64::consts::TAU;
@@ -515,6 +652,7 @@ mod tests {
             is_dark: false,
             show_value_labels: true,
             position_view: PositionView::from_settings(&serde_json::json!({"output":true})),
+            display_units: DisplayUnits::default(),
             win_s: 2.,
             view_mode: ScopeViewMode::All,
             scale_mode: "single",
@@ -535,9 +673,15 @@ mod tests {
         assert_eq!(output.overview.last().unwrap()[1], 3.);
         assert_eq!(output.latest.as_deref(), Some("3 rad"));
         assert_eq!(
-            hover_value(&buf, output, 3., &params.position_view)
-                .unwrap()
-                .0,
+            hover_value(
+                &buf,
+                output,
+                3.,
+                &params.position_view,
+                params.display_units
+            )
+            .unwrap()
+            .0,
             2.
         );
         assert_eq!(plot.curves[1].points[0][1], -1.);
@@ -548,30 +692,58 @@ mod tests {
                 .unwrap()
                 .contains("Δ2 rad")
         );
-        assert_eq!(buf.rows[4][1], TAU + 3.);
+        assert_eq!(buf.raw_value_at(4, 1), Some(TAU + 3.));
+
+        let deg_params = LocalScopeViewParams {
+            display_units: DisplayUnits::Deg,
+            ..params
+        };
+        let (deg_plot, deg_summary, _) = build_time_plot(&buf, &deg_params);
+        let deg_output = &deg_plot.curves[0];
+        assert_eq!(deg_output.unit, "deg");
+        assert!((deg_output.points[0][1] - (TAU - 1.) * 180. / std::f64::consts::PI).abs() < 1e-6);
+        assert_eq!(deg_plot.axes["triggerMarker"]["locked"], true);
+        assert!(
+            deg_summary.unwrap()["details"]
+                .as_str()
+                .unwrap()
+                .contains("deg")
+        );
+        assert!(
+            hover_value(
+                &buf,
+                deg_output,
+                3.,
+                &deg_params.position_view,
+                deg_params.display_units
+            )
+            .unwrap()
+            .1
+            .ends_with(" deg")
+        );
     }
 
     #[test]
     fn envelope_preserves_peaks_and_last_finite_sample() {
         let mut b = ScopeSampleBuffer::default();
-        b.rows = (0..5000)
-            .map(|i| {
-                Rc::from([
-                    i as f64,
-                    match i {
-                        233 => -99.,
-                        234 => 100.,
-                        4998 => 2.,
-                        4999 => f64::NAN,
-                        _ => 0.,
-                    },
-                ])
-            })
-            .collect();
+        b.channels.push("x".into());
+        b.sync_channel_layout();
+        for i in 0..5000 {
+            b.push_row(&[
+                i as f64,
+                match i {
+                    233 => -99.,
+                    234 => 100.,
+                    4998 => 2.,
+                    4999 => f64::NAN,
+                    _ => 0.,
+                },
+            ]);
+        }
         let pts = decimate_column_envelope(
             &b,
             0,
-            b.rows.len(),
+            b.len(),
             DisplayColumn::new(1, "x", &PositionView::default()),
             0.,
             5000.,

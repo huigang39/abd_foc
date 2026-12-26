@@ -13,7 +13,9 @@ void platform_ram_init(void) {
     __ISB();
 #if !defined(__ARMCC_VERSION)
     extern uint8_t _siramfunc[], _sramfunc[], _eramfunc[];
+    extern uint8_t _scold_ram[], _ecold_ram[];
     memcpy(_sramfunc, _siramfunc, (size_t)(_eramfunc - _sramfunc));
+    memset(_scold_ram, 0, (size_t)(_ecold_ram - _scold_ram));
 #endif
 #endif
     __DSB();

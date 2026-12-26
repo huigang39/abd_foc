@@ -29,6 +29,20 @@ impl DrumKind {
         }
     }
 
+    pub fn from_code(code: u8) -> Option<Self> {
+        match code {
+            1 => Some(Self::Kick),
+            2 => Some(Self::Snare),
+            3 => Some(Self::Clap),
+            4 => Some(Self::ClosedHat),
+            5 => Some(Self::OpenHat),
+            6 => Some(Self::LowTom),
+            7 => Some(Self::HighTom),
+            8 => Some(Self::Rimshot),
+            _ => None,
+        }
+    }
+
     pub fn from_gm_key(key: u8) -> Option<Self> {
         match key {
             35 | 36 => Some(Self::Kick),
@@ -182,8 +196,13 @@ pub fn pack_drum_frame(
     let tom_byte = u32::from(trigger.tom_amp6 & 0x3f) | (u32::from(trigger.tom_kind & 3) << 6);
     let w0 = kick_byte | (snare_byte << 8) | (hat_byte << 16);
     let w1 = tom_byte | (u32::from(duck_pct.min(60)) << 8) | (u32::from(trigger_id) << 16);
+    let wrapped_seq = if seq == 0 {
+        0
+    } else {
+        ((seq - 1) % 16_777_200) + 1
+    };
     [
-        seq as f32,
+        wrapped_seq as f32,
         SOUND_DRUM_BASE + (injection & 7) as f32,
         w0 as f32,
         w1 as f32,

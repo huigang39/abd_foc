@@ -455,6 +455,7 @@ impl PlatformCapture {
                     unsafe { std::mem::transmute(*com_vtable(capture_client).add(4)) };
 
                 let mut dsp = LiveVoiceProcessor::new(SOUND_PCM_SAMPLE_RATE_HZ);
+                let mut acoustic_seen = 0u64;
                 let mut mono_scratch = Vec::with_capacity(2048);
                 let mut ulaw_scratch = Vec::with_capacity(1024);
                 let silent_10ms = vec![0.0f32; (SOUND_PCM_SAMPLE_RATE_HZ / 100) as usize];
@@ -469,6 +470,7 @@ impl PlatformCapture {
                         if shared.available() < 640 {
                             ulaw_scratch.clear();
                             dsp.set_tone(shared.tone());
+                            shared.sync_acoustic_comp(&mut dsp, &mut acoustic_seen);
                             let lvl = dsp.process_f32(
                                 &silent_10ms,
                                 SOUND_PCM_SAMPLE_RATE_HZ,
@@ -581,6 +583,7 @@ impl PlatformCapture {
                             if !mono_scratch.is_empty() {
                                 ulaw_scratch.clear();
                                 dsp.set_tone(shared.tone());
+                                shared.sync_acoustic_comp(&mut dsp, &mut acoustic_seen);
                                 let lvl = dsp.process_f32(
                                     &mono_scratch,
                                     src_rate,
@@ -725,6 +728,7 @@ impl PlatformCapture {
             }
 
             let mut dsp = LiveVoiceProcessor::new(SOUND_PCM_SAMPLE_RATE_HZ);
+            let mut acoustic_seen = 0u64;
             let mut mono_scratch = Vec::with_capacity(BLOCK_SAMPLES);
             let mut ulaw_scratch = Vec::with_capacity(BLOCK_SAMPLES);
 
@@ -754,6 +758,7 @@ impl PlatformCapture {
                         shared.push_raw_pcm(&mono_scratch);
                         ulaw_scratch.clear();
                         dsp.set_tone(shared.tone());
+                        shared.sync_acoustic_comp(&mut dsp, &mut acoustic_seen);
                         let level = dsp.process_f32(
                             &mono_scratch,
                             SOUND_PCM_SAMPLE_RATE_HZ,

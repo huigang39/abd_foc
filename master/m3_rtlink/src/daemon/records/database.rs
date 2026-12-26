@@ -14,10 +14,11 @@ pub(super) struct Store {
     saved: i64,
     blocks_total: i64,
     blocks_bytes: i64,
+    last_wal_checkpoint_block: i64,
     event_seq: i64,
     snapshot_seq: i64,
     run_seq: i64,
-    cached_layout: Option<(Vec<String>, i64)>,
+    cached_layout: Option<(u64, Arc<[String]>, i64)>,
 }
 
 impl Store {
@@ -40,7 +41,7 @@ impl Store {
         let _ = db.execute_batch(
             "PRAGMA trusted_schema = OFF;
              PRAGMA foreign_keys = ON;
-             PRAGMA auto_vacuum = FULL;
+             PRAGMA auto_vacuum = NONE;
              PRAGMA journal_mode = WAL;
              PRAGMA synchronous = NORMAL;
              PRAGMA temp_store = MEMORY;",
@@ -89,6 +90,7 @@ impl Store {
             saved: 0,
             blocks_total: 0,
             blocks_bytes: 0,
+            last_wal_checkpoint_block: 0,
             event_seq: 0,
             snapshot_seq: 0,
             run_seq: 0,
@@ -116,7 +118,7 @@ impl Store {
         Ok(reports)
     }
 
-    fn write(&mut self, msg: Message) -> Result<()> {
+    fn write(&mut self, msg: Message, recycle_tx: &mpsc::SyncSender<Vec<f64>>) -> Result<()> {
         let id = self.id;
         match msg {
             Message::Connected(at) => {
@@ -167,19 +169,23 @@ impl Store {
                 }
             }
             Message::Block {
+                channel_version,
                 channels,
                 first,
-                values,
+                mut values,
             } => {
                 let width = channels.len() + 1;
                 let n = values.len() / width;
                 let payload = codec::encode(&values, width)?;
-                let layout = if let Some((ref cached_channels, layout_id)) = self.cached_layout
-                    && *cached_channels == channels
+                let layout = if let Some((cached_ver, ref cached_channels, layout_id)) =
+                    self.cached_layout
+                    && ((channel_version != 0 && cached_ver == channel_version)
+                        || Arc::ptr_eq(cached_channels, &channels)
+                        || cached_channels.as_ref() == channels.as_ref())
                 {
                     layout_id
                 } else {
-                    let json = serde_json::to_string(&channels)?;
+                    let json = serde_json::to_string(channels.as_ref())?;
                     let existing: Option<i64> = self
                         .db
                         .query_row(
@@ -195,18 +201,22 @@ impl Store {
                             .execute("INSERT INTO layouts(channels_json) VALUES (?)", [&json])?;
                         self.db.last_insert_rowid()
                     };
-                    self.cached_layout = Some((channels, resolved));
+                    self.cached_layout = Some((channel_version, channels, resolved));
                     resolved
                 };
                 let payload_bytes = payload.len() as i64;
+                let start_s = values[0];
+                let end_s = values[(n - 1) * width];
+                values.clear();
+                let _ = recycle_tx.try_send(values);
                 self.db.execute(
                     "INSERT INTO blocks(session_id,first_row,nrows,start_s,end_s,layout_id,codec,payload_bytes,payload) VALUES (?,?,?,?,?,?,?,?,?)",
                     params![
                         id,
                         first,
                         n as i64,
-                        values[0],
-                        values[(n - 1) * width],
+                        start_s,
+                        end_s,
                         layout,
                         codec::CODEC,
                         payload_bytes,
@@ -249,7 +259,12 @@ impl Store {
         Ok(())
     }
 
-    pub fn run(mut self, rx: mpsc::Receiver<Message>, error: Arc<OnceLock<String>>) {
+    pub fn run(
+        mut self,
+        rx: mpsc::Receiver<Message>,
+        recycle_tx: mpsc::SyncSender<Vec<f64>>,
+        error: Arc<OnceLock<String>>,
+    ) {
         while let Ok(first) = rx.recv() {
             let mut batch = Vec::with_capacity(32);
             batch.push(first);
@@ -266,7 +281,7 @@ impl Store {
                 }
                 let mut batch_err = None;
                 for msg in batch {
-                    if let Err(e) = self.write(msg) {
+                    if let Err(e) = self.write(msg, &recycle_tx) {
                         batch_err = Some(format!("设备记录写入失败, {e}"));
                         break;
                     }
@@ -279,9 +294,13 @@ impl Store {
                     let _ = error.set(format!("设备记录事务提交失败, {e}"));
                 }
             } else if let Some(msg) = batch.pop()
-                && let Err(e) = self.write(msg)
+                && let Err(e) = self.write(msg, &recycle_tx)
             {
                 let _ = error.set(format!("设备记录写入失败, {e}"));
+            }
+            if self.blocks_total - self.last_wal_checkpoint_block >= 256 {
+                self.last_wal_checkpoint_block = self.blocks_total;
+                let _ = self.db.execute_batch("PRAGMA wal_checkpoint(PASSIVE);");
             }
         }
         if let Err(e) = self.db.execute(

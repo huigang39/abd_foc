@@ -17,6 +17,10 @@ void torque_ripple_calibration_step(DriveState *drive, uint32_t elapsed_us) {
             torque_ripple_identification_cancel(state);
             drive_state_disable(drive, out);
         }
+        if (!state->completed && !drive->calibration_error && drive->calibration_kind == 5u) {
+            drive->encoder_calibration_progress = 0;
+            drive->calibration_kind = 0;
+        }
         drive->calibrating = false;
         drive_state_update(drive, out);
         return;
@@ -46,21 +50,33 @@ void torque_ripple_calibration_step(DriveState *drive, uint32_t elapsed_us) {
                   frame->output_valid, frame->output_angle_rad, frame->output_encoder_faults))) &&
             frame->now_us - frame->load_torque_sample_us < RIPPLE_DATA_US &&
             skew_us > -(int32_t)RIPPLE_DATA_US && skew_us < (int32_t)RIPPLE_DATA_US};
+    const float limit_a = fminf(config->current_a, drive->config.current.current_limit_a);
     input.valid = input.valid && actuator_effort_limits(&drive->config.torque_calibration,
-                                                        config->current_a,
+                                                        limit_a,
                                                         &input.minimum_nm,
                                                         &input.maximum_nm);
+    TorqueRippleIdentificationConfig active = *config;
+    active.current_a = limit_a;
+#ifdef VELOCITY_CONTROLLER_H
+    if (isfinite(drive->config.velocity.kp) && drive->config.velocity.kp > 0.0f &&
+        isfinite(drive->config.velocity.ki) && drive->config.velocity.ki >= 0.0f) {
+        active.velocity_kp = drive->config.velocity.kp;
+        active.velocity_ki = drive->config.velocity.ki;
+    }
+#endif
     if (!drive->was_calibrate) {
         drive->calibration_kind = 5u;
         drive->calibration_error = 0;
         drive->encoder_calibration_ready = false;
         drive->calibrating = drive->was_calibrate = true;
         drive->calibration_time_s = drive->calibration_iq_a = 0;
+        drive->calibration_time_comp_s = 0.0f;
         ++drive->mode_sequence;
-        torque_ripple_identification_begin(config, state, &input);
+        torque_ripple_identification_begin(&active, state, &input);
     }
     if (state->active) {
-        drive->calibration_time_s += elapsed_us * 1e-6f;
+        drive_kahan_add(
+            &drive->calibration_time_s, &drive->calibration_time_comp_s, (float)elapsed_us * 1e-6f);
         const float prepare =
             drive->config.offset_on_enable
                 ? (float)drive->config.offset_samples * drive->config.sample_period_us * 1e-6f + .1f
@@ -74,7 +90,7 @@ void torque_ripple_calibration_step(DriveState *drive, uint32_t elapsed_us) {
                 torque_ripple_identification_cancel(state);
                 state->error = CAL_REASON_RIPPLE_INVALID;
             }
-        } else if (torque_ripple_identification_step(config, state, &input)) {
+        } else if (torque_ripple_identification_step(&active, state, &input)) {
             const float gain = drive->config.torque.harmonic.gain;
             drive->config.torque.harmonic = state->result;
             drive->config.torque.harmonic.gain = gain;
@@ -87,7 +103,7 @@ void torque_ripple_calibration_step(DriveState *drive, uint32_t elapsed_us) {
     drive->encoder_calibration_progress = torque_ripple_identification_progress(state);
     if (state->active && !actuator_effort_to_current(&drive->config.torque_calibration,
                                                      state->effort_nm,
-                                                     config->current_a,
+                                                     limit_a,
                                                      &drive->calibration_iq_a)) {
         torque_ripple_identification_cancel(state);
         drive->calibration_error = CAL_REASON_RIPPLE_INVALID;

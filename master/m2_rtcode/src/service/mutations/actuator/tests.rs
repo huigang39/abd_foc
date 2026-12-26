@@ -48,7 +48,7 @@ fn custom_board_maps_resources_without_a_platform_or_model_switch() {
     assert_eq!(resources.as_array().unwrap().len(), 2);
     assert_eq!(resources[0]["settings"]["currentGain"], 0.02);
     assert_eq!(resources[1]["instance"], "I2C4");
-    assert_eq!(instances["app-control"]["parameters"]["torqueLimitNm"], 2.);
+    assert_eq!(instances["algo-control"]["parameters"]["torqueLimitNm"], 2.);
     assert!(
         config["catalog"]["actuators"][0]
             .get("boardConfig")
@@ -152,7 +152,7 @@ fn existing_presets_keep_their_gate_sensor_and_conversion_settings() {
             assert!(hw["torqueSensorBitrate"].is_null());
         }
         assert_eq!(
-            config["instances"]["app-calibration"]["parameters"]["frictionVelocityRadS"],
+            config["instances"]["algo-calibration"]["parameters"]["frictionVelocityRadS"],
             5.0
         );
     }
@@ -243,7 +243,7 @@ fn actuator_defaults_clamp_friction_velocity_to_output_limit() {
     });
     apply(&mut config, 0, 0, slow, std::slice::from_ref(&board)).unwrap();
     assert_eq!(
-        config["instances"]["app-calibration"]["parameters"]["frictionVelocityRadS"],
+        config["instances"]["algo-calibration"]["parameters"]["frictionVelocityRadS"],
         3.14
     );
 }

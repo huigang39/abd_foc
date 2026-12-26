@@ -11,9 +11,12 @@ pub mod gravity;
 pub mod gui;
 pub mod model;
 pub mod project;
+pub mod sample_pyramid;
+pub mod shm;
 #[cfg(feature = "sound")]
 pub mod sound;
 pub mod spectrum_math;
+pub mod sysid;
 pub mod terminal;
 #[cfg(feature = "tui")]
 pub mod terminal_ui;

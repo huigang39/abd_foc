@@ -53,18 +53,20 @@ FAST_FUNC bool current_controller_step_ab(const CurrentControllerConfig *control
                                           CurrentControllerOutput *output) {
     if (output == NULL)
         return false;
-    *output = (CurrentControllerOutput){0};
     if (controller_config == NULL || controller_state == NULL || !isfinite(phase.alpha_a) ||
         !isfinite(phase.beta_a) || !isfinite(angle_rad) || !isfinite(electrical_velocity_rad_s) ||
         !isfinite(id_reference_a) || !isfinite(iq_reference_a) || !isfinite(extra_vd_ff_v) ||
         !isfinite(extra_vq_ff_v) || !isfinite(dt_s) || dt_s <= 0.0f || !isfinite(voltage_limit_v) ||
         voltage_limit_v <= 0.0f) {
+        *output = (CurrentControllerOutput){0};
         current_controller_reset(controller_state);
         return false;
     }
     if (!controller_state->configuration_valid ||
-        !controller_config_equal(controller_config, &controller_state->configuration)) {
+        (controller_config != &controller_state->configuration &&
+         !controller_config_equal(controller_config, &controller_state->configuration))) {
         if (!current_controller_validate(controller_config)) {
+            *output = (CurrentControllerOutput){0};
             current_controller_reset(controller_state);
             return false;
         }
@@ -72,6 +74,7 @@ FAST_FUNC bool current_controller_step_ab(const CurrentControllerConfig *control
         controller_state->configuration_valid = true;
     }
     if (!limit_vector(&id_reference_a, &iq_reference_a, controller_config->current_limit_a)) {
+        *output = (CurrentControllerOutput){0};
         current_controller_reset(controller_state);
         return false;
     }
@@ -81,6 +84,7 @@ FAST_FUNC bool current_controller_step_ab(const CurrentControllerConfig *control
     const float predicted_angle_rad = angle_delay_predict(
         angle_rad, electrical_velocity_rad_s, dt_s, controller_config->angle_delay_cycles);
     if (!isfinite(predicted_angle_rad)) {
+        *output = (CurrentControllerOutput){0};
         current_controller_reset(controller_state);
         return false;
     }
@@ -121,6 +125,7 @@ FAST_FUNC bool current_controller_step_ab(const CurrentControllerConfig *control
           voltage_q_v = proportional_q_v + candidate_q + feedforward_q_v;
     if (!isfinite(candidate_d) || !isfinite(candidate_q) ||
         !limit_vector(&voltage_d_v, &voltage_q_v, voltage_limit_v)) {
+        *output = (CurrentControllerOutput){0};
         current_controller_reset(controller_state);
         return false;
     }

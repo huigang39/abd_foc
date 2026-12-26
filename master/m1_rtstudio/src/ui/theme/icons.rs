@@ -20,7 +20,9 @@ pub fn animated_tab_icon(
     selected: impl Fn() -> bool + Clone + 'static,
 ) -> AnyElement {
     let sel_off = selected.clone();
-    let sel_on = selected;
+    let sel_off_sc = selected.clone();
+    let sel_on = selected.clone();
+    let sel_on_sc = selected;
     view()
         .pointer_events(PointerEvents::None)
         .relative()
@@ -33,8 +35,9 @@ pub fn animated_tab_icon(
                 .flex()
                 .items_center()
                 .justify_center()
-                .app_class("transition-opacity duration-200 ease-out")
+                .app_class("transition-all ease-spring-[540,34]")
                 .opacity(move || if sel_off() { 0.0_f32 } else { 1.0_f32 })
+                .scale(move || if sel_off_sc() { 0.85_f32 } else { 1.0_f32 })
                 .child(icon_svg(name, size_px).text_color(pal::TEXT_MUTED)),
         )
         .child(
@@ -44,8 +47,9 @@ pub fn animated_tab_icon(
                 .flex()
                 .items_center()
                 .justify_center()
-                .app_class("transition-opacity duration-200 ease-out")
+                .app_class("transition-all ease-spring-[540,34]")
                 .opacity(move || if sel_on() { 1.0_f32 } else { 0.0_f32 })
+                .scale(move || if sel_on_sc() { 1.0_f32 } else { 0.82_f32 })
                 .child(icon_svg(name, size_px).text_color(pal::brand_ink())),
         )
         .into_element()
@@ -91,7 +95,7 @@ pub fn icon_svg(name: &str, size_px: f32) -> Svg {
         "clipboard-check" => svg_doc!(
             r#"<rect x="8" y="2.5" width="8" height="3.5" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/>"#
         ),
-        "shelf" | "layers" => svg_doc!(
+        "layers" => svg_doc!(
             r#"<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M8 6h2M14 6h2M8 12h4M8 18h2M14 18h2"/>"#
         ),
         "circle-x" => svg_doc!(
@@ -182,6 +186,9 @@ pub fn icon_svg(name: &str, size_px: f32) -> Svg {
             r#"<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/>"#
         ),
         "activity" | "scope" => svg_doc!(r#"<path d="M22 12h-4l-3 8-6-16-3 8H2"/>"#),
+        "bode" | "sysid" => svg_doc!(
+            r#"<path d="M3 4v16h18"/><path d="M5 8h5c2.2 0 3.2 1.2 4.3 4.2L17 18h3"/><circle cx="11.5" cy="8.5" r="1.3"/>"#
+        ),
         "spectrum" | "fft" => {
             svg_doc!(r#"<path d="M3 20h18"/><path d="M6 20v-7M10 20V5M14 20v-11M18 20v-5"/>"#)
         }
@@ -201,6 +208,18 @@ pub fn icon_svg(name: &str, size_px: f32) -> Svg {
         ),
         "layout" | "dock" => svg_doc!(
             r#"<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M9 14h12"/>"#
+        ),
+        "panel-left-close" => svg_doc!(
+            r#"<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/>"#
+        ),
+        "panel-left-open" => svg_doc!(
+            r#"<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/>"#
+        ),
+        "panel-right-close" => svg_doc!(
+            r#"<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/><path d="m8 9 3 3-3 3"/>"#
+        ),
+        "panel-right-open" => svg_doc!(
+            r#"<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/><path d="m10 15-3-3 3-3"/>"#
         ),
         "window-panels" => svg_doc!(
             r#"<rect x="3" y="4" width="7" height="16" rx="1.8"/><rect x="13.5" y="4" width="7.5" height="6.5" rx="1.8"/><rect x="13.5" y="13.5" width="7.5" height="6.5" rx="1.8"/>"#
@@ -281,6 +300,7 @@ pub fn tab_icon(value: &str) -> Option<&'static str> {
         "全部" => Some("grid"),
         "manual" => Some("sliders"),
         "waveform" => Some("wave"),
+        "free" => Some("search"),
         "follow" => Some("activity"),
         "all" => Some("maximize"),
         "micro" => Some("search"),

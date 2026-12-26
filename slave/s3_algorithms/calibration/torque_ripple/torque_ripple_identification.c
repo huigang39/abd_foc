@@ -19,7 +19,7 @@ bool torque_ripple_identification_validate(const TorqueRippleIdentificationConfi
            isfinite(config->velocity_rad_s) && config->velocity_rad_s >= 0.01f &&
            isfinite(config->acceleration_rad_s2) && config->acceleration_rad_s2 > 0 &&
            isfinite(config->velocity_kp) && config->velocity_kp > 0 &&
-           isfinite(config->velocity_ki) && config->velocity_ki > 0 && isfinite(config->ratio) &&
+           isfinite(config->velocity_ki) && config->velocity_ki >= 0 && isfinite(config->ratio) &&
            config->ratio >= 1 && isfinite(config->residual_nm) && config->residual_nm > 0 &&
            config->settle_us >= 100000u && config->timeout_us >= 1000000u &&
            config->timeout_us < 2000000000u;

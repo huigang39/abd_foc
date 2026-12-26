@@ -128,7 +128,7 @@ fn scope(ctx: &StudioCtx, cmd: &Value, tx: &Reply) -> Response {
     Ok(None)
 }
 
-fn rpc(ctx: &StudioCtx, cmd: &Value, tx: &Reply) -> Response {
+fn invoke(ctx: &StudioCtx, cmd: &Value, tx: &Reply) -> Response {
     let service = cmd["service"].as_str().ok_or("请指定服务")?;
     let method = cmd["method"].as_str().ok_or("请指定方法")?;
     let params = &cmd["params"];
@@ -214,7 +214,7 @@ fn rpc(ctx: &StudioCtx, cmd: &Value, tx: &Reply) -> Response {
 
 fn validate_action(spec: &Value) -> Result<(), String> {
     match spec["action"].as_str().unwrap_or_default() {
-        "rpc" => {
+        "invoke" => {
             if !matches!(
                 spec["service"].as_str().unwrap_or("rtcode"),
                 "rtcode" | "rtlink" | "rtscope"
@@ -237,11 +237,11 @@ fn validate_action(spec: &Value) -> Result<(), String> {
         | "toggle_panel"
         | "apply_preset"
         | "set_appearance"
+        | "set_display_units"
         | "toggle_developer_mode"
         | "guide"
         | "open_updates"
         | "open_components"
-        | "open_tools_modal"
         | "open_connection_settings"
         | "toggle_connection_settings"
         | "pick_path"
@@ -269,7 +269,7 @@ pub(super) fn handle(ctx: &StudioCtx, cmd: &Value, tx: &Reply) -> Response {
     }
     let response = match kind {
         "inspect" => inspect(ctx),
-        "rpc" => return rpc(ctx, cmd, tx),
+        "invoke" => return invoke(ctx, cmd, tx),
         "quit" => {
             if ctx.active_job.get_untracked().is_some() {
                 return Err("请等待当前任务完成后退出".into());

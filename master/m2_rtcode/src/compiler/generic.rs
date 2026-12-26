@@ -14,7 +14,7 @@ use std::{
     sync::Mutex,
 };
 fn write(path: &Path, v: &Value) -> Result<(), String> {
-    fs::write(path, serde_json::to_vec_pretty(v).unwrap()).map_err(|e| e.to_string())
+    crate::generator::write_json(path, v)
 }
 fn file(root: &Path, relative: &str) -> Result<PathBuf, String> {
     if Path::new(relative)
@@ -120,9 +120,6 @@ pub(crate) fn compile(
     full: bool,
     progress: &(dyn Fn(&str) + Sync),
 ) -> Result<Value, String> {
-    if !array(&spec["driverModules"]).is_empty() {
-        return Err("通用平台暂不链接自定义驱动模块".into());
-    }
     let recipe = platform.build.as_ref().ok_or("平台缺少构建配置")?;
     let generated: Value = serde_json::from_slice(
         &fs::read(root.join("build/reports/platform.json")).map_err(|e| e.to_string())?,
@@ -159,8 +156,7 @@ pub(crate) fn compile(
     let host_libs = compiler
         .parent()
         .and_then(Path::parent)
-        .unwrap()
-        .join("host-libs");
+        .map(|p| p.join("host-libs"));
     let environment = if arm.is_some() {
         let temp = build.join("tool-temp");
         fs::create_dir_all(&temp).map_err(|e| e.to_string())?;
@@ -168,7 +164,10 @@ pub(crate) fn compile(
             .into_iter()
             .map(|k| (k.to_owned(), external(&temp)))
             .collect()
-    } else if cfg!(target_os = "macos") && host_libs.is_dir() {
+    } else if cfg!(target_os = "macos")
+        && let Some(ref host_libs) = host_libs
+        && host_libs.is_dir()
+    {
         vec![("DYLD_LIBRARY_PATH".into(), host_libs.display().to_string())]
     } else {
         vec![]
@@ -247,7 +246,7 @@ pub(crate) fn compile(
         sha256(&fs::read(&linker).map_err(|e| e.to_string())?),
     );
     let inputs = json!({"schema":"platform-gcc-build-v1","platform":platform,"package":generated,"project":manifest["projectFingerprint"],"library":manifest["codeLibrary"],"compiler":selected,"sources":hashes});
-    let build_id = sha256(&serde_json::to_vec(&inputs).unwrap());
+    let build_id = sha256(&serde_json::to_vec(&inputs).map_err(|e| e.to_string())?);
     sources.push((
         crate::layer_packages::write_identity(root, &build_id)?,
         "build_identity".into(),
@@ -416,6 +415,7 @@ pub(crate) fn compile(
         args.push(external(&elf));
         (compiler.clone(), args)
     };
+    let mut linked_fresh = false;
     if !full
         && crate::incremental::is_link_up_to_date(
             &file_cache,
@@ -432,20 +432,12 @@ pub(crate) fn compile(
     } else {
         crate::incremental::invalidate(&link_sig)?;
         runner.run(&link_tool, link_args.clone())?;
-        crate::incremental::save_link_signature(
-            &file_cache,
-            &link_sig,
-            &compiler_key,
-            &link_args,
-            &linker,
-            &objects,
-        );
+        linked_fresh = true;
     }
     let elf_bytes = fs::read(&elf).map_err(|e| e.to_string())?;
     let obj = object::File::parse(elf_bytes.as_slice()).map_err(|e| e.to_string())?;
-    let architecture = text(
-        &crate::configuration::mcu_definition(text(&project["target"]["mcu"]))["architecture"],
-    );
+    let mcu_def = crate::configuration::mcu_definition(text(&project["target"]["mcu"]));
+    let architecture = text(&mcu_def["architecture"]);
     let supported = matches!(
         (architecture, obj.architecture()),
         ("arm", object::Architecture::Arm) | ("riscv", object::Architecture::Riscv32)
@@ -504,8 +496,18 @@ pub(crate) fn compile(
         return Err("ARM 复位向量与声明的启动符号或代码地址不符".into());
     }
     fs::write(&bin, &binary).map_err(|e| e.to_string())?;
+    if linked_fresh {
+        crate::incremental::save_link_signature(
+            &file_cache,
+            &link_sig,
+            &compiler_key,
+            &link_args,
+            &linker,
+            &objects,
+        );
+    }
     let hex = encode_hex(&[(address, binary.clone())])?;
-    let hex_path = build.join("foc.hex");
+    let hex_path = build.join(rt_shared::project::SLAVE_HEX_FILE);
     fs::write(&hex_path, &hex).map_err(|e| e.to_string())?;
     let slave_bin = build.join(rt_shared::project::SLAVE_BIN_FILE);
     fs::write(&slave_bin, &binary).map_err(|e| e.to_string())?;
@@ -527,7 +529,7 @@ pub(crate) fn compile(
     )?;
     let config = &report["config"];
     let velocity = report["velocityEnabled"] == true;
-    let updates = json!({"status":"built","profile":project["name"],"artifactKind":"firmware","firmwareReady":true,"artifacts":artifacts,"images":images,"flashaddresses":{(core):address},"flashLayout":layout,"toolchain":selected["label"],"toolchainId":selected["id"],"memoryPolicy":spec["memoryPolicy"],"effectiveCoreConfigs":spec["coreConfigs"],"identity":{"buildId":build_id,"mailboxAddress":platform.debug.identity_address,"imageAddress":address,"resetHandler":reset},"operationJlink":{"version":1,"address":platform.debug.mailbox,"size":256,"interface":platform.debug.interface.name()},"operationParameters":{"revision":1,"groups":if velocity {63}else{51}},"operationPolicy":{"controlDeadlineUs":config["command_timeout_us"],"currentLimitA":config["current"]["current_limit_a"],"allowedModes":config["supported_modes"],"modeMaskSchema":"cst-csv-pd-pp-pv-pt-hm-csp-if-vf-asc","requiredSensorMask":if config["angle_source"] == 1 { if config["position_output_axis"] == true || config["position"]["full_closed_loop"] == true || (velocity && config["velocity_output_axis"] == true) {3} else {1} } else {0},"velocityFeedbackEnabled":velocity,"outputZeroEnabled":config["output_zero_enabled"],"torqueZeroEnabled":config["torque"]["zero_enabled"],"encoderNonlinearityEnabled":false,"dynamicPidEnabled":false,"electricalOffsetRecovery":platform.supports("calibrationBackup")},"operationTransports":{"jlink":true,"ethercat":false,"exclusiveControl":true,"revision":1},"firmwarePolicy":report["policy"],"target":{"adapter":platform.id,"protocol":"min-foc-jlink-v1"},"trace":{},"unsupported":[],"hardwareVerified":false,"compiledAt":chrono::Utc::now().to_rfc3339()});
+    let updates = json!({"status":"built","profile":project["name"],"artifactKind":"firmware","firmwareReady":true,"artifacts":artifacts,"images":images,"flashaddresses":{(core):address},"flashLayout":layout,"toolchain":selected["label"],"toolchainId":selected["id"],"memoryPolicy":spec["memoryPolicy"],"effectiveCoreConfigs":spec["coreConfigs"],"identity":{"buildId":build_id,"mailboxAddress":platform.debug.identity_address,"imageAddress":address,"resetHandler":reset},"operationJlink":{"version":1,"address":platform.debug.mailbox,"size":256,"interface":platform.debug.interface.name()},"operationParameters":{"revision":1,"groups":if velocity {63}else{51}},"operationPolicy":{"controlDeadlineUs":config["command_timeout_us"],"currentLimitA":config["current"]["current_limit_a"],"allowedModes":config["supported_modes"],"modeMaskSchema":"cst-csv-pd-pp-pv-pt-hm-csp-asc","requiredSensorMask":if config["angle_source"] == 1 { if config["position_output_axis"] == true || config["position"]["full_closed_loop"] == true || (velocity && config["velocity_output_axis"] == true) {3} else {1} } else {0},"velocityFeedbackEnabled":velocity,"outputZeroEnabled":config["output_zero_enabled"],"torqueZeroEnabled":config["torque"]["zero_enabled"],"encoderNonlinearityEnabled":false,"dynamicPidEnabled":false,"electricalOffsetRecovery":platform.supports("calibrationBackup")},"operationTransports":{"jlink":true,"ethercat":false,"exclusiveControl":true,"revision":1},"firmwarePolicy":report["policy"],"target":{"adapter":platform.id,"protocol":"min-foc-jlink-v1"},"trace":{},"unsupported":[],"hardwareVerified":false,"compiledAt":chrono::Utc::now().to_rfc3339()});
     for (k, v) in updates.as_object().unwrap() {
         manifest[k] = v.clone();
     }

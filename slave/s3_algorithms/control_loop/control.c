@@ -81,18 +81,6 @@ void control_loop_step(DriveState *drive_state, uint32_t elapsed_us) {
         motion_state->velocity = drive_state->previous_output.velocity_rad_s;
         motion_state->initialized = true;
     }
-    if (cmd->mode == CONTROL_MODE_IF || cmd->mode == CONTROL_MODE_VF) {
-        motion_state->forced_velocity = motion_ramp(motion_state->forced_velocity,
-                                                    halt ? 0 : cmd->velocity_rad_s,
-                                                    drive_config->open_loop.acceleration,
-                                                    drive_config->open_loop.acceleration,
-                                                    dt);
-        drive_state->forced_velocity_rad_s =
-            motion_state->forced_velocity * drive_config->ratio * drive_config->pole_pairs;
-        if (!isfinite(drive_state->forced_velocity_rad_s))
-            fault_trip(drive_state, FAULT_NUMERIC, &drive_state->previous_output);
-        return;
-    }
     if (cmd->mode == CONTROL_MODE_ASC)
         return;
     if (drive_config->torque.controller.enabled && !drive_state->torque.valid) {
@@ -115,7 +103,14 @@ void control_loop_step(DriveState *drive_state, uint32_t elapsed_us) {
     if (cmd->sensorless && !drive_config->sensorless.startup &&
         drive_state->sample.sensorless.stage < 3) {
         drive_state->held_iq_a = 0;
+        drive_state->torque.motion_reference_valid = false;
+        motion_state->curve.count = 0;
+        motion_state->position = drive_state->position_rad;
+        motion_state->velocity = drive_state->previous_output.velocity_rad_s;
+        motion_state->position_integral = 0;
+        drive_state->control_timing.velocity_rad_s = drive_state->previous_output.velocity_rad_s;
         torque_control_reset_output(&drive_state->torque);
+#include "composition/control_velocity_reset.inc"
         return;
     }
     const uint32_t torque_elapsed = control_clock_step(
@@ -133,7 +128,7 @@ void control_loop_step(DriveState *drive_state, uint32_t elapsed_us) {
         drive_state->torque.motion_reference_valid = false;
         effort = motion_effort(motion_state, &drive_config->profile, cmd->effort, dt, halt);
         float actual = 0;
-        ok = actuator_current_to_effort(
+        ok = actuator_current_to_effort_fast(
             &drive_config->torque_calibration, drive_state->sample.output.iq_a, &actual);
         reached(drive_state,
                 fabsf(actual - (halt ? 0 : cmd->effort)) <= drive_config->profile.effort_window,

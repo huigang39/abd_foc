@@ -388,7 +388,8 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
     }
     if p["gateDriverCapability"] == "present" && !text(&p["gateDriverEnablePin"]).is_empty() {
         let pin = &p["gateDriverEnablePin"];
-        let gpio = routes(project)
+        let all_routes = routes(project);
+        let gpio = all_routes
             .iter()
             .filter(|route| route["kind"] == "gpio")
             .flat_map(|route| {

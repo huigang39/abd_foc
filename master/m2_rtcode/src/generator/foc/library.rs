@@ -4,9 +4,15 @@ use crate::generator::{array, text};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, HashMap},
     path::{Component, Path, PathBuf},
+    sync::{Arc, LazyLock, RwLock},
+    time::SystemTime,
 };
+
+type CachedLibraryEntry = (SystemTime, u64, Arc<Library>);
+static LIBRARY_CACHE: LazyLock<RwLock<HashMap<PathBuf, CachedLibraryEntry>>> =
+    LazyLock::new(|| RwLock::new(HashMap::new()));
 
 pub(crate) struct Library {
     root: PathBuf,
@@ -30,6 +36,26 @@ pub(crate) fn execution_cores<'a>(
 }
 
 impl Library {
+    pub fn clear_cache() {
+        LIBRARY_CACHE
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+    }
+
+    pub fn verify_files_exist(&self) -> Result<(), String> {
+        for file in array(&self.manifest["files"]) {
+            let rel = text(&file["path"]);
+            if !self.root.join(rel).is_file() {
+                return Err(crate::terminal::tr_format!(
+                    "Missing file in firmware library: {rel}",
+                    "源码库缺少清单文件: {rel}"
+                ));
+            }
+        }
+        Ok(())
+    }
+
     pub fn path(&self, relative: &str) -> Result<PathBuf, String> {
         if relative.is_empty()
             || Path::new(relative)
@@ -55,7 +81,7 @@ impl Library {
         }
         Ok(path)
     }
-    pub fn open(root: &Path) -> Result<Self, String> {
+    pub fn open(root: &Path) -> Result<Arc<Self>, String> {
         let root = root.canonicalize().map_err(|error| {
             crate::terminal::tr_format!(
                 "Cannot open firmware library {} ({error})",
@@ -63,6 +89,35 @@ impl Library {
                 root.display()
             )
         })?;
+        let manifest_path = root.join("library.json");
+        let manifest_stamp = manifest_path
+            .metadata()
+            .ok()
+            .and_then(|m| Some((m.modified().ok()?, m.len())));
+        if let Some((mtime, len)) = manifest_stamp {
+            if let Some((cached_mtime, cached_len, cached)) = LIBRARY_CACHE
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&root)
+                .cloned()
+                && cached_mtime == mtime
+                && cached_len == len
+                && cached.verify_files_exist().is_ok()
+            {
+                return Ok(cached);
+            }
+        }
+        let loaded = Arc::new(Self::load_uncached(root.clone())?);
+        if let Some((mtime, len)) = manifest_stamp {
+            LIBRARY_CACHE
+                .write()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(root, (mtime, len, Arc::clone(&loaded)));
+        }
+        Ok(loaded)
+    }
+
+    fn load_uncached(root: PathBuf) -> Result<Self, String> {
         let bytes = std::fs::read(root.join("library.json")).map_err(|error| {
             crate::terminal::tr_format!(
                 "Cannot read {} ({error})",
@@ -100,7 +155,8 @@ impl Library {
             manifest,
             identity: Value::Null,
         };
-        let modules = array(&crate::configuration::catalog()["modules"]);
+        let cat = crate::configuration::catalog();
+        let modules = array(&cat["modules"]);
         let owners: Vec<_> = modules
             .iter()
             .flat_map(|module| {
@@ -160,6 +216,7 @@ impl Library {
                     "代码文件执行模块无效: {path}"
                 ));
             }
+            let mod_def = crate::configuration::module(id);
             let roots: Vec<&str> = match id {
                 "common" => match text(&file["layer"]) {
                     "algorithm" | "algo" => vec!["s3_algorithms/common"],
@@ -172,7 +229,7 @@ impl Library {
                         .unwrap()
                         .directory(),
                 ],
-                _ => array(&crate::configuration::module(id)["firmware"]["sourceRoots"])
+                _ => array(&mod_def["firmware"]["sourceRoots"])
                     .iter()
                     .map(text)
                     .collect(),
@@ -233,6 +290,9 @@ impl Library {
                     | "flux-observer"
                     | "sliding-mode-observer"
                     | "sensorless-calibration"
+                    | "nonlinear-calibration"
+                    | "friction-calibration"
+                    | "torque-ripple-calibration"
                     | "sound"
                     | "profiling"
                     | "event-log"
@@ -241,7 +301,8 @@ impl Library {
                 .iter()
                 .any(|p| p.source_feature == feature)
             {
-                let errors = &crate::platforms::registry().errors;
+                let reg = crate::platforms::registry();
+                let errors = &reg.errors;
                 if !errors.is_empty() {
                     let reason = errors.join("\n");
                     return Err(crate::terminal::tr_format!(

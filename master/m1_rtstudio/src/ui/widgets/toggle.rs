@@ -26,7 +26,7 @@ pub fn toggle_reactive(
             }
         })
         .opacity(move || if lk_op() { 0.5_f32 } else { 1.0_f32 })
-        .track_class("transition-colors duration-150 ease-out")
+        .track_class("transition-colors duration-200 ease-out shadow-2xs")
         .track_style(move |s| {
             s.flex()
                 .flex_row()
@@ -42,7 +42,7 @@ pub fn toggle_reactive(
                     }
                 })
         })
-        .thumb_class("transition-transform duration-150 ease-out checked:translate-x-[14px]")
+        .thumb_class("transition-transform ease-spring-[580,34] checked:translate-x-[14px] active:scale-90 shadow-xs")
         .thumb_style(move |s| {
             s.size(px(14.)).rounded_full().ml(px(2.)).bg(move || {
                 if ch_thumb() && !lk_thumb() {

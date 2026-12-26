@@ -55,11 +55,10 @@ impl ToastItem {
     }
 
     pub fn has_details(&self) -> bool {
+        let trimmed = self.detail.trim();
         self.tone != "loading"
-            && !self.detail.trim().is_empty()
-            && (self.detail.contains(['\n', '\r'])
-                || self.detail.chars().count() > 25
-                || matches!(self.tone.as_str(), "danger" | "error" | "warn" | "warning"))
+            && !trimmed.is_empty()
+            && (trimmed.contains(['\n', '\r']) || trimmed.chars().count() > 72)
     }
 
     pub fn age_label(&self) -> String {
@@ -80,6 +79,23 @@ fn normalize_toast_title(title: String) -> String {
     rt_shared::diagnostics::ascii_punctuation(&title)
 }
 
+fn has_cjk_prose(text: &str) -> bool {
+    text.chars().any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c))
+}
+
+fn ensure_prose_period(text: &str) -> String {
+    let trimmed = text.trim();
+    if trimmed.is_empty()
+        || !has_cjk_prose(trimmed)
+        || trimmed.ends_with(['.', '!', '?', ':', ';', ')', ']', '"', '\''])
+        || trimmed.ends_with("...")
+    {
+        trimmed.to_owned()
+    } else {
+        format!("{trimmed}.")
+    }
+}
+
 fn normalize_toast_detail(detail: String) -> String {
     let trimmed = detail.trim();
     if trimmed.is_empty() {
@@ -94,7 +110,18 @@ fn normalize_toast_detail(detail: String) -> String {
             return trimmed.to_owned();
         }
     }
-    rt_shared::diagnostics::ascii_punctuation(trimmed)
+    let normalized = rt_shared::diagnostics::ascii_punctuation(trimmed);
+    match rt_shared::diagnostics::split(&normalized) {
+        (summary, Some(rest)) => {
+            format!(
+                "{}{}{rest}",
+                ensure_prose_period(summary),
+                rt_shared::diagnostics::DETAIL_SEPARATOR
+            )
+        }
+        (summary, None) if !summary.contains(['\n', '\r']) => ensure_prose_period(summary),
+        _ => normalized,
+    }
 }
 
 impl StudioCtx {
@@ -445,6 +472,9 @@ mod tests {
         assert_eq!(item.detail, log);
         item.detail = "错误".repeat(400);
         assert_eq!(item.summary().chars().count(), 75);
+        assert!(item.has_details());
+        item.detail = "请先连接设备".into();
+        assert!(!item.has_details());
     }
 
     #[test]
@@ -476,11 +506,15 @@ mod tests {
     }
 
     #[test]
-    fn toast_detail_normalizes_punctuation_without_appending_trailing_period() {
+    fn toast_detail_normalizes_punctuation_and_appends_period_for_cjk_prose_only() {
         assert_eq!(normalize_toast_detail("YITA_100P".into()), "YITA_100P");
         assert_eq!(
             normalize_toast_detail("请先连接设备\u{ff0c}再重试".into()),
-            "请先连接设备, 再重试"
+            "请先连接设备, 再重试."
+        );
+        assert_eq!(
+            normalize_toast_detail("完整升级包超过升级存储分区\u{ff1b}原固件未被修改".into()),
+            "完整升级包超过升级存储分区; 原固件未被修改."
         );
         assert_eq!(normalize_toast_detail("report.csv".into()), "report.csv");
         assert_eq!(normalize_toast_detail("   ".into()), "");

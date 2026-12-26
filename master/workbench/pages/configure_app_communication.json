@@ -15,7 +15,7 @@
           "valuePath": "$code/communicationSelection",
           "optionsPath": "$code/availableOptions/communication",
           "onChange": {
-            "action": "rpc",
+            "action": "invoke",
             "service": "rtcode",
             "method": "project.mutate",
             "params": {
@@ -45,7 +45,7 @@
               "min": 1,
               "max": 31,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -71,7 +71,7 @@
                 }
               ],
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -105,7 +105,7 @@
                 }
               ],
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {

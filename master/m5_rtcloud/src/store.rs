@@ -3,6 +3,7 @@ use crate::{
 };
 use axum::{
     Json,
+    body::Bytes,
     http::StatusCode,
     response::{IntoResponse, Response},
 };
@@ -20,6 +21,21 @@ pub enum StoreError {
     Conflict(String),
     Internal(String),
 }
+
+impl std::fmt::Display for StoreError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::BadRequest(m)
+            | Self::Unauthorized(m)
+            | Self::Forbidden(m)
+            | Self::NotFound(m)
+            | Self::Conflict(m)
+            | Self::Internal(m) => f.write_str(m),
+        }
+    }
+}
+
+impl std::error::Error for StoreError {}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -39,6 +55,16 @@ impl IntoResponse for StoreError {
         };
         (code, Json(ErrorBody { error: msg })).into_response()
     }
+}
+
+async fn run_blocking<T, F>(f: F) -> Result<T, StoreError>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, StoreError> + Send + 'static,
+{
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| StoreError::Internal(format!("后台存储任务异常: {e}")))?
 }
 
 pub enum MetadataBackend {
@@ -73,13 +99,15 @@ impl MetadataBackend {
                 )
                 .await
             }
-            Self::Sqlite(sq) => sq.register_user(
-                username,
-                display_name,
-                password_hash,
-                machine_id,
-                machine_name,
-            ),
+            Self::Sqlite(sq) => {
+                let store = sq.clone();
+                let u = username.to_owned();
+                let d = display_name.to_owned();
+                let p = password_hash.to_owned();
+                let mid = machine_id.to_owned();
+                let mname = machine_name.to_owned();
+                run_blocking(move || store.register_user(&u, &d, &p, &mid, &mname)).await
+            }
         }
     }
 
@@ -95,35 +123,56 @@ impl MetadataBackend {
                 pg.login_user(username, password, machine_id, machine_name)
                     .await
             }
-            Self::Sqlite(sq) => sq.login_user(username, password, machine_id, machine_name),
+            Self::Sqlite(sq) => {
+                let store = sq.clone();
+                let u = username.to_owned();
+                let p = password.to_owned();
+                let mid = machine_id.to_owned();
+                let mname = machine_name.to_owned();
+                run_blocking(move || store.login_user(&u, &p, &mid, &mname)).await
+            }
         }
     }
 
     pub async fn authenticate_token(&self, token_hash: &str) -> Result<AuthUser, StoreError> {
         match self {
             Self::Postgres(pg) => pg.authenticate_token(token_hash).await,
-            Self::Sqlite(sq) => sq.authenticate_token(token_hash),
+            Self::Sqlite(sq) => {
+                let store = sq.clone();
+                let th = token_hash.to_owned();
+                run_blocking(move || store.authenticate_token(&th)).await
+            }
         }
     }
 
     pub async fn revoke_token(&self, token_hash: &str) -> Result<(), StoreError> {
         match self {
             Self::Postgres(pg) => pg.revoke_token(token_hash).await,
-            Self::Sqlite(sq) => sq.revoke_token(token_hash),
+            Self::Sqlite(sq) => {
+                let store = sq.clone();
+                let th = token_hash.to_owned();
+                run_blocking(move || store.revoke_token(&th)).await
+            }
         }
     }
 
     pub async fn list_users(&self) -> Result<Vec<UserSummary>, StoreError> {
         match self {
             Self::Postgres(pg) => pg.list_users().await,
-            Self::Sqlite(sq) => sq.list_users(),
+            Self::Sqlite(sq) => {
+                let store = sq.clone();
+                run_blocking(move || store.list_users()).await
+            }
         }
     }
 
-    pub async fn missing_blobs(&self, sha256s: &[String]) -> Result<Vec<String>, StoreError> {
+    pub async fn missing_blobs(&self, sha256s: Vec<String>) -> Result<Vec<String>, StoreError> {
         match self {
-            Self::Postgres(pg) => pg.missing_blobs(sha256s).await,
-            Self::Sqlite(sq) => sq.missing_blobs(sha256s),
+            Self::Postgres(pg) => pg.missing_blobs(&sha256s).await,
+            Self::Sqlite(sq) => {
+                let store = sq.clone();
+                run_blocking(move || store.missing_blobs(&sha256s)).await
+            }
         }
     }
 
@@ -136,14 +185,24 @@ impl MetadataBackend {
     ) -> Result<(), StoreError> {
         match self {
             Self::Postgres(pg) => pg.record_blob(sha256, bytes, cloud_key, user).await,
-            Self::Sqlite(sq) => sq.record_blob(sha256, bytes, cloud_key, user),
+            Self::Sqlite(sq) => {
+                let store = sq.clone();
+                let sha = sha256.to_owned();
+                let key = cloud_key.to_owned();
+                let u = user.clone();
+                run_blocking(move || store.record_blob(&sha, bytes, &key, &u)).await
+            }
         }
     }
 
     pub async fn blob_cloud_key(&self, sha256: &str) -> Result<Option<String>, StoreError> {
         match self {
             Self::Postgres(pg) => pg.blob_cloud_key(sha256).await,
-            Self::Sqlite(sq) => sq.blob_cloud_key(sha256),
+            Self::Sqlite(sq) => {
+                let store = sq.clone();
+                let sha = sha256.to_owned();
+                run_blocking(move || store.blob_cloud_key(&sha)).await
+            }
         }
     }
 
@@ -166,13 +225,16 @@ impl MetadataBackend {
                 )
                 .await
             }
-            Self::Sqlite(sq) => sq.mark_session_blocks_ready(
-                session_uuid,
-                blocks_total,
-                blocks_bytes,
-                cloud_key,
-                user,
-            ),
+            Self::Sqlite(sq) => {
+                let store = sq.clone();
+                let su = session_uuid.to_owned();
+                let key = cloud_key.to_owned();
+                let u = user.clone();
+                run_blocking(move || {
+                    store.mark_session_blocks_ready(&su, blocks_total, blocks_bytes, &key, &u)
+                })
+                .await
+            }
         }
     }
 
@@ -182,18 +244,25 @@ impl MetadataBackend {
     ) -> Result<Option<String>, StoreError> {
         match self {
             Self::Postgres(pg) => pg.session_blocks_key(session_uuid).await,
-            Self::Sqlite(sq) => sq.session_blocks_key(session_uuid),
+            Self::Sqlite(sq) => {
+                let store = sq.clone();
+                let su = session_uuid.to_owned();
+                run_blocking(move || store.session_blocks_key(&su)).await
+            }
         }
     }
 
     pub async fn push_sync(
         &self,
-        req: &SyncPushRequest,
-        user: &AuthUser,
+        req: SyncPushRequest,
+        user: AuthUser,
     ) -> Result<SyncPushResponse, StoreError> {
         match self {
-            Self::Postgres(pg) => pg.push_sync(req, user).await,
-            Self::Sqlite(sq) => sq.push_sync(req, user),
+            Self::Postgres(pg) => pg.push_sync(&req, &user).await,
+            Self::Sqlite(sq) => {
+                let store = sq.clone();
+                run_blocking(move || store.push_sync(&req, &user)).await
+            }
         }
     }
 
@@ -204,7 +273,10 @@ impl MetadataBackend {
     ) -> Result<SyncPullResponse, StoreError> {
         match self {
             Self::Postgres(pg) => pg.pull_sync(since, limit).await,
-            Self::Sqlite(sq) => sq.pull_sync(since, limit),
+            Self::Sqlite(sq) => {
+                let store = sq.clone();
+                run_blocking(move || store.pull_sync(since, limit)).await
+            }
         }
     }
 }
@@ -222,17 +294,17 @@ impl ObjectBackend {
         }
     }
 
-    pub async fn put_object(&self, key: &str, data: Vec<u8>) -> Result<(), StoreError> {
+    pub async fn put_blob(&self, key: &str, data: Bytes) -> Result<(), StoreError> {
         match self {
-            Self::S3(s3) => s3.put_object(key, data).await,
-            Self::LocalFs(fs) => fs.put_object(key, &data).await,
+            Self::S3(s3) => s3.put_blob(key, data).await,
+            Self::LocalFs(fs) => fs.put_blob(key, data).await,
         }
     }
 
-    pub async fn get_object(&self, key: &str) -> Result<Option<Vec<u8>>, StoreError> {
+    pub async fn get_blob(&self, key: &str) -> Result<Option<Bytes>, StoreError> {
         match self {
-            Self::S3(s3) => s3.get_object(key).await,
-            Self::LocalFs(fs) => fs.get_object(key).await,
+            Self::S3(s3) => s3.get_blob(key).await,
+            Self::LocalFs(fs) => fs.get_blob(key).await,
         }
     }
 }

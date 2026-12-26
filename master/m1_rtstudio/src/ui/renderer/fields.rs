@@ -179,7 +179,7 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
         let c_act = ctx.clone();
         let act = on_change;
         let commit_on_release = block["commitOnRelease"].as_bool().unwrap_or_else(|| {
-            act["action"].as_str() == Some("rpc")
+            act["action"].as_str() == Some("invoke")
                 && act["method"].as_str() == Some("device.configure")
         });
 
@@ -233,7 +233,7 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                 move |v| {
                     *ts_in.borrow_mut() = Some(Instant::now());
                     sent_in.set(Some(v));
-                    if act_in["action"].as_str() == Some("rpc")
+                    if act_in["action"].as_str() == Some("invoke")
                         && act_in["service"].as_str() == Some("rtlink")
                     {
                         pend_in.set(Some(v));
@@ -661,16 +661,23 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                     )
                 }
             }
-            "button" => action_btn_with_tooltip(
-                btn_txt,
-                btn_icon.as_deref(),
-                btn_tone,
-                eff_readonly,
-                btn_tip.as_deref(),
-                move || {
-                    c_act.execute_action(&act_clk, Value::Null, None);
-                },
-            ),
+            "button" => view()
+                .flex()
+                .flex_row()
+                .w_full()
+                .min_w(px(0.0))
+                .when(max_w > 0.0, |s| s.max_w(px(max_w)))
+                .child(action_btn_flex_with_tooltip(
+                    btn_txt,
+                    btn_icon.as_deref(),
+                    btn_tone,
+                    eff_readonly,
+                    btn_tip.as_deref(),
+                    move || {
+                        c_act.execute_action(&act_clk, Value::Null, None);
+                    },
+                ))
+                .into_element(),
             "switch" | "boolean" => enable_select(
                 cur_val.as_bool().unwrap_or(false),
                 if bare_control {
@@ -812,9 +819,9 @@ mod tests {
 
     #[test]
     fn button_field_shows_file_name_and_keeps_full_path_tooltip() {
-        let full = "/projects/NEO_100P/build/foc.hex";
+        let full = "/projects/NEO_100P/build/slave.hex";
         let (label, tip) = button_field_display(&json!(full), || "选择固件...".into());
-        assert_eq!(label, "foc.hex");
+        assert_eq!(label, "slave.hex");
         assert_eq!(tip.as_deref(), Some(full));
 
         let (empty_label, empty_tip) = button_field_display(&json!(""), || "选择固件...".into());

@@ -20,7 +20,6 @@ typedef struct {
     bool (*write)(void *, const PwmFrame *, bool output_permitted);
 } SamplePwmIo;
 
-PwmFrame pwm_frame_from_output(const DriveOutput *output);
 bool sample_read(const SamplePwmIo *io, SampleFrame *frame);
 bool pwm_write(const SamplePwmIo *io, const PwmFrame *frame, bool output_permitted);
 

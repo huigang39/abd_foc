@@ -10,7 +10,7 @@ static void (*resume_control)(void);
 #define PARK_REQUEST (*(volatile uint32_t *)STM32_PARK_REQUEST_ADDR)
 #define PARK_ACK (*(volatile uint32_t *)STM32_PARK_ACK_ADDR)
 static volatile bool reading, read_error;
-static volatile uintptr_t resume_read;
+static volatile uintptr_t probe_start, resume_read;
 static volatile uint32_t read_address;
 static volatile int erase_result = 1;
 static uint32_t park_started;
@@ -57,22 +57,6 @@ bool flash_storage_nmi(void) {
     return false;
 }
 
-bool flash_storage_fault(uint32_t *frame) {
-    if (reading && (read_status() & FLASH_SR_DBECCERR) &&
-        (SCB->CFSR & (SCB_CFSR_PRECISERR_Msk | SCB_CFSR_BFARVALID_Msk)) ==
-            (SCB_CFSR_PRECISERR_Msk | SCB_CFSR_BFARVALID_Msk) &&
-        SCB->BFAR == read_address && frame[6] < resume_read && frame[6] + 4 >= resume_read) {
-        read_error = true;
-        clear_read_error(FLASH_CCR_CLR_DBECCERR);
-        SCB->CFSR = SCB_CFSR_PRECISERR_Msk | SCB_CFSR_BFARVALID_Msk;
-        SCB->HFSR = SCB_HFSR_FORCED_Msk;
-        frame[6] = (uint32_t)resume_read;
-        __DSB();
-        return true;
-    }
-    return false;
-}
-
 static void invalidate(uint32_t address, uint32_t bytes) {
 #if __CORTEX_M == 7U
     if (!bytes)
@@ -86,28 +70,64 @@ static void invalidate(uint32_t address, uint32_t bytes) {
 #endif
 }
 
+bool flash_storage_fault(uint32_t *frame) {
+    const uint32_t cfsr = SCB->CFSR;
+    const bool bus_err = (cfsr & (SCB_CFSR_PRECISERR_Msk | SCB_CFSR_IMPRECISERR_Msk)) != 0u;
+    const bool addr_ok =
+        !(cfsr & SCB_CFSR_BFARVALID_Msk) || ((SCB->BFAR & ~31u) == (read_address & ~31u));
+    const bool ecc_err = (read_status() & FLASH_SR_DBECCERR) != 0u || read_error;
+    if (reading && bus_err && addr_ok && ecc_err) {
+        read_error = true;
+#ifdef FLASH_CCR_CLR_DBECCERR
+        clear_read_error(FLASH_CCR_CLR_DBECCERR);
+#endif
+        SCB->CFSR = SCB_CFSR_PRECISERR_Msk | SCB_CFSR_IMPRECISERR_Msk | SCB_CFSR_BFARVALID_Msk;
+        SCB->HFSR = SCB_HFSR_FORCED_Msk;
+        invalidate(read_address & ~31u, 32u);
+        if (frame && frame[6] >= probe_start && frame[6] <= resume_read)
+            frame[6] = (uint32_t)resume_read;
+        __DSB();
+        return true;
+    }
+    return false;
+}
+
 static bool read_flash_bytes(uint32_t start_address, void *destination, size_t size) {
     invalidate(start_address, (uint32_t)size);
     uint8_t *out = destination;
-    read_error = false;
     while (size) {
         const uint32_t address = start_address & ~3u;
-        uint32_t word = 0, continuation;
+        uint32_t word = 0u;
+        uintptr_t begin_pc = 0u, continuation = 0u;
+        const uint32_t irq = platform_irq_save();
+        read_error = false;
         read_address = address;
         reading = true;
         __DMB();
-
         __asm volatile(
-            "adr %[next], 1f\n str %[next], [%[resume]]\n dsb\n ldr %[value], [%[address]]\n 1:"
-            : [value] "+&r"(word), [next] "=&r"(continuation)
-            : [address] "r"(address), [resume] "r"(&resume_read)
+            "adr %[begin], 0f\n"
+            "str %[begin], [%[pstart]]\n"
+            "adr %[next], 1f\n"
+            "str %[next], [%[resume]]\n"
+            "dsb\n"
+            "0:\n"
+            "ldr %[value], [%[address]]\n"
+            "dsb\n"
+            "isb\n"
+            "1:"
+            : [value] "+&r"(word), [begin] "=&r"(begin_pc), [next] "=&r"(continuation)
+            : [address] "r"(address), [pstart] "r"(&probe_start), [resume] "r"(&resume_read)
             : "memory");
         __DMB();
         reading = false;
-        if (read_error)
-            return false;
-        if (read_status() & FLASH_SR_SNECCERR)
+        const bool failed = read_error;
+        if (!failed && (read_status() & FLASH_SR_SNECCERR))
             clear_read_error(FLASH_CCR_CLR_SNECCERR);
+        platform_irq_restore(irq);
+        if (failed) {
+            invalidate(address & ~31u, 32u);
+            return false;
+        }
         const unsigned start = start_address & 3u;
         unsigned count = 4u - start;
         if (count > size)
@@ -137,17 +157,15 @@ static bool backup_region(void *ctx, unsigned index, BackupFlashRegion *usage) {
         usage->written_bytes = UINT32_MAX;
         return true;
     }
-    for (uint32_t offset = 0; offset < usage->capacity_bytes; offset += 32) {
-        uint8_t word[32];
+    for (uint32_t offset = 0; offset < usage->capacity_bytes; offset += 32u) {
+        uint32_t word[8];
         if (!read_flash_bytes(usage->address + offset, word, sizeof(word))) {
             usage->written_bytes = UINT32_MAX;
             return true;
         }
-        for (unsigned i = 0; i < sizeof(word); ++i)
-            if (word[i] != 255) {
-                usage->written_bytes += sizeof(word);
-                break;
-            }
+        if ((word[0] & word[1] & word[2] & word[3] & word[4] & word[5] & word[6] & word[7]) !=
+            UINT32_MAX)
+            usage->written_bytes += sizeof(word);
     }
     return true;
 }

@@ -13,6 +13,7 @@ resolver = "2"
 [workspace.dependencies]
 rt-shared = { path = "master/shared" }
 rtcode = { path = "master/m2_rtcode" }
+rtlink = { path = "master/m3_rtlink" }
 rtscope = { path = "master/m4_rtscope" }
 nsh-core = { version = "0.9.0", features = ["svg"] }
 nsh-base = { version = "0.9.0", default-features = false }

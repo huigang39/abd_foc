@@ -1,5 +1,5 @@
 #include "current_client.h"
-#include "fault_flags.h"
+#include "fault_bits.h"
 #include <assert.h>
 #include <string.h>
 
@@ -156,8 +156,91 @@ static void check_exchange(void) {
     assert(core_exchange_receive(&exchange, output, 1, &sequence) && sequence == 4);
 }
 
+static DriveSample direct_sample;
+
+static bool execute_direct(const DriveFrame *frame,
+                           const DriveSetpoint *setpoint,
+                           uint32_t session,
+                           uint32_t cycle,
+                           uint32_t diagnostics_request,
+                           uint32_t timebase_revision,
+                           bool force_disable,
+                           CurrentResponse *response,
+                           bool copy_sample,
+                           bool ref_updated) {
+    (void)diagnostics_request;
+    (void)timebase_revision;
+    (void)ref_updated;
+    requests++;
+    if (scenario == NO_RESULT)
+        return false;
+    direct_sample = (DriveSample){.frame = *frame,
+                                  .output = {.duty = {.2f, .3f, .4f},
+                                             .gate_enabled = !force_disable && setpoint->enabled,
+                                             .position_valid = true},
+                                  .reset_sequence = setpoint->reset_sequence};
+    response->session = session + (scenario == WRONG_SESSION);
+    response->cycle = cycle + (scenario == WRONG_CYCLE);
+    response->completed_us = now_us + (scenario == FUTURE_RESULT);
+    response->status = scenario == OVERRUN ? CURRENT_SERVICE_OVERRUN : CURRENT_SERVICE_READY;
+    if (copy_sample)
+        response->sample = direct_sample;
+    if (scenario == TIMEOUT)
+        response->completed_us = now_us + 41;
+    if (scenario == SESSION_SWITCH)
+        atomic_fetch_add(&transport.session, 1);
+    return true;
+}
+
+static void check_direct_snapshot(void) {
+    now_us = 1000u;
+    requests = 0u;
+    scenario = SUCCESS;
+    direct_sample = (DriveSample){0};
+    current_transport_init(&transport, 9u);
+    CurrentClient client;
+    assert(current_client_init(&client, &transport, 40u, 2000u));
+    client.direct_step = execute_direct;
+    client.direct_sample = &direct_sample;
+    client.direct_feedback = true;
+    DriveFrame frame = {.now_us = now_us};
+    assert(!current_client_step(&client, &frame, clock_us, notify, &transport));
+    assert(client.feedback.status == CURRENT_DELIVERY_NO_REFERENCE);
+    assert(current_client_commit(&client, now_us));
+    CurrentFeedback snap = {0};
+    uint32_t snap_seq = 0u;
+    assert(current_client_snapshot(&client, &snap, &snap_seq));
+    assert(snap.status == CURRENT_DELIVERY_NO_REFERENCE &&
+           !snap.response.sample.output.gate_enabled);
+    assert(!current_client_snapshot(&client, &snap, &snap_seq));
+
+    CurrentReference ref = {.session = 9u, .updated_us = now_us, .setpoint.enabled = true};
+    assert(core_exchange_publish(&transport.references, &ref, sizeof(ref)));
+    frame.now_us = ++now_us;
+    assert(current_client_step(&client, &frame, clock_us, notify, &transport));
+    assert(current_client_output(&client)->gate_enabled);
+    assert(current_client_output(&client)->duty[1] == .3f);
+    assert(current_client_commit(&client, now_us));
+    uint32_t fb_seq = 0u;
+    assert(!core_exchange_receive(&transport.feedback, &snap, sizeof(snap), &fb_seq));
+    assert(current_client_snapshot(&client, &snap, &snap_seq));
+    assert(snap.status == CURRENT_DELIVERY_READY && snap.response.sample.output.gate_enabled);
+    assert(snap.response.sample.output.duty[1] == .3f);
+
+    frame.now_us = ++now_us;
+    assert(current_client_step(&client, &frame, clock_us, notify, &transport));
+    current_client_stop(&client, now_us);
+    assert(!current_client_output(&client)->gate_enabled);
+    assert(client.fault_active && current_client_commit(&client, now_us));
+    assert(current_client_snapshot(&client, &snap, &snap_seq));
+    assert(snap.status == CURRENT_DELIVERY_RESULT_EXPIRED &&
+           !snap.response.sample.output.gate_enabled &&
+           (snap.response.sample.frame.source_faults & FAULT_TIMING));
+}
+
 int main(void) {
     check_exchange();
+    check_direct_snapshot();
     for (Delivery scenario_id = TIMEOUT; scenario_id <= NO_RESULT; scenario_id++) {
         check_delivery(true, scenario_id);
         check_delivery(false, scenario_id);

@@ -486,7 +486,7 @@ fn builtin_channel_meta(
 )> {
     Some(match id {
         "output_position_rad" => (
-            "输出轴位置",
+            "Tx 输出轴位置",
             "TxPDO · 输出轴",
             "rad",
             "angle",
@@ -494,7 +494,7 @@ fn builtin_channel_meta(
             false,
         ),
         "output_velocity_rad_s" => (
-            "输出轴速度",
+            "Tx 输出轴速度",
             "TxPDO · 输出轴",
             "rad/s",
             "velocity",
@@ -502,7 +502,7 @@ fn builtin_channel_meta(
             false,
         ),
         "load_torque_nm" => (
-            "负载力矩",
+            "Tx 负载力矩",
             "TxPDO · 输出轴",
             "N·m",
             "torque",
@@ -510,15 +510,15 @@ fn builtin_channel_meta(
             false,
         ),
         "em_torque_nm" => (
-            "电磁力矩",
+            "Tx 电磁力矩",
             "TxPDO · 输出轴",
             "N·m",
             "torque",
             "#D946EF",
-            true,
+            false,
         ),
         "motor_position_rad" => (
-            "电机轴位置",
+            "Tx 电机轴位置",
             "TxPDO · 电机轴",
             "rad",
             "angle",
@@ -526,7 +526,7 @@ fn builtin_channel_meta(
             false,
         ),
         "motor_velocity_rpm" => (
-            "电机轴速度",
+            "Tx 电机轴速度",
             "TxPDO · 电机轴",
             "rpm",
             "rpm",
@@ -534,16 +534,23 @@ fn builtin_channel_meta(
             false,
         ),
         "motor_velocity_rad_s" => (
-            "电机轴速度",
+            "Tx 电机轴速度",
             "TxPDO · 电机轴",
             "rad/s",
             "velocity",
             "#14B8A6",
             false,
         ),
-        "electrical_angle_rad" => ("电角度", "TxPDO · 电机轴", "rad", "angle", "#F97316", false),
+        "electrical_angle_rad" => (
+            "Tx 电角度",
+            "TxPDO · 电机轴",
+            "rad",
+            "angle",
+            "#F97316",
+            false,
+        ),
         "id_a" => (
-            "d 轴电流",
+            "Tx d 轴电流",
             "TxPDO · 电流电压",
             "A",
             "current",
@@ -551,7 +558,7 @@ fn builtin_channel_meta(
             false,
         ),
         "iq_a" => (
-            "q 轴电流",
+            "Tx q 轴电流",
             "TxPDO · 电流电压",
             "A",
             "current",
@@ -559,7 +566,7 @@ fn builtin_channel_meta(
             false,
         ),
         "id_ref_a" => (
-            "d 轴目标电流",
+            "Rx d 轴电流",
             "RxPDO · 实际接收",
             "A",
             "current",
@@ -567,7 +574,7 @@ fn builtin_channel_meta(
             true,
         ),
         "iq_ref_a" => (
-            "q 轴目标电流",
+            "Rx q 轴电流",
             "RxPDO · 实际接收",
             "A",
             "current",
@@ -575,17 +582,31 @@ fn builtin_channel_meta(
             true,
         ),
         "bus_voltage_v" => (
-            "母线电压",
+            "Tx 母线电压",
             "TxPDO · 电流电压",
             "V",
             "voltage",
             "#EAB308",
             false,
         ),
-        "inverter_temp_c" => ("驱动板温度", "TxPDO · 温度", "°C", "temp", "#94A3B8", false),
-        "motor_temp_c" => ("电机温度", "TxPDO · 温度", "°C", "temp", "#FB7185", false),
+        "inverter_temp_c" => (
+            "Tx 驱动板温度",
+            "TxPDO · 温度",
+            "°C",
+            "temp",
+            "#94A3B8",
+            false,
+        ),
+        "motor_temp_c" => (
+            "Tx 电机温度",
+            "TxPDO · 温度",
+            "°C",
+            "temp",
+            "#FB7185",
+            false,
+        ),
         "rx_output_position_rad" => (
-            "Rx 输出轴目标位置",
+            "Rx 输出轴位置",
             "RxPDO · 实际接收",
             "rad",
             "angle",
@@ -593,7 +614,7 @@ fn builtin_channel_meta(
             true,
         ),
         "rx_output_velocity_rad_s" => (
-            "Rx 输出轴目标速度",
+            "Rx 输出轴速度",
             "RxPDO · 实际接收",
             "rad/s",
             "velocity",
@@ -601,7 +622,7 @@ fn builtin_channel_meta(
             true,
         ),
         "rx_motor_position_rad" => (
-            "Rx 电机轴目标位置",
+            "Rx 电机轴位置",
             "RxPDO · 实际接收",
             "rad",
             "angle",
@@ -609,7 +630,7 @@ fn builtin_channel_meta(
             true,
         ),
         "rx_motor_velocity_rpm" => (
-            "Rx 电机轴目标速度",
+            "Rx 电机轴速度",
             "RxPDO · 实际接收",
             "rpm",
             "rpm",
@@ -617,15 +638,31 @@ fn builtin_channel_meta(
             true,
         ),
         "rx_iq_a" => (
-            "Rx q 轴目标电流",
+            "Rx q 轴电流",
             "RxPDO · 实际接收",
             "A",
             "current",
             "#F59E0B",
             true,
         ),
+        "rx_id_a" => (
+            "Rx d 轴电流",
+            "RxPDO · 实际接收",
+            "A",
+            "current",
+            "#818CF8",
+            true,
+        ),
+        "rx_torque_nm" => (
+            "Rx 输出轴力矩",
+            "RxPDO · 实际接收",
+            "N·m",
+            "torque",
+            "#F97316",
+            true,
+        ),
         "cmd_output_position_rad" => (
-            "下发 输出轴目标位置",
+            "下发 输出轴位置",
             "工作台 · 下发指令",
             "rad",
             "angle",
@@ -633,7 +670,7 @@ fn builtin_channel_meta(
             true,
         ),
         "cmd_output_velocity_rad_s" => (
-            "下发 输出轴目标速度",
+            "下发 输出轴速度",
             "工作台 · 下发指令",
             "rad/s",
             "velocity",
@@ -641,7 +678,7 @@ fn builtin_channel_meta(
             true,
         ),
         "cmd_motor_position_rad" => (
-            "下发 电机轴目标位置",
+            "下发 电机轴位置",
             "工作台 · 下发指令",
             "rad",
             "angle",
@@ -649,7 +686,7 @@ fn builtin_channel_meta(
             true,
         ),
         "cmd_motor_velocity_rpm" => (
-            "下发 电机轴目标速度",
+            "下发 电机轴速度",
             "工作台 · 下发指令",
             "rpm",
             "rpm",
@@ -657,11 +694,27 @@ fn builtin_channel_meta(
             true,
         ),
         "cmd_iq_a" => (
-            "下发 q 轴目标电流",
+            "下发 q 轴电流",
             "工作台 · 下发指令",
             "A",
             "current",
             "#38BDF8",
+            true,
+        ),
+        "cmd_id_a" => (
+            "下发 d 轴电流",
+            "工作台 · 下发指令",
+            "A",
+            "current",
+            "#A5B4FC",
+            true,
+        ),
+        "cmd_torque_nm" => (
+            "下发 输出轴力矩",
+            "工作台 · 下发指令",
+            "N·m",
+            "torque",
+            "#FB923C",
             true,
         ),
         "statusword" => ("状态字", "状态与故障", "", "status", "#64748B", false),
@@ -679,8 +732,8 @@ fn builtin_channel_meta(
             false,
         ),
         "completed_calibrations" => ("已校准掩码", "状态与故障", "", "status", "#64748B", false),
-        "controlword" => ("控制字", "控制与参数", "", "control", "#64748B", false),
-        "mode" => ("控制模式", "控制与参数", "", "control", "#64748B", false),
+        "controlword" => ("控制字", "控制与参数", "", "control", "#64748B", true),
+        "mode" => ("控制模式", "控制与参数", "", "control", "#64748B", true),
         "target" => ("目标给定", "控制与参数", "", "control", "#3B82F6", true),
         "velocity_ff" => (
             "速度前馈",
@@ -692,8 +745,8 @@ fn builtin_channel_meta(
         ),
         "torque_ff" => ("电流前馈", "控制与参数", "A", "current", "#F59E0B", true),
         "torque_limit" => ("力矩限幅", "控制与参数", "N·m", "torque", "#F97316", true),
-        "cal_command" => ("校准指令", "控制与参数", "", "control", "#64748B", false),
-        "cal_confirm" => ("校准确认字", "控制与参数", "", "control", "#64748B", false),
+        "cal_command" => ("校准指令", "控制与参数", "", "control", "#64748B", true),
+        "cal_confirm" => ("校准确认字", "控制与参数", "", "control", "#64748B", true),
         "rx_mode" => (
             "Rx 控制模式",
             "RxPDO · 实际接收",
@@ -803,11 +856,13 @@ pub(crate) fn build_history_channel_defs(
                     "dashed": dashed
                 })
             } else {
+                let group = infer_group_for_unknown(id);
                 json!({
                     "id": id,
                     "label": id,
-                    "group": infer_group_for_unknown(id),
-                    "unit": ""
+                    "group": group,
+                    "unit": "",
+                    "dashed": rt_shared::contracts::is_default_dashed_channel(id, Some(group), None)
                 })
             };
 
@@ -823,6 +878,18 @@ pub(crate) fn build_history_channel_defs(
                         .map(|(_, g, _, _, _, _)| g)
                         .unwrap_or_else(|| infer_group_for_unknown(id));
                     obj.insert("group".into(), json!(grp));
+                }
+                if obj.get("dashed").is_none() {
+                    let dashed = builtin_channel_meta(id)
+                        .map(|(_, _, _, _, _, d)| d)
+                        .unwrap_or_else(|| {
+                            rt_shared::contracts::is_default_dashed_channel(
+                                id,
+                                obj.get("group").and_then(Value::as_str),
+                                obj.get("label").and_then(Value::as_str),
+                            )
+                        });
+                    obj.insert("dashed".into(), json!(dashed));
                 }
                 if obj.get("colorIndex").is_none() {
                     obj.insert("colorIndex".into(), json!(index));
@@ -1000,7 +1067,7 @@ mod tests {
             &decoded.channel_labels,
         );
         assert!(defs.iter().all(|d| d.get("hidden").is_none()));
-        assert_eq!(defs[0]["label"], "母线电压");
+        assert_eq!(defs[0]["label"], "Tx 母线电压");
         assert_eq!(defs[2]["label"], "故障字 · 执行器");
         assert_eq!(defs[2]["group"], "状态与故障");
 
@@ -1010,11 +1077,11 @@ mod tests {
             default_history_axis_groups(&live_with_hidden),
             &decoded.flat_rows,
         );
-        assert_eq!(buf.rows.len(), 20);
-        assert!((buf.rows[0][0] - 0.0).abs() < 1e-9);
-        assert!(buf.rows[0][3].is_nan());
-        assert_eq!(buf.rows[10][3], 2048.0);
-        assert_eq!(buf.rows[10][4], 3.5);
+        assert_eq!(buf.len(), 20);
+        assert!((buf.time_at(0) - 0.0).abs() < 1e-9);
+        assert!(buf.raw_value_at(0, 3).unwrap().is_nan());
+        assert_eq!(buf.raw_value_at(10, 3), Some(2048.0));
+        assert_eq!(buf.raw_value_at(10, 4), Some(3.5));
     }
 
     #[test]

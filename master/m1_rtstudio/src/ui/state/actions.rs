@@ -157,6 +157,12 @@ impl StudioCtx {
                     AppearanceMode::from_action_str(spec["mode"].as_str().unwrap_or("system"));
                 self.set_appearance_mode(next);
             }
+            "set_display_units" => {
+                let next = crate::ui::state::DisplayUnits::from_action_str(
+                    spec["unit"].as_str().unwrap_or("rad"),
+                );
+                self.set_display_units(next);
+            }
             "toggle_developer_mode" => self.toggle_developer_mode(),
             "guide" => self.guide_action(spec["step"].as_str().unwrap_or("start")),
             "open_updates" => self.show_updates.set(true),
@@ -164,9 +170,6 @@ impl StudioCtx {
                 if self.developer_mode.get_untracked() {
                     self.show_components.set(true);
                 }
-            }
-            "open_tools_modal" => {
-                self.show_tools_modal.set(true);
             }
             "open_connection_settings" => {
                 self.show_connection_settings.set(true);
@@ -215,7 +218,7 @@ impl StudioCtx {
                     }
                 });
             }
-            "rpc" => {
+            "invoke" => {
                 let service = spec["service"].as_str().unwrap_or("rtcode");
                 let method = spec["method"].as_str().unwrap_or("");
                 let toast = spec["toast"].as_str();
@@ -232,7 +235,7 @@ impl StudioCtx {
                         if method.is_empty() || method == "scope.configure" {
                             self.call_rtscope(params);
                         } else {
-                            self.call_rtscope_rpc(method, params, toast);
+                            self.call_rtscope_action(method, params, toast);
                         }
                     }
                     _ => {}

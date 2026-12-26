@@ -1,4 +1,5 @@
 #include "detection_limits.h"
+#include "angle_math.h"
 #include "drive.h"
 #include "drive_state.h"
 #include "fault.h"
@@ -34,6 +35,52 @@ static void calibration_failed(DriveState *state, uint32_t faults, DriveOutput *
     drive_state_disable(state, out);
     fault_trip(state, faults, out);
 }
+
+#if defined(__ARM_ARCH) || defined(__riscv)
+static void unsupported_calibration_step(DriveState *drive, uint8_t kind, uint32_t reason) {
+    DriveOutput *out = &drive->previous_output;
+    if (!drive->command.calibrate || drive->command.calibration_kind != kind ||
+        !drive->command.valid || drive->command.enable || drive->reset_pending || drive->faults) {
+        if (!drive->calibration_error && drive->calibration_kind == kind) {
+            drive->encoder_calibration_progress = 0u;
+            drive->calibration_kind = 0u;
+        }
+        drive->calibrating = false;
+        drive_state_update(drive, out);
+        return;
+    }
+    drive->calibration_kind = kind;
+    drive->calibration_error = reason;
+    drive->calibrating = false;
+    drive->calibration_id_a = 0.0f;
+    drive->calibration_iq_a = 0.0f;
+    drive_state_disable(drive, out);
+    fault_trip(drive, FAULT_CALIBRATION, out);
+    drive_state_update(drive, out);
+}
+
+__attribute__((weak)) void torque_ripple_calibration_step(DriveState *drive, uint32_t elapsed_us) {
+    (void)elapsed_us;
+    unsupported_calibration_step(drive, 5u, CAL_REASON_RIPPLE_INVALID);
+}
+
+__attribute__((weak)) void friction_calibration_step(DriveState *drive, uint32_t elapsed_us) {
+    (void)elapsed_us;
+    unsupported_calibration_step(drive, 4u, CAL_REASON_FRICTION_PRECONDITION);
+}
+
+__attribute__((weak)) void encoder_nonlinearity_step(DriveState *drive, uint32_t elapsed_us) {
+    (void)elapsed_us;
+    DriveOutput *out = &drive->previous_output;
+    drive->calibrating = false;
+    if ((drive->encoder_calibration_progress & 0xffffu) != 1000u && !drive->calibration_error)
+        drive->calibration_kind = 0u;
+    drive->encoder_calibration_requested = false;
+    drive->encoder_calibration_ready = false;
+    drive_state_disable(drive, out);
+    drive_state_update(drive, out);
+}
+#endif
 
 static bool positive(float value) {
     return isfinite(value) && value > 0.0f;
@@ -107,6 +154,7 @@ void calibration_step(DriveState *drive_state, uint32_t elapsed_us) {
         drive_state->calibrating = true;
         drive_state->aligned = false;
         drive_state->calibration_time_s = -cal->start_s;
+        drive_state->calibration_time_comp_s = 0.0f;
         drive_state->calibration_error = 0;
         drive_state->calibration_cycles = 0;
         drive_state->calibration_sin_sum = 0;
@@ -130,12 +178,13 @@ void calibration_step(DriveState *drive_state, uint32_t elapsed_us) {
         return;
     const float control_dt = (float)elapsed_us * 1e-6f;
     float id_ref = 0, angle = 0, omega = 0;
-    drive_state->calibration_time_s += control_dt;
+    drive_kahan_add(
+        &drive_state->calibration_time_s, &drive_state->calibration_time_comp_s, control_dt);
     const uint32_t poles = (uint32_t)drive_config->pole_pairs, total = 2u * poles;
     const bool reverse = drive_state->calibration_cycles >= poles;
     const float direction = reverse ? -1.0f : 1.0f;
     const float delta =
-        remainderf(sample_frame->motor_angle_rad - drive_state->calibration_previous_motor, TAU);
+        angle_wrap_signed(sample_frame->motor_angle_rad - drive_state->calibration_previous_motor);
     drive_state->calibration_previous_motor = sample_frame->motor_angle_rad;
     if (drive_state->calibration_time_s > 0)
         drive_state->calibration_motion += delta;
@@ -143,8 +192,8 @@ void calibration_step(DriveState *drive_state, uint32_t elapsed_us) {
                                             sample_frame->output_valid &&
                                             isfinite(sample_frame->output_angle_rad);
     if (drive_state->calibration_output_valid) {
-        const float output_delta = remainderf(
-            sample_frame->output_angle_rad - drive_state->calibration_previous_output, TAU);
+        const float output_delta = angle_wrap_signed(sample_frame->output_angle_rad -
+                                                     drive_state->calibration_previous_output);
         if (drive_state->calibration_time_s > 0)
             drive_state->calibration_output_motion += output_delta;
         drive_state->calibration_previous_output = sample_frame->output_angle_rad;
@@ -199,17 +248,16 @@ void calibration_step(DriveState *drive_state, uint32_t elapsed_us) {
                 calibration_failed(drive_state, FAULT_CALIBRATION, out);
                 return;
             }
-            const float sample = remainderf(
-                motor_direction * sample_frame->motor_angle_rad * drive_config->pole_pairs - angle,
-                TAU);
+            const float sample = angle_wrap_signed(
+                motor_direction * sample_frame->motor_angle_rad * drive_config->pole_pairs - angle);
             if (drive_state->calibration_cycles == 0)
                 drive_state->calibration_reference = sample;
             if (drive_state->calibration_cycles == poles)
                 drive_state->calibration_reverse_reference = sample;
             const float reference = reverse ? drive_state->calibration_reverse_reference
                                             : drive_state->calibration_reference;
-            if (fabsf(remainderf(sample - reference, TAU)) > cal->repeat_tolerance_rad ||
-                (reverse && fabsf(remainderf(sample - drive_state->calibration_reference, TAU)) >
+            if (fabsf(angle_wrap_signed(sample - reference)) > cal->repeat_tolerance_rad ||
+                (reverse && fabsf(angle_wrap_signed(sample - drive_state->calibration_reference)) >
                                 cal->reverse_tolerance_rad)) {
                 drive_state->calibration_error = CAL_REASON_ALIGN_ANGLE;
                 calibration_failed(drive_state, FAULT_CALIBRATION, out);
@@ -248,6 +296,7 @@ void calibration_step(DriveState *drive_state, uint32_t elapsed_us) {
                 }
             }
             drive_state->calibration_time_s = 0;
+            drive_state->calibration_time_comp_s = 0.0f;
             drive_state->calibration_motion = 0;
             drive_state->calibration_output_motion = 0;
         }

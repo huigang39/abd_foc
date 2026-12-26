@@ -1,4 +1,5 @@
 use super::*;
+
 pub(super) fn clamp_time_window(start: f64, width: f64) -> (f64, f64) {
     let w = width.clamp(0.02, 3600.0);
     let s = if start.is_finite() {
@@ -53,13 +54,13 @@ pub(super) fn compute_time_ticks(t0: f64, t1: f64, width: u16) -> (f64, Vec<f64>
 pub(super) fn format_time_label(t: f64, step: f64) -> String {
     let v = if t.abs() < 1e-9 { 0.0 } else { t.max(0.0) };
     if step < 0.05 {
-        format!("{v:.3}s")
+        format!("{v:.3} s")
     } else if step < 1.0 {
-        format!("{v:.2}s")
+        format!("{v:.2} s")
     } else if step < 10.0 {
-        format!("{v:.1}s")
+        format!("{v:.1} s")
     } else {
-        format!("{v:.0}s")
+        format!("{v:.0} s")
     }
 }
 

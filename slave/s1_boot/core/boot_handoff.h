@@ -2,7 +2,49 @@
 #define BOOT_HANDOFF_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
+
+static inline uint32_t boot_u32_read_le(const uint8_t *data) {
+    return (uint32_t)data[0] | ((uint32_t)data[1] << 8) | ((uint32_t)data[2] << 16) |
+           ((uint32_t)data[3] << 24);
+}
+
+static inline void boot_u32_write_le(uint8_t *data, uint32_t value) {
+    data[0] = (uint8_t)value;
+    data[1] = (uint8_t)(value >> 8);
+    data[2] = (uint8_t)(value >> 16);
+    data[3] = (uint8_t)(value >> 24);
+}
+
+static inline uint32_t boot_fast_crc32(const void *data, size_t bytes) {
+    static const uint32_t table[16] = {
+        0x00000000u,
+        0x1db71064u,
+        0x3b6e20c8u,
+        0x26d930acu,
+        0x76dc4190u,
+        0x6b6b51f4u,
+        0x4db26158u,
+        0x5005713cu,
+        0xedb88320u,
+        0xf00f9344u,
+        0xd6d6a3e8u,
+        0xcb61b38cu,
+        0x9b64c2b0u,
+        0x86d3d2d4u,
+        0xa00ae278u,
+        0xbdbdf21cu,
+    };
+    const uint8_t *input = (const uint8_t *)data;
+    uint32_t crc = UINT32_MAX;
+    for (size_t i = 0u; i < bytes; ++i) {
+        crc ^= input[i];
+        crc = (crc >> 4) ^ table[crc & 0x0fu];
+        crc = (crc >> 4) ^ table[crc & 0x0fu];
+    }
+    return ~crc;
+}
 
 enum {
     BOOT_HANDOFF_MAGIC = 0x41424448u,

@@ -22,9 +22,10 @@ static void (*current_notify)(void *);
 static void *current_context;
 static volatile uint32_t completed_frames;
 static uint32_t fed_frame;
-static bool initialized, sampling_started;
+static bool initialized, sampling_started, torque_active;
 static volatile bool started;
 static volatile uint32_t foc_latest_ticks, foc_maximum_ticks, foc_samples, foc_overruns;
+static volatile uint32_t foc_overrun_streak, control_budget_streak;
 static volatile uint32_t foc_window_max_ticks, foc_window_count;
 static volatile uint64_t foc_window_sum_ticks;
 static volatile uint32_t foc_window_started_us;
@@ -38,6 +39,25 @@ bool hardware_runtime_set_current_executor(CurrentExecutor execute) {
         return false;
     current_client.execute = execute;
     return true;
+}
+
+bool hardware_runtime_set_current_direct(CurrentDirectStep step, const DriveSample *sample) {
+    if (!initialized || started || !step || !sample)
+        return false;
+    current_client.direct_step = step;
+    current_client.direct_sample = sample;
+    return true;
+}
+
+bool hardware_runtime_enable_direct_feedback(void) {
+    if (!initialized || started || !current_client.direct_step || !current_client.direct_sample)
+        return false;
+    current_client.direct_feedback = true;
+    return true;
+}
+
+bool hardware_runtime_read_feedback(CurrentFeedback *feedback, uint32_t *sequence) {
+    return current_client_snapshot(&current_client, feedback, sequence);
 }
 
 PLATFORM_RAMFUNC void board_control_timing(uint32_t started_ticks) {
@@ -57,25 +77,33 @@ PLATFORM_RAMFUNC void board_control_timing(uint32_t started_ticks) {
     if (elapsed > foc_snapshot.budget_ticks && foc_overruns != UINT32_MAX)
         ++foc_overruns;
     if (configuration.foc_budget_us && elapsed > foc_snapshot.budget_ticks) {
-        if (!foc_timeout)
-            event_log_record_isr((uint8_t)EVENT_KIND_TIMING_OVERRUN,
-                                 (uint8_t)EVENT_LEVEL_ERROR,
-                                 0u,
-                                 board_now_us(),
-                                 elapsed,
-                                 foc_snapshot.budget_ticks);
-        foc_timeout = true;
-        if (!(configuration.fault_warning_mask & FAULT_TIMING)) {
-            const DriveOutput *output = &current_client.feedback.response.sample.output;
-            if (output->gate_enabled && output->offset_ready &&
-                fault_requests_brake(output->faults | FAULT_TIMING,
-                                     configuration.fault_brake_mask)) {
-                const float duty[3] = {0, 0, 0};
-                board_apply(duty, true, true);
-            } else {
-                board_gate_off();
+        const uint32_t max_overruns =
+            configuration.foc_max_overruns ? configuration.foc_max_overruns : 1u;
+        if (foc_overrun_streak != UINT32_MAX)
+            ++foc_overrun_streak;
+        if (foc_overrun_streak >= max_overruns) {
+            if (!foc_timeout)
+                event_log_record_isr((uint8_t)EVENT_KIND_TIMING_OVERRUN,
+                                     (uint8_t)EVENT_LEVEL_ERROR,
+                                     0u,
+                                     board_now_us(),
+                                     elapsed,
+                                     foc_snapshot.budget_ticks);
+            foc_timeout = true;
+            if (!(configuration.fault_warning_mask & FAULT_TIMING)) {
+                const DriveOutput *output = current_client_output(&current_client);
+                if (output->gate_enabled && output->offset_ready &&
+                    fault_requests_brake(output->faults | FAULT_TIMING,
+                                         configuration.fault_brake_mask)) {
+                    const float duty[3] = {0, 0, 0};
+                    board_apply(duty, true, true);
+                } else {
+                    board_gate_off();
+                }
             }
         }
+    } else {
+        foc_overrun_streak = 0u;
     }
     if (foc_window_count != UINT32_MAX) {
         ++foc_window_count;
@@ -145,19 +173,30 @@ static DriverStatistics torque_counters(void *context, uint32_t now_us) {
     return torque_sensor_statistics(now_us);
 }
 
-static void apply_pin_override(uint32_t code, uint8_t *port, uint8_t *pin) {
+static void apply_pin_override(uint32_t profile, uint32_t code, uint8_t *port, uint8_t *pin) {
     if (!code)
         return;
-    *port = (uint8_t)((code >> 4u) & 0x0fu);
-    *pin = (uint8_t)(code & 0x0fu);
+    if (profile == 1u) {
+        *port = (uint8_t)((code >> 5u) & 0x07u);
+        *pin = (uint8_t)(code & 0x1fu);
+    } else {
+        *port = (uint8_t)((code >> 4u) & 0x0fu);
+        *pin = (uint8_t)(code & 0x0fu);
+    }
 }
 
-static void apply_adc_override(uint32_t code, uint32_t *ch, uint32_t *port, uint32_t *pin) {
+static void
+apply_adc_override(uint32_t profile, uint32_t code, uint32_t *ch, uint32_t *port, uint32_t *pin) {
     if (!code)
         return;
     *ch = (code >> 8u) & 0x1fu;
-    *port = (code >> 4u) & 0x0fu;
-    *pin = code & 0x0fu;
+    if (profile == 1u) {
+        *port = (code >> 5u) & 0x07u;
+        *pin = code & 0x1fu;
+    } else {
+        *port = (code >> 4u) & 0x0fu;
+        *pin = code & 0x0fu;
+    }
 }
 
 bool hardware_runtime_prepare(void) {
@@ -193,6 +232,7 @@ bool hardware_runtime_init(CurrentTransport *current,
     initialized = started = false;
     completed_frames = fed_frame = 0;
     foc_latest_ticks = foc_maximum_ticks = foc_samples = foc_overruns = 0;
+    foc_overrun_streak = control_budget_streak = 0;
     foc_window_max_ticks = foc_window_count = 0;
     foc_window_sum_ticks = 0;
     foc_window_started_us = board_now_us();
@@ -211,6 +251,7 @@ bool hardware_runtime_init(CurrentTransport *current,
             &current_client, current, config->control_budget_us, config->reference_timeout_us) ||
         !hardware_service_init(&hardware_service, hardware, &ops, config->reference_timeout_us))
         return false;
+    current_client.max_overruns = config->foc_max_overruns;
     configuration = *config;
     BoardConfig effective_board = board_config;
     if (config->pwm_hz)
@@ -229,12 +270,20 @@ bool hardware_runtime_init(CurrentTransport *current,
         effective_board.duty_max = config->duty_max;
     }
     for (unsigned i = 0; i < 6u; ++i)
-        apply_adc_override(config->board_adc_pins[i],
+        apply_adc_override(config->board_hardware_profile,
+                           config->board_adc_pins[i],
                            &effective_board.adc_channels[i],
                            &effective_board.adc_ports[i],
                            &effective_board.adc_pins[i]);
+    if (config->motor_ntc_model == 0u) {
+        effective_board.temperature_models[1] = 0u;
+    } else if (effective_board.adc_ports[5] > 0u &&
+               effective_board.temperature_divider_ohm[1] >= 1.0f) {
+        effective_board.temperature_models[1] = config->motor_ntc_model;
+    }
     for (unsigned i = 0; i < 3u; ++i)
-        apply_adc_override(config->board_terminal_adc_pins[i],
+        apply_adc_override(config->board_hardware_profile,
+                           config->board_terminal_adc_pins[i],
                            &effective_board.terminal_adc_channels[i],
                            &effective_board.terminal_adc_ports[i],
                            &effective_board.terminal_adc_pins[i]);
@@ -242,8 +291,11 @@ bool hardware_runtime_init(CurrentTransport *current,
         effective_board.pwm_timer = config->pwm_timer;
         for (unsigned i = 0; i < 6u; ++i) {
             if (config->board_pwm_pins[i]) {
-                effective_board.pwm_ports[i] = (config->board_pwm_pins[i] >> 4u) & 0x0fu;
-                effective_board.pwm_pins[i] = config->board_pwm_pins[i] & 0x0fu;
+                uint8_t pwm_port = 0u, pwm_pin = 0u;
+                apply_pin_override(
+                    config->board_hardware_profile, config->board_pwm_pins[i], &pwm_port, &pwm_pin);
+                effective_board.pwm_ports[i] = pwm_port;
+                effective_board.pwm_pins[i] = pwm_pin;
             }
         }
     }
@@ -251,20 +303,28 @@ bool hardware_runtime_init(CurrentTransport *current,
     if (config->gate_driver_override) {
         effective_gate.model = (uint8_t)config->gate_driver_model;
         effective_gate.enable_high = config->gate_driver_enable_level != 0u;
-        apply_pin_override(
-            config->gate_driver_enable_pin, &effective_gate.port, &effective_gate.pin);
+        apply_pin_override(config->board_hardware_profile,
+                           config->gate_driver_enable_pin,
+                           &effective_gate.port,
+                           &effective_gate.pin);
         if (config->gate_driver_spi_instance)
             effective_gate.spi_instance = (uint8_t)config->gate_driver_spi_instance;
-        apply_pin_override(
-            config->gate_driver_spi_sck, &effective_gate.spi_sck_port, &effective_gate.spi_sck_pin);
-        apply_pin_override(config->gate_driver_spi_miso,
+        apply_pin_override(config->board_hardware_profile,
+                           config->gate_driver_spi_sck,
+                           &effective_gate.spi_sck_port,
+                           &effective_gate.spi_sck_pin);
+        apply_pin_override(config->board_hardware_profile,
+                           config->gate_driver_spi_miso,
                            &effective_gate.spi_miso_port,
                            &effective_gate.spi_miso_pin);
-        apply_pin_override(config->gate_driver_spi_mosi,
+        apply_pin_override(config->board_hardware_profile,
+                           config->gate_driver_spi_mosi,
                            &effective_gate.spi_mosi_port,
                            &effective_gate.spi_mosi_pin);
-        apply_pin_override(
-            config->gate_driver_spi_nss, &effective_gate.spi_nss_port, &effective_gate.spi_nss_pin);
+        apply_pin_override(config->board_hardware_profile,
+                           config->gate_driver_spi_nss,
+                           &effective_gate.spi_nss_port,
+                           &effective_gate.spi_nss_pin);
         if (config->board_amp_gain > 0.0f)
             effective_gate.amp_gain = config->board_amp_gain;
     }
@@ -315,11 +375,23 @@ bool hardware_runtime_init(CurrentTransport *current,
     TorqueSensorUartConfig torque_port = torque_sensor_uart_config;
     if (config->encoder_baud)
         encoder_port.baud = config->encoder_baud;
-    if (config->encoder_uart_instance)
+    if (config->encoder_uart_tx) {
         encoder_port.instance = (uint8_t)config->encoder_uart_instance;
-    apply_pin_override(config->encoder_uart_tx, &encoder_port.tx_port, &encoder_port.tx_pin);
-    apply_pin_override(config->encoder_uart_rx, &encoder_port.rx_port, &encoder_port.rx_pin);
-    apply_pin_override(config->encoder_uart_de, &encoder_port.de_port, &encoder_port.de_pin);
+        apply_pin_override(config->board_hardware_profile,
+                           config->encoder_uart_tx,
+                           &encoder_port.tx_port,
+                           &encoder_port.tx_pin);
+        apply_pin_override(config->board_hardware_profile,
+                           config->encoder_uart_rx,
+                           &encoder_port.rx_port,
+                           &encoder_port.rx_pin);
+        apply_pin_override(config->board_hardware_profile,
+                           config->encoder_uart_de,
+                           &encoder_port.de_port,
+                           &encoder_port.de_pin);
+    } else if (config->encoder_uart_instance) {
+        encoder_port.instance = (uint8_t)config->encoder_uart_instance;
+    }
     if (config->torque_fresh_us) {
         torque_port.sensor.fresh_us = config->torque_fresh_us;
         torque_port.sensor.checksum_failure_us = config->torque_checksum_us;
@@ -328,11 +400,21 @@ bool hardware_runtime_init(CurrentTransport *current,
         torque_port.uart.baud = config->torque_baud;
     if (config->torque_uart_instance)
         torque_port.uart.instance = (uint8_t)config->torque_uart_instance;
-    apply_pin_override(config->torque_uart_tx, &torque_port.uart.tx_port, &torque_port.uart.tx_pin);
-    apply_pin_override(config->torque_uart_rx, &torque_port.uart.rx_port, &torque_port.uart.rx_pin);
-    apply_pin_override(config->torque_uart_de, &torque_port.uart.de_port, &torque_port.uart.de_pin);
+    apply_pin_override(config->board_hardware_profile,
+                       config->torque_uart_tx,
+                       &torque_port.uart.tx_port,
+                       &torque_port.uart.tx_pin);
+    apply_pin_override(config->board_hardware_profile,
+                       config->torque_uart_rx,
+                       &torque_port.uart.rx_port,
+                       &torque_port.uart.rx_pin);
+    apply_pin_override(config->board_hardware_profile,
+                       config->torque_uart_de,
+                       &torque_port.uart.de_port,
+                       &torque_port.uart.de_pin);
     if (config->torque_model)
         torque_port.sensor.model = (TorqueSensorModel)config->torque_model;
+    torque_active = torque_port.sensor.model != TORQUE_SENSOR_NONE;
     if (configuration.encoder_enabled &&
         !encoder_start(&encoder, &encoder_port, board_uart_clock_hz(), board_now_us()))
         return false;
@@ -365,6 +447,7 @@ void hardware_runtime_stop(void) {
     const uint32_t interrupt_state = platform_irq_save();
     started = false;
     foc_timeout = false;
+    foc_overrun_streak = control_budget_streak = 0;
     board_gate_off();
     platform_irq_restore(interrupt_state);
 }
@@ -380,49 +463,56 @@ PLATFORM_RAMFUNC static uint32_t encoder_faults(uint32_t errors) {
 PLATFORM_RAMFUNC void board_control_frame(const BoardFrame *raw) {
     if (!started)
         return;
-    const uint32_t started_us = board_now_us();
+    const uint32_t started_us = raw->now_us;
     const uint32_t sample_started = profiler_isr_begin();
-    const EncoderSnapshot encoder = encoder_sample(raw->now_us);
-    if (configuration.encoder_enabled)
+    EncoderSnapshot encoder = {0};
+    uint32_t motor_enc_faults = 0u, output_enc_faults = 0u, device_enc_faults = 0u;
+    if (configuration.encoder_enabled) {
+        encoder = encoder_sample(raw->now_us);
         encoder_control_step(raw->now_us);
-    uint32_t torque_errors = 0u;
-    const TorqueSensorSnapshot torque =
-        torque_sensor_sample_and_take_errors(raw->now_us, &torque_errors);
-    const uint32_t torque_faults =
-        ((torque_errors & 0x100u) ? FAULT_TORQUE_CHECKSUM : 0u) |
-        (!(torque_errors & 0x100u) && (torque_errors & TORQUE_SENSOR_TIMEOUT) ? FAULT_TORQUE_TIMEOUT
-                                                                              : 0u) |
-        (!(torque_errors & 0x100u) &&
-                 (torque_errors &
-                  (TORQUE_SENSOR_CHECKSUM | TORQUE_SENSOR_TRANSPORT | TORQUE_SENSOR_INVALID_DATA))
-             ? FAULT_TORQUE_CHECKSUM
-             : 0u);
-    DriveFrame frame = {
-        .phase_adc = {raw->phase_adc[0], raw->phase_adc[1], raw->phase_adc[2]},
-        .bus_v = raw->bus_v,
-        .terminal_v = {raw->terminal_v[0], raw->terminal_v[1], raw->terminal_v[2]},
-        .terminal_v_valid = raw->terminal_v_valid,
-        .now_us = raw->now_us,
-        .hardware_fault = raw->hardware_fault,
-        .source_faults =
-            raw->source_faults | torque_faults | (foc_timeout ? FAULT_TIMING : 0u) |
-            (encoder_faults(encoder.motor_errors | encoder.output_errors) & FAULT_ENCODER_DEVICE),
-        .motor_angle_rad = encoder.motor_angle_rad,
-        .motor_sample_us = encoder.sample_us,
-        .output_angle_rad = encoder.output_angle_rad,
-        .motor_valid = encoder.motor_valid,
-        .motor_encoder_faults = encoder_faults(encoder.motor_errors),
-        .output_encoder_faults = encoder_faults(encoder.output_errors),
-        .output_valid = encoder.output_valid,
-        .load_torque_nm = torque.torque_nm,
-        .raw_load_torque_nm = torque.torque_nm,
-        .load_torque_sample_us = torque.sample_us,
-        .load_torque_sequence = torque.sequence,
-        .load_torque_valid = torque.valid,
-        .inverter_temperature_c = raw->inverter_temperature_c,
-        .motor_temperature_c = raw->motor_temperature_c,
-        .inverter_temperature_valid = raw->inverter_temperature_valid,
-        .motor_temperature_valid = raw->motor_temperature_valid};
+        motor_enc_faults = encoder_faults(encoder.motor_errors);
+        output_enc_faults = encoder_faults(encoder.output_errors);
+        device_enc_faults = (motor_enc_faults | output_enc_faults) & FAULT_ENCODER_DEVICE;
+    }
+    TorqueSensorSnapshot torque = {0};
+    uint32_t torque_faults = 0u;
+    if (torque_active) {
+        uint32_t torque_errors = 0u;
+        torque = torque_sensor_sample_and_take_errors(raw->now_us, &torque_errors);
+        torque_faults = ((torque_errors & 0x100u) ? FAULT_TORQUE_CHECKSUM : 0u) |
+                        (!(torque_errors & 0x100u) && (torque_errors & TORQUE_SENSOR_TIMEOUT)
+                             ? FAULT_TORQUE_TIMEOUT
+                             : 0u) |
+                        (!(torque_errors & 0x100u) && (torque_errors & (TORQUE_SENSOR_CHECKSUM |
+                                                                        TORQUE_SENSOR_TRANSPORT |
+                                                                        TORQUE_SENSOR_INVALID_DATA))
+                             ? FAULT_TORQUE_CHECKSUM
+                             : 0u);
+    }
+    DriveFrame frame = {.phase_adc = {raw->phase_adc[0], raw->phase_adc[1], raw->phase_adc[2]},
+                        .bus_v = raw->bus_v,
+                        .terminal_v = {raw->terminal_v[0], raw->terminal_v[1], raw->terminal_v[2]},
+                        .terminal_v_valid = raw->terminal_v_valid,
+                        .now_us = raw->now_us,
+                        .hardware_fault = raw->hardware_fault,
+                        .source_faults = raw->source_faults | torque_faults |
+                                         (foc_timeout ? FAULT_TIMING : 0u) | device_enc_faults,
+                        .motor_angle_rad = encoder.motor_angle_rad,
+                        .motor_sample_us = encoder.sample_us,
+                        .output_angle_rad = encoder.output_angle_rad,
+                        .motor_valid = encoder.motor_valid,
+                        .motor_encoder_faults = motor_enc_faults,
+                        .output_encoder_faults = output_enc_faults,
+                        .output_valid = encoder.output_valid,
+                        .load_torque_nm = torque.torque_nm,
+                        .raw_load_torque_nm = torque.torque_nm,
+                        .load_torque_sample_us = torque.sample_us,
+                        .load_torque_sequence = torque.sequence,
+                        .load_torque_valid = torque.valid,
+                        .inverter_temperature_c = raw->inverter_temperature_c,
+                        .motor_temperature_c = raw->motor_temperature_c,
+                        .inverter_temperature_valid = raw->inverter_temperature_valid,
+                        .motor_temperature_valid = raw->motor_temperature_valid};
     foc_timeout = false;
     profiler_isr_end(PROFILER_ISR_SAMPLE, sample_started);
     current_client_step(&current_client, &frame, board_now_us, current_notify, current_context);
@@ -430,18 +520,29 @@ PLATFORM_RAMFUNC void board_control_frame(const BoardFrame *raw) {
         foc_reset_sequence = current_client.reset_sequence;
         foc_maximum_ticks = 0;
         foc_overruns = 0;
+        foc_overrun_streak = 0;
+        control_budget_streak = 0;
         foc_window_max_ticks = 0;
         foc_window_sum_ticks = 0;
         foc_window_count = 0;
         foc_window_started_us = raw->now_us;
     }
     const uint32_t apply_started = profiler_isr_begin();
-    const uint32_t completed_us = board_now_us();
-    if ((uint32_t)(completed_us - started_us) > configuration.control_budget_us)
-        current_client_stop(&current_client, completed_us);
-    const DriveOutput *output = &current_client.feedback.response.sample.output;
+    const uint32_t completed_us =
+        current_client.direct_step ? current_client.feedback.updated_us : board_now_us();
+    if ((uint32_t)(completed_us - started_us) > configuration.control_budget_us) {
+        const uint32_t max_overruns =
+            configuration.foc_max_overruns ? configuration.foc_max_overruns : 1u;
+        if (control_budget_streak != UINT32_MAX)
+            ++control_budget_streak;
+        if (control_budget_streak >= max_overruns)
+            current_client_stop(&current_client, completed_us);
+    } else {
+        control_budget_streak = 0u;
+    }
+    const DriveOutput *output = current_client_output(&current_client);
     board_apply(output->duty, output->gate_enabled, output->short_circuit);
-    current_client_commit(&current_client, board_now_us());
+    current_client_commit(&current_client, completed_us);
     profiler_isr_end(PROFILER_ISR_APPLY, apply_started);
     completed_frames++;
 }

@@ -1,7 +1,7 @@
 use crate::terminal::tr;
 use crate::{
-    build_view, compiler, compiler_foc, driver_integration, flash_usage, generator, model,
-    project_document, seal, workspace_root,
+    build_view, compiler, compiler_foc, flash_usage, generator, model, project_document, seal,
+    workspace_root,
 };
 use serde_json::{Value, json};
 use std::path::Path;
@@ -66,7 +66,6 @@ pub(crate) struct Request<'a> {
     pub strict: bool,
     pub resolve_toolchain: bool,
     pub source: Option<Vec<u8>>,
-    pub drivers: Vec<u8>,
 }
 
 impl Request<'_> {
@@ -82,14 +81,17 @@ impl Request<'_> {
             strict,
             resolve_toolchain,
             source,
-            drivers: driver_bytes,
         } = self;
         let generator = generator::Generator::with_assets(root, root);
         if matches!(action, Action::Build | Action::Rebuild) && resolve_toolchain {
             sync_toolchain(&mut project, root)?;
         }
         if project["build"]["firmwareTarget"] != "foc-v1" {
-            return Err("rtcode only accepts foc-v1.".into());
+            return Err(tr(
+                "RTCode only accepts foc-v1.",
+                "rtcode 仅支持 foc-v1 固件目标",
+            )
+            .into());
         }
 
         let fingerprint = model::configuration_fingerprint(&project);
@@ -97,59 +99,9 @@ impl Request<'_> {
             Some(bytes) => bytes,
             None => serde_json::to_vec(&project).map_err(|error| error.to_string())?,
         };
-        if driver_bytes.len() > 8 * 1024 * 1024 {
-            return Err(tr(
-                "Frozen driver input exceeds the size limit",
-                "冻结驱动输入超过上限",
-            )
-            .into());
-        }
-        let driver_input: Value =
-            serde_json::from_slice(&driver_bytes).map_err(|error| error.to_string())?;
-        let provenance = seal::rule_provenance(root)?;
+        let _provenance = seal::rule_provenance(root)?;
 
         let mut inspection = generator.inspect(&project);
-
-        let mut modules = match driver_integration::validate_input(
-            &project,
-            &driver_input,
-            provenance["rulesVersion"].as_str().unwrap_or(""),
-            &fingerprint,
-        ) {
-            Ok(modules) => modules,
-            Err(error) => {
-                if action != Action::Inspect {
-                    return Err(error);
-                }
-                let issue = json!({
-                    "level": "error",
-                    "code": "DRIVER_INTEGRATION",
-                    "message": error,
-                    "moduleId": "hw-drivers",
-                    "paramKey": "customDrivers",
-                    "path": "hw-drivers.customDrivers"
-                });
-                for key in ["issues", "sourceIssues"] {
-                    if !inspection[key].is_array() {
-                        inspection[key] = json!([]);
-                    }
-                    inspection[key].as_array_mut().unwrap().push(issue.clone());
-                }
-                inspection["supported"] = false.into();
-                inspection["sourceReady"] = false.into();
-                inspection["firmwareReady"] = false.into();
-                if let Some(unsupported) = inspection["unsupported"].as_array_mut() {
-                    unsupported.push(issue["message"].clone());
-                }
-                return Ok(inspection);
-            }
-        };
-        inspection["driverModules"] = json!(
-            modules
-                .iter()
-                .map(|module| module.record.clone())
-                .collect::<Vec<_>>()
-        );
         inspection["fingerprint"] = json!(fingerprint);
         if action == Action::Inspect {
             if strict {
@@ -185,40 +137,26 @@ impl Request<'_> {
             "[源码 1/3] 校验工程配置",
         ));
         std::fs::create_dir_all(output).map_err(|error| error.to_string())?;
-        let generated = generator.generate(output, &project)?;
+        let generated = generator.generate_with_inspection(
+            output,
+            &project,
+            Some(&inspection),
+            generate_only,
+        )?;
         report(tr(
             "[Source 2/3] Generate firmware sources",
             "[源码 2/3] 生成固件源码",
         ));
-        let build_root = Path::new(generated["root"].as_str().ok_or("Missing generated root")?);
+        let build_root = Path::new(
+            generated["root"]
+                .as_str()
+                .ok_or_else(|| tr("Missing generated root", "缺少生成目录路径").to_owned())?,
+        );
         let mut manifest = generated["manifest"].clone();
-        driver_integration::register(
-            build_root,
-            &mut manifest,
-            &mut modules,
-            &compiler::sha256(&driver_bytes),
-        )?;
         report(tr(
             "[Source 3/3] Generate peripheral driver settings",
             "[源码 3/3] 生成外设驱动配置",
         ));
-        std::fs::write(
-            build_root.join("build/reports/manifest.json"),
-            serde_json::to_vec_pretty(&manifest).map_err(|error| error.to_string())?,
-        )
-        .map_err(|error| error.to_string())?;
-        let driver_artifact = if modules.is_empty() {
-            None
-        } else {
-            let path = output.join("driver-input.json");
-            std::fs::write(&path, &driver_bytes).map_err(|error| error.to_string())?;
-            Some(json!({
-                "kind": "driver-input",
-                "path": path,
-                "size": driver_bytes.len(),
-                "sha256": compiler::sha256(&driver_bytes)
-            }))
-        };
         if generate_only {
             crate::rtlink_profile::write_companion_profiles(output, &project)?.notify();
             report(tr(
@@ -234,22 +172,20 @@ impl Request<'_> {
                 json!({
                     "status": "generated",
                     "manifest": manifest,
-                    "artifacts": driver_artifact.into_iter().collect::<Vec<_>>()
+                    "artifacts": []
                 }),
             );
         }
-        let mut compiled = compiler_foc::compile(
+        let mut compiled = compiler_foc::compile_with_inspection(
             root,
             root,
             build_root,
             &mut manifest,
             &project,
+            Some(&inspection),
             action == Action::Rebuild,
             report,
         )?;
-        if let Some(artifact) = driver_artifact {
-            compiled["artifacts"].as_array_mut().unwrap().push(artifact);
-        }
         let profiles = crate::rtlink_profile::write_companion_profiles(output, &project)?;
         profiles.notify();
         for (kind, path) in [
@@ -302,7 +238,6 @@ pub(crate) fn run_at(
         strict: false,
         resolve_toolchain: true,
         source: None,
-        drivers: b"null".to_vec(),
     }
     .execute(build_view(project), progress)
 }

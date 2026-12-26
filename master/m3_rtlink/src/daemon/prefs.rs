@@ -53,6 +53,14 @@ pub struct GlobalPrefs {
     pub serial_settings: Option<external_device::ExternalDeviceSettings>,
     #[serde(default)]
     pub sound: Option<SoundPrefs>,
+    #[serde(default)]
+    pub acoustic_comp_enabled: Option<bool>,
+    #[serde(default)]
+    pub acoustic_device_id: Option<String>,
+    #[serde(default)]
+    pub acoustic_sweep: Option<rt_shared::sound::AcousticSweepConfig>,
+    #[serde(default)]
+    pub acoustic_profiles: BTreeMap<String, rt_shared::sound::AcousticProfile>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -115,8 +123,6 @@ pub struct WaveChannelPrefs {
     pub amplitude: f64,
     pub offset: f64,
     pub frequency_hz: f64,
-    pub end_frequency_hz: f64,
-    pub sweep_seconds: f64,
     pub duty_pct: f64,
     pub phase_deg: f64,
 }
@@ -128,8 +134,6 @@ impl WaveChannelPrefs {
             amplitude: ch.amplitude,
             offset: ch.offset,
             frequency_hz: ch.frequency_hz,
-            end_frequency_hz: ch.end_frequency_hz,
-            sweep_seconds: ch.sweep_seconds,
             duty_pct: ch.duty_pct,
             phase_deg: ch.phase_deg,
         }
@@ -145,12 +149,6 @@ impl WaveChannelPrefs {
         }
         if self.frequency_hz.is_finite() {
             ch.frequency_hz = self.frequency_hz.clamp(0.01, 500.0);
-        }
-        if self.end_frequency_hz.is_finite() {
-            ch.end_frequency_hz = self.end_frequency_hz.clamp(0.01, 500.0);
-        }
-        if self.sweep_seconds.is_finite() {
-            ch.sweep_seconds = self.sweep_seconds.clamp(0.0, 600.0);
         }
         if self.duty_pct.is_finite() {
             ch.duty_pct = self.duty_pct.clamp(0.0, 100.0);
@@ -222,6 +220,8 @@ pub struct ProjectPrefs {
     pub waveforms: Option<WaveformsPrefs>,
     #[serde(default)]
     pub gravity: Option<GravityPrefs>,
+    #[serde(default)]
+    pub sysid: Option<rt_shared::sysid::SysIdConfig>,
 }
 
 impl PersistedSettings {
@@ -315,13 +315,11 @@ fn normalize_interface(raw: &str) -> &'static str {
     }
 }
 
-fn transport_allowed_for_profile(transport: &str, prof: &DeviceProfile) -> bool {
-    match transport {
-        "ethercat" => prof.connection.supports_ethercat,
-        "canfd" => prof.connection.supports_canfd,
-        "jlink" | "serial" | "virtual" => true,
-        _ => false,
-    }
+fn transport_allowed_for_profile(transport: &str, _prof: &DeviceProfile) -> bool {
+    matches!(
+        transport,
+        "jlink" | "ethercat" | "canfd" | "serial" | "virtual"
+    )
 }
 
 impl RtlinkDaemonState {
@@ -352,7 +350,16 @@ impl RtlinkDaemonState {
 
     fn apply_global_prefs(&mut self, g: &GlobalPrefs, load_media: bool) {
         if let Some(rt) = g.realtime_mode.as_deref() {
-            self.realtime_mode = realtime::RealtimeMode::parse(rt);
+            let parsed = realtime::RealtimeMode::parse(rt);
+            self.realtime_mode = if !cfg!(test)
+                && parsed == realtime::RealtimeMode::Extreme
+                && !realtime::is_process_elevated()
+                && std::env::var_os("RTLINK_KEEP_EXTREME").is_none()
+            {
+                realtime::RealtimeMode::HighPerformance
+            } else {
+                parsed
+            };
             if self.realtime_mode == realtime::RealtimeMode::Normal {
                 self.realtime_core = None;
             }
@@ -427,6 +434,7 @@ impl RtlinkDaemonState {
         if let Some(sound) = &g.sound {
             self.apply_sound_prefs(sound, load_media);
         }
+        self.apply_global_acoustic_prefs();
     }
 
     fn apply_sound_prefs(&mut self, s: &SoundPrefs, load_media: bool) {
@@ -545,6 +553,22 @@ impl RtlinkDaemonState {
         self.audio.mic_active = false;
     }
 
+    pub(super) fn apply_global_acoustic_prefs(&mut self) {
+        if let Some(cfg) = self.prefs.global.acoustic_sweep {
+            self.acoustic.config = cfg.clamped();
+        }
+        if let Some(dev) = self.prefs.global.acoustic_device_id.as_deref() {
+            self.acoustic.device_id = dev.to_owned();
+        }
+        self.acoustic.saved_profiles = self.prefs.global.acoustic_profiles.clone();
+        self.acoustic.comp_enabled = self.prefs.global.acoustic_comp_enabled.unwrap_or(false);
+        self.sync_active_acoustic_profile();
+        if self.acoustic.active_profile.is_none() {
+            self.acoustic.comp_enabled = false;
+        }
+        self.sync_acoustic_comp_to_audio();
+    }
+
     pub(super) fn apply_prefs_for_loaded_profile(&mut self, changed_project: bool) {
         if self.prefs_path.is_none() {
             return;
@@ -559,6 +583,7 @@ impl RtlinkDaemonState {
             self.wave_trq_ff = ParametricWaveChannel::default();
             self.waveform_running = false;
             self.gravity = rt_shared::gravity::GravityRuntime::default();
+            self.sysid = rt_shared::sysid::SysIdRuntime::new();
             self.midi.amplitude_a = 1.0;
         }
 
@@ -688,6 +713,11 @@ impl RtlinkDaemonState {
             }
             self.gravity.stop();
         }
+        if let Some(mut cfg) = proj.sysid.clone() {
+            cfg.sanitize();
+            self.sysid.config = cfg;
+            self.sysid.stop(None);
+        }
     }
 
     pub(super) fn record_device_configure_prefs(&mut self, params: &Value) {
@@ -712,6 +742,7 @@ impl RtlinkDaemonState {
             self.prefs.global.jlink_probe = Some(self.jlink_probe.clone());
         }
         if params.get("jlinkDevice").is_some()
+            && !self.jlink_device.trim().is_empty()
             && let Some(key) = &proj_key
         {
             self.prefs
@@ -886,6 +917,17 @@ impl RtlinkDaemonState {
         self.save_prefs(throttled);
     }
 
+    pub(super) fn record_acoustic_prefs(&mut self, throttled: bool) {
+        if self.prefs_path.is_none() {
+            return;
+        }
+        self.prefs.global.acoustic_comp_enabled = Some(self.acoustic.comp_enabled);
+        self.prefs.global.acoustic_device_id = Some(self.acoustic.device_id.clone());
+        self.prefs.global.acoustic_sweep = Some(self.acoustic.config);
+        self.prefs.global.acoustic_profiles = self.acoustic.saved_profiles.clone();
+        self.save_prefs(throttled);
+    }
+
     pub(super) fn record_waveform_prefs(&mut self) {
         if self.prefs_path.is_none() {
             return;
@@ -923,10 +965,25 @@ impl RtlinkDaemonState {
         self.save_prefs(throttled);
     }
 
+    pub(super) fn record_sysid_prefs(&mut self, throttled: bool) {
+        if self.prefs_path.is_none() {
+            return;
+        }
+        let Some(key) = self.current_project_prefs_key() else {
+            return;
+        };
+        self.prefs.projects.entry(key).or_default().sysid = Some(self.sysid.config.clone());
+        self.save_prefs(throttled);
+    }
+
     pub(super) fn save_prefs(&mut self, throttled: bool) {
         let Some(path) = self.prefs_path.clone() else {
             return;
         };
+        if self.connected || self.ensemble.is_connected() {
+            self.prefs_dirty = true;
+            return;
+        }
         if throttled
             && self
                 .last_prefs_save_at
@@ -940,9 +997,23 @@ impl RtlinkDaemonState {
         self.last_prefs_save_at = Some(Instant::now());
     }
 
+    pub(super) fn take_dirty_prefs_for_io(&mut self) -> Option<(PathBuf, PersistedSettings)> {
+        if !self.prefs_dirty {
+            return None;
+        }
+        let path = self.prefs_path.clone()?;
+        self.prefs_dirty = false;
+        self.last_prefs_save_at = Some(Instant::now());
+        Some((path, self.prefs.clone()))
+    }
+
     pub(super) fn flush_prefs(&mut self) {
-        if self.prefs_dirty {
-            self.save_prefs(false);
+        if self.prefs_dirty
+            && let Some(path) = self.prefs_path.clone()
+        {
+            self.prefs.save_to(&path);
+            self.prefs_dirty = false;
+            self.last_prefs_save_at = Some(Instant::now());
         }
     }
 }

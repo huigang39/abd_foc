@@ -16,43 +16,30 @@ pub(crate) async fn pick_export_folder(
     pick_paths(dialog)
         .await
         .map(|paths| paths.and_then(|mut list| list.drain(..).next()))
-        .map_err(|e| e.to_string())
+        .map_err(|e| rt_shared::diagnostics::with_detail("未能打开目录选择对话框", e.to_string()))
 }
 
 pub(crate) fn read(
-    bin: &Path,
     db_path: &Path,
     model: Option<&str>,
     sn: Option<&str>,
     export: Option<(&str, i64)>,
     output_dir: Option<&Path>,
 ) -> Result<Value, String> {
-    let mut cmd = std::process::Command::new(bin);
-    cmd.arg("records").arg("--db").arg(db_path).arg("--compact");
-    if let Some(m) = model.filter(|s| !s.is_empty()) {
-        cmd.arg("--model").arg(m);
-    }
-    if let Some(s) = sn.filter(|s| !s.is_empty()) {
-        cmd.arg("--sn").arg(s);
-    }
-    if let Some((flag, id)) = export {
-        cmd.arg(flag).arg(id.to_string());
-    }
-    if let Some(out) = output_dir {
-        cmd.arg("--output-dir").arg(out);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000);
-    }
-    let output = cmd.output().map_err(|e| e.to_string())?;
-    let doc: Value = serde_json::from_slice(&output.stdout)
-        .map_err(|_| "无法读取设备记录, 请检查 RTLink 版本")?;
-    if !output.status.success() || doc["ok"] == false {
-        return Err(doc["error"].as_str().unwrap_or("读取失败").to_owned());
-    }
-    Ok(doc)
+    let (session_id, calibration_id) = match export {
+        Some(("--session", id)) => (Some(id), None),
+        Some(("--calibration", id)) => (None, Some(id)),
+        Some((other, _)) => return Err(format!("不支持的记录导出参数: {other}")),
+        None => (None, None),
+    };
+    rtlink::daemon::recordings_to(
+        db_path,
+        model.filter(|s| !s.is_empty()),
+        sn.filter(|s| !s.is_empty()),
+        session_id,
+        calibration_id,
+        output_dir,
+    )
 }
 
 fn has_sessions(db_path: &Path, model: &str, unit_sn: &str) -> bool {
@@ -83,10 +70,6 @@ fn request(
     export: Option<(&'static str, i64)>,
     output_dir: Option<PathBuf>,
 ) {
-    let Some(bin) = ctx.orch.discovered().rtlink_bin else {
-        ctx.push_toast("warning", "找不到 RTLink", "请检查工具路径");
-        return;
-    };
     let Some(mut pending) = ctx.connection_prompt.get_untracked() else {
         return;
     };
@@ -102,7 +85,6 @@ fn request(
     ctx.spawn_task(async move {
         let result = blocking(move || {
             read(
-                &bin,
                 &db_path,
                 Some(&model),
                 Some(&sn),
@@ -319,11 +301,10 @@ pub(super) fn render(ctx: &StudioCtx, state: &Value) -> AnyElement {
         }
     }
     if count == 0 && !busy {
-        list = list.child(
-            text("暂无可导出的校准或示波器记录")
-                .text_sm()
-                .text_color(pal::TEXT_SECONDARY),
-        );
+        list = list.child(crate::ui::widgets::empty_state_compact(
+            "archive",
+            "暂无可导出的校准或示波器记录",
+        ));
     }
     let back = move || {
         prompt.update(|p| {
@@ -357,7 +338,7 @@ pub(super) fn render(ctx: &StudioCtx, state: &Value) -> AnyElement {
             view()
                 .flex()
                 .flex_col()
-                .w(px(450.))
+                .w(px(500.))
                 .max_w(relative(0.92))
                 .p_4()
                 .gap_3()

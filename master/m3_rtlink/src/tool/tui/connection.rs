@@ -11,7 +11,7 @@ impl AppState {
             .iter()
             .any(|w| matches!(w.binding, Some(ResolvedBinding::BusObject { .. })));
 
-        if needs_mem && self.jlink.is_none() && self.shared_session.is_none() {
+        if needs_mem && self.shared_session.is_none() {
             let active = crate::tool::session_share::require_jlink_session(self.probe)?;
             self.shared_session = Some(active);
         }
@@ -57,8 +57,6 @@ impl AppState {
     }
 
     pub(super) fn disconnect(&mut self) {
-        self.share_host = None;
-        self.jlink = None;
         self.shared_session = None;
         self.ecat_share_host = None;
         self.shared_ethercat = None;
@@ -68,10 +66,7 @@ impl AppState {
     }
 
     pub(super) fn toggle_connection(&mut self) {
-        if self.jlink.is_some()
-            || self.shared_session.is_some()
-            || self.shared_ethercat.is_some()
-            || self.master.is_some()
+        if self.shared_session.is_some() || self.shared_ethercat.is_some() || self.master.is_some()
         {
             self.disconnect();
             self.paused = true;

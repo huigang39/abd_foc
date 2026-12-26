@@ -12,8 +12,10 @@ typedef struct {
     HostMailbox mailbox;
     volatile uint8_t *memory;
     uint32_t sequence, checksum;
+    uint16_t tuning_pd_raw[2], config_pd_raw[2];
+    uint32_t tuning_loop_raw[6], config_loop_raw[6];
     uint8_t special, combined_stage;
-    bool combined_started;
+    bool combined_started, tuning_seeded, tuning_preop_dirty, tuning_writeback_pending;
 } SharedMemoryTransport;
 
 void shared_memory_transport_init(SharedMemoryTransport *state, SharedMemoryPort port);

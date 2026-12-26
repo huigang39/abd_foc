@@ -61,11 +61,15 @@ fn divider_select_options(
         .collect()
 }
 
-fn control_parameters<'a>(fields: &'a [Value], params: &Value) -> Vec<&'a Value> {
+fn control_parameters<'a>(
+    catalog: &'a Value,
+    fields: &'a [Value],
+    params: &Value,
+) -> Vec<&'a Value> {
     let selected = configuration::items(&params["controlLoops"]);
     let mut owned = std::collections::HashSet::new();
     let mut ordered = Vec::with_capacity(fields.len());
-    for spec in configuration::items(&configuration::catalog()["motionLoops"]) {
+    for spec in configuration::items(&catalog["motionLoops"]) {
         let divider = format!("{}Divider", configuration::string(&spec["id"]));
         let active = selected.contains(&spec["id"]);
         for field in fields
@@ -124,7 +128,7 @@ impl ProjectService {
                 ] {
                     obj.insert(cap.to_owned(), json!("present"));
                 }
-            } else if mod_id == "app-calibration"
+            } else if mod_id == "algo-calibration"
                 && let Some(obj) = preview_params.as_object_mut()
             {
                 obj.insert(
@@ -138,7 +142,7 @@ impl ProjectService {
                     ]),
                 );
             }
-            let vis_ctx = if matches!(mod_id, "hw-drivers" | "app-calibration") {
+            let vis_ctx = if matches!(mod_id, "hw-drivers" | "algo-calibration") {
                 &preview_params
             } else {
                 inst_params
@@ -148,8 +152,8 @@ impl ProjectService {
             if mod_id != "algo-observer"
                 && let Some(params) = module["params"].as_array()
             {
-                let fields = if mod_id == "app-control" {
-                    control_parameters(params, inst_params)
+                let fields = if mod_id == "algo-control" {
+                    control_parameters(&catalog, params, inst_params)
                 } else {
                     params.iter().collect()
                 };
@@ -201,13 +205,68 @@ impl ProjectService {
                     {
                         continue;
                     }
-                    if mod_id == "app-calibration"
-                        && key.starts_with("electricalZero")
-                        && key != "electricalZeroCurrentA"
-                    {
-                        continue;
+                    if mod_id == "algo-calibration" {
+                        if key.starts_with("electricalZero")
+                            && !matches!(
+                                key,
+                                "electricalZeroCurrentA" | "electricalZeroVelocityRadS"
+                            )
+                        {
+                            continue;
+                        }
+                        let comp_on = |ty: &str| {
+                            self.configuration["instances"]["algo-compensator"]["enabled"]
+                                == json!(true)
+                                && self.configuration["instances"]["algo-compensator"]["parameters"]
+                                    ["children"]
+                                    .as_array()
+                                    .is_some_and(|arr| {
+                                        arr.iter().any(|c| {
+                                            c["type"].as_str() == Some(ty)
+                                                && c["compiled"].as_bool() != Some(false)
+                                        })
+                                    })
+                        };
+                        if key.starts_with("friction") && !comp_on("friction") {
+                            continue;
+                        }
+                        if key.starts_with("cogging") && !comp_on("cogging") {
+                            continue;
+                        }
                     }
                     let mut localized = localize_param_schema(mod_id, key, param, inst_params);
+                    if mod_id == "algo-calibration" && key == "electricalZeroVelocityRadS" {
+                        let act = crate::actuator::selected(&self.configuration);
+                        if let (Some(pp), Some(ratio)) = (
+                            act["motor"]["polePairs"]
+                                .as_f64()
+                                .filter(|v| v.is_finite() && *v > 0.0),
+                            act["reducer"]["ratio"]
+                                .as_f64()
+                                .filter(|v| v.is_finite() && *v > 0.0),
+                        ) {
+                            let scale = 3.0 * std::f64::consts::PI / (pp * ratio);
+                            let max_vel =
+                                crate::model::max_output_velocity_rad_s(&self.configuration)
+                                    .unwrap_or(f64::INFINITY);
+                            localized["min"] = json!(scale / 30.0);
+                            localized["exclusiveMin"] = json!(false);
+                            localized["max"] = json!((scale / 0.01).min(max_vel));
+                            if localized["value"].is_null() {
+                                let sweep =
+                                    self.configuration["firmwarePolicy"]["calibrationSweepS"]
+                                        .as_f64()
+                                        .or_else(|| {
+                                            self.configuration["firmware"]["policy"]
+                                            ["calibrationSweepS"]
+                                            .as_f64()
+                                        })
+                                        .filter(|v| v.is_finite() && (0.01..=30.0).contains(v))
+                                        .unwrap_or(1.0);
+                                localized["value"] = json!(scale / sweep);
+                            }
+                        }
+                    }
                     if mod_id == "algo-current" && key == "angleSource" {
                         let hw_drv_p = &self.configuration["instances"]["hw-drivers"]["parameters"];
                         let has_motor_enc =
@@ -244,11 +303,10 @@ impl ProjectService {
                                 "note": "",
                                 "disabled": !has_sensorless,
                                 "disabledReason": if has_sensorless { "" } else { "需先在\"观测器\"中启用\"无感控制\"" }
-                            },
-                            { "value": "forced", "label": "强拖", "note": "" }
+                            }
                         ]);
                     }
-                    if mod_id == "app-calibration" && key == "nonlinearSource" {
+                    if mod_id == "algo-calibration" && key == "nonlinearSource" {
                         let obs_inst = &self.configuration["instances"]["algo-observer"];
                         let active_sensorless = obs_inst["parameters"]["sensorlessObserver"]
                             .as_str()
@@ -283,7 +341,7 @@ impl ProjectService {
                             .filter(|s| !s.is_empty())
                             .unwrap_or(obs_kind);
                         let observer_val = format!("observer:{obs_id}:{obs_kind}.angle");
-                        let ctrl_p = &self.configuration["instances"]["app-control"]["parameters"];
+                        let ctrl_p = &self.configuration["instances"]["algo-control"]["parameters"];
                         let has_velocity = crate::generator::modules::motion_loops(ctrl_p)
                             .iter()
                             .any(|l| l == "velocity")
@@ -318,7 +376,7 @@ impl ProjectService {
                     visible_params.push(localized);
                 }
             }
-            if mod_id == "app-control" {
+            if mod_id == "algo-control" {
                 let pos_fb = inst_params["positionFeedback"].as_str().unwrap_or("");
                 if matches!(pos_fb, "motor_reduction" | "output_encoder") {
                     let sf = crate::velocity_feedback::settings(&self.configuration, pos_fb);
@@ -329,7 +387,7 @@ impl ProjectService {
                         .unwrap_or(Value::Null);
                     visible_params.push(json!({
                         "key": "velocityFeedbackMethod",
-                        "pointer": format!("/instances/app-control/parameters/velocityFeedback/{pos_fb}/method"),
+                        "pointer": format!("/instances/algo-control/parameters/velocityFeedback/{pos_fb}/method"),
                         "label": "速度计算方式",
                         "description": "从编码器位置解算速度反馈的滤波器或观测器方式",
                         "type": "select",
@@ -346,7 +404,7 @@ impl ProjectService {
                     if sf["method"].as_str() == Some("pll") {
                         visible_params.push(json!({
                             "key": "velocityFeedbackBandwidthHz",
-                            "pointer": format!("/instances/app-control/parameters/velocityFeedback/{pos_fb}/bandwidthHz"),
+                            "pointer": format!("/instances/algo-control/parameters/velocityFeedback/{pos_fb}/bandwidthHz"),
                             "label": "锁相环带宽",
                             "description": "速度解算锁相环带宽频率",
                             "type": "number",
@@ -360,7 +418,7 @@ impl ProjectService {
                     } else if sf["method"].as_str() == Some("difference") {
                         visible_params.push(json!({
                             "key": "velocityFeedbackFilterHz",
-                            "pointer": format!("/instances/app-control/parameters/velocityFeedback/{pos_fb}/filterHz"),
+                            "pointer": format!("/instances/algo-control/parameters/velocityFeedback/{pos_fb}/filterHz"),
                             "label": "速度滤波截止频率",
                             "description": "角度差分速度低通滤波截止频率",
                             "type": "number",
@@ -416,7 +474,7 @@ impl ProjectService {
                 let key = "currentLoopDivider";
                 let hw_params = &self.configuration["instances"][owner]["parameters"];
                 let mut divider =
-                    localize_param_schema(owner, key, configuration::field(owner, key), hw_params);
+                    localize_param_schema(owner, key, &configuration::field(owner, key), hw_params);
                 divider["label"] = json!("PWM 分频系数");
                 divider["max"] = json!(65536);
                 let pwm_hz = hw_params["pwmHz"].as_f64().unwrap_or(20_000.0);
@@ -520,5 +578,58 @@ impl ProjectService {
             }));
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod calibration_sweep_tests {
+    use super::*;
+
+    #[test]
+    fn custom_calibration_sweep_scales_electrical_zero_velocity_on_expanded_project() {
+        let root = crate::workspace_root();
+        let proj_path = root.join("projects/NEO_75H_LD/NEO_75H_LD.rtcode.json");
+        let mut service =
+            ProjectService::new(root, Some(&proj_path)).expect("load NEO_75H_LD project");
+        service.configuration["instances"]["algo-calibration"]["parameters"]["electricalZeroVelocityRadS"] =
+            Value::Null;
+        service.configuration["firmwarePolicy"]["calibrationSweepS"] = json!(1.0);
+        let modules_1s = service.build_localized_module_catalog();
+        let find_vel = |mods: &[Value]| -> f64 {
+            mods.iter()
+                .find(|m| m["id"] == "algo-calibration")
+                .and_then(|m| m["params"].as_array())
+                .and_then(|ps| ps.iter().find(|p| p["key"] == "electricalZeroVelocityRadS"))
+                .and_then(|p| p["value"].as_f64())
+                .expect("electricalZeroVelocityRadS value")
+        };
+        let vel_1s = find_vel(&modules_1s);
+
+        service.configuration["firmwarePolicy"]["calibrationSweepS"] = json!(3.0);
+        let modules_3s = service.build_localized_module_catalog();
+        let vel_3s = find_vel(&modules_3s);
+        assert!(
+            (vel_1s / 3.0 - vel_3s).abs() < 1e-6,
+            "expected vel_3s={} to equal vel_1s/3={}",
+            vel_3s,
+            vel_1s / 3.0
+        );
+
+        let view = crate::build_view(&service.configuration);
+        let profile = crate::rtlink_profile::build_rtlink_profile(&view, None);
+        let sdo_vel = profile["sdo"]
+            .as_array()
+            .and_then(|arr| {
+                arr.iter()
+                    .find(|e| e["id"] == "algo-calibration.electricalZeroVelocityRadS")
+            })
+            .and_then(|e| e["defaultValue"].as_f64())
+            .expect("SDO electricalZeroVelocityRadS defaultValue");
+        assert!(
+            (sdo_vel - vel_3s).abs() < 1e-5,
+            "expected SDO default {} to match catalog value {}",
+            sdo_vel,
+            vel_3s
+        );
     }
 }

@@ -55,12 +55,6 @@ fn find_sdo_entry<'a>(full: &'a Value, key: &str) -> Option<&'a Value> {
         .find(|item| item["id"] == key && item["preview"] == false && item["hidden"] != true)
 }
 
-fn sensorless_hfi_enabled(full: &Value) -> bool {
-    find_sdo_entry(full, "sdo.6102")
-        .and_then(entry_number)
-        .is_some_and(|v| v.round() as i64 == 1)
-}
-
 pub(super) fn resolve_switch(
     config: &Value,
     full: &Value,
@@ -108,13 +102,8 @@ pub(super) fn resolve_switch(
         let mut mode_blocked = None;
         if key == "sdo.3104" && !checked {
             let mode = fast["effectiveMode"].as_i64().unwrap_or(9);
-            if matches!(mode, -126 | -125 | -124 | 6) {
+            if matches!(mode, -124 | 6) {
                 mode_blocked = Some("当前控制模式不支持无感运行".to_owned());
-            } else if !matches!(mode, 9 | 3) && !sensorless_hfi_enabled(full) {
-                mode_blocked = Some(
-                    "\"强拖\"启动仅支持 CSV / PV 模式, 其他闭环模式需将\"零速启动\"设为\"高频注入\""
-                        .to_owned(),
-                );
             }
         }
         state.locked = pending
@@ -145,8 +134,24 @@ pub(super) fn resolve_switch(
     state.key = active_key.clone();
     state.checked = Some(checked);
     state.current_value = Some(f64::from(u8::from(checked)));
-    let mode_blocked = if active_key == "tchl.3C01" && fast["effectiveMode"].as_i64() != Some(-6) {
-        Some("请先切换至 MIT (-6) 模式后再切换力矩闭环".to_owned())
+    let mode_blocked = if active_key == "tchl.3C01" {
+        let sensor_disabled = find_sdo_entry(full, "tchl.3C00")
+            .and_then(entry_number)
+            .is_some_and(|v| v < 0.5);
+        let eff_mode = fast["effectiveMode"].as_i64();
+        if sensor_disabled {
+            state.checked = Some(false);
+            state.current_value = Some(0.0);
+            Some("当前驱动器未启用外置力矩传感器 (PrC.00=0), 仅支持电流环力矩控制".to_owned())
+        } else if eff_mode == Some(-1) {
+            state.checked = Some(true);
+            state.current_value = Some(1.0);
+            Some("当前模式固定启用传感器力矩闭环 (-1)".to_owned())
+        } else if !matches!(eff_mode, Some(-6 | 4 | 10)) {
+            Some("位置/速度模式下不支持力矩闭环, 请切换至 CST / PT / MIT 模式".to_owned())
+        } else {
+            None
+        }
     } else {
         None
     };
@@ -160,7 +165,7 @@ pub(super) fn resolve_switch(
         Some(msg)
     } else if needs_disable {
         Some(if active_key == "tchl.3C01" {
-            "请先失能后再切换 MIT 力矩闭环 (PrC.01)".to_owned()
+            "请先失能后再切换力矩闭环 (PrC.01)".to_owned()
         } else {
             "请先失能后再切换".to_owned()
         })
@@ -280,29 +285,29 @@ mod tests {
         let fast = json!({"connected":true,"enabled":true,"deviceSn":"2"});
         let mut full = json!({
             "connected":true,"deviceSn":"2","sdoSource":"firmware",
-            "sdoEntries":[{"id":"sdo.420C","type":"bool","writable":true,
+            "sdoEntries":[{"id":"sdo.4202","type":"bool","writable":true,
                            "preview":false,"value":1,"requiresDisabled":false}]
         });
-        let offline = switch_state("sdo.420C", &full, &Value::Null, false);
+        let offline = switch_state("sdo.4202", &full, &Value::Null, false);
         assert_eq!(offline.checked, None);
         assert!(offline.locked);
-        let live = switch_state("sdo.420C", &full, &fast, false);
+        let live = switch_state("sdo.4202", &full, &fast, false);
         assert_eq!(live.checked, Some(true));
         assert!(!live.locked);
-        let pending = switch_state("sdo.420C", &full, &fast, true);
+        let pending = switch_state("sdo.4202", &full, &fast, true);
         assert_eq!(pending.checked, Some(true));
         assert!(pending.locked);
         full["sdoEntries"][0]["value"] = json!(0);
         assert_eq!(
-            switch_state("sdo.420C", &full, &fast, false).checked,
+            switch_state("sdo.4202", &full, &fast, false).checked,
             Some(false)
         );
         full["sdoEntries"][0]["requiresDisabled"] = json!(true);
-        assert!(switch_state("sdo.420C", &full, &fast, false).locked);
+        assert!(switch_state("sdo.4202", &full, &fast, false).locked);
         let off = json!({"connected":true,"deviceSn":"2","enabled":false});
-        assert!(!switch_state("sdo.420C", &full, &off, false).locked);
+        assert!(!switch_state("sdo.4202", &full, &off, false).locked);
         full["sdoEntries"][0]["writable"] = json!(false);
-        assert!(switch_state("sdo.420C", &full, &off, false).locked);
+        assert!(switch_state("sdo.4202", &full, &off, false).locked);
     }
 
     #[test]
@@ -310,33 +315,33 @@ mod tests {
         let fast = json!({"connected":true,"deviceSn":"2"});
         let full = json!({
             "connected":true,"deviceSn":"2","sdoSource":"firmware",
-            "sdoEntries":[{"id":"sdo.420C","type":"bool","writable":true,"preview":false,"value":true}]
+            "sdoEntries":[{"id":"sdo.4202","type":"bool","writable":true,"preview":false,"value":true}]
         });
         assert_eq!(
-            switch_state("sdo.420C", &full, &fast, false).checked,
+            switch_state("sdo.4202", &full, &fast, false).checked,
             Some(true)
         );
         for key in ["offline", "pending", "failed", "profile"] {
             let mut state = full.clone();
             state["sdoSource"] = json!(key);
-            assert_eq!(switch_state("sdo.420C", &state, &fast, false).checked, None);
+            assert_eq!(switch_state("sdo.4202", &state, &fast, false).checked, None);
         }
         for (key, value) in [
             ("value", json!(2)),
             ("hidden", json!(true)),
             ("preview", json!(true)),
-            ("id", json!("sdo.4202")),
+            ("id", json!("sdo.4203")),
             ("type", json!("float")),
         ] {
             let mut state = full.clone();
             state["sdoEntries"][0][key] = value;
-            assert_eq!(switch_state("sdo.420C", &state, &fast, false).checked, None);
+            assert_eq!(switch_state("sdo.4202", &state, &fast, false).checked, None);
         }
         for other in [
             json!({"connected":true,"deviceSn":"3"}),
             json!({"connected":false}),
         ] {
-            assert_eq!(switch_state("sdo.420C", &full, &other, false).checked, None);
+            assert_eq!(switch_state("sdo.4202", &full, &other, false).checked, None);
         }
     }
 
@@ -348,7 +353,7 @@ mod tests {
         let mut full = json!({
             "connected":true,"deviceSn":"2","sdoSource":"firmware",
             "sdoEntries":[
-                {"id":"sdo.3104","type":"f32","min":0,"max":1,"writable":true,"preview":false,"value":1},
+                {"id":"sdo.3104","type":"f32","min":1,"max":1,"writable":true,"preview":false,"value":1},
                 {"id":"sdo.6102","type":"f32","min":0,"max":1,"writable":true,"preview":false,"value":0}
             ]
         });
@@ -364,15 +369,21 @@ mod tests {
         assert!(!ready_csv.locked);
         assert_eq!(ready_csv.tooltip.as_deref(), Some("tip"));
 
-        let wrong_mode = resolve_switch(&cfg, &full, &fast_cst, false);
-        assert_eq!(wrong_mode.checked, Some(false));
-        assert!(wrong_mode.locked);
-        assert!(wrong_mode.tooltip.as_deref().unwrap().contains("强拖"));
+        let forced_cst = resolve_switch(&cfg, &full, &fast_cst, false);
+        assert_eq!(forced_cst.checked, Some(false));
+        assert!(!forced_cst.locked);
 
-        full["sdoEntries"][1]["value"] = json!(1);
-        let hfi_cst = resolve_switch(&cfg, &full, &fast_cst, false);
-        assert_eq!(hfi_cst.checked, Some(false));
-        assert!(!hfi_cst.locked);
+        let fast_hm = json!({"connected":true,"deviceSn":"2","effectiveMode":6,"enabled":false});
+        let hm_blocked = resolve_switch(&cfg, &full, &fast_hm, false);
+        assert_eq!(hm_blocked.checked, Some(false));
+        assert!(hm_blocked.locked);
+        assert!(
+            hm_blocked
+                .tooltip
+                .as_deref()
+                .unwrap()
+                .contains("不支持无感")
+        );
 
         full["sdoEntries"][0]["value"] = json!(2);
         let enabled = resolve_switch(&cfg, &full, &fast_cst, false);
@@ -381,11 +392,31 @@ mod tests {
     }
 
     #[test]
-    fn tchl_fallback_switch_checks_mit_mode_and_disabled() {
-        let cfg = json!({"key":"sdo.420C","fallbackKey":"tchl.3C01","tooltip":"tip"});
+    fn tchl_fallback_switch_checks_sensor_mode_and_disabled() {
+        let cfg = json!({"key":"sdo.4202","fallbackKey":"tchl.3C01","tooltip":"tip"});
+        let no_sensor = json!({
+            "connected":true,"deviceSn":"2","sdoSource":"coe",
+            "sdoEntries":[
+                {"id":"tchl.3C00","type":"bool","writable":true,"preview":false,"value":0,"requiresDisabled":true},
+                {"id":"tchl.3C01","type":"bool","writable":true,"preview":false,"value":1,"requiresDisabled":true}
+            ]
+        });
+        for mode in [10, 4, -6] {
+            let blocked = resolve_switch(
+                &cfg,
+                &no_sensor,
+                &json!({"connected":true,"deviceSn":"2","effectiveMode":mode,"enabled":false}),
+                false,
+            );
+            assert!(blocked.locked);
+            assert_eq!(blocked.checked, Some(false));
+            assert!(blocked.tooltip.as_deref().unwrap().contains("PrC.00=0"));
+        }
+
         let full = json!({
             "connected":true,"deviceSn":"2","sdoSource":"coe",
             "sdoEntries":[
+                {"id":"tchl.3C00","type":"bool","writable":true,"preview":false,"value":1,"requiresDisabled":true},
                 {"id":"tchl.3C01","type":"bool","writable":true,"preview":false,"value":0,"requiresDisabled":true}
             ]
         });
@@ -397,34 +428,51 @@ mod tests {
         );
         assert_eq!(wrong_mode.key, "tchl.3C01");
         assert!(wrong_mode.locked);
-        assert!(wrong_mode.tooltip.as_deref().unwrap().contains("MIT"));
+        assert!(
+            wrong_mode
+                .tooltip
+                .as_deref()
+                .unwrap()
+                .contains("CST / PT / MIT")
+        );
 
-        let mit_enabled = resolve_switch(
+        for mode in [10, 4, -6] {
+            let enabled_blocked = resolve_switch(
+                &cfg,
+                &full,
+                &json!({"connected":true,"deviceSn":"2","effectiveMode":mode,"enabled":true}),
+                false,
+            );
+            assert!(enabled_blocked.locked);
+            assert!(enabled_blocked.tooltip.as_deref().unwrap().contains("失能"));
+
+            let ready = resolve_switch(
+                &cfg,
+                &full,
+                &json!({"connected":true,"deviceSn":"2","effectiveMode":mode,"enabled":false}),
+                false,
+            );
+            assert!(!ready.locked);
+            assert_eq!(ready.checked, Some(false));
+        }
+
+        let fixed_sensor_mode = resolve_switch(
             &cfg,
             &full,
-            &json!({"connected":true,"deviceSn":"2","effectiveMode":-6,"enabled":true}),
+            &json!({"connected":true,"deviceSn":"2","effectiveMode":-1,"enabled":false}),
             false,
         );
-        assert!(mit_enabled.locked);
-        assert!(mit_enabled.tooltip.as_deref().unwrap().contains("失能"));
-
-        let mit_disabled = resolve_switch(
-            &cfg,
-            &full,
-            &json!({"connected":true,"deviceSn":"2","effectiveMode":-6,"enabled":false}),
-            false,
-        );
-        assert!(!mit_disabled.locked);
-        assert_eq!(mit_disabled.checked, Some(false));
+        assert!(fixed_sensor_mode.locked);
+        assert_eq!(fixed_sensor_mode.checked, Some(true));
     }
 
     #[test]
     fn switch_configs_accept_array_and_legacy_single_object() {
         assert_eq!(
-            configs(&json!({"switches":[{"key":"sdo.420C"},{"key":"sdo.3104"}]})).len(),
+            configs(&json!({"switches":[{"key":"sdo.4202"},{"key":"sdo.3104"}]})).len(),
             2
         );
-        assert_eq!(configs(&json!({"switch":{"key":"sdo.420C"}})).len(), 1);
+        assert_eq!(configs(&json!({"switch":{"key":"sdo.4202"}})).len(), 1);
         assert!(configs(&json!({})).is_empty());
     }
 }

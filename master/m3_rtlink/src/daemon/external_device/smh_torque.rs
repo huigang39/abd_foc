@@ -71,54 +71,60 @@ impl SmhParser {
     pub(in crate::daemon) fn feed(&mut self, bytes: &[u8]) -> Vec<SmhEvent> {
         self.buf.extend_from_slice(bytes);
         let mut events = Vec::new();
-        loop {
-            while let Some(&first) = self.buf.first() {
-                if self.accepted_header(first) {
+        let mut cursor = 0usize;
+        while cursor < self.buf.len() {
+            while cursor < self.buf.len() {
+                if self.accepted_header(self.buf[cursor]) {
                     break;
                 }
-                self.buf.remove(0);
+                cursor += 1;
             }
-            let Some(&head) = self.buf.first() else {
+            if cursor >= self.buf.len() {
                 break;
-            };
+            }
+            let rem = &self.buf[cursor..];
+            let head = rem[0];
             let frame_len = match head {
                 CF_TORQUE => 6usize,
                 CF_TEMPERATURE => 3usize,
                 CF_DIAGNOSTICS => 9usize,
                 _ => {
-                    self.buf.remove(0);
+                    cursor += 1;
                     continue;
                 }
             };
-            if self.buf.len() < frame_len {
+            if rem.len() < frame_len {
                 break;
             }
-            let valid = xor8(&self.buf[..frame_len - 1]) == self.buf[frame_len - 1]
-                && (head != CF_DIAGNOSTICS || self.buf[5] == 0x11);
+            let valid = xor8(&rem[..frame_len - 1]) == rem[frame_len - 1]
+                && (head != CF_DIAGNOSTICS || rem[5] == 0x11);
             if !valid {
-                self.buf.remove(0);
+                cursor += 1;
                 events.push(SmhEvent::ChecksumError);
                 continue;
             }
             match head {
                 CF_TORQUE => {
-                    let status = self.buf[1];
-                    let torque_nm = decode_torque_i24_nm(self.buf[2], self.buf[3], self.buf[4]);
+                    let status = rem[1];
+                    let torque_nm = decode_torque_i24_nm(rem[2], rem[3], rem[4]);
                     events.push(SmhEvent::Torque { status, torque_nm });
                 }
                 CF_TEMPERATURE => {
-                    let temp_c = f64::from(self.buf[1] as i8);
+                    let temp_c = f64::from(rem[1] as i8);
                     events.push(SmhEvent::Temperature { temp_c });
                 }
                 CF_DIAGNOSTICS => {
                     events.push(SmhEvent::Diagnostic {
-                        status: self.buf[1],
-                        diag_byte: self.buf[7],
+                        status: rem[1],
+                        diag_byte: rem[7],
                     });
                 }
                 _ => {}
             }
-            self.buf.drain(..frame_len);
+            cursor += frame_len;
+        }
+        if cursor > 0 {
+            self.buf.drain(..cursor);
         }
         if self.buf.len() > 256 {
             let drop_n = self.buf.len() - 64;
@@ -546,7 +552,7 @@ impl ExternalDevice for SmhTorqueDevice {
                     self.timeout_count = self.timeout_count.saturating_add(1);
                     out.logs.push((
                         "warn",
-                        "serial",
+                        crate::daemon::LogSource::Connect,
                         format!("三木禾力矩传感器响应超时 (串口 {})", self.settings.port),
                     ));
                 }
@@ -713,8 +719,8 @@ impl ExternalDevice for SmhTorqueDevice {
             "read_diagnostics" => self.read_diagnostics_live(),
             "zero_pos_save" => self.send_zero_command(&CMD_ZERO_POS_SAVE, "正向清零并保存"),
             "zero_neg_save" => self.send_zero_command(&CMD_ZERO_NEG_SAVE, "负向清零并保存"),
-            "zero_pos_temp" => self.send_zero_command(&CMD_ZERO_POS_TEMP, "正向清零(不保存)"),
-            "zero_neg_temp" => self.send_zero_command(&CMD_ZERO_NEG_TEMP, "负向清零(不保存)"),
+            "zero_pos_temp" => self.send_zero_command(&CMD_ZERO_POS_TEMP, "正向清零 (不保存)"),
+            "zero_neg_temp" => self.send_zero_command(&CMD_ZERO_NEG_TEMP, "负向清零 (不保存)"),
             "soft_zero" => {
                 if !self.have_sample {
                     return Err("尚未收到有效力矩读数, 无法执行软件归零".into());
@@ -853,7 +859,7 @@ impl ExternalDevice for SmhTorqueDevice {
                 },
                 {
                     "id": "zero_pos_save",
-                    "label": "正向清零(保存)",
+                    "label": "正向清零 (保存)",
                     "icon": "target",
                     "tone": "outline",
                     "disabled": false,
@@ -861,7 +867,7 @@ impl ExternalDevice for SmhTorqueDevice {
                 },
                 {
                     "id": "zero_neg_save",
-                    "label": "负向清零(保存)",
+                    "label": "负向清零 (保存)",
                     "icon": "target",
                     "tone": "outline",
                     "disabled": false,
@@ -869,7 +875,7 @@ impl ExternalDevice for SmhTorqueDevice {
                 },
                 {
                     "id": "zero_pos_temp",
-                    "label": "正向清零(临时)",
+                    "label": "正向清零 (临时)",
                     "icon": "target",
                     "tone": "subtle",
                     "disabled": false,
@@ -877,7 +883,7 @@ impl ExternalDevice for SmhTorqueDevice {
                 },
                 {
                     "id": "zero_neg_temp",
-                    "label": "负向清零(临时)",
+                    "label": "负向清零 (临时)",
                     "icon": "target",
                     "tone": "subtle",
                     "disabled": false,
@@ -1071,7 +1077,7 @@ pub(in crate::daemon) fn preview(settings: &ExternalDeviceSettings) -> ExternalD
                 { "id": "toggle_stream", "label": "启动上报", "icon": "play", "tone": "primary", "disabled": true },
                 { "id": "single_read", "label": "单次读取", "icon": "refresh", "tone": "outline", "disabled": true },
                 { "id": "read_temperature", "label": "读取温度", "icon": "thermometer", "tone": "outline", "disabled": true },
-                { "id": "zero_pos_save", "label": "正向清零(保存)", "icon": "target", "tone": "outline", "disabled": true }
+                { "id": "zero_pos_save", "label": "正向清零 (保存)", "icon": "target", "tone": "outline", "disabled": true }
             ],
             "metrics": []
         }),
@@ -1387,6 +1393,16 @@ fn smh_scope_profile() -> Value {
                 "unit": "N·m",
                 "axisGroup": "torque",
                 "defaultVisible": false,
+                "dashed": false
+            },
+            {
+                "id": "sensor_streaming",
+                "label": "1000 Hz 连续上报",
+                "group": "采集",
+                "unit": "",
+                "axisGroup": "count",
+                "defaultVisible": false,
+                "hidden": true,
                 "dashed": true
             },
             {

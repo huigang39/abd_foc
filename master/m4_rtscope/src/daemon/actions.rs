@@ -166,18 +166,9 @@ impl RtscopeDaemonState {
                 let latest_t = self.samples.back_time().unwrap_or(0.0);
                 let floor_t = (latest_t - self.window_s).max(0.0);
                 let start = self.samples.partition_point_time(|t| t < floor_t);
-                let mut lo = f64::INFINITY;
-                let mut hi = f64::NEG_INFINITY;
-                for (_, ys) in self.samples.col_slices(col, start..self.samples.len()) {
-                    for &v in ys {
-                        if v.is_finite() {
-                            lo = lo.min(v);
-                            hi = hi.max(v);
-                        }
-                    }
-                }
-                if lo <= hi {
-                    self.trigger_level = ((lo + hi) * 0.5 * 1000.0).round() / 1000.0;
+                let stats = self.samples.column_stats(col, start..self.samples.len());
+                if stats.count > 0 && stats.min <= stats.max {
+                    self.trigger_level = ((stats.min + stats.max) * 0.5 * 1000.0).round() / 1000.0;
                     self.ui_revision += 1;
                 }
             }

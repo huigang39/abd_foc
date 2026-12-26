@@ -20,6 +20,7 @@ fn owner(member: &str) -> Result<&'static str, String> {
         | "ratio"
         | "actuator_peak_current_a"
         | "actuator_rated_current_a"
+        | "motor_inertia_kg_m2"
         | "motor_rated_velocity_rpm"
         | "motor_max_velocity_rpm"
         | "rated_output_torque_nm"
@@ -32,7 +33,7 @@ fn owner(member: &str) -> Result<&'static str, String> {
         | "torque_calibration"
         | "stall_curve" => "actuator",
         "modulation" => "algo-modulation",
-        "torque.controller" | "loop_dividers" => "app-control",
+        "torque.controller" | "loop_dividers" => "algo-control",
         "torque.filter"
         | "torque.tracking_filter_configured"
         | "torque.velocity_cutoff_hz"
@@ -46,9 +47,11 @@ fn owner(member: &str) -> Result<&'static str, String> {
         | "sliding_mode_observer"
         | "sliding_mode_observer_enabled" => "algo-observer",
         "torque.friction"
+        | "torque.cogging"
         | "torque.harmonic"
         | "torque.vibration_damping"
         | "friction_configured"
+        | "cogging_configured"
         | "harmonic_configured" => "algo-compensator",
         "torque.zero"
         | "torque.zero_enabled"
@@ -68,18 +71,21 @@ fn owner(member: &str) -> Result<&'static str, String> {
         | "velocity_output_axis"
         | "pd_kp"
         | "pd_kd"
-        | "pd_enabled" => "app-control",
+        | "pd_enabled" => "algo-control",
         "calibration"
         | "friction_identification"
+        | "friction_heat_limit_a"
+        | "friction_heat_rate"
         | "friction_identification_enabled"
         | "torque_ripple_identification"
         | "torque_ripple_identification_enabled"
+        | "cogging_identification"
         | "calibration_current_a"
         | "calibration_enabled"
         | "encoder_calibration_enabled"
         | "encoder_calibration_observer"
         | "encoder_calibration_current_a"
-        | "encoder_calibration_velocity_rad_s" => "app-calibration",
+        | "encoder_calibration_velocity_rad_s" => "algo-calibration",
         "state_machine"
         | "default_mode"
         | "profile"
@@ -97,6 +103,7 @@ fn owner(member: &str) -> Result<&'static str, String> {
         | "board_bus_scale"
         | "board_bus_nominal_v"
         | "board_terminal_scale"
+        | "board_hardware_profile"
         | "board_pwm_hz"
         | "board_deadtime_ns"
         | "board_pwm_timer"
@@ -143,6 +150,7 @@ fn owner(member: &str) -> Result<&'static str, String> {
         | "control_budget_us"
         | "foc_budget_us"
         | "foc_margin_percent"
+        | "foc_max_overruns"
         | "detection_limits"
         | "adc_offset_tolerance"
         | "fault_word_bits"
@@ -191,7 +199,12 @@ fn configuration_groups(config: &Value) -> Result<ConfigurationGroups<'_>, Strin
     let mut groups = ConfigurationGroups::new();
     for (key, value) in config.as_object().ok_or("固件配置必须是对象")? {
         if key == "current" || key == "torque" {
-            for (field, value) in value.as_object().ok_or("电流环配置必须是对象")? {
+            let err_msg = if key == "torque" {
+                "力矩环配置必须是对象"
+            } else {
+                "电流环配置必须是对象"
+            };
+            for (field, value) in value.as_object().ok_or(err_msg)? {
                 let member = format!("{key}.{field}");
                 groups
                     .entry(owner(&member)?)
@@ -214,7 +227,8 @@ pub(crate) fn write_configuration(
 ) -> Result<(String, Vec<Value>), String> {
     let groups = configuration_groups(config)?;
     let mut source = String::from("#include \"drive.h\"\n\nconst DriveConfig project_config = {\n");
-    let scheduler = crate::module_layout::page_for_module("app-scheduler").unwrap();
+    let scheduler = crate::module_layout::page_for_module("app-scheduler")
+        .ok_or("配置模块 app-scheduler 没有页面归属")?;
     let firmware_root = "../".repeat(scheduler.directory().split('/').count());
     let mut files = Vec::new();
     for (id, members) in &groups {
@@ -258,6 +272,7 @@ pub(crate) fn current_configuration(config: &Value) -> Result<String, String> {
         "adc_rail",
         "pole_pairs",
         "control_interval_limit_us",
+        "foc_max_overruns",
         "sample_period_us",
         "current_divider",
         "offset_samples",
@@ -303,19 +318,27 @@ pub(crate) fn current_configuration(config: &Value) -> Result<String, String> {
     Ok(source)
 }
 
-fn fields(project: &Value, module: &Value) -> Vec<Value> {
+fn fields(project: &Value, module: &Value) -> Result<Vec<Value>, String> {
     let id = text(&module["id"]);
     let definitions = array(&module["params"]);
-    project["instances"][id]["parameters"].as_object().into_iter().flatten()
+    project["instances"][id]["parameters"]
+        .as_object()
+        .into_iter()
+        .flatten()
         .filter(|(key, _)| key.as_str() != "children")
         .map(|(key, value)| {
-            let field = definitions.iter().find(|field| field["key"] == *key).unwrap_or(&Value::Null);
-            let page = crate::module_layout::page_for_parameter(id, key).expect("configured field page");
-            json!({"moduleId":id,"pageId":page.id,"key":key,"type":field["type"],
+            let field = definitions
+                .iter()
+                .find(|field| field["key"] == *key)
+                .unwrap_or(&Value::Null);
+            let page = crate::module_layout::page_for_parameter(id, key)
+                .ok_or_else(|| format!("配置参数 {id}.{key} 没有页面归属"))?;
+            Ok(json!({"moduleId":id,"pageId":page.id,"key":key,"type":field["type"],
                 "unit":crate::configuration::label(&field["unit"]),
                 "label":crate::configuration::label(&field["label"]),"hidden":field["hidden"] == true,
-                "path":format!("/instances/{id}/parameters/{key}"),"value":value})
-        }).collect()
+                "path":format!("/instances/{id}/parameters/{key}"),"value":value}))
+        })
+        .collect()
 }
 
 fn sources(root: &Path, files: &[Value], owns: impl Fn(&Value) -> bool) -> Vec<String> {
@@ -335,17 +358,23 @@ pub(crate) fn write_report(
 ) -> Result<(), String> {
     let groups = configuration_groups(config)?;
     let catalog = crate::configuration::catalog();
-    let parameters: Vec<_> = array(&catalog["modules"])
-        .iter()
-        .flat_map(|module| fields(project, module))
-        .collect();
-    let children: Vec<_> = array(&catalog["modules"]).iter().flat_map(|module| {
+    let mut parameters = Vec::new();
+    for module in array(&catalog["modules"]) {
+        parameters.extend(fields(project, module)?);
+    }
+    let mut children = Vec::new();
+    for module in array(&catalog["modules"]) {
         let id = text(&module["id"]);
-        array(&project["instances"][id]["parameters"]["children"]).iter().enumerate().map(move |(index, child)| {
-            let page = crate::module_layout::page_for_child(id, text(&child["type"])).expect("configured child page");
-            json!({"moduleId":id,"pageId":page.id,"path":format!("/instances/{id}/parameters/children/{index}"),"value":child})
-        })
-    }).collect();
+        for (index, child) in array(&project["instances"][id]["parameters"]["children"])
+            .iter()
+            .enumerate()
+        {
+            let child_type = text(&child["type"]);
+            let page = crate::module_layout::page_for_child(id, child_type)
+                .ok_or_else(|| format!("配置子模块 {id}.{child_type} 没有页面归属"))?;
+            children.push(json!({"moduleId":id,"pageId":page.id,"path":format!("/instances/{id}/parameters/children/{index}"),"value":child}));
+        }
+    }
     let mut pages = Vec::new();
     for page in crate::module_layout::PAGES {
         let path = root.join(format!("firmware/{}/configuration.json", page.directory()));
@@ -375,16 +404,20 @@ pub(crate) fn write_report(
         write_json(&path, &snapshot)?;
         pages.push(snapshot);
     }
-    let modules: Vec<_> = array(&crate::configuration::catalog()["modules"]).iter().map(|module| {
-        let id = text(&module["id"]);
-        let page = crate::module_layout::page_for_module(id).expect("configured module page");
-        json!({"moduleId":id,"title":crate::configuration::label(&module["title"]),
-            "pageId":page.id,"pageTitle":page.title(),
-            "parameters":parameters.iter().filter(|field| field["moduleId"] == id).collect::<Vec<_>>(),
-            "children":crate::configuration::localized(catalog["children"][id].clone()),
-            "firmware":module["firmware"],"sources":sources(root, files, |file| file["moduleId"] == id),
-            "generatedMembers":groups.get(id).map(|members| members.iter().map(|(key,_)|key).collect::<Vec<_>>()).unwrap_or_default()})
-    }).collect();
+    let modules = array(&catalog["modules"])
+        .iter()
+        .map(|module| {
+            let id = text(&module["id"]);
+            let page = crate::module_layout::page_for_module(id)
+                .ok_or_else(|| format!("配置模块 {id} 没有页面归属"))?;
+            Ok(json!({"moduleId":id,"title":crate::configuration::label(&module["title"]),
+                "pageId":page.id,"pageTitle":page.title(),
+                "parameters":parameters.iter().filter(|field| field["moduleId"] == id).collect::<Vec<_>>(),
+                "children":crate::configuration::localized(catalog["children"][id].clone()),
+                "firmware":module["firmware"],"sources":sources(root, files, |file| file["moduleId"] == id),
+                "generatedMembers":groups.get(id).map(|members| members.iter().map(|(key,_)|key).collect::<Vec<_>>()).unwrap_or_default()}))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
     write_json(
         &root.join("build/reports/configuration-map.json"),
         &json!({

@@ -138,8 +138,10 @@ int ethercat_open(const char *interface_name) {
     if (n <= 0)
         return n;
     for (int i = 0; i < n; i++) {
-        if ((states[i] & 0x0f) == EC_STATE_OPERATIONAL)
+        if ((states[i] & 0x0f) == EC_STATE_OPERATIONAL) {
+            ethercat_close();
             return -5;
+        }
     }
     configured = 1;
     ecx_context.manualstatechange = 0;
@@ -155,16 +157,21 @@ int ethercat_open(const char *interface_name) {
     int check = ethercat_capture_check(ecx_port.sockhandle, 0, scan_error, sizeof(scan_error));
     if (check <= 0) {
         ownership_lost = 1;
+        ethercat_close();
         return check;
     }
 #endif
-    if (found <= 0)
+    if (found <= 0) {
         snprintf(scan_error,
                  sizeof(scan_error),
                  "BRD detected %d slaves, ec_config_init returned %d",
                  n,
                  found);
-    return found > 0 ? found : -3;
+        configured = 0;
+        ethercat_close();
+        return -3;
+    }
+    return found;
 }
 
 void ethercat_close(void) {
@@ -268,7 +275,24 @@ int ethercat_state(uint16_t slave, uint16_t state) {
     ec_slave[slave].state = state;
     if (ec_writestate(slave) <= 0)
         return 0;
-    return ec_statecheck(slave, state, EC_TIMEOUTSTATE) == state;
+    uint16_t actual = ec_statecheck(slave, state, EC_TIMEOUTSTATE);
+    if ((ec_slave[slave].state & EC_STATE_ERROR) ||
+        (actual != state && (state == EC_STATE_INIT || state == EC_STATE_PRE_OP))) {
+        ec_slave[slave].state = (uint16_t)(state | EC_STATE_ACK);
+        if (ec_writestate(slave) <= 0)
+            return 0;
+        actual = ec_statecheck(slave, state, EC_TIMEOUTSTATE);
+    }
+    if (actual != state) {
+        snprintf(scan_error,
+                 sizeof(scan_error),
+                 "Slave %u state transition to 0x%02X remained at 0x%02X",
+                 (unsigned)slave,
+                 (unsigned)state,
+                 (unsigned)ec_slave[slave].state);
+        return 0;
+    }
+    return 1;
 }
 
 int ethercat_unmap(void) {
@@ -279,22 +303,36 @@ int ethercat_unmap(void) {
     expected_wkc = 0;
     memset(&ec_group[0], 0, sizeof(ec_group[0]));
     for (int i = 0; i <= ec_slavecount; i++) {
+        uint8_t used = ec_slave[i].FMMUunused;
+        if (used > EC_MAXFMMU)
+            used = EC_MAXFMMU;
         ec_slave[i].outputs = NULL;
         ec_slave[i].inputs = NULL;
         ec_slave[i].Ostartbit = 0;
         ec_slave[i].Istartbit = 0;
+        ec_slave[i].Obits = 0;
+        ec_slave[i].Ibits = 0;
         ec_slave[i].Obytes = 0;
         ec_slave[i].Ibytes = 0;
         ec_slave[i].FMMUunused = 0;
         memset(ec_slave[i].FMMU, 0, sizeof(ec_slave[i].FMMU));
         if (i) {
-            ec_dcsync0((uint16_t)i, FALSE, 0, 0);
-            if (ec_FPWR(ec_slave[i].configadr,
-                        ECT_REG_FMMU0,
-                        sizeof(ec_slave[i].FMMU),
-                        ec_slave[i].FMMU,
-                        EC_TIMEOUTRET) <= 0)
-                return 0;
+            if (ec_slave[i].hasdc)
+                ec_dcsync0((uint16_t)i, FALSE, 0, 0);
+            for (uint8_t f = 0; f < used; f++) {
+                if (ec_FPWR(ec_slave[i].configadr,
+                            (uint16_t)(ECT_REG_FMMU0 + sizeof(ec_fmmut) * f),
+                            sizeof(ec_fmmut),
+                            &ec_slave[i].FMMU[f],
+                            EC_TIMEOUTRET3) <= 0) {
+                    snprintf(scan_error,
+                             sizeof(scan_error),
+                             "Slave %d FMMU%u unmap FPWR failed",
+                             i,
+                             (unsigned)f);
+                    return 0;
+                }
+            }
         }
     }
     return 1;

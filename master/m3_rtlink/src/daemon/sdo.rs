@@ -15,6 +15,14 @@ const DEFAULTS: u32 = 5;
 const INFO: u32 = 6;
 const FRICTION: u32 = 11;
 const TUNE: u32 = 12;
+const TABLE: u32 = 14;
+const TABLE_READ: u32 = 0;
+const TABLE_STAGE: u32 = 1;
+const TABLE_COMMIT: u32 = 2;
+const TABLE_CHUNK_MAX: usize = 176;
+const TABLE_RESERVED_OFFSET: u32 = 336;
+const SDO_TYPE_CURVE: u32 = 6;
+const SDO_FLAG_MODIFIED: u32 = 64;
 pub(super) const DESCRIBE_LIVE: u32 = 0x3156494C;
 const MAX_ENTRIES: usize = 384;
 const PARAMETER_REJECTED: &str = "设备拒绝了参数或参数组合";
@@ -22,7 +30,9 @@ const TABLE_CHANGED: &str = "读取期间设备参数已变化, 请重新读取"
 const TIMEOUT: Duration = Duration::from_secs(40);
 
 pub(super) fn word(data: &[u8], index: usize) -> u32 {
-    u32::from_le_bytes(data[index * 4..index * 4 + 4].try_into().unwrap())
+    data.get(index * 4..index * 4 + 4)
+        .and_then(|s| s.try_into().ok())
+        .map_or(0, u32::from_le_bytes)
 }
 
 fn text_field(bytes: &[u8]) -> String {
@@ -71,23 +81,27 @@ fn description(reply: &[u8; 256]) -> Result<Value, String> {
         || !min.is_finite()
         || !max.is_finite()
         || min > max
-        || !matches!(kind, 1 | 2)
+        || !matches!(kind, 1 | 2 | SDO_TYPE_CURVE)
     {
-        return Err(format!("参数 {id:#x} 的描述无效"));
+        return Err(format!("参数 0x{id:04X} 的描述无效"));
     }
     let decode = |slot| {
         let bits = word(reply, slot);
         match kind {
             2 if bits <= 1 => Some(json!(bits)),
-            1 if f32::from_bits(bits).is_finite() => Some(json!(f32::from_bits(bits))),
+            1 | SDO_TYPE_CURVE if f32::from_bits(bits).is_finite() => {
+                Some(json!(f32::from_bits(bits)))
+            }
             _ => None,
         }
     };
-    let value = decode(11).ok_or_else(|| format!("参数 {id:#x} 的值无效"))?;
+    let value = decode(11).ok_or_else(|| format!("参数 0x{id:04X} 的值无效"))?;
     let saved = decode(12).unwrap_or(Value::Null);
-    let modified = flags & 6 == 0 && !saved.is_null() && saved != value;
+    let modified = flags & 6 == 0
+        && ((kind == SDO_TYPE_CURVE && (flags & SDO_FLAG_MODIFIED) != 0)
+            || (!saved.is_null() && saved != value));
     let active = if flags & 16 != 0 {
-        decode(8).ok_or_else(|| format!("参数 {id:#x} 的运行值无效"))?
+        decode(8).ok_or_else(|| format!("参数 0x{id:04X} 的运行值无效"))?
     } else {
         Value::Null
     };
@@ -99,15 +113,20 @@ fn description(reply: &[u8; 256]) -> Result<Value, String> {
         _ => "在线调整",
     };
     let group = text_field(&reply[64..96]);
-    Ok(json!({
+    let mut entry = json!({
         "id":format!("sdo.{id:04X}"), "sdoId":id,"name":name,"label":name,
         "index":format!("0x{id:04X}"),"group":group,"section":section,
-        "type":if kind==2 {"bool"}else{"f32"},"unit":text_field(&reply[160..176]),
+        "type":match kind { 2 => "bool", SDO_TYPE_CURVE => "curve", _ => "f32" },
+        "unit":text_field(&reply[160..176]),
         "options":if kind==2 {json!({"0":"关闭","1":"开启"})}else{Value::Null},
         "integer":flags&8!=0,"activeValue":active,"savedValue":saved,"modified":modified,
         "requiresDisabled":flags&1!=0,"requiresReboot":requires_reboot,
         "writable":flags&6==0,"min":min,"max":max,"value":value,"preview":false
-    }))
+    });
+    if kind == SDO_TYPE_CURVE {
+        entry["points"] = json!([]);
+    }
+    Ok(entry)
 }
 
 #[derive(Default)]
@@ -155,6 +174,8 @@ struct Job {
     count: usize,
     staged: Vec<Value>,
     seen_ids: std::collections::HashSet<u32>,
+    table_write: Option<(u32, Vec<u8>, usize)>,
+    table_reads: Vec<(usize, u32, u32, Vec<Value>)>,
     completed: Completion,
 }
 
@@ -221,6 +242,7 @@ impl Client {
     pub(super) fn mutating(&self) -> bool {
         self.job.as_ref().is_some_and(|job| {
             matches!(job.command[2], WRITE | TUNE | SAVE | DEFAULTS)
+                || (job.command[2] == TABLE && job.command[3] != TABLE_READ)
                 || startup_sound::Op::is_mutating(&job.command)
         })
     }
@@ -339,6 +361,7 @@ impl Client {
         }
         let mut command = [0; 9];
         let mut single_slot = None;
+        let mut table_write = None;
         if method == "sdo.read" {
             command[2] = INFO;
         } else {
@@ -358,61 +381,104 @@ impl Client {
                     if entry["writable"] != true {
                         return Err("参数只读或由校准流程管理".into());
                     }
-                    let temporary = params["temporary"] == true;
-                    let separate = !entry["activeValue"].is_null();
-                    if let Some(previous) = params.get("expectedValue") {
-                        let numeric = |value: &Value| {
-                            value
-                                .as_f64()
-                                .or_else(|| value.as_bool().map(|b| f64::from(u8::from(b))))
-                        };
-                        let expected = numeric(previous).ok_or("缺少有效的原参数值")? as f32;
-                        if !expected.is_finite()
-                            || numeric(
-                                &entry[if temporary && separate {
-                                    "activeValue"
-                                } else {
-                                    "value"
-                                }],
-                            )
-                            .map(|v| v as f32)
-                                != Some(expected)
-                        {
-                            return Err("参数值已变化, 请核对后重新调整".into());
+                    if entry["type"] == "curve" {
+                        let sdo_id = entry["sdoId"]
+                            .as_u64()
+                            .and_then(|id| u32::try_from(id).ok())
+                            .ok_or("设备参数编号无效")?;
+                        let raw_points = params
+                            .get("points")
+                            .or_else(|| params.get("value"))
+                            .and_then(Value::as_array)
+                            .ok_or("曲线表参数须为数据点数组")?;
+                        if raw_points.len() > 32 {
+                            return Err("最多填写 32 组数据点".into());
                         }
-                    }
-                    let value = as_f64(&params["value"])
-                        .or_else(|| {
-                            params["value"]
-                                .as_bool()
-                                .map(|flag| if flag { 1.0 } else { 0.0 })
-                        })
-                        .filter(|v| v.is_finite())
-                        .ok_or("参数须为有效数值")?;
-                    if entry["integer"] == true && value.fract() != 0. {
-                        return Err("此参数必须为整数".into());
-                    }
-                    let v = value as f32;
-                    if !v.is_finite()
-                        || v < entry["min"].as_f64().ok_or("设备未提供参数下限")? as f32
-                        || v > entry["max"].as_f64().ok_or("设备未提供参数上限")? as f32
-                    {
-                        return Err("超出设备参数范围".into());
-                    }
-                    command[2] = if temporary && separate { TUNE } else { WRITE };
-                    command[3] = entry["sdoId"]
-                        .as_u64()
-                        .and_then(|id| u32::try_from(id).ok())
-                        .ok_or("设备参数编号无效")?;
-                    if entry["type"] == "bool" {
-                        if value != 0.0 && value != 1.0 {
-                            return Err("开关值只允许 0 或 1".into());
+                        let mut blob = Vec::with_capacity(4 + raw_points.len() * 8);
+                        blob.extend_from_slice(&(raw_points.len() as u32).to_le_bytes());
+                        for pt in raw_points {
+                            let (x, y) = if let Some(arr) = pt.as_array() {
+                                (arr.first().and_then(as_f64), arr.get(1).and_then(as_f64))
+                            } else {
+                                (
+                                    pt.get("currentA").and_then(as_f64),
+                                    pt.get("torqueNm")
+                                        .or_else(|| pt.get("durationS"))
+                                        .and_then(as_f64),
+                                )
+                            };
+                            let (Some(x), Some(y)) = (x, y) else {
+                                return Err("曲线表数据点无效".into());
+                            };
+                            let (xf, yf) = (x as f32, y as f32);
+                            if !xf.is_finite() || !yf.is_finite() {
+                                return Err("曲线表数据点必须为有限数值".into());
+                            }
+                            blob.extend_from_slice(&xf.to_le_bytes());
+                            blob.extend_from_slice(&yf.to_le_bytes());
                         }
-                        command[5] = 2;
-                        command[6] = value as u32;
+                        command[2] = TABLE;
+                        command[3] = TABLE_STAGE;
+                        command[4] = sdo_id;
+                        table_write = Some((sdo_id, blob, 0usize));
+                        single_slot = Some((slot, entries.len()));
                     } else {
-                        command[5] = 1;
-                        command[6] = v.to_bits();
+                        let temporary = params["temporary"] == true;
+                        let separate = !entry["activeValue"].is_null();
+                        if let Some(previous) = params.get("expectedValue") {
+                            let numeric = |value: &Value| {
+                                value
+                                    .as_f64()
+                                    .or_else(|| value.as_bool().map(|b| f64::from(u8::from(b))))
+                            };
+                            let expected = numeric(previous).ok_or("缺少有效的原参数值")? as f32;
+                            if !expected.is_finite()
+                                || numeric(
+                                    &entry[if temporary && separate {
+                                        "activeValue"
+                                    } else {
+                                        "value"
+                                    }],
+                                )
+                                .map(|v| v as f32)
+                                    != Some(expected)
+                            {
+                                return Err("参数值已变化, 请核对后重新调整".into());
+                            }
+                        }
+                        let value = as_f64(&params["value"])
+                            .or_else(|| {
+                                params["value"]
+                                    .as_bool()
+                                    .map(|flag| if flag { 1.0 } else { 0.0 })
+                            })
+                            .filter(|v| v.is_finite())
+                            .ok_or("参数须为有效数值")?;
+                        if entry["integer"] == true && value.fract() != 0. {
+                            return Err("此参数必须为整数".into());
+                        }
+                        let v = value as f32;
+                        if !v.is_finite()
+                            || v < entry["min"].as_f64().ok_or("设备未提供参数下限")? as f32
+                            || v > entry["max"].as_f64().ok_or("设备未提供参数上限")? as f32
+                        {
+                            return Err("超出设备参数范围".into());
+                        }
+                        command[2] = if temporary && separate { TUNE } else { WRITE };
+                        command[3] = entry["sdoId"]
+                            .as_u64()
+                            .and_then(|id| u32::try_from(id).ok())
+                            .ok_or("设备参数编号无效")?;
+                        if entry["type"] == "bool" {
+                            if value != 0.0 && value != 1.0 {
+                                return Err("开关值只允许 0 或 1".into());
+                            }
+                            command[5] = 2;
+                            command[6] = value as u32;
+                        } else {
+                            command[5] = 1;
+                            command[6] = v.to_bits();
+                        }
                     }
                 }
                 "sdo.save" => command[2] = SAVE,
@@ -421,14 +487,20 @@ impl Client {
             }
         }
         let rx = self.enqueue(command);
-        if let Some((slot, count)) = single_slot
-            && let Some(job) = self.job.as_mut()
-        {
-            job.count = count;
-            job.readback = Readback::Single {
-                slot,
-                sdo_id: command[3],
-            };
+        if let Some(job) = self.job.as_mut() {
+            job.table_write = table_write;
+            if let Some((slot, count)) = single_slot {
+                let target_id = if job.command[2] == TABLE {
+                    job.command[4]
+                } else {
+                    job.command[3]
+                };
+                job.count = count;
+                job.readback = Readback::Single {
+                    slot,
+                    sdo_id: target_id,
+                };
+            }
         }
         Ok(rx)
     }
@@ -451,6 +523,8 @@ impl Client {
             count: 0,
             staged: Vec::new(),
             seen_ids: Default::default(),
+            table_write: None,
+            table_reads: Vec::new(),
             completed,
         });
     }
@@ -527,7 +601,8 @@ impl Client {
             return;
         }
         let preserve_on_reject = matches!(job.readback, Readback::Single { .. })
-            && matches!(job.command[2], WRITE | TUNE)
+            && (matches!(job.command[2], WRITE | TUNE)
+                || (job.command[2] == TABLE && job.command[3] != TABLE_READ))
             && matches!(&result, Err(e) if e == PARAMETER_REJECTED);
         self.failed = result.is_err() && !preserve_on_reject;
         if result.is_ok() {
@@ -761,6 +836,81 @@ impl Job {
             if self.command[2] == SAVE && self.readback == Readback::Normal {
                 return Ok(true);
             }
+            if self.command[2] == TABLE && self.command[3] == TABLE_STAGE {
+                if let Some((sdo_id, blob, offset)) = self.table_write.as_mut() {
+                    let chunk = (blob.len() - *offset).min(TABLE_CHUNK_MAX);
+                    *offset += chunk;
+                    if *offset < blob.len() {
+                        self.command[2] = TABLE;
+                        self.command[3] = TABLE_STAGE;
+                        self.command[4] = *sdo_id;
+                    } else {
+                        self.command[2] = TABLE;
+                        self.command[3] = TABLE_COMMIT;
+                        self.command[4] = *sdo_id;
+                        self.command[5] = blob.len() as u32;
+                        self.command[6] = crc32_ieee(blob);
+                    }
+                    self.command[7] = rev;
+                    return self.send(base, owner, sequence, write);
+                }
+                return Err("曲线表暂存状态无效".into());
+            }
+            if self.command[2] == TABLE && self.command[3] == TABLE_COMMIT {
+                self.table_write = None;
+            }
+            if self.command[2] == TABLE && self.command[3] == TABLE_READ {
+                if self.command[7] != rev || self.count != count {
+                    return Err(TABLE_CHANGED.into());
+                }
+                let Some((staged_slot, sdo_id, page, collected)) = self.table_reads.last_mut()
+                else {
+                    return Err("曲线表读取状态无效".into());
+                };
+                if word(&reply, 7) != *sdo_id || word(&reply, 8) != *page {
+                    return Err("曲线表分页应答不匹配".into());
+                }
+                let total = word(&reply, 9);
+                let first = word(&reply, 10);
+                let chunk = word(&reply, 11);
+                if total > 32 || first != *page * 16 || chunk > 16 || first + chunk > total {
+                    return Err("曲线表分页范围无效".into());
+                }
+                for i in 0..chunk as usize {
+                    let x = f32::from_bits(word(&reply, 12 + 2 * i));
+                    let y = f32::from_bits(word(&reply, 13 + 2 * i));
+                    if !x.is_finite() || !y.is_finite() {
+                        return Err("曲线表包含无效数值".into());
+                    }
+                    collected.push(json!([f64::from(x), f64::from(y)]));
+                }
+                if first + chunk < total && *page == 0 {
+                    *page = 1;
+                    self.command[2] = TABLE;
+                    self.command[3] = TABLE_READ;
+                    self.command[4] = *sdo_id;
+                    self.command[5] = 1;
+                    self.command[6] = 0;
+                    self.command[7] = rev;
+                    return self.send(base, owner, sequence, write);
+                }
+                let slot_idx = *staged_slot;
+                let pts = std::mem::take(collected);
+                self.table_reads.pop();
+                if let Some(target) = self.staged.get_mut(slot_idx) {
+                    target["points"] = Value::Array(pts);
+                }
+                if let Some((_, next_id, next_page, _)) = self.table_reads.last() {
+                    self.command[2] = TABLE;
+                    self.command[3] = TABLE_READ;
+                    self.command[4] = *next_id;
+                    self.command[5] = *next_page;
+                    self.command[6] = 0;
+                    self.command[7] = rev;
+                    return self.send(base, owner, sequence, write);
+                }
+                return Ok(true);
+            }
             if self.command[2] == FRICTION {
                 self.friction_page(&reply)?;
                 self.command[3] += 1;
@@ -791,6 +941,19 @@ impl Job {
                 }
                 self.staged.push(item);
                 if matches!(self.readback, Readback::Single { .. }) {
+                    if let Some(last) = self.staged.last()
+                        && last["type"] == "curve"
+                        && last["value"].as_f64().unwrap_or(0.0) > 0.0
+                    {
+                        self.table_reads.push((0, id, 0, Vec::new()));
+                        self.command[2] = TABLE;
+                        self.command[3] = TABLE_READ;
+                        self.command[4] = id;
+                        self.command[5] = 0;
+                        self.command[6] = 0;
+                        self.command[7] = rev;
+                        return self.send(base, owner, sequence, write);
+                    }
                     return Ok(true);
                 }
             }
@@ -806,6 +969,23 @@ impl Job {
                 self.count = count;
                 self.command[7] = rev;
                 if slot == count {
+                    for (idx, item) in self.staged.iter().enumerate() {
+                        if item["type"] == "curve"
+                            && item["value"].as_f64().unwrap_or(0.0) > 0.0
+                            && let Some(id) =
+                                item["sdoId"].as_u64().and_then(|v| u32::try_from(v).ok())
+                        {
+                            self.table_reads.push((idx, id, 0, Vec::new()));
+                        }
+                    }
+                    if let Some((_, next_id, next_page, _)) = self.table_reads.last() {
+                        self.command[2] = TABLE;
+                        self.command[3] = TABLE_READ;
+                        self.command[4] = *next_id;
+                        self.command[5] = *next_page;
+                        self.command[6] = 0;
+                        return self.send(base, owner, sequence, write);
+                    }
                     return Ok(true);
                 }
                 self.command[2] = DESCRIBE;
@@ -839,6 +1019,21 @@ impl Job {
         if let Completion::StartupSound(op) = &self.completed {
             op.prepare_send(&mut self.command, base, &write)?;
         }
+        if self.command[2] == TABLE
+            && self.command[3] == TABLE_STAGE
+            && let Some((sdo_id, blob, offset)) = &self.table_write
+        {
+            let end = (*offset + TABLE_CHUNK_MAX).min(blob.len());
+            let chunk = &blob[*offset..end];
+            let mut padded = chunk.to_vec();
+            while !padded.len().is_multiple_of(4) {
+                padded.push(0);
+            }
+            write(base + TABLE_RESERVED_OFFSET, &padded)?;
+            self.command[4] = *sdo_id;
+            self.command[5] = (*offset as u32) | ((chunk.len() as u32) << 16);
+            self.command[6] = crc32_ieee(chunk);
+        }
         *sequence = sequence.wrapping_add(1) | 0x8000_0000;
         self.command[0] = *sequence;
         self.command[1] = owner;
@@ -869,6 +1064,14 @@ fn parameter_log(entry: &Value, params: &Value) -> String {
     } else {
         format!("{group}{label}")
     };
+    if entry["type"] == "curve" {
+        let count = params
+            .get("points")
+            .or_else(|| params.get("value"))
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len);
+        return format!("写入 SDO 配置 {name} = {count} 组数据点");
+    }
     let raw = &params["value"];
     let number = raw
         .as_bool()
@@ -906,6 +1109,10 @@ fn check_write_context(state: &RtlinkDaemonState, params: &Value) -> Result<(), 
     if let Some(token) = params.get("expectedSdoVersion") {
         let current_version = if let Some(tchl) = &state.tchl_active {
             json!([0, tchl.sdo.generation])
+        } else if let Some(huayan) = &state.huayan_active {
+            json!([0, huayan.sdo.generation])
+        } else if let Some(yt) = &state.yt_active {
+            json!([0, yt.sdo.generation])
         } else {
             json!([state.sdo.boot, state.sdo.revision])
         };
@@ -948,16 +1155,34 @@ fn check_write_context(state: &RtlinkDaemonState, params: &Value) -> Result<(), 
     Ok(())
 }
 
-pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value {
-    let method = req["method"].as_str().unwrap_or_default();
+pub(super) fn dispatch(
+    shared: &Mutex<RtlinkDaemonState>,
+    method: &str,
+    params: &Value,
+) -> Result<Value, String> {
     let mut session = None;
     let mut run = || -> Result<Value, String> {
+        if method.starts_with("band.") {
+            return super::actions::band::dispatch(shared, method, params);
+        }
+        if let Some(res) = super::actions::sound::dispatch_shared(shared, method, params) {
+            return res;
+        }
+        if method == "update.transfer" {
+            return programming::flash_shared(shared, params, &|_| {});
+        }
+        if method == "device.erase_backup" {
+            return programming::erase_backup_shared(shared, params, &|_| {});
+        }
         let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
         if method == "sdo.history" {
-            if state.tchl_active.is_some() {
-                return Err("TCHL EtherCAT 设备暂不支持参数历史备份".into());
+            if state.tchl_active.is_some()
+                || state.huayan_active.is_some()
+                || state.yt_active.is_some()
+            {
+                return Err("当前外部 EtherCAT 设备暂不支持参数历史备份".into());
             }
-            let (rx, device, boot) = history::begin(&mut state, &req["params"])?;
+            let (rx, device, boot) = history::begin(&mut state, params)?;
             drop(state);
             let snapshot = rx
                 .recv_timeout(TIMEOUT + Duration::from_secs(1))
@@ -970,45 +1195,122 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
                 return Err("设备已切换, 请重新读取备份".into());
             }
             let entries = state.sdo.entries.clone().unwrap_or_default();
+            let diagnostics = state.profile.diagnostics.clone();
             drop(state);
-            return Ok(json!({"jsonrpc":"2.0","id":req["id"],"result":snapshot.view(&entries)?}));
+            return snapshot.view(&entries, &diagnostics);
         }
         if method == "device.load_description" {
-            let params = &req["params"];
-            let background = params["background"].as_bool() == Some(true);
-            let path_opt = params["path"]
-                .as_str()
-                .filter(|s| !s.trim().is_empty())
-                .map(PathBuf::from);
-            let inline_val = path_opt.is_none().then(|| {
-                params
-                    .get("profile")
-                    .cloned()
-                    .unwrap_or_else(|| params.clone())
-            });
+            let params_snapshot = params.clone();
             drop(state);
-            let prof = if let Some(ref path) = path_opt {
-                DeviceProfile::load_from_path(path)?
-            } else {
-                serde_json::from_value::<DeviceProfile>(inline_val.unwrap_or(Value::Null))
-                    .map_err(|e| format!("解析设备描述配置失败: {e}"))?
-            };
-            if let Some(ver) = prof.schema_version
-                && ver != 1
-            {
-                return Err(format!("不支持的设备描述版本: {ver}"));
-            }
+            let (prof, path_opt, background) =
+                super::actions::parse_profile_description(&params_snapshot)?;
             let preloaded_elf = preload_profile_elf(&prof, path_opt.as_deref());
             let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
-            if !background || !state.should_skip_background_profile(&prof, path_opt.as_deref()) {
-                state.apply_profile_with_symbols(prof, path_opt, preloaded_elf);
-            }
-            return Ok(json!({"jsonrpc":"2.0","id":req["id"],"result":state.build_full_state()}));
+            let result = super::actions::finish_load_description(
+                &mut state,
+                prof,
+                path_opt,
+                background,
+                preloaded_elf,
+            );
+            return Ok(result);
         }
         if method == "device.configure"
-            && let Some(elf) = req["params"]["elfPath"]
-                .as_str()
-                .filter(|s| !s.trim().is_empty())
+            && params["realtimeMode"].as_str().is_some_and(|s| {
+                realtime::RealtimeMode::parse(s) == realtime::RealtimeMode::Extreme
+            })
+            && !realtime::is_process_elevated()
+            && !cfg!(test)
+            && state.transport != "virtual"
+            && state.command_shm_path.is_some()
+            && std::env::var_os("RTLINK_VIRTUAL").is_none()
+            && std::env::var_os("RTLINK_NO_ELEVATE").is_none()
+        {
+            super::actions::check_assistant_context(&state, method, params)?;
+            if state.fault_reset.is_some() {
+                return Err("正在清除故障, 请等待设备确认".into());
+            }
+            if state.connected
+                && (state.disable_available()
+                    || state.jog_deadline.is_some()
+                    || state.feedback_calibrating())
+            {
+                return Err(
+                    "切换顶级模式需请求管理员/sudo 权限并重启通信服务, 请先失能电机".into(),
+                );
+            }
+            let exe = std::env::current_exe().map_err(|e| format!("无法获取当前程序路径: {e}"))?;
+            execute_state_action(&mut state, method, params)?;
+            if state.connected {
+                state.end_link();
+                state.mbox_release_requested = true;
+                let mut live = state.live_jlink.take();
+                state.release_jlink(&mut live);
+                let mut live_ecat = state.live_ethercat.take();
+                state.close_ethercat_session(&mut live_ecat);
+            }
+            if state.ensemble.is_connected() {
+                state.band.stop();
+                state.ensemble.disconnect();
+            }
+            state.finish_records();
+            state.prefs_dirty = true;
+            state.flush_prefs();
+            let profile_path = state.profile_path.clone();
+            let scope_shm = state.scope_shm_path.clone();
+            let prefs_path = state.prefs_path.clone();
+            let Some(cmd_shm_path) = state.command_shm_path.clone() else {
+                return Err("缺少共享内存服务文件路径".into());
+            };
+            drop(state);
+
+            let outcome = realtime::spawn_elevated_daemon(
+                &exe,
+                profile_path.as_deref(),
+                scope_shm.as_deref(),
+                prefs_path.as_deref(),
+                &cmd_shm_path,
+            );
+            let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
+            match outcome {
+                realtime::ElevationOutcome::AlreadyElevated
+                | realtime::ElevationOutcome::Spawned => {
+                    state.push_log(
+                        "info",
+                        LogSource::Rtlink,
+                        "已获管理员/root 授权, 正在接管顶级模式通信服务...",
+                    );
+                }
+                realtime::ElevationOutcome::Cancelled => {
+                    state.realtime_mode = realtime::RealtimeMode::HighPerformance;
+                    state.prefs.global.realtime_mode =
+                        Some(realtime::RealtimeMode::HighPerformance.as_str().to_owned());
+                    state.prefs_dirty = true;
+                    state.flush_prefs();
+                    state.push_log(
+                        "warn",
+                        LogSource::Rtlink,
+                        "已取消管理员/sudo 授权, 自动回退至性能模式",
+                    );
+                }
+                realtime::ElevationOutcome::Failed(reason) => {
+                    state.realtime_mode = realtime::RealtimeMode::HighPerformance;
+                    state.prefs.global.realtime_mode =
+                        Some(realtime::RealtimeMode::HighPerformance.as_str().to_owned());
+                    state.prefs_dirty = true;
+                    state.flush_prefs();
+                    state.push_log(
+                        "warn",
+                        LogSource::Rtlink,
+                        format!("管理员/sudo 提权未成功 ({reason}), 已回退至性能模式"),
+                    );
+                }
+            }
+            state.revision += 1;
+            return Ok(state.build_full_state());
+        }
+        if method == "device.configure"
+            && let Some(elf) = params["elfPath"].as_str().filter(|s| !s.trim().is_empty())
         {
             let elf_path = PathBuf::from(elf);
             drop(state);
@@ -1017,7 +1319,7 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
                 .then(|| preload_elf_symbols(&elf_path))
                 .flatten();
             let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
-            super::rpc::check_assistant_context(&state, method, &req["params"])?;
+            super::actions::check_assistant_context(&state, method, params)?;
             if state.fault_reset.is_some() {
                 return Err("正在清除故障, 请等待设备确认".into());
             }
@@ -1025,154 +1327,44 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
             if let Some(loaded) = preloaded {
                 state.apply_preloaded_elf_symbols(loaded);
             }
-            let mut sanitized = req.clone();
-            if let Some(obj) = sanitized["params"].as_object_mut() {
+            let mut sanitized = params.clone();
+            if let Some(obj) = sanitized.as_object_mut() {
                 obj.remove("elfPath");
             }
-            return Ok(handle_rpc_request(&mut state, &sanitized));
+            return execute_state_action(&mut state, method, &sanitized);
         }
         if method == "device.discover" {
-            let kind = req["params"]["kind"]
-                .as_str()
-                .unwrap_or("probes")
-                .to_owned();
+            let kind = params["kind"].as_str().unwrap_or("probes").to_owned();
             if matches!(
                 kind.as_str(),
                 "probes" | "adapters" | "serial" | "canfd" | "all"
             ) {
-                let connected = state.connected;
-                let transport = state.transport.clone();
+                let active_canfd = state.has_active_canfd_session();
                 drop(state);
                 let probes = matches!(kind.as_str(), "probes" | "all").then(list_probes);
                 let adapters =
                     matches!(kind.as_str(), "adapters" | "all").then(HardwareOptions::network_list);
                 let serials =
                     matches!(kind.as_str(), "serial" | "all").then(crate::serial::list_ports);
-                let canfds = (matches!(kind.as_str(), "canfd" | "all")
-                    && !(kind == "canfd" && connected && transport == "canfd"))
-                    .then(crate::canfd::list_adapters);
-                let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
-                let count = match kind.as_str() {
-                    "adapters" => {
-                        state.network_adapters = adapters.unwrap_or_default();
-                        let count = state.network_adapters.len();
-                        if !state
-                            .network_adapters
-                            .iter()
-                            .any(|nic| nic["value"] == state.ethercat_nic)
-                        {
-                            state.ethercat_nic.clear();
-                            state.auto_select_ethercat_nic();
-                        }
-                        state.push_log(
-                            "info",
-                            "ethercat",
-                            format!("已刷新有线网卡列表 (检测到 {count} 张网卡)"),
-                        );
-                        count
-                    }
-                    "serial" => {
-                        let count = state.apply_serial_ports(serials.unwrap_or_default());
-                        state.push_log(
-                            "info",
-                            "serial",
-                            format!("已刷新串口列表 (检测到 {count} 个端口)"),
-                        );
-                        count
-                    }
-                    "canfd" => {
-                        let count = if state.connected && state.transport == "canfd" {
-                            state.canfd_adapters.len()
-                        } else {
-                            state.apply_canfd_adapters(canfds.unwrap_or_default())
-                        };
-                        state.push_log(
-                            "info",
-                            "canfd",
-                            format!("已刷新 CAN-FD 适配器列表 (检测到 {count} 个通道)"),
-                        );
-                        count
-                    }
-                    "probes" => {
-                        let serials_list = probes.unwrap_or_default();
-                        state.probe_serials.clone_from(&serials_list);
-                        let count = serials_list.len();
-                        if (state.jlink_probe.is_empty()
-                            || state.jlink_probe == "auto"
-                            || !serials_list
-                                .iter()
-                                .any(|s| s.to_string() == state.jlink_probe))
-                            && let Some(first) = serials_list.first()
-                        {
-                            state.jlink_probe = first.to_string();
-                        }
-                        state.push_log(
-                            "info",
-                            "jlink",
-                            format!("已刷新调试器列表 (检测到 {count} 台 J-Link)"),
-                        );
-                        count
-                    }
-                    "all" => {
-                        let serials_list = probes.unwrap_or_default();
-                        state.probe_serials.clone_from(&serials_list);
-                        state.network_adapters = adapters.unwrap_or_default();
-                        let canfd_n = state.apply_canfd_adapters(canfds.unwrap_or_default());
-                        let serial_n = state.apply_serial_ports(serials.unwrap_or_default());
-                        serials_list.len() + state.network_adapters.len() + canfd_n + serial_n
-                    }
-                    _ => unreachable!(),
+                let canfds = if matches!(kind.as_str(), "canfd" | "all") {
+                    Some(if active_canfd {
+                        crate::canfd::cached_or_active_adapters()
+                    } else {
+                        crate::canfd::list_adapters()
+                    })
+                } else {
+                    None
                 };
-                state.revision += 1;
-                return Ok(json!({
-                    "jsonrpc": "2.0",
-                    "id": req["id"],
-                    "result": {
-                        "kind": kind,
-                        "count": count,
-                        "state": state.build_full_state()
-                    }
-                }));
+                let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
+                return super::actions::apply_discovered_hardware(
+                    &mut state, &kind, probes, adapters, serials, canfds,
+                );
             }
         }
-        if method == "sound.load" {
+        if method == "acoustic.start" {
+            super::actions::check_assistant_context(&state, method, params)?;
             if state.external_device.is_some() {
-                return Err("当前设备不是关节模组, 不支持电机发声".into());
-            }
-            let p = req["params"]["path"]
-                .as_str()
-                .filter(|s| !s.trim().is_empty())
-                .ok_or_else(|| "缺少 MIDI 文件路径".to_owned())?
-                .to_owned();
-            drop(state);
-            let loaded = rt_shared::sound::MidiSong::load_file(Path::new(&p))?;
-            let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
-            state.audio.unload();
-            state.midi.load_song(loaded);
-            let log_msg = format!(
-                "已加载 MIDI 曲目: {} ({} 条轨道)",
-                state.midi.song.name,
-                state.midi.song.tracks.len()
-            );
-            state.push_log("info", "sound", log_msg);
-            state.revision += 1;
-            return Ok(json!({"jsonrpc":"2.0","id":req["id"],"result":state.build_full_state()}));
-        }
-        if method == "audio.live_devices" {
-            if state.external_device.is_some() {
-                return Err("当前设备不是关节模组, 不支持电机发声".into());
-            }
-            drop(state);
-            let devices = crate::daemon::mic_capture::list_input_devices();
-            let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
-            state.audio.set_live_devices(devices);
-            state.revision += 1;
-            return Ok(json!({"jsonrpc":"2.0","id":req["id"],"result":state.build_full_state()}));
-        }
-        if method == "audio.mic_toggle" {
-            super::rpc::check_assistant_context(&state, method, &req["params"])?;
-            if state.external_device.is_some() {
-                return Err("当前设备不是关节模组, 不支持电机发声".into());
+                return Err("当前设备不支持声学辨识".into());
             }
             if state.jog_deadline.is_some() {
                 return Err("限时试转尚未结束, 请先失能".into());
@@ -1180,187 +1372,26 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
             if state.fault_reset.is_some() {
                 return Err("正在清除故障, 请等待设备确认".into());
             }
-            let requested_source = req["params"]
-                .get("source")
-                .and_then(Value::as_str)
-                .map(crate::daemon::mic_capture::AudioSourceKind::parse);
-            let requested_device = req["params"]
-                .get("deviceId")
-                .and_then(Value::as_str)
-                .map(str::to_owned);
-            let switching_source = requested_source.is_some_and(|s| s != state.audio.live_source);
-            if state.audio.mic_active && !switching_source {
-                state.audio.stop_mic();
-                state.push_log("info", "audio", "已停止电机扬声器/麦克风");
-                state.revision += 1;
-                return Ok(
-                    json!({"jsonrpc":"2.0","id":req["id"],"result":state.build_full_state()}),
-                );
+            let (dev_id, need_devices, simulated, motor_key, motor_label, auto_disable) =
+                state.prepare_acoustic_start(params)?;
+            drop(state);
+            let devices = need_devices.then(crate::daemon::mic_capture::list_input_devices);
+            let mic = if simulated {
+                None
+            } else {
+                Some(crate::daemon::mic_capture::MicCapture::start_acoustic_monitor(&dev_id)?)
+            };
+            let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
+            if let Some(devs) = devices {
+                state.audio.set_live_devices(devs);
             }
             if !state.connected {
-                return Err("尚未连接关节设备, 无法开启电机扬声器/麦克风".into());
+                drop(mic);
+                return Err("设备已断开连接".into());
             }
-            if !state.has_seqlock_mailbox() {
-                return Err("电机扬声器/麦克风需要通过 J-Link 连接关节".into());
-            }
-            if state.gravity_running() {
-                return Err("重力控制进行中, 无法开启实时音频流".into());
-            }
-            if state.pcm_stream_addr().is_none() {
-                return Err("当前固件暂不支持音频流, 请重新编译并烧录固件".into());
-            }
-            state.midi.stop();
-            let (src, dev_id, gain, noise_gate, tone, need_devices) = state
-                .audio
-                .prepare_mic_start(requested_source, requested_device);
-            let expected_session = state.device_session.as_ref().map(|s| s.id);
-            drop(state);
-            let devices = need_devices.then(crate::daemon::mic_capture::list_input_devices);
-            let cap = crate::daemon::mic_capture::MicCapture::start(
-                src, &dev_id, gain, noise_gate, tone,
-            )?;
-            let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
-            if let Some(devs) = devices {
-                state.audio.set_live_devices(devs);
-            }
-            if !state.connected
-                || state.gravity_running()
-                || state.fault_reset.is_some()
-                || state.device_session.as_ref().map(|s| s.id) != expected_session
-            {
-                drop(state);
-                drop(cap);
-                return Err("设备状态已变化, 未开启实时音频".into());
-            }
-            let label = state.audio.attach_mic(cap);
-            if !state.is_drive_enabled() {
-                let mut writes = serde_json::Map::new();
-                writes.insert("rxpdo.controlword".into(), json!(15));
-                state.apply_declarative_writes(&writes);
-            }
-            state.push_log("info", "audio", format!("已开启实时音频 ({label})"));
+            state.begin_acoustic_run(mic, simulated, motor_key, motor_label, auto_disable)?;
             state.revision += 1;
-            return Ok(json!({"jsonrpc":"2.0","id":req["id"],"result":state.build_full_state()}));
-        }
-        if method == "audio.mic_set" {
-            if state.external_device.is_some() {
-                return Err("当前设备不是关节模组, 不支持电机发声".into());
-            }
-            let gain = req["params"].get("gain").and_then(as_f64).map(|v| v as f32);
-            let noise_gate = req["params"].get("noiseGate").and_then(Value::as_bool);
-            let source = req["params"]
-                .get("source")
-                .and_then(Value::as_str)
-                .map(crate::daemon::mic_capture::AudioSourceKind::parse);
-            let device_id = req["params"]
-                .get("deviceId")
-                .and_then(Value::as_str)
-                .map(str::to_owned);
-            let fast = req["params"]["fast"] == true;
-            if state
-                .audio
-                .apply_mic_params_no_restart(gain, noise_gate, source, device_id)
-            {
-                let (src, dev_id, g, ng, tone, need_devices) =
-                    state.audio.prepare_mic_start(None, None);
-                let expected_session = state.device_session.as_ref().map(|s| s.id);
-                drop(state);
-                let devices = need_devices.then(crate::daemon::mic_capture::list_input_devices);
-                let cap = crate::daemon::mic_capture::MicCapture::start(src, &dev_id, g, ng, tone)?;
-                let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
-                if let Some(devs) = devices {
-                    state.audio.set_live_devices(devs);
-                }
-                if !state.connected
-                    || state.device_session.as_ref().map(|s| s.id) != expected_session
-                {
-                    drop(state);
-                    drop(cap);
-                    return Err("设备状态已变化, 请重试".into());
-                }
-                state.audio.attach_mic(cap);
-                state.revision += 1;
-                let res = if fast {
-                    state.build_fast_state()
-                } else {
-                    state.build_full_state()
-                };
-                return Ok(json!({"jsonrpc":"2.0","id":req["id"],"result":res}));
-            }
-            state.revision += 1;
-            let res = if fast {
-                state.build_fast_state()
-            } else {
-                state.build_full_state()
-            };
-            return Ok(json!({"jsonrpc":"2.0","id":req["id"],"result":res}));
-        }
-        if method == "audio.load" {
-            let p = req["params"]["path"]
-                .as_str()
-                .filter(|s| !s.trim().is_empty())
-                .ok_or_else(|| "缺少音频文件路径".to_owned())?
-                .to_owned();
-            drop(state);
-            let track = rt_shared::sound::decode_audio_file(Path::new(&p))?;
-            let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
-            let summary = format!(
-                "已加载音频: {} ({:.1}s · {} Hz → {} Hz)",
-                track.name, track.duration_s, track.source_sample_rate_hz, track.sample_rate_hz
-            );
-            state.midi.stop();
-            state.audio.load_track(track);
-            state.push_log("info", "audio", summary);
-            state.revision += 1;
-            return Ok(json!({"jsonrpc":"2.0","id":req["id"],"result":state.build_full_state()}));
-        }
-        if method == "audio.record_start" {
-            let dev = req["params"]
-                .get("deviceId")
-                .and_then(Value::as_str)
-                .map(str::to_owned);
-            let (dev_id, need_devices) = state.audio.prepare_record_start(dev);
-            drop(state);
-            let devices = need_devices.then(crate::daemon::mic_capture::list_input_devices);
-            let cap = crate::daemon::mic_capture::MicCapture::start_recording(&dev_id)?;
-            let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
-            if let Some(devs) = devices {
-                state.audio.set_live_devices(devs);
-            }
-            let label = state.audio.attach_recorder(cap);
-            state.push_log("info", "audio", format!("开始录音 ({label})"));
-            state.revision += 1;
-            return Ok(json!({"jsonrpc":"2.0","id":req["id"],"result":state.build_full_state()}));
-        }
-        if method == "audio.record_stop" {
-            let save = req["params"]
-                .get("save")
-                .and_then(Value::as_bool)
-                .unwrap_or(true);
-            if !save {
-                state.audio.cancel_recording();
-                state.push_log("info", "audio", "已取消录音");
-                state.revision += 1;
-                return Ok(
-                    json!({"jsonrpc":"2.0","id":req["id"],"result":state.build_full_state()}),
-                );
-            }
-            let Some((cap, seq)) = state.audio.detach_recorder() else {
-                state.revision += 1;
-                return Ok(
-                    json!({"jsonrpc":"2.0","id":req["id"],"result":state.build_full_state()}),
-                );
-            };
-            drop(state);
-            let track =
-                crate::daemon::audio_stream::AudioStreamHost::finalize_recording_capture(cap, seq)?;
-            let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
-            let summary = format!("录音已完成: {} ({:.1}s)", track.name, track.duration_s);
-            state.midi.stop();
-            state.audio.load_track(track);
-            state.push_log("info", "audio", summary);
-            state.revision += 1;
-            return Ok(json!({"jsonrpc":"2.0","id":req["id"],"result":state.build_full_state()}));
+            return Ok(state.build_full_state());
         }
         if matches!(
             method,
@@ -1371,7 +1402,7 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
                 | "sound.startup_preview"
         ) {
             session = state.device_session.as_ref().map(|s| s.id);
-            let (rx, device, log_msg) = startup_sound::begin(&mut state, method, &req["params"])?;
+            let (rx, device, log_msg) = startup_sound::begin(&mut state, method, params)?;
             session = Some(device);
             drop(state);
             let _status = rx
@@ -1382,19 +1413,15 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
                 return Err("设备已切换, 请重新连接".into());
             }
             if let Some(msg) = log_msg {
-                state.push_log("info", "sound", msg);
+                state.push_log("info", LogSource::Sound, msg);
             }
             state.revision += 1;
-            return Ok(json!({"jsonrpc":"2.0","id":req["id"],"result":state.build_full_state()}));
+            return Ok(state.build_full_state());
         }
-        if method == "sdo.read" && req["params"]["cached"] == true {
+        if method == "sdo.read" && params["cached"] == true {
             return Ok(json!({
-                "jsonrpc": "2.0",
-                "id": req["id"],
-                "result": {
-                    "profile": state.profile.name,
-                    "sdo": state.sdo_values
-                }
+                "profile": state.profile.name,
+                "sdo": state.sdo_values
             }));
         }
         if method == "sdo.save" && !state.device_capabilities().can_sdo_save {
@@ -1404,14 +1431,14 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
             return Err("当前设备不支持恢复出厂默认值".into());
         }
         if method.starts_with("sdo.") && state.connected && state.external_device.is_some() {
-            let silent = req["params"]["silent"] == true;
+            let silent = params["silent"] == true;
             let message = {
                 let dev = state.external_device.as_mut().unwrap();
                 match method {
                     "sdo.read" => dev.refresh_sdo()?,
                     "sdo.write" => {
-                        let key = req["params"]["key"].as_str().ok_or("缺少参数 key")?;
-                        dev.write_sdo(key, &req["params"]["value"])?
+                        let key = params["key"].as_str().ok_or("缺少参数 key")?;
+                        dev.write_sdo(key, &params["value"])?
                     }
                     "sdo.save" => dev.save_sdo()?,
                     "sdo.restore" => dev.restore_sdo()?,
@@ -1419,32 +1446,33 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
                 }
             };
             let (tx, rx) = {
-                let dev = state.external_device.as_ref().unwrap();
+                let Some(dev) = state.external_device.as_ref() else {
+                    return Err("外部设备未连接".into());
+                };
                 (dev.txpdo_values(), dev.rxpdo_actual_values())
             };
-            state.txpdo_values = tx;
-            state.rxpdo_actual_values = rx;
+            state.txpdo_values.replace_map(tx);
+            state.rxpdo_actual_values.replace_map(rx);
             if !silent && !message.is_empty() {
-                state.push_log("info", method, message);
+                state.push_log("info", LogSource::from_action(method), message);
             }
             state.revision += 1;
-            let mut response = json!({"jsonrpc":"2.0","id":req["id"]});
-            response["result"] = state.build_full_state();
+            let res = state.build_full_state();
             if !silent {
-                state.record_parameters(method, &response["result"]);
+                state.record_parameters(method, &res);
             }
-            return Ok(response);
+            return Ok(res);
         }
         if method.starts_with("sdo.") && state.connected && state.tchl_active.is_some() {
             if state.fault_reset.is_some() && method != "sdo.read" {
                 return Err("正在清除故障, 请等待设备确认".into());
             }
-            check_write_context(&state, &req["params"])?;
-            let silent = req["params"]["silent"] == true;
+            check_write_context(&state, params)?;
+            let silent = params["silent"] == true;
             if method == "sdo.write"
-                && let Some(key @ ("tchl.4003" | "tchl.4004")) = req["params"]["key"].as_str()
+                && let Some(key @ ("tchl.4003" | "tchl.4004")) = params["key"].as_str()
             {
-                let value = as_f64(&req["params"]["value"])
+                let value = as_f64(&params["value"])
                     .filter(|v| v.is_finite())
                     .ok_or("参数须为有效数值")?;
                 let (pdo_key, max_val) = if key == "tchl.4003" {
@@ -1474,17 +1502,16 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
                 if !silent {
                     state.push_log(
                         "info",
-                        "sdo.write",
+                        LogSource::Sdo,
                         format!("更新 TCHL MIT 增益 {pdo_key} = {}", value as f32),
                     );
                 }
                 state.revision += 1;
-                let mut response = json!({"jsonrpc":"2.0","id":req["id"]});
-                response["result"] = state.build_full_state();
+                let res = state.build_full_state();
                 if !silent {
-                    state.record_parameters(method, &response["result"]);
+                    state.record_parameters(method, &res);
                 }
-                return Ok(response);
+                return Ok(res);
             }
             session = state.device_session.as_ref().map(|s| s.id);
             let disabled_needed = state.disable_available();
@@ -1492,13 +1519,8 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
                 state
                     .tchl_active
                     .as_ref()
-                    .and_then(|tchl| {
-                        tchl.sdo
-                            .entries
-                            .iter()
-                            .find(|e| e["id"] == req["params"]["key"])
-                    })
-                    .map(|entry| parameter_log(entry, &req["params"]))
+                    .and_then(|tchl| tchl.sdo.entries.iter().find(|e| e["id"] == params["key"]))
+                    .map(|entry| parameter_log(entry, params))
             } else {
                 None
             };
@@ -1507,10 +1529,10 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
                 match method {
                     "sdo.read" => tchl.sdo.enqueue_refresh(),
                     "sdo.write" => {
-                        let key = req["params"]["key"].as_str().ok_or("缺少参数 key")?;
-                        let value = as_f64(&req["params"]["value"])
+                        let key = params["key"].as_str().ok_or("缺少参数 key")?;
+                        let value = as_f64(&params["value"])
                             .or_else(|| {
-                                req["params"]["value"]
+                                params["value"]
                                     .as_bool()
                                     .map(|flag| f64::from(u8::from(flag)))
                             })
@@ -1534,20 +1556,148 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
                 return Err("设备已切换, 请重新读取".into());
             }
             if let Some(description) = description {
-                state.push_log("info", "sdo.write", description);
+                state.push_log("info", LogSource::Sdo, description);
             }
             state.revision += 1;
-            let mut response = json!({"jsonrpc":"2.0","id":req["id"]});
-            response["result"] = state.build_full_state();
+            let res = state.build_full_state();
             if !silent {
-                state.record_parameters(method, &response["result"]);
+                state.record_parameters(method, &res);
             }
-            return Ok(response);
+            return Ok(res);
+        }
+        if method.starts_with("sdo.") && state.connected && state.huayan_active.is_some() {
+            if state.fault_reset.is_some() && method != "sdo.read" {
+                return Err("正在清除故障, 请等待设备确认".into());
+            }
+            check_write_context(&state, params)?;
+            let silent = params["silent"] == true;
+            if method == "sdo.write"
+                && let Some(key) = params["key"].as_str()
+                && ethercat_huayan::catalog::is_virtual_scaling_key(key)
+            {
+                let value = as_f64(&params["value"])
+                    .filter(|v| v.is_finite())
+                    .ok_or("参数须为有效数值")?;
+                state.apply_huayan_virtual_sdo(key, value, silent)?;
+                let res = state.build_full_state();
+                if !silent {
+                    state.record_parameters(method, &res);
+                }
+                return Ok(res);
+            }
+            session = state.device_session.as_ref().map(|s| s.id);
+            let disabled_needed = state.disable_available();
+            let description = if method == "sdo.write" && !silent {
+                state
+                    .huayan_active
+                    .as_ref()
+                    .and_then(|huayan| huayan.sdo.entries.iter().find(|e| e["id"] == params["key"]))
+                    .map(|entry| parameter_log(entry, params))
+            } else {
+                None
+            };
+            let rx = {
+                let huayan = state.huayan_active.as_mut().unwrap();
+                match method {
+                    "sdo.read" => huayan.sdo.enqueue_refresh(),
+                    "sdo.write" => {
+                        let key = params["key"].as_str().ok_or("缺少参数 key")?;
+                        let value = as_f64(&params["value"])
+                            .or_else(|| {
+                                params["value"]
+                                    .as_bool()
+                                    .map(|flag| f64::from(u8::from(flag)))
+                            })
+                            .ok_or("参数须为有效数值")?;
+                        let (rx, _) = huayan.sdo.enqueue_write(key, value, disabled_needed)?;
+                        rx
+                    }
+                    "sdo.save" => huayan.sdo.enqueue_save_flash(disabled_needed)?,
+                    _ => return Err("未知 CoE SDO 操作".into()),
+                }
+            };
+            drop(state);
+            rx.recv_timeout(TIMEOUT + Duration::from_secs(1))
+                .map_err(|_| "通信已中断或 CoE SDO 操作超时")??;
+            let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
+            if !state.connected
+                || state.huayan_active.is_none()
+                || session != state.device_session.as_ref().map(|s| s.id)
+            {
+                return Err("设备已切换, 请重新读取".into());
+            }
+            if let Some(description) = description {
+                state.push_log("info", LogSource::Sdo, description);
+            }
+            state.revision += 1;
+            let res = state.build_full_state();
+            if !silent {
+                state.record_parameters(method, &res);
+            }
+            return Ok(res);
+        }
+        if method.starts_with("sdo.") && state.connected && state.yt_active.is_some() {
+            if state.fault_reset.is_some() && method != "sdo.read" {
+                return Err("正在清除故障, 请等待设备确认".into());
+            }
+            check_write_context(&state, params)?;
+            let silent = params["silent"] == true;
+            session = state.device_session.as_ref().map(|s| s.id);
+            let disabled_needed = state.disable_available();
+            let description = if method == "sdo.write" && !silent {
+                state
+                    .yt_active
+                    .as_ref()
+                    .and_then(|yt| yt.sdo.entries.iter().find(|e| e["id"] == params["key"]))
+                    .map(|entry| parameter_log(entry, params))
+            } else {
+                None
+            };
+            let rx = {
+                let yt = state.yt_active.as_mut().unwrap();
+                match method {
+                    "sdo.read" => yt.sdo.enqueue_refresh(),
+                    "sdo.write" => {
+                        let key = params["key"].as_str().ok_or("缺少参数 key")?;
+                        let value = as_f64(&params["value"])
+                            .or_else(|| {
+                                params["value"]
+                                    .as_bool()
+                                    .map(|flag| f64::from(u8::from(flag)))
+                            })
+                            .ok_or("参数须为有效数值")?;
+                        let (rx, _) = yt.sdo.enqueue_write(key, value, disabled_needed)?;
+                        rx
+                    }
+                    "sdo.save" => yt.sdo.enqueue_save_flash(disabled_needed)?,
+                    "sdo.restore" => yt.sdo.enqueue_restore_defaults(disabled_needed)?,
+                    _ => return Err("未知 CoE SDO 操作".into()),
+                }
+            };
+            drop(state);
+            rx.recv_timeout(TIMEOUT + Duration::from_secs(1))
+                .map_err(|_| "通信已中断或 CoE SDO 操作超时")??;
+            let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
+            if !state.connected
+                || state.yt_active.is_none()
+                || session != state.device_session.as_ref().map(|s| s.id)
+            {
+                return Err("设备已切换, 请重新读取".into());
+            }
+            if let Some(description) = description {
+                state.push_log("info", LogSource::Sdo, description);
+            }
+            state.revision += 1;
+            let res = state.build_full_state();
+            if !silent {
+                state.record_parameters(method, &res);
+            }
+            return Ok(res);
         }
         if !method.starts_with("sdo.") || !state.connected || !state.has_seqlock_mailbox() {
-            return Ok(handle_rpc_request(&mut state, req));
+            return execute_state_action(&mut state, method, params);
         }
-        let silent = req["params"]["silent"] == true;
+        let silent = params["silent"] == true;
         if state.fault_reset.is_some() && method != "sdo.read" {
             return Err("正在清除故障, 请等待设备确认".into());
         }
@@ -1562,16 +1712,14 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
                 .as_deref()
                 .unwrap_or_default()
                 .iter()
-                .any(|entry| {
-                    entry["id"] == req["params"]["key"] && entry["requiresDisabled"] == true
-                })
+                .any(|entry| entry["id"] == params["key"] && entry["requiresDisabled"] == true)
         {
             return Err("请先失能后再修改此参数".into());
         }
-        check_write_context(&state, &req["params"])?;
+        check_write_context(&state, params)?;
         session = state.device_session.as_ref().map(|s| s.id);
         address(&state.profile).ok_or("当前配置未提供参数邮箱地址")?;
-        let rx = state.sdo.begin(method, &req["params"])?;
+        let rx = state.sdo.begin(method, params)?;
         let description = if method == "sdo.write" && !silent {
             state
                 .sdo
@@ -1579,8 +1727,8 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
                 .as_deref()
                 .unwrap_or_default()
                 .iter()
-                .find(|entry| entry["id"] == req["params"]["key"])
-                .map(|entry| parameter_log(entry, &req["params"]))
+                .find(|entry| entry["id"] == params["key"])
+                .map(|entry| parameter_log(entry, params))
         } else {
             None
         };
@@ -1592,13 +1740,18 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
             return Err("设备已切换, 请重新读取".into());
         }
         if let Some(description) = description {
-            state.push_log("info", "sdo.write", description);
+            state.push_log("info", LogSource::Sdo, description);
+        }
+        if method == "sdo.write"
+            && let Some(key) = params["key"].as_str()
+        {
+            state.disarm_if_sensorless_switch_disabled(key);
         }
         state.revision += 1;
         if silent
             && method == "sdo.write"
-            && req["params"]["singleReadback"] == true
-            && req["params"]["compact"] == true
+            && params["singleReadback"] == true
+            && params["compact"] == true
         {
             let item = state
                 .sdo
@@ -1606,30 +1759,34 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
                 .as_deref()
                 .unwrap_or_default()
                 .iter()
-                .find(|entry| entry["id"] == req["params"]["key"])
+                .find(|entry| entry["id"] == params["key"])
                 .ok_or("单项回读缺少目标参数")?;
-            return Ok(json!({"jsonrpc":"2.0","id":req["id"],"result":{
-                "deviceSessionId":session, "sdoVersion":[state.sdo.boot, state.sdo.revision],
-                "sdoEntries":[item]
-            }}));
+            return Ok(json!({
+                "deviceSessionId": session,
+                "sdoVersion": [state.sdo.boot, state.sdo.revision],
+                "sdoEntries": [item]
+            }));
         }
-        let mut response = json!({"jsonrpc":"2.0","id":req["id"]});
-        response["result"] = state.build_full_state();
+        let res = state.build_full_state();
         if !silent {
-            state.record_parameters(method, &response["result"]);
+            state.record_parameters(method, &res);
         }
-        Ok(response)
+        Ok(res)
     };
-    run().unwrap_or_else(|err| {
-        let silent_reject = req["params"]["silent"] == true && err == PARAMETER_REJECTED;
+    run().map_err(|err| {
+        let silent_reject = params["silent"] == true && err == PARAMETER_REJECTED;
         if !silent_reject
             && session.is_some()
             && let Ok(mut state) = shared.lock()
             && state.device_session.as_ref().map(|s| s.id) == session
         {
-            state.push_log(if err == SDO_BUSY { "warn" } else { "error" }, method, &err);
+            state.push_log(
+                if err == SDO_BUSY { "warn" } else { "error" },
+                LogSource::from_action(method),
+                &err,
+            );
         }
-        json!({"jsonrpc":"2.0","id":req["id"],"error":{"code":-32000,"message":err}})
+        err
     })
 }
 

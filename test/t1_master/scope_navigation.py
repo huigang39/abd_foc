@@ -8,6 +8,10 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT / "test") not in sys.path:
+    sys.path.insert(0, str(ROOT / "test"))
+
+from shm_support import ShmClient
 
 
 def studio_command(studio, args, options):
@@ -22,10 +26,9 @@ def studio_command(studio, args, options):
 
 def run(bin_dir, project, work):
     suffix = ".exe" if os.name == "nt" else ""
-    for tool in ("rtstudio", "rtlink", "rtcode", "rtscope"):
-        if not (bin_dir / (tool + suffix)).is_file():
-            raise FileNotFoundError(bin_dir / (tool + suffix))
     studio = bin_dir / ("rtstudio" + suffix)
+    if not studio.is_file():
+        raise FileNotFoundError(studio)
     target = work / project.name
     target.write_bytes(project.read_bytes())
     env = os.environ.copy()
@@ -33,30 +36,29 @@ def run(bin_dir, project, work):
     env.setdefault("RUSTUP_HOME", str(Path.home() / ".rustup"))
     for key in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "TEMP", "TMP", "TMPDIR"):
         env[key] = str(work)
+    env["RTCODE_CATALOG_DIR"] = str(ROOT / "master" / "m2_rtcode" / "catalog")
     cfg_dir = (work / "Library" / "Application Support" / "rtstudio") if sys.platform == "darwin" else (work / "rtstudio")
     cfg_dir.mkdir(parents=True, exist_ok=True)
     (cfg_dir / "preferences.json").write_text(json.dumps({"developerMode": True}), encoding="utf-8")
-    (cfg_dir / "tools.json").write_text(
-        json.dumps(
-            {
-                "rtcode": str(bin_dir / ("rtcode" + suffix)),
-                "rtlink": str(bin_dir / ("rtlink" + suffix)),
-                "rtscope": str(bin_dir / ("rtscope" + suffix)),
-            },
-            ensure_ascii=False,
-        ),
-        encoding="utf-8",
-    )
     options = dict(cwd=work, env=env, stdin=subprocess.DEVNULL)
     if os.name == "nt":
         startup = subprocess.STARTUPINFO()
         startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         startup.wShowWindow = subprocess.SW_HIDE
         options.update(startupinfo=startup, creationflags=subprocess.CREATE_NO_WINDOW)
-    endpoint = work / "rtstudio" / "rtstudio-ui.json"
+    endpoint = work / "rtstudio" / "rtstudio-ui.shm"
+
+    def session_alive() -> bool:
+        if app.poll() is not None or not endpoint.is_file() or endpoint.stat().st_size == 0:
+            return False
+        probe = ShmClient(endpoint, timeout=5.0)
+        try:
+            return probe.is_alive() and probe.server_pid() == app.pid
+        finally:
+            probe.close()
 
     def command(*args):
-        if app.poll() is not None or json.loads(endpoint.read_bytes())["pid"] != app.pid:
+        if not session_alive():
             raise RuntimeError("Lost the isolated RTStudio session")
         result = studio_command(studio, args, options)
         return json.loads(result)
@@ -74,20 +76,20 @@ def run(bin_dir, project, work):
         try:
             deadline = time.monotonic() + 25
             while time.monotonic() < deadline and app.poll() is None:
-                time.sleep(0.2)
-                if endpoint.is_file() and endpoint.stat().st_size:
+                time.sleep(0.15)
+                if session_alive():
                     state = command("inspect")
                     if not state["booting"] and state.get("projectName") == project.name.removesuffix(".rtcode.json"):
                         break
             else:
                 raise RuntimeError("RTStudio did not open the test project")
             assert not state["linkConnected"]
-            data = command("rpc", "rtscope", "scope.read", '{"view":"samples","maxRows":1}')["result"]
+            data = command("invoke", "rtscope", "scope.read", '{"view":"samples","maxRows":1}')["result"]
             live = {tab["id"]: tab for tab in data["presetTabs"] if tab["id"].startswith("live-")}
             for key in ("electrical_zero", "encoder_joint", "friction_id", "torque_ripple", "load_torque_zero"):
                 assert live["live-" + key]["title"].endswith(" · 实时观测"), key
             friction = live["live-friction_id"]
-            assert friction["title"] == "摩擦辨识 · 实时观测"
+            assert friction["title"] == "摩擦与齿槽辨识 · 实时观测"
             assert friction["channels"] == [
                 "iq_a", "output_velocity_rad_s", "id_a", "motor_temp_c", "inverter_temp_c"
             ]

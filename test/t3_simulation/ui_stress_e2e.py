@@ -28,9 +28,9 @@ def run(bin_dir: Path, neo_project: Path, yita_project: Path, work: Path) -> Non
         client.workspace("operate")
         session.until(lambda s: s["activeWorkspace"] == "operate", timeout=8.0, desc="operate workspace")
 
-        client.rpc("rtlink", "device.configure", {"transport": "virtual", "sampleHz": 500.0})
-        client.rpc("rtlink", "test.virtual_config", {"calibrationTicks": 4})
-        client.rpc("rtlink", "device.connect", {"deviceSn": "STRESS-SIL-01"})
+        client.invoke("rtlink", "device.configure", {"transport": "virtual", "sampleHz": 500.0})
+        client.invoke("rtlink", "test.virtual_config", {"calibrationTicks": 4})
+        client.invoke("rtlink", "device.connect", {"deviceSn": "STRESS-SIL-01"})
         state = session.until(
             lambda s: s["linkConnected"] is True
             and s.get("linkTransport") == "virtual"
@@ -38,8 +38,26 @@ def run(bin_dir: Path, neo_project: Path, yita_project: Path, work: Path) -> Non
             timeout=10.0,
             desc="virtual 500Hz connect",
         )
-        client.rpc("rtlink", "pdo.write", {"writes": {"rxpdo.mode": 9, "rxpdo.target": 0.0}})
-        client.rpc("rtlink", "device.enable")
+        client.invoke("rtlink", "workflow.start", {"id": "electrical_zero"})
+        session.until(
+            lambda s: any(
+                w["id"] == "electrical_zero" and w["phase"] == "pending_confirm"
+                for w in (s.get("workflows") or [])
+            ),
+            timeout=10.0,
+            desc="electrical_zero pending_confirm before storm",
+        )
+        client.invoke("rtlink", "workflow.confirm", {"id": "electrical_zero"})
+        session.until(
+            lambda s: any(
+                w["id"] == "electrical_zero" and w["calibrated"] is True
+                for w in (s.get("workflows") or [])
+            ),
+            timeout=10.0,
+            desc="electrical_zero committed before storm",
+        )
+        client.invoke("rtlink", "pdo.write", {"writes": {"rxpdo.mode": 9, "rxpdo.target": 0.0}})
+        client.invoke("rtlink", "device.enable")
         session.until(lambda s: s["linkEnabled"] is True, timeout=8.0, desc="enable before storm")
         initial_updates = int(state.get("scopeUpdates") or 0)
 
@@ -50,7 +68,7 @@ def run(bin_dir: Path, neo_project: Path, yita_project: Path, work: Path) -> Non
         def worker_nav() -> None:
             c = session.new_client(timeout=10.0)
             try:
-                workspaces = ("operate", "configure", "test", "shelf", "operate")
+                workspaces = ("operate", "configure", "test", "database", "operate")
                 searches = ("kp", "iq", "bus", "")
                 pdo_groups = ("输出轴", "电流电压", "温度", "全部")
                 i = 0
@@ -91,23 +109,23 @@ def run(bin_dir: Path, neo_project: Path, yita_project: Path, work: Path) -> Non
                 for i in range(12):
                     if stop_event.is_set():
                         break
-                    c.rpc(
+                    c.invoke(
                         "rtlink",
                         "pdo.write",
                         {"writes": {"rxpdo.mode": 9, "rxpdo.target": targets[i % len(targets)]}},
                         allow_error=True,
                     )
                     if i in (3, 8):
-                        c.rpc(
+                        c.invoke(
                             "rtlink",
                             "test.inject_fault",
                             {"faultBits": 2, "errorCode": 0x0202, "persistent": False},
                             allow_error=True,
                         )
                         time.sleep(0.06)
-                        c.rpc("rtlink", "device.clear_fault", allow_error=True)
+                        c.invoke("rtlink", "device.clear_fault", allow_error=True)
                         time.sleep(0.04)
-                        c.rpc("rtlink", "device.enable", allow_error=True)
+                        c.invoke("rtlink", "device.enable", allow_error=True)
                     counts["link"] += 1
                     time.sleep(0.06)
             except Exception as err:
@@ -140,8 +158,8 @@ def run(bin_dir: Path, neo_project: Path, yita_project: Path, work: Path) -> Non
 
         client.workspace("operate")
         client.modal(sdoSearch="", pdoGroup="全部")
-        client.rpc("rtlink", "device.clear_fault", allow_error=True)
-        client.rpc("rtlink", "device.disable", allow_error=True)
+        client.invoke("rtlink", "device.clear_fault", allow_error=True)
+        client.invoke("rtlink", "device.disable", allow_error=True)
         after_storm = session.until(
             lambda s: s["activeWorkspace"] == "operate"
             and (s.get("scopeSampleRows") or 0) > 0
@@ -209,7 +227,7 @@ def run(bin_dir: Path, neo_project: Path, yita_project: Path, work: Path) -> Non
         )
         assert stopped["linkEnabled"] is False, stopped
 
-        client.rpc("rtlink", "device.disconnect")
+        client.invoke("rtlink", "device.disconnect")
         session.until(lambda s: s["linkConnected"] is False, timeout=8.0, desc="disconnect before hot switch")
 
         client.send(
@@ -238,7 +256,7 @@ def run(bin_dir: Path, neo_project: Path, yita_project: Path, work: Path) -> Non
             flush=True,
         )
 
-        bad_json = client.raw_line("{not-valid-json")
+        bad_json = client.raw_payload(b"{not-valid-json")
         assert bad_json.get("ok") is False, bad_json
 
         bad_pid = client.send({"cmd": "inspect", "pid": 999999999}, allow_error=True, include_pid=False)
@@ -264,7 +282,7 @@ def run(bin_dir: Path, neo_project: Path, yita_project: Path, work: Path) -> Non
         assert rc == 0, f"RTStudio exited with {rc}"
         print("PASS [4/4] Malformed JSON/PID/bounds rejection, dirty-quit guard & clean exit", flush=True)
 
-    print("PASS UI 极限压力仿真 E2E (高并发 TCP + 高频流 + 多示波器浮窗 + 工程热切换)", flush=True)
+    print("PASS UI 极限压力仿真 E2E (高并发 SHM + 高频流 + 多示波器浮窗 + 工程热切换)", flush=True)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:

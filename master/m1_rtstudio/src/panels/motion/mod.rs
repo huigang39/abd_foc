@@ -3,13 +3,15 @@ use crate::ui::{
     canvas_plot::{WavePreviewCurve, paint_multi_waveform_preview_canvas},
     format::format_range_bounds,
     state::{live_switch, sdo},
-    theme::{dark, pal},
+    theme::{dark, icon_svg, pal},
     widgets::{
         BtnTone, Segment, action_btn, action_btn_flex, choice_or_dropdown_select,
-        dropdown_select_plain, num_input_box, readonly_dropdown, section_card, segment_tabs,
+        dropdown_select_plain_with_commit, readonly_dropdown, section_card, segment_tabs,
         tabs_bar_reactive, toggle_reactive, value_slider_box_opts,
+        value_slider_box_with_commit_mode,
     },
 };
+use nsh_base::button;
 use nsh_core::element::canvas;
 
 mod manual;
@@ -93,9 +95,16 @@ fn command_card(ctx: &StudioCtx, switches: Vec<Value>) -> AnyElement {
             readonly_dropdown(&eff_mode, &mode_opts, "选择控制模式", 0.)
         } else {
             let c_mode = c_mode_wrap.clone();
-            dropdown_select_plain(&eff_mode, &mode_opts, "选择控制模式", 0.0, move |v| {
-                reset_command(&c_mode, Some(v));
-            })
+            dropdown_select_plain_with_commit(
+                &eff_mode,
+                &mode_opts,
+                "选择控制模式",
+                0.0,
+                false,
+                move |v| {
+                    reset_command(&c_mode, Some(v));
+                },
+            )
         }
     });
 
@@ -122,17 +131,23 @@ fn command_card(ctx: &StudioCtx, switches: Vec<Value>) -> AnyElement {
         )
         .child(mode_ctrl);
 
-    let mode_tabs = tabs_bar_reactive(
-        move || input_mode.get(),
-        &[("manual", "手动"), ("waveform", "波形")],
-        false,
-        true,
-        move |m| input_mode.set(m),
-    );
+    let is_asc = computed(move || meta_memo.get().is_asc);
+    let mode_tabs = dynamic(move || {
+        if is_asc.get() {
+            return view().into_element();
+        }
+        tabs_bar_reactive(
+            move || input_mode.get(),
+            &[("manual", "手动"), ("waveform", "波形")],
+            false,
+            true,
+            move |m| input_mode.set(m),
+        )
+    });
 
     let c_body = ctx.clone();
     let sub_body = dynamic(move || {
-        if input_mode.get() == "waveform" {
+        if !is_asc.get() && input_mode.get() == "waveform" {
             waveform::render(&c_body, meta_memo, wave_ch, preview_w)
         } else {
             let c_man = c_body.clone();

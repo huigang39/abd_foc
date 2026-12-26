@@ -47,6 +47,7 @@ void encoder_nonlinearity_step(DriveState *state, uint32_t elapsed_us) {
         state->calibration_observer_blend = state->calibration_iq_a = 0;
         state->calibration_observer_elapsed_us = state->encoder_release_us = 0;
         state->calibration_time_s = -config->calibration.start_s;
+        state->calibration_time_comp_s = 0.0f;
         state->calibration_angle_rad = 0;
         state->calibration_error = 0;
         calibration_stage_alignment(state);
@@ -55,7 +56,8 @@ void encoder_nonlinearity_step(DriveState *state, uint32_t elapsed_us) {
     }
     if (!state->calibrating)
         return;
-    state->calibration_time_s += (float)elapsed_us * 1e-6f;
+    drive_kahan_add(
+        &state->calibration_time_s, &state->calibration_time_comp_s, (float)elapsed_us * 1e-6f);
     const float ramp = fminf(1.0f,
                              fmaxf(0.0f,
                                    (state->calibration_time_s + config->calibration.start_s) /

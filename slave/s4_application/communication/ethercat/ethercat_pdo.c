@@ -78,21 +78,32 @@ static bool compile_direction(const uint16_t *values,
         return false;
     uint8_t mask = 0u;
     uint16_t bytes = 0u;
+    uint8_t slice_count = 0u;
     for (unsigned i = 0u; i < count; ++i) {
         const PdoGroupSpec *spec = find_group(groups, max_groups, values[i]);
         if (!spec || (mask & spec->bit))
             return false;
         mask |= spec->bit;
         if (slices) {
-            slices[i].offset = spec->offset;
-            slices[i].size = spec->size;
+            if (slice_count > 0u &&
+                (uint32_t)slices[slice_count - 1u].offset + slices[slice_count - 1u].size ==
+                    spec->offset) {
+                slices[slice_count - 1u].size =
+                    (uint16_t)(slices[slice_count - 1u].size + spec->size);
+            } else {
+                slices[slice_count].offset = spec->offset;
+                slices[slice_count].size = spec->size;
+                ++slice_count;
+            }
+        } else {
+            ++slice_count;
         }
         bytes = (uint16_t)(bytes + spec->size);
     }
     if (!(mask & mandatory_bit))
         return false;
     if (out_count)
-        *out_count = (uint8_t)count;
+        *out_count = slice_count;
     if (out_bytes)
         *out_bytes = bytes;
     if (out_mask)
@@ -236,9 +247,12 @@ EthercatPdoCompileStatus ethercat_pdo_compile(const EthercatRxPdoAssign *rx,
 }
 
 void ethercat_pdo_unpack_rx(const EthercatPdoPlan *plan, const void *wire, EthercatCommand *out) {
-    memset(out, 0, sizeof(*out));
-    if (!plan || !wire)
+    if (!plan || !wire) {
+        memset(out, 0, sizeof(*out));
         return;
+    }
+    if (plan->rx_bytes != sizeof(*out))
+        memset(out, 0, sizeof(*out));
     const uint8_t *src = (const uint8_t *)wire;
     uint8_t *dst = (uint8_t *)out;
     uint16_t pos = 0u;

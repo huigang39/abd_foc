@@ -10,10 +10,7 @@ pub use scope::*;
 pub use slider::*;
 pub use waveform::*;
 
-use crate::ui::{
-    svg_canvas::{ChartHoverReadout, SeriesReadoutItem, format_eng_num},
-    theme::pal,
-};
+use crate::ui::theme::pal;
 use nsh_core::{
     Rgba,
     canvas::{CanvasTextAlign, CanvasTextBaseline, LineCap, LineJoin},
@@ -21,6 +18,43 @@ use nsh_core::{
     geometry::{Bounds, Point, Size, px},
 };
 use serde_json::Value;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SeriesReadoutItem {
+    pub label: String,
+    pub color: String,
+    pub value_text: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChartHoverReadout {
+    pub x_text: String,
+    pub items: Vec<SeriesReadoutItem>,
+}
+
+pub fn format_eng_num(v: f64, span: f64) -> String {
+    if !v.is_finite() {
+        return "-".into();
+    }
+    let abs_v = v.abs();
+    if abs_v < 1e-12 {
+        return "0".into();
+    }
+    let ref_scale = span.abs().max(abs_v);
+    if ref_scale >= 10_000.0 || ref_scale < 0.001 {
+        format!("{v:.2e}")
+    } else if span.abs() < 0.02 {
+        format!("{v:.4}")
+    } else if span.abs() < 0.2 {
+        format!("{v:.3}")
+    } else if span.abs() < 20.0 {
+        format!("{v:.2}")
+    } else if span.abs() < 200.0 {
+        format!("{v:.1}")
+    } else {
+        format!("{v:.0}")
+    }
+}
 
 pub fn rgb_c(r: u8, g: u8, b: u8) -> Rgba {
     Rgba {

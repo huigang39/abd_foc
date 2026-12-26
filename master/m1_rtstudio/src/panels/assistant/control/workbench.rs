@@ -7,7 +7,7 @@ const LINK: &[(&str, &str)] = &[
     ("device.discover", "发现或扫描设备接口"),
     ("device.clear_fault", "清除故障"),
     ("device.reboot", "重启设备"),
-    ("workflow.start", "启动校准, 关节可能运动或升温"),
+    ("workflow.start", "启动校准, 设备可能运动或升温"),
     ("workflow.confirm", "写入校准结果"),
     ("workflow.discard", "放弃校准结果"),
     ("pdo.mode", "切换控制模式并设置中性指令"),
@@ -17,9 +17,9 @@ const LINK: &[(&str, &str)] = &[
     ("gravity.capture_ref", "采集重力参考"),
     ("gravity.check_id", "检查重力辨识"),
     ("gravity.set_params", "设置重力参数"),
-    ("gravity.start_id", "启动重力辨识, 关节将运动"),
+    ("gravity.start_id", "启动重力辨识, 设备将运动"),
     ("gravity.stop", "停止重力控制"),
-    ("gravity.toggle_comp", "切换重力补偿 (开启后关节将输出力矩)"),
+    ("gravity.toggle_comp", "切换重力补偿 (开启后设备将输出力矩)"),
     ("gravity.confirm", "保存重力辨识"),
     ("gravity.discard", "放弃重力辨识"),
     ("sound.demo", "载入演示乐曲"),
@@ -44,7 +44,7 @@ pub(super) fn tool() -> Value {
 fn catalog() -> Value {
     json!({
         "read":"read {source:project|device|live|scope|ui|workbench, pointer:JSON pointer}. Empty pointer lists top-level keys. Drill down e.g. project /configuration, live /workflows, device /modeOptions. Optional offset and limit (up to 64 array rows). list {group:projects|pages|panels|channels|views|presets|workspaces}. Offline SQLite: studio_history.",
-        "display":"float_panel {panel} opens or focuses a native window without leaving the chat. close_float {panel}. toggle_panel {panel,workspace}. modal {status,tools,sdoSearch,sdoLayer,sdoGroup,pdoGroup,notificationId}. open_updates, open_components, guide {step}, set_appearance {mode}, apply_preset {workspace,preset}. Use studio_ui for navigation, live data, logs, SDO, scopes.",
+        "display":"float_panel {panel} opens or focuses a native window without leaving the chat. close_float {panel}. toggle_panel {panel,workspace}. modal {status,sdoSearch,sdoLayer,sdoGroup,pdoGroup,notificationId}. open_updates, open_components, guide {step}, set_appearance {mode}, apply_preset {workspace,preset}. Use studio_ui for navigation, live data, logs, SDO, scopes.",
         "scope":"scope.scale {value:dual|single|normalized}, scope.turn {axis,value:bool}, scope.channels {value:[ids]}, scope.toggle_channel {channel}, scope.trigger {value,channel,edge,level}, scope.clear. Optional panel. scope.configure {action,value} supports cursors, tabs, channels, trigger, scale, zoom. scope.export exports current data.",
         "project":"project.new, project.open {stem:listed workspace id}, project.save, project.generate, project.set {path:/configuration-relative-pointer,value}, project.mutate {op,...} as defined in workbench page bindings. Use studio_device for build and flash.",
         "projectReview":"project.set and project.mutate accept up to 64 KiB of JSON per operation. One complete table can be reviewed in a single confirmation. Never split a safety configuration by temporarily removing protections.",
@@ -155,7 +155,7 @@ pub(super) fn display(name: &str, p: &Value) -> Option<Value> {
                 )
             ) =>
         {
-            json!({"cmd":"rpc","service":"rtscope","method":"scope.configure","params":p,"ackOnly":true})
+            json!({"cmd":"invoke","service":"rtscope","method":"scope.configure","params":p,"ackOnly":true})
         }
         _ => return None,
     };
@@ -180,7 +180,7 @@ pub(super) fn direct(
         dispatch_local(ctx, &cmd, req.reply.clone());
     } else if name == "backup" {
         let fast = ctx.link_fast.get_untracked();
-        let id = fast["deviceSessionId"].as_i64().ok_or("请先连接关节")?;
+        let id = fast["deviceSessionId"].as_i64().ok_or("请先连接设备")?;
         let region = p["region"]
             .as_u64()
             .filter(|n| *n < 3)
@@ -251,7 +251,7 @@ fn project_command(name: &str, p: &Value, code: &Value) -> Result<(&'static str,
         {
             (
                 "修改工程或组件",
-                json!({"cmd":"rpc","service":"rtcode","method":name,"params":p}),
+                json!({"cmd":"invoke","service":"rtcode","method":name,"params":p}),
             )
         }
         "scope.clear" => (
@@ -260,7 +260,7 @@ fn project_command(name: &str, p: &Value, code: &Value) -> Result<(&'static str,
         ),
         "scope.export" => (
             "导出示波器 CSV",
-            json!({"cmd":"rpc","service":"rtscope","method":"scope.configure","params":{"action":"export_csv"}}),
+            json!({"cmd":"invoke","service":"rtscope","method":"scope.configure","params":{"action":"export_csv"}}),
         ),
         "export.session" | "export.calibration" => {
             let sn = p["sn"].as_str().ok_or("请选择录波所在的设备")?;
@@ -287,7 +287,7 @@ pub(super) fn export(ctx: &StudioCtx, cmd: &Value, reply: mpsc::Sender<Value>) {
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)
         .or_else(|| {
-            crate::panels::shelf::store::resolve_records_db_from_code_state(&code_snapshot)
+            crate::panels::database::store::resolve_records_db_from_code_state(&code_snapshot)
         });
     let model = link_full["deviceModel"]
         .as_str()
@@ -299,7 +299,6 @@ pub(super) fn export(ctx: &StudioCtx, cmd: &Value, reply: mpsc::Sender<Value>) {
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned)
         });
-    let exe = ctx.orch.discovered().rtlink_bin;
     let cmd = cmd.clone();
     ctx.spawn_task(async move {
         let result = blocking(move || -> Result<Value, String> {
@@ -327,7 +326,6 @@ pub(super) fn export(ctx: &StudioCtx, cmd: &Value, reply: mpsc::Sender<Value>) {
             }
             check(&db_path, false)?;
             let doc = crate::connection::records::read(
-                &exe.ok_or("未找到 RTLink")?,
                 &db_path,
                 model.as_deref(),
                 Some(sn),
@@ -595,7 +593,7 @@ pub(super) fn plan(
         params["expectedMode"] = fast["effectiveMode"].clone();
         params["expectedEnabled"] = enabled.into();
     }
-    let command = json!({"cmd":"rpc","service":"rtlink","method":method,"params":params});
+    let command = json!({"cmd":"invoke","service":"rtlink","method":method,"params":params});
     Ok(Plan {
         title: title.to_string(),
         detail: format!("工程 {project}{info}\n{name}{}", display()),

@@ -124,6 +124,7 @@ const FIELDS: &[Field] = &[
     field!("phase_current_offset", "adcOffsetTolerancePercent", "零偏容差", "%", 2.5, 0.0, 49.0, Module),
     field!("adc", "adcRailPercent", "ADC 量程边界", "%", 0.2, 0.001, 10.0, Policy),
     field!("timing", "controlIrqIntervalLimitPercent", "FOC 中断最大间隔", "%", 150.0, 100.0, 200.0, Module),
+    field!("timing", "focMaxOverruns", "FOC 最大超时次数", "次", 3.0, 1.0, 100.0, Config("/foc_max_overruns")),
     field!("calibration_0308", "sensorLockMs", "运行锁定保持", "ms", 100.0, 50.0, 3000.0, Config("/sensorless/lock_us")),
     field!("calibration_0308", "sensorTimeoutMs", "启动锁定超时", "ms", 10000.0, 1000.0, 30000.0, Config("/sensorless/timeout_us")),
     field!("calibration_0308", "sensorAngleRad", "锁定相角偏差", "rad", 1.2, 0.01, 1.57, Define("SENSOR_ANGLE_RAD", Float)),
@@ -294,7 +295,7 @@ impl Field {
                     )
                 }
             })?;
-        if self.unit == "点" || self.unit == "圈" {
+        if matches!(self.unit, "点" | "圈" | "次") {
             if n.fract() != 0. {
                 return Err(format!("{}应为整数", self.label));
             }
@@ -311,6 +312,7 @@ impl Field {
         match self.unit {
             "s" => json!((n * 1e6).round() as u32),
             "ms" => json!((n * 1e3).round() as u32),
+            "次" => json!(n.round() as u32),
             _ => json!(n),
         }
     }
@@ -397,7 +399,7 @@ fn fault_limit_group(kind: &str) -> &'static str {
         | "calibration_output"
         | "calibration_coherence"
         | "calibration_0413" => "电角度零位校准",
-        k if k.starts_with("calibration_06") => "摩擦辨识",
+        k if k.starts_with("calibration_06") => "摩擦与齿槽辨识",
         k if is_ripple_kind(k) => "负载力矩倍频辨识",
         k if is_zero_kind(k) => "力矩传感器零位校准",
         _ => "故障保护",
@@ -468,6 +470,7 @@ pub(crate) fn sdo_entries(config: &Value) -> Vec<FaultLimitSdo> {
         };
         let active = match f.kind {
             "phase_loss" => phase_loss,
+            "timing" => has_mask("timing"),
             "calibration_0308" | "calibration_0309" => {
                 if f.key.starts_with("encoder") {
                     obs_cal
@@ -515,9 +518,10 @@ pub(crate) fn sdo_entries(config: &Value) -> Vec<FaultLimitSdo> {
                 let enc = match f.unit {
                     "s" => SdoEncoding::Seconds,
                     "ms" => SdoEncoding::Milliseconds,
+                    "次" => SdoEncoding::Integer,
                     _ => SdoEncoding::Float,
                 };
-                (path, enc, false)
+                (path, enc, f.kind == "timing")
             }
             Policy => match f.key {
                 "calibrationRepeatDeg" => (

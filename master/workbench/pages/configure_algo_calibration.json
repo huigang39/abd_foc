@@ -1,0 +1,80 @@
+{
+  "id": "algo-calibration",
+  "title": "校准",
+  "icon": "algo-calibration",
+  "maxWidth": 1080,
+  "blocks": [
+    {
+      "kind": "card",
+      "title": "可选校准",
+      "children": [
+        {
+          "kind": "field",
+          "control": "multiselect",
+          "label": "",
+          "valuePath": "$code/calibrationFeatures",
+          "optionsPath": "$code/availableOptions/calibration",
+          "onChange": {
+            "action": "invoke",
+            "service": "rtcode",
+            "method": "project.mutate",
+            "params": {
+              "op": "set_calibration_features",
+              "features": "$value"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "catalog_module",
+      "moduleId": "algo-calibration",
+      "hideToggle": true,
+      "onlyGrouped": true,
+      "groups": [
+        {
+          "title": "编码器校准",
+          "when": {
+            "path": "$code/calibrationFeatures",
+            "contains": "nonlinear"
+          },
+          "prefixes": [
+            "nonlinear"
+          ]
+        },
+        {
+          "title": "电角度零位校准",
+          "when": {
+            "path": "$code/calibrationFeatures",
+            "contains": "electrical_zero"
+          },
+          "keys": [
+            "electricalZeroCurrentA",
+            "electricalZeroVelocityRadS"
+          ]
+        },
+        {
+          "title": "摩擦与齿槽辨识",
+          "when": {
+            "path": "$code/calibrationFeatures",
+            "contains": "friction"
+          },
+          "prefixes": [
+            "friction",
+            "cogging"
+          ]
+        },
+        {
+          "title": "负载力矩倍频辨识",
+          "when": {
+            "path": "$code/calibrationFeatures",
+            "contains": "torque_ripple"
+          },
+          "prefixes": [
+            "ripple"
+          ]
+        }
+      ]
+    }
+  ]
+}

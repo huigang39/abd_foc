@@ -292,7 +292,6 @@ pub(in crate::ui::shell) fn render(ctx: &StudioCtx) -> AnyElement {
                 || ctx.show_components.get()
                 || ctx.show_updates.get()
                 || ctx.show_exit_modal.get()
-                || ctx.show_tools_modal.get()
                 || ctx.show_developer_prompt.get()
                 || ctx.connection_prompt.get().is_some()
             {

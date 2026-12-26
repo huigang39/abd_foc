@@ -120,6 +120,8 @@ fn render_dock_area_shell(
     let layouts_sig = ctx.dock_layouts;
     let ws_for_layout = ws_id.clone();
     let area_ref = ctx.dock_ref;
+    let dock_zoomed = ctx.dock_zoomed;
+    dock_zoomed.set(None);
 
     let guide = ctx.guide.clone();
     let pdo_drag = ctx.pdo_drag.clone();
@@ -169,13 +171,13 @@ fn render_dock_area_shell(
         .content_class("bg-[#F6F6F9] dark:bg-[#16191F]")
         .dock_class("bg-[#F6F6F9] dark:bg-[#16191F]")
         .handle_class(
-            "bg-[#E4E4E7] dark:bg-[#2D3036] group-hover:bg-[#8CBA22] dark:group-hover:bg-[#C4EC6A] group-active:bg-[#4A840A] dark:group-active:bg-[#D0F280] transition-colors duration-150 ease-out",
+            "bg-[#E4E4E7] dark:bg-[#2D3036] group-hover:bg-[#00B424] dark:group-hover:bg-[#00DC30] group-active:bg-[#009E20] dark:group-active:bg-[#22EB4E] transition-colors duration-150 ease-out",
         )
         .handle_thumb_class(
-            "h-7 w-[4px] rounded-full bg-[#CACBCD] dark:bg-[#393C42] opacity-70 scale-y-75 group-hover:opacity-100 group-hover:scale-y-110 group-hover:w-[5px] group-hover:bg-[#4A840A] dark:group-hover:bg-[#C8F26D] group-active:opacity-100 group-active:scale-y-125 group-active:bg-[#4A840A] dark:group-active:bg-[#D0F280] transition-all ease-spring-[620,36]",
+            "h-7 w-[4px] rounded-full bg-[#CACBCD] dark:bg-[#393C42] opacity-70 scale-y-75 group-hover:opacity-100 group-hover:scale-y-110 group-hover:w-[5px] group-hover:bg-[#009E20] dark:group-hover:bg-[#1EE64A] group-active:opacity-100 group-active:scale-y-125 group-active:bg-[#009E20] dark:group-active:bg-[#22EB4E] transition-all ease-spring-[620,36]",
         )
         .drop_indicator_class(
-            "rounded-lg border-2 border-[#4A840A] dark:border-[#C4EC6A] bg-[#8CC01D]/15",
+            "rounded-lg border-2 border-[#009E20] dark:border-[#00DC30] bg-[#00B424]/15",
         )
         .render_tab(move |tab: &DockTab| {
             let pid_str = tab.panel.as_str();
@@ -201,6 +203,13 @@ fn render_dock_area_shell(
             let is_live=p_spec.as_deref().is_some_and(|panel|activity.get().is_live(panel));
 
             detachable(view(), &c_tab, pid_str)
+                .relative()
+                .overflow_hidden()
+                .app_class(if is_active {
+                    "shadow-2xs transition-all duration-150 ease-out"
+                } else {
+                    "transition-all duration-150 ease-out"
+                })
                 .flex()
                 .flex_row()
                 .items_center()
@@ -214,10 +223,11 @@ fn render_dock_area_shell(
                 } else {
                     pal::HOVER_CLEAR
                 })
-                .when(is_active, |s| {
-                    s.border_1()
-                        .border_color(pal::control_border())
-                        .app_class("shadow-2xs")
+                .border_1()
+                .border_color(if is_active {
+                    pal::control_border()
+                } else {
+                    pal::HOVER_CLEAR
                 })
                 .hover(|h| {
                     if !is_active {
@@ -226,11 +236,55 @@ fn render_dock_area_shell(
                         h
                     }
                 })
-                .child(icon_svg(&icon, 12.5).text_color(if is_active {
-                    pal::TEXT_PRIMARY
-                } else {
-                    pal::TEXT_FAINT
-                }))
+                .when(is_active, |s| {
+                    s.child(
+                        view()
+                            .pointer_events(PointerEvents::None)
+                            .absolute()
+                            .top_0()
+                            .left(px(5.0))
+                            .right(px(5.0))
+                            .h(px(1.5))
+                            .rounded_full()
+                            .bg(pal::brand_ink().opacity(0.8)),
+                    )
+                })
+                .child(
+                    view()
+                        .relative()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .flex_shrink_0()
+                        .child(icon_svg(&icon, 12.5).text_color(if is_active {
+                            pal::TEXT_PRIMARY
+                        } else {
+                            pal::TEXT_FAINT
+                        }))
+                        .when(is_live, |r| {
+                            r.child(
+                                view()
+                                    .pointer_events(PointerEvents::None)
+                                    .absolute()
+                                    .top(px(-2.0))
+                                    .right(px(-2.5))
+                                    .size(px(5.5))
+                                    .child(
+                                        view()
+                                            .when(!nsh_core::element::reduce_motion(), |v| {
+                                                v.app_class("animate-pulse")
+                                            })
+                                            .absolute()
+                                            .inset(px(-1.5))
+                                            .rounded_full()
+                                            .bg(pal::SUCCESS.opacity(0.28)),
+                                    )
+                                    .child(
+                                        view().size(px(5.5)).rounded_full().bg(pal::SUCCESS),
+                                    ),
+                            )
+                        }),
+                )
                 .child(
                     text(title)
                         .text_xs()
@@ -241,9 +295,6 @@ fn render_dock_area_shell(
                             pal::TEXT_MUTED
                         }),
                 )
-                .when(is_live, |r| {
-                    r.child(view().size(px(6.0)).rounded_full().bg(pal::SUCCESS))
-                })
                 .when(closable, |r| {
                     r.child(
                         view()
@@ -287,6 +338,7 @@ fn render_dock_area_shell(
                 let c_act = c_tbar.clone();
                 bar = bar.child(
                     button()
+                        .app_class("transition-all duration-150 ease-out active:scale-95")
                         .flex()
                         .flex_row()
                         .items_center()
@@ -313,8 +365,18 @@ fn render_dock_area_shell(
             bar.child(
                 button()
                     .accessibility_label(zoom_label)
-                    .tooltip(view().px_2().py_1().rounded(px(5.)).bg(pal::POPOVER_BG)
-                        .child(text(zoom_label).text_xs().text_color(pal::TEXT_PRIMARY)))
+                    .app_class("transition-all duration-150 ease-out active:scale-90")
+                    .tooltip(
+                        view()
+                            .app_class(crate::ui::theme::TOOLTIP_CLASS)
+                            .px_2()
+                            .py_1()
+                            .rounded(px(5.))
+                            .bg(pal::POPOVER_BG)
+                            .border_1()
+                            .border_color(pal::control_border())
+                            .child(text(zoom_label).text_xs().text_color(pal::TEXT_PRIMARY)),
+                    )
                     .flex()
                     .items_center()
                     .justify_center()
@@ -343,6 +405,7 @@ fn render_dock_area_shell(
                 .unwrap_or("overview")
                 .to_owned();
             view()
+                .app_class("shadow-xl")
                 .flex()
                 .flex_row()
                 .items_center()
@@ -392,6 +455,9 @@ fn render_dock_area_shell(
                     })
                     .child(body).into_element()
             } else { body }
+        })
+        .on_zoom_change(move |panel: &Option<PanelId>| {
+            dock_zoomed.set(panel.as_ref().map(|p| p.as_str().to_owned()));
         })
         .on_layout_change(move |next: &DockAreaLayout| {
             let mut map = layouts_sig.get_untracked();

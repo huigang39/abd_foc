@@ -47,7 +47,7 @@ pub fn resolve(project: &Value) -> Result<Value, String> {
     if let Some(platform) = crate::platforms::for_project(project)
         && platform.backend == crate::platforms::Backend::Generic
     {
-        return super::generic_board::flash(project, platform);
+        return super::generic_board::flash(project, &platform);
     }
     if super::hpm_board::is_target(project) {
         return super::hpm_board::flash(project);
@@ -231,14 +231,21 @@ pub fn resolve(project: &Value) -> Result<Value, String> {
 }
 
 pub fn linker(source: &str, extension: &str, core: &str, layout: &Value) -> Result<String, String> {
+    static LD_FLASH_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"FLASH \(rx\) : ORIGIN = [^,\r\n]+, LENGTH = [^\r\n]+")
+            .expect("valid ld flash regex")
+    });
+    static SCT_FLASH_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(?m)^(\s*)(LR_FLASH|ER_FLASH) 0x[0-9A-Fa-f]+ 0x[0-9A-Fa-f]+ \{")
+            .expect("valid sct flash regex")
+    });
     let address = layout[core]["address"].as_u64().ok_or("缺少固件地址")?;
     let size = layout[core]["maxBytes"].as_u64().ok_or("缺少固件容量")?;
-    let pattern = if extension == "ld" {
-        r"FLASH \(rx\) : ORIGIN = [^,\r\n]+, LENGTH = [^\r\n]+"
+    let regex: &regex::Regex = if extension == "ld" {
+        &LD_FLASH_RE
     } else {
-        r"(?m)^(\s*)(LR_FLASH|ER_FLASH) 0x[0-9A-Fa-f]+ 0x[0-9A-Fa-f]+ \{"
+        &SCT_FLASH_RE
     };
-    let regex = regex::Regex::new(pattern).unwrap();
     let expected = if extension == "ld" { 1 } else { 2 };
     if regex.find_iter(source).count() != expected {
         return Err("链接模板 Flash 区域与生成器不一致".into());
@@ -339,6 +346,45 @@ pub(crate) fn realtime_object(name: &str) -> bool {
         || name.contains("_realtime_")
 }
 
+fn spillable_itcm_object(name: &str) -> bool {
+    name.contains("_algo_spill_")
+}
+
+fn inspect_itcm_object(path: &std::path::Path) -> (u64, u64, bool) {
+    use object::{Object, ObjectSection, SectionFlags, elf};
+    let Ok(bytes) = std::fs::read(path) else {
+        return (0, 0, true);
+    };
+    let Ok(obj) = object::File::parse(bytes.as_slice()) else {
+        return (0, 0, false);
+    };
+    let mut ramfunc = 0u64;
+    let mut ro = 0u64;
+    let mut has_elec = false;
+    for sec in obj.sections() {
+        let SectionFlags::Elf { sh_flags } = sec.flags() else {
+            continue;
+        };
+        if (sh_flags & u64::from(elf::SHF_ALLOC)) == 0 || sec.size() == 0 {
+            continue;
+        }
+        let aligned = (sec.size() + 3) & !3;
+        let name = sec.name().unwrap_or("");
+        if name == ".ramfunc" || name.starts_with(".ramfunc.") {
+            ramfunc = ramfunc.saturating_add(aligned);
+        } else if (sh_flags & u64::from(elf::SHF_WRITE)) == 0
+            && !name.starts_with(".cold_algo")
+            && !name.starts_with(".ARM.ex")
+        {
+            ro = ro.saturating_add(aligned);
+            if name == ".text.actuator_electrical_angle" {
+                has_elec = true;
+            }
+        }
+    }
+    (ramfunc, ro, has_elec)
+}
+
 pub(crate) fn realtime_linker(
     source: &str,
     arm: bool,
@@ -346,23 +392,83 @@ pub(crate) fn realtime_linker(
     layered: bool,
     objects: &[std::path::PathBuf],
 ) -> Result<String, String> {
-    let names: Vec<_> = objects
+    const ITCM_BUDGET_BYTES: u64 = 61 * 1024;
+    let on_disk = objects.iter().any(|p| p.is_file());
+    let mut entries = Vec::with_capacity(objects.len());
+    let mut mandatory_ramfunc = 0u64;
+    let mut any_has_elec = !on_disk;
+    for path in objects {
+        let Some(file_name) = path.file_name() else {
+            continue;
+        };
+        let name = file_name.to_string_lossy().into_owned();
+        let (ramfunc, ro, has_elec) = if on_disk {
+            inspect_itcm_object(path)
+        } else {
+            (0, 0, true)
+        };
+        mandatory_ramfunc = mandatory_ramfunc.saturating_add(ramfunc);
+        any_has_elec |= has_elec;
+        entries.push((name, ro));
+    }
+    let mut hot_flags = vec![false; entries.len()];
+    if !on_disk || (arm && lto) {
+        for (idx, (name, _)) in entries.iter().enumerate() {
+            if realtime_object(name) {
+                hot_flags[idx] = true;
+            }
+        }
+    } else {
+        let mut candidates: Vec<usize> = entries
+            .iter()
+            .enumerate()
+            .filter(|(_, (name, _))| realtime_object(name) || spillable_itcm_object(name))
+            .map(|(idx, _)| idx)
+            .collect();
+        let priority = |name: &str| -> u8 {
+            if name.contains("_algo_modulation_") {
+                0
+            } else if name.contains("_algo_current_") {
+                1
+            } else if name.contains("_realtime_") {
+                2
+            } else if name.contains("_algo_spill_") {
+                4
+            } else {
+                3
+            }
+        };
+        candidates.sort_by_key(|&idx| (priority(&entries[idx].0), entries[idx].1));
+        let mut used = mandatory_ramfunc;
+        for idx in candidates {
+            let ro = entries[idx].1;
+            if used.saturating_add(ro) <= ITCM_BUDGET_BYTES {
+                used = used.saturating_add(ro);
+                hot_flags[idx] = true;
+            }
+        }
+    }
+    let hot: Vec<&str> = entries
         .iter()
-        .filter_map(|p| p.file_name())
-        .map(|n| n.to_string_lossy())
+        .enumerate()
+        .filter(|(idx, _)| hot_flags[*idx])
+        .map(|(_, (name, _))| name.as_str())
         .collect();
-    let hot: Vec<_> = names.iter().filter(|n| realtime_object(n)).collect();
     if hot.is_empty() {
         return Ok(source.to_owned());
     }
-    let cold: Vec<_> = names
+    let cold: Vec<&str> = entries
         .iter()
-        .filter(|n| n.contains("_algo_") && !realtime_object(n))
+        .enumerate()
+        .filter(|(idx, (name, _))| name.contains("_algo_") && !hot_flags[*idx])
+        .map(|(_, (name, _))| name.as_str())
         .collect();
     let mut output = source.to_owned();
     if arm {
-        let region = regex::Regex::new(r"(?s)  RW_ITCM[^}]+\}").unwrap();
-        let existing = region
+        static ARM_ITCM_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+            regex::Regex::new(r"(?s)  RW_ITCM[^}]+\}").expect("valid arm itcm regex")
+        });
+        let existing = ARM_ITCM_RE
             .find(&output)
             .ok_or("缺少 ITCM 链接区域")?
             .as_str()
@@ -380,13 +486,19 @@ pub(crate) fn realtime_linker(
                         .join(" "),
                 );
             }
+            let cold_algo = hot
+                .iter()
+                .map(|n| format!("{n} (.cold_algo)"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            output = output.replace(".ANY (+RO)", &format!("{cold_algo}\n    .ANY (+RO)"));
             hot.iter()
                 .map(|n| format!("{n} (+RO)"))
                 .collect::<Vec<_>>()
                 .join(" ")
         };
         let library = "*rt_memcpy*.o (+RO) *rt_memclr*.o (+RO) *rt_memmove*.o (+RO) *fmodf.o (+RO) *remainderf.o (+RO) *frem*.o (+RO)";
-        let hardware = if lto {
+        let hardware = if lto || !any_has_elec {
             library.to_owned()
         } else {
             format!("*(.text.actuator_electrical_angle) {library}")
@@ -400,11 +512,11 @@ pub(crate) fn realtime_linker(
             output = output.replace(&existing, &replacement);
         }
     } else {
-        let region = regex::Regex::new(
-            r"(?m)^  _siramfunc = LOADADDR\(\.ramfunc\);\r?\n  \.ramfunc[^\n]+\n",
-        )
-        .unwrap();
-        let existing = region
+        static GCC_RAMFUNC_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+            regex::Regex::new(r"(?m)^  _siramfunc = LOADADDR\(\.ramfunc\);\r?\n  \.ramfunc[^\n]+\n")
+                .expect("valid gcc ramfunc regex")
+        });
+        let existing = GCC_RAMFUNC_RE
             .find(&output)
             .ok_or("缺少高速代码复制区域")?
             .as_str()
@@ -429,7 +541,7 @@ pub(crate) fn realtime_linker(
             &format!("*(.ramfunc .ramfunc.*) {selectors}"),
         );
         let library = "*libc*.a:*memcpy*.o (.text .text.*) *libc*.a:*memclr*.o (.text .text.*) *libc*.a:*memset*.o (.text .text.*) *libc*.a:*memmove*.o (.text .text.*) *libm*.a:*fmodf*.o (.text .text.*) *libm*.a:*rem*f*.o (.text .text.*)";
-        let extra = if lto {
+        let extra = if lto || !any_has_elec {
             library.to_owned()
         } else {
             format!("*(.text.actuator_electrical_angle) {library}")

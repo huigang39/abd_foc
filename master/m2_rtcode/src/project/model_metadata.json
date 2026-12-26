@@ -200,6 +200,18 @@
       },
       "formula": "$T_f=T_c\\tanh(\\omega_m/\\omega_s)+B\\omega_m$"
     },
+    "cogging": {
+      "group": "转矩补偿",
+      "quantity": "electrical-angle",
+      "input": "机械角或电角度相位, 512 点零均值齿槽转矩查表",
+      "output": "受限 q 轴齿槽补偿电流与有效标志",
+      "state": "周期线性插值与限幅状态",
+      "use": "按校准角度域查表插值后叠加到 q 轴电流给定",
+      "defaults": {
+        "source": "feedback.angle"
+      },
+      "formula": "$i_{q,\\text{cog}}=g\\cdot\\operatorname{LUT}(\\theta)$"
+    },
     "angle_delay": {
       "group": "角度补偿",
       "quantity": "electrical-angle",
@@ -499,7 +511,7 @@
   ],
   "consumerSignals": [
     {
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "paramKey": "positionFeedbackSignal",
       "label": "位置反馈",
       "quantities": [
@@ -513,7 +525,7 @@
       "description": "电机轴机械角度按执行器减速比, 方向及零位换算; 输出轴机械角度直接使用. 电角度不能作为机械位置"
     },
     {
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "paramKey": "velocityFeedbackSignal",
       "label": "速度反馈",
       "quantities": [
@@ -528,7 +540,7 @@
       "description": "电机轴机械速度按执行器减速比与方向换算为输出轴速度; 输出轴机械速度直接使用"
     },
     {
-      "moduleId": "app-control",
+      "moduleId": "algo-control",
       "paramKey": "torqueFeedbackSignal",
       "label": "力矩反馈",
       "quantities": [
@@ -4030,26 +4042,6 @@
       "firmwareEnum": "CIA402_MODE_PD"
     },
     {
-      "value": "if",
-      "code": -126,
-      "label": "I/F · 电流开环",
-      "custom": true,
-      "standard": false,
-      "controlMode": null,
-      "controlModes": [],
-      "firmwareEnum": "CIA402_MODE_IF"
-    },
-    {
-      "value": "vf",
-      "code": -125,
-      "label": "V/F · 电压开环",
-      "custom": true,
-      "standard": false,
-      "controlMode": null,
-      "controlModes": [],
-      "firmwareEnum": "CIA402_MODE_VF"
-    },
-    {
       "value": "asc",
       "code": -124,
       "label": "ASC · 主动短路制动",
@@ -4119,7 +4111,7 @@
     "app-scheduler": {
       "now_us": "平台单调时钟"
     },
-    "app-control": {
+    "algo-control": {
       "dynamic_limit": "配置限值与降额结果",
       "enabled": "应用许可与算法许可取交集",
       "requested_velocity": "本地或通信输出轴转速给定",
@@ -4144,7 +4136,7 @@
       "storage_done": "Flash 事务回执",
       "storage_ok": "Flash 写后校验"
     },
-    "app-calibration": {
+    "algo-calibration": {
       "motor_angle": "原始电机编码器机械角度",
       "dt": "校准周期",
       "sample_valid": "编码器反馈有效性",

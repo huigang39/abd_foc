@@ -15,7 +15,7 @@
           "valuePath": "$code/compiledChildren/algo-compensator",
           "optionsPath": "$code/availableOptions/compensator",
           "onChange": {
-            "action": "rpc",
+            "action": "invoke",
             "service": "rtcode",
             "method": "project.mutate",
             "params": {

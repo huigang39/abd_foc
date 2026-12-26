@@ -240,7 +240,9 @@ pub(crate) fn render_page_toc_rail_responsive(
     toc: PageTocRegistry,
     viewport_width: Option<Signal<f32>>,
     guide: Option<crate::ui::shell::guide::Guide>,
+    nav_collapsed: Option<Signal<std::collections::BTreeSet<String>>>,
 ) -> AnyElement {
+    let local_collapsed = signal(false);
     let show_toc = computed(move || {
         let style = crate::ui::theme::live::current();
         match viewport_width {
@@ -257,6 +259,115 @@ pub(crate) fn render_page_toc_rail_responsive(
         if display_rows.len() < 2 {
             return view().into_element();
         }
+        let toc_key = crate::ui::state::StudioCtx::sidebar_collapsed_key("toc");
+        let is_collapsed = match nav_collapsed {
+            Some(sig) => sig.with(|set| set.contains(&toc_key)),
+            None => local_collapsed.get(),
+        };
+        let toggle_toc = move || match nav_collapsed {
+            Some(sig) => {
+                let key = crate::ui::state::StudioCtx::sidebar_collapsed_key("toc");
+                let mut next = sig.get_untracked();
+                if !next.remove(&key) {
+                    next.insert(key);
+                }
+                sig.set(next);
+            }
+            None => local_collapsed.update(|v| *v = !*v),
+        };
+        let first_id = display_rows.first().map(|e| e.tab_id);
+
+        if is_collapsed {
+            let mut mini_col = view().flex().flex_col().items_center().w_full().gap_0p5();
+            for row in display_rows {
+                let id_click = row.tab_id;
+                let jump_id = row.jump_id;
+                let ref_click = row.el_ref;
+                let depth = row.depth;
+                let active_sig = toc.active_id;
+                let active_cache = toc.active_cache.clone();
+                let jump = toc.jump;
+                let key = format!("toc:{}", row.title);
+                let guide = guide.clone();
+
+                let is_sel = move || active_sig.get().or(first_id) == Some(id_click);
+                let is_sel_bg = is_sel;
+                let is_sel_h = is_sel;
+                let bar_w = match depth {
+                    0 => 16.0_f32,
+                    1 => 11.0_f32,
+                    _ => 7.5_f32,
+                };
+
+                mini_col = mini_col.child(
+                    button()
+                        .accessibility_label(row.title.clone())
+                        .relative()
+                        .flex()
+                        .items_center()
+                        .justify_end()
+                        .w_full()
+                        .h(px(18.0))
+                        .px_2()
+                        .rounded(px(4.0))
+                        .cursor(Cursor::Pointer)
+                        .hover(|h| h.bg(pal::HOVER_WHISPER))
+                        .tooltip(sidebar_rail_tooltip(row.title, None))
+                        .when_some(guide.as_ref().and_then(|g| g.marker(&key)), |b, marker| {
+                            b.child(marker)
+                        })
+                        .on_press(move || {
+                            active_cache.set(Some(id_click));
+                            let _ = active_sig.try_set(Some(id_click));
+                            ref_click.reveal(
+                                RevealOptions::default()
+                                    .animated(!nsh_core::element::reduce_motion()),
+                            );
+                            let _ = jump.try_set(Some((jump_id, Instant::now())));
+                            if let Some(guide) = &guide {
+                                guide.hit(&key);
+                            }
+                        })
+                        .child(
+                            view()
+                                .w(px(bar_w))
+                                .h(move || px(if is_sel_h() { 2.5 } else { 1.8 }))
+                                .rounded_full()
+                                .bg(move || {
+                                    if is_sel_bg() {
+                                        pal::brand_ink()
+                                    } else if depth == 0 {
+                                        pal::TEXT_FAINT
+                                    } else {
+                                        pal::BORDER_STRONG
+                                    }
+                                }),
+                        ),
+                );
+            }
+            return view()
+                .flex()
+                .flex_col()
+                .items_center()
+                .w(px(36.0))
+                .h_full()
+                .flex_shrink_0()
+                .pt_2p5()
+                .pb_2p5()
+                .gap_2()
+                .border_l_1()
+                .border_color(pal::BORDER)
+                .bg(pal::app_bg())
+                .child(compact_icon_btn(
+                    "panel-right-open",
+                    "展开本页目录",
+                    false,
+                    toggle_toc,
+                ))
+                .child(scroll().flex_1().w_full().min_h(px(0.0)).child(mini_col))
+                .into_element();
+        }
+
         let metrics = move || {
             let style = crate::ui::theme::live::current();
             match viewport_width {
@@ -264,7 +375,6 @@ pub(crate) fn render_page_toc_rail_responsive(
                 None => style.layout.responsive(1680.0),
             }
         };
-        let first_id = display_rows.first().map(|e| e.tab_id);
 
         let mut list_col = tabs()
             .orientation(Some(nsh_core::geometry::Axis::Vertical))
@@ -275,7 +385,7 @@ pub(crate) fn render_page_toc_rail_responsive(
             .border_l_1()
             .border_color(pal::BORDER)
             .gap_0p5()
-            .indicator_class("inset-x-0 rounded-r-[7px]")
+            .indicator_class("inset-x-0 rounded-r-[7px] transition-all ease-spring-[540,36]")
             .indicator_style(|s| {
                 s.bg(pal::brand_soft())
                     .border_l(px(3.0))
@@ -393,17 +503,31 @@ pub(crate) fn render_page_toc_rail_responsive(
                     .flex()
                     .flex_col()
                     .w_full()
-                    .pt_3()
+                    .pt_2p5()
                     .pb_3()
-                    .pr_3()
+                    .pr_2p5()
                     .pl_1p5()
                     .gap_2()
                     .child(
-                        text("本页目录")
+                        view()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .w_full()
                             .pl_3()
-                            .text_size(move || px(metrics().nav_font_size))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(pal::TEXT_SECONDARY),
+                            .child(
+                                text("本页目录")
+                                    .text_size(move || px(metrics().nav_font_size))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(pal::TEXT_SECONDARY),
+                            )
+                            .child(compact_icon_btn(
+                                "panel-right-close",
+                                "收起本页目录",
+                                false,
+                                toggle_toc,
+                            )),
                     )
                     .child(list_col),
             )

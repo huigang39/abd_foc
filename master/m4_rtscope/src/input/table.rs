@@ -11,10 +11,15 @@ pub(crate) struct DataTable {
 
 pub(crate) fn load_table(path: &Path, override_rate_hz: Option<f64>) -> Result<DataTable, String> {
     if override_rate_hz.is_some_and(|rate| !rate.is_finite() || rate <= 0.) {
-        return Err("--rate-hz 必须为正数".into());
+        return Err(crate::tr("--rate-hz must be positive", "--rate-hz 必须为正数").into());
     }
-    let text = std::fs::read_to_string(path)
-        .map_err(|error| format!("无法读取波形文件 {}: {error}", path.display()))?;
+    let text = std::fs::read_to_string(path).map_err(|error| {
+        crate::tr_format!(
+            "Failed to read waveform file \"{}\": {error}",
+            "无法读取波形文件 \"{}\": {error}",
+            path.display()
+        )
+    })?;
     let is_json = path
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
@@ -28,11 +33,15 @@ pub(crate) fn load_table(path: &Path, override_rate_hz: Option<f64>) -> Result<D
     };
 
     if headers.is_empty() {
-        return Err("波形数据中没有任何数值列".into());
+        return Err(crate::tr(
+            "Waveform input contains no numeric columns",
+            "波形数据中没有任何数值列",
+        )
+        .into());
     }
     let row_count = raw_columns.values().next().map_or(0, Vec::len);
     if row_count == 0 {
-        return Err("波形数据行数为 0".into());
+        return Err(crate::tr("Waveform input contains 0 rows", "波形数据行数为 0").into());
     }
 
     let time_s = resolve_time_axis(&headers, &raw_columns, row_count, override_rate_hz);
@@ -60,8 +69,9 @@ pub(crate) fn load_table(path: &Path, override_rate_hz: Option<f64>) -> Result<D
 pub(super) type LoadedColumns = (Vec<String>, BTreeMap<String, Vec<f64>>);
 
 fn load_json_columns(text: &str) -> Result<LoadedColumns, String> {
-    let parsed: Value =
-        serde_json::from_str(text).map_err(|error| format!("JSON 解析失败: {error}"))?;
+    let parsed: Value = serde_json::from_str(text).map_err(|error| {
+        crate::tr_format!("Failed to parse JSON: {error}", "JSON 解析失败: {error}")
+    })?;
     let mut map = BTreeMap::new();
     let mut headers = Vec::new();
     if let Some(rows) = parsed
@@ -151,8 +161,9 @@ pub(crate) fn resolve_column<'a>(
     {
         return Ok((key.as_str(), vals.as_slice()));
     }
-    Err(format!(
-        "在输入数据中未找到信号列\"{query}\". 可用列: {}",
+    Err(crate::tr_format!(
+        "Signal column \"{query}\" not found in input. Available columns: {}",
+        "在输入数据中未找到信号列 \"{query}\". 可用列: {}",
         table.headers.join(", ")
     ))
 }

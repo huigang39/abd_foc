@@ -18,7 +18,7 @@
       "icon": "download",
       "tone": "primary",
       "onClick": {
-        "action": "rpc",
+        "action": "invoke",
         "service": "rtlink",
         "method": "update.transfer",
         "params": {},
@@ -43,7 +43,7 @@
           "icon": "refresh",
           "tone": "ghost",
           "onClick": {
-            "action": "rpc",
+            "action": "invoke",
             "service": "rtcode",
             "method": "project.mutate",
             "params": {
@@ -87,7 +87,7 @@
           }
         ],
         "onChange": {
-          "action": "rpc",
+          "action": "invoke",
           "service": "rtcode",
           "method": "project.mutate",
           "params": {
@@ -112,7 +112,7 @@
               "monospace": true,
               "maxWidth": 240,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -154,7 +154,7 @@
                 "label": "重新扫描",
                 "icon": "refresh",
                 "onClick": {
-                  "action": "rpc",
+                  "action": "invoke",
                   "service": "rtcode",
                   "method": "project.mutate",
                   "params": {
@@ -163,7 +163,7 @@
                 }
               },
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -181,7 +181,7 @@
               "optionsPath": "$code/buildEnv/optimizationOptions",
               "maxWidth": 280,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -197,7 +197,7 @@
               "label": "链接时优化 (LTO)",
               "valuePath": "$code/configuration/build/lto",
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -213,7 +213,7 @@
               "label": "固件加密",
               "valuePath": "$code/configuration/build/encryptFirmware",
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -261,7 +261,7 @@
               "tone": "outline",
               "disableWhenErrorsPath": "$code/validation/totalErrors",
               "onClick": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -275,7 +275,7 @@
               "icon": "refresh",
               "tone": "outline",
               "onClick": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -342,7 +342,7 @@
               "control": "select",
               "optionsPath": "$code/flashPlan/sectorOptions",
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -360,7 +360,7 @@
               "optionsPath": "$code/flashPlan/sectorOptions",
               "rangeStartKey": "startSector",
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
@@ -414,7 +414,7 @@
                   "axf"
                 ],
                 "then": {
-                  "action": "rpc",
+                  "action": "invoke",
                   "service": "rtlink",
                   "method": "device.configure",
                   "params": {
@@ -434,7 +434,7 @@
                 "label": "刷新",
                 "icon": "refresh",
                 "onClick": {
-                  "action": "rpc",
+                  "action": "invoke",
                   "service": "rtlink",
                   "method": "device.discover",
                   "params": {
@@ -443,25 +443,11 @@
                 }
               },
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {
                   "jlinkProbe": "$value"
-                }
-              }
-            },
-            {
-              "kind": "field",
-              "control": "text",
-              "label": "目标芯片",
-              "valuePath": "$link/connection/jlinkDevice",
-              "onChange": {
-                "action": "rpc",
-                "service": "rtlink",
-                "method": "device.configure",
-                "params": {
-                  "jlinkDevice": "$value"
                 }
               }
             },
@@ -482,7 +468,7 @@
                 }
               ],
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {
@@ -499,7 +485,7 @@
               "min": 100,
               "max": 50000,
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {
@@ -527,7 +513,7 @@
                 }
               ],
               "onChange": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {
@@ -545,7 +531,7 @@
               "icon": "download",
               "tone": "primary",
               "onClick": {
-                "action": "rpc",
+                "action": "invoke",
                 "service": "rtlink",
                 "method": "update.transfer",
                 "params": {},

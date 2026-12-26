@@ -21,7 +21,7 @@ pub fn selected_kind<'a>(project: &'a Value, kind: &str) -> Result<Option<&'a Va
 }
 
 pub fn calibration_selected(project: &Value) -> Result<u32, String> {
-    let source = text(&project["instances"]["app-calibration"]["parameters"]["nonlinearSource"]);
+    let source = text(&project["instances"]["algo-calibration"]["parameters"]["nonlinearSource"]);
     if source == "forced" {
         return Ok(0);
     }
@@ -74,7 +74,7 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<bool, String> {
     let flux_required = project["instances"]["algo-observer"]["parameters"]["sensorlessObserver"]
         .as_str()
         != Some("smo")
-        || text(&project["instances"]["app-calibration"]["parameters"]["nonlinearSource"])
+        || text(&project["instances"]["algo-calibration"]["parameters"]["nonlinearSource"])
             .ends_with(":flux.angle");
     let Some(flux) = config["current"]["flux_wb"]
         .as_f64()

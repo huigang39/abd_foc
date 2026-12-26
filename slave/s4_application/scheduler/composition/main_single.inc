@@ -146,6 +146,7 @@ static bool initialize(void *context, uint32_t session) {
         .sample_period_us = boot_config->sample_period_us,
         .current_divider = boot_config->current_divider,
         .control_interval_limit_us = boot_config->control_interval_limit_us,
+        .foc_max_overruns = boot_config->foc_max_overruns,
         .adc_offset_tolerance = boot_config->adc_offset_tolerance,
         .adc_rail = boot_config->adc_rail,
         .deadtime_fraction = boot_config->deadtime_fraction};
@@ -165,6 +166,7 @@ static bool initialize(void *context, uint32_t session) {
         .board_ntc_model = boot_config->board_ntc_model,
         .board_bus_scale = boot_config->board_bus_scale,
         .board_terminal_scale = boot_config->board_terminal_scale,
+        .board_hardware_profile = boot_config->board_hardware_profile,
         .pwm_hz = boot_config->board_pwm_hz,
         .deadtime_ns = boot_config->board_deadtime_ns,
         .adc_bits = boot_config->board_adc_bits,
@@ -216,12 +218,17 @@ static bool initialize(void *context, uint32_t session) {
         .encoder_both_us = boot_config->detection_limits.encoder_both_us,
         .reference_timeout_us = effective_reference_timeout_us,
         .foc_budget_us = boot_config->foc_budget_us,
+        .foc_max_overruns = boot_config->foc_max_overruns,
         .fault_warning_mask = boot_config->fault_warning_mask,
         .fault_brake_mask = boot_config->fault_brake_mask,
         .encoder_enabled = boot_config->angle_source == ANGLE_ENCODER};
     return hardware_runtime_init(
                &control_transport, &hardware_transport, &hardware, current_runtime_notify, 0) &&
            hardware_runtime_set_current_executor(current_runtime_execute) &&
+           hardware_runtime_set_current_direct(current_runtime_execute_direct,
+                                               current_runtime_sample()) &&
+           hardware_runtime_enable_direct_feedback() &&
+           application_runtime_set_feedback_reader(hardware_runtime_read_feedback) &&
            core_maintenance_init(&maintenance,
                                  &maintenance_transport,
                                  0,

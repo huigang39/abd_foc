@@ -10,7 +10,8 @@ pub fn memory_policy(_p: &Value) -> Value {
     json!({"version":"hpm5e3y-default-cache-v1","mode":"platform-default","rv32":{"instructionCache":true,"dataCache":true},"regions":[{"address":0xF0200000u32,"size":32768,"cacheable":false,"bufferable":false,"shareable":true},{"address":0x01200000u32,"size":262144,"cacheable":true,"writePolicy":"write-back","shareable":false}],"adcTransport":"dual-adc-preemption-dma-ahb-sram","privateState":"axi-sram","debugMailbox":"ahb-sram","hardwareVerified":true})
 }
 pub fn inspect(p: &Value) -> Value {
-    let preset = &array(&crate::configuration::catalog()["boardPresets"])
+    let cat = crate::configuration::catalog();
+    let preset = &array(&cat["boardPresets"])
         .iter()
         .find(|p| p["id"] == "ytd-hpm5e3y")
         .expect("bundled HPM board")["driver"];
@@ -36,10 +37,10 @@ pub fn inspect(p: &Value) -> Value {
     require(
         matches!(
             p["operation"]["transport"].as_str(),
-            Some("jlink" | "canfd")
-        ) && !crate::generator::foc_policy::ethercat_enabled(p),
+            Some("jlink" | "canfd" | "ethercat")
+        ),
         "operation.transport",
-        "HPM 板当前支持 J-Link 与 CAN-FD (MCAN0 PB00/PB01/PB02); 内置 EtherCAT ESC 尚未接入",
+        "HPM 板当前支持 J-Link, CAN-FD (MCAN0 PB00/PB01/PB02) 与片上 EtherCAT ESC",
     );
     for key in ["clockSource", "oscillatorHz", "busClockHz", "timerClockHz"] {
         require(
@@ -94,15 +95,18 @@ pub fn inspect(p: &Value) -> Value {
         .any(|key| sensors[key] == "present");
     if !encoder_wired {
         require(
-            p["instances"]["app-calibration"]["enabled"] == false
-                && p["instances"]["app-calibration"]["runtimeEnabled"] == false,
-            "app-calibration",
+            p["instances"]["algo-calibration"]["enabled"] == false
+                && p["instances"]["algo-calibration"]["runtimeEnabled"] == false,
+            "algo-calibration",
             "未配置编码器时, 暂不提供电角度校准与校准备份",
         );
         require(
-            param("algo-current")["angleSource"] == "forced",
+            matches!(
+                param("algo-current")["angleSource"].as_str(),
+                Some("flux" | "smo")
+            ),
             "algo-current.angleSource",
-            "未配置编码器时, 请选择强制角度调试",
+            "未配置编码器时, 请选择无感电角度源",
         );
     } else {
         let output_present = sensors["outputEncoderCapability"] == "present";
@@ -115,10 +119,10 @@ pub fn inspect(p: &Value) -> Value {
         require(
             matches!(
                 param("algo-current")["angleSource"].as_str(),
-                Some("encoder" | "forced")
+                Some("encoder" | "flux" | "smo")
             ),
             "algo-current.angleSource",
-            "请选择编码器或强制角度反馈源",
+            "请选择有感或无感电角度源",
         );
     }
     for key in ["adcClockHz", "adcBits", "adcReferenceV"] {
@@ -128,16 +132,22 @@ pub fn inspect(p: &Value) -> Value {
             "本板 ADC 使用 50 MHz, 16 位及 3.3 V 外部参考",
         );
     }
+    let bus_scale = driver["busVoltageScale"].as_f64().unwrap_or(0.0);
+    require(
+        bus_scale.is_finite() && bus_scale > 0.0 && (bus_scale as f32 * 3.3f32).is_finite(),
+        "driver.busVoltageScale",
+        "母线电压转换系数必须为正数",
+    );
     for key in [
-        "busVoltageScale",
         "shuntResistanceOhm",
         "currentAmplifierGain",
         "phaseCurrentScale",
     ] {
+        let value = driver[key].as_f64().unwrap_or(0.0);
         require(
-            driver[key] == preset[key],
+            value.is_finite() && value > 0.0,
             &format!("driver.{key}"),
-            "采样比例必须匹配原理图: 240k/10k 分压, 2mΩ 分流器及 INA241A1 的 10 倍增益",
+            "相电流采样参数必须为正数",
         );
     }
     let hz = board["pwmHz"].as_u64().unwrap_or(0);
@@ -156,6 +166,11 @@ pub fn inspect(p: &Value) -> Value {
     let fixed = array(&hw["hw-peripherals"]["resources"]);
     let mut cycles = [20.0; 6];
     let mut models = [0u32; 2];
+    let mut adc_channels = [0u32; 6];
+    let mut adc_ports = [0u32; 6];
+    let mut adc_pins = [0u32; 6];
+    let mut pwm_ports = [0u32; 6];
+    let mut pwm_pins = [0u32; 6];
     for (i, expected) in fixed.iter().take(7).enumerate() {
         let rows: Vec<_> = resources
             .iter()
@@ -175,6 +190,16 @@ pub fn inspect(p: &Value) -> Value {
             "外设接线与 YTD 板原理图不一致",
         );
         if i < 6 {
+            if let Some((sig, pad)) = r["pins"]
+                .as_object()
+                .and_then(|map| map.iter().next())
+                .and_then(|(s, v)| Some((s.strip_prefix("IN")?.parse::<u32>().ok()?, v.as_str()?)))
+                && let Some((port, pin)) = crate::neo_pins::hpm_number(pad)
+            {
+                adc_channels[i] = sig;
+                adc_ports[i] = u32::from(port);
+                adc_pins[i] = u32::from(pin);
+            }
             cycles[i] = r["settings"]["sampleCycles"].as_f64().unwrap_or(0.0);
             require(
                 [20.0, 40.0, 80.0].contains(&cycles[i])
@@ -184,10 +209,11 @@ pub fn inspect(p: &Value) -> Value {
                 "ADC 需配置 16 位, PWM0 触发和 20/40/80 周期采样",
             );
             if i < 3 {
+                let gain = r["settings"]["currentGain"].as_f64().unwrap_or(0.0);
                 require(
-                    r["settings"]["currentGain"] == json!(0.02),
+                    gain.is_finite() && gain > 0.0,
                     "hw-peripherals.resources",
-                    "相电流模拟链路为 0.02 V/A",
+                    "相电流模拟链路增益必须为正数",
                 );
             }
             if i >= 4 {
@@ -217,6 +243,15 @@ pub fn inspect(p: &Value) -> Value {
                 }
             }
         } else {
+            for (slot, sig) in ["P0", "P1", "P2", "P3", "P4", "P5"].into_iter().enumerate() {
+                if let Some((port, pin)) = r["pins"][sig]
+                    .as_str()
+                    .and_then(crate::neo_pins::hpm_number)
+                {
+                    pwm_ports[slot] = u32::from(port);
+                    pwm_pins[slot] = u32::from(pin);
+                }
+            }
             require(
                 r["settings"]["alignment"] == "center" && r["settings"]["polarity"] == "high",
                 "hw-peripherals.resources",
@@ -224,13 +259,13 @@ pub fn inspect(p: &Value) -> Value {
             );
         }
     }
-    let uart: Vec<_> = resources
-        .iter()
-        .filter(|r| r["kind"] == "uart" && r["instance"] == "UART0")
-        .collect();
+    let is_hpm_uart = |r: &Value| {
+        r["kind"] == "uart" && matches!(r["instance"].as_str(), Some("UART0" | "UART4"))
+    };
+    let uart: Vec<_> = resources.iter().filter(|r| is_hpm_uart(r)).collect();
     for r in resources {
         let is_fixed = fixed.iter().any(|f| f["id"] == r["id"]);
-        let is_encoder_uart = encoder_wired && r["kind"] == "uart" && r["instance"] == "UART0";
+        let is_encoder_uart = encoder_wired && is_hpm_uart(r);
         require(
             is_fixed || is_encoder_uart,
             "hw-peripherals.resources",
@@ -245,9 +280,14 @@ pub fn inspect(p: &Value) -> Value {
             .and_then(|r| r["settings"]["bitrate"].as_u64())
             .unwrap_or(0);
         encoder_baud = baud;
+        let uart_pins_ok = uart.first().is_some_and(|u| match u["instance"].as_str() {
+            Some("UART0") => u["pins"] == json!({"TX":"PC00","RX":"PC01","DE":"PC02"}),
+            Some("UART4") => u["pins"] == json!({"TX":"PC16","RX":"PC17","DE":"PC18"}),
+            _ => false,
+        });
         require(
             uart.len() == 1
-                && uart[0]["pins"] == json!({"TX":"PC00","RX":"PC01","DE":"PC02"})
+                && uart_pins_ok
                 && uart[0]["settings"]["physical"] == "rs485"
                 && uart[0]["settings"]["parity"] == "none"
                 && uart[0]["settings"]["stopBits"] == "1"
@@ -256,7 +296,7 @@ pub fn inspect(p: &Value) -> Value {
                 && 100_000_000u64.is_multiple_of(baud.max(1))
                 && sensors["motorEncoderBitrate"].as_u64() == Some(baud),
             "hw-peripherals.resources.UART0",
-            "编码器接口须为 UART0 PC00/PC01/PC02, RS-485 8N1, 波特率须与驱动参数一致且整除 100 MHz(如 6250000 或 2500000)",
+            "编码器接口须为 UART0 (PC00/PC01/PC02) 或 UART4 (PC16/PC17/PC18), RS-485 8N1, 波特率须与驱动参数一致且整除 100 MHz",
         );
         let output_present = sensors["outputEncoderCapability"] == "present";
         let uart_id = uart.first().map(|r| text(&r["id"])).unwrap_or("");
@@ -269,7 +309,7 @@ pub fn inspect(p: &Value) -> Value {
                     && sensors[format!("{prefix}Resource")] == uart_id
                     && sensors[format!("{prefix}AngleDomain")] == "mechanical",
                 "hw-drivers",
-                "编码器须绑定至同一 UART0 RS-485 资源, 且角度域为机械角",
+                "编码器须绑定至同一 RS-485 串口资源, 且角度域为机械角",
             );
         }
         let m_cmds = array(&sensors["motorEncoderCommands"]);
@@ -493,7 +533,7 @@ pub fn inspect(p: &Value) -> Value {
             Value::Null
         }
     };
-    json!({"id":ADAPTER,"ready":issues.is_empty(),"issues":issues,"hardwareVerified":true,"parameters":{"pwm_hz":hz,"deadtime_ns":dead,"adc_clock_hz":50000000,"adc_bits":16,"phase_sample_cycles":[cycles[0],cycles[1],cycles[2]],"bus_sample_cycles":cycles[3],"adc_reference_v":3.3,"bus_voltage_scale":25.0,"duty_min":lo,"duty_max":hi,"temperature_models":models,"temperature_sample_cycles":[cycles[4],cycles[5]],"temperature_divider_ohm":[3300.0,10000.0]},"encoder":encoder_json,"encoderBaud":encoder_baud,"torque":{"enabled":false},"flash":flash,"memoryPolicy":memory_policy(p)})
+    json!({"id":ADAPTER,"ready":issues.is_empty(),"issues":issues,"hardwareVerified":true,"parameters":{"pwm_hz":hz,"deadtime_ns":dead,"adc_clock_hz":50000000,"adc_bits":16,"phase_sample_cycles":[cycles[0],cycles[1],cycles[2]],"bus_sample_cycles":cycles[3],"adc_reference_v":3.3,"bus_voltage_scale":if bus_scale > 0.0 { bus_scale } else { 25.0 },"adc_channels":adc_channels,"adc_ports":adc_ports,"adc_pins":adc_pins,"pwm_timer":0u32,"pwm_ports":pwm_ports,"pwm_pins":pwm_pins,"duty_min":lo,"duty_max":hi,"temperature_models":models,"temperature_sample_cycles":[cycles[4],cycles[5]],"temperature_divider_ohm":[3300.0,10000.0]},"encoder":encoder_json,"encoderBaud":encoder_baud,"torque":{"enabled":false},"flash":flash,"memoryPolicy":memory_policy(p)})
 }
 pub fn flash(p: &Value) -> Result<Value, String> {
     let memory = &p["memory"];

@@ -4,7 +4,6 @@ pub(super) struct TimelineSink {
     headers: Vec<String>,
     csv: Option<BufWriter<std::fs::File>>,
     udp: Option<(UdpSocket, String)>,
-    pub(super) gui: Option<crate::tool::gui_bridge::GuiStreamClient>,
     hold_values: bool,
     held: Vec<f64>,
     row_scratch: Vec<f64>,
@@ -19,8 +18,6 @@ impl TimelineSink {
         csv_path: Option<&Path>,
         hold_values: bool,
         udp_target: Option<&str>,
-        gui_cfg: Option<&crate::tool::gui_bridge::GuiStreamConfig>,
-        profile: Option<&DeviceProfile>,
     ) -> Result<Self, String> {
         let csv = if let Some(p) = csv_path {
             if let Some(parent) = p.parent()
@@ -54,16 +51,11 @@ impl TimelineSink {
         } else {
             None
         };
-        let gui = match gui_cfg {
-            Some(g) => Some(crate::tool::gui_bridge::open_stream(g, &headers, profile)?),
-            None => None,
-        };
         let n = headers.len();
         Ok(Self {
             headers,
             csv,
             udp,
-            gui,
             hold_values,
             held: vec![f64::NAN; n],
             row_scratch: vec![f64::NAN; n],
@@ -132,28 +124,12 @@ impl TimelineSink {
                 let _ = sock.send_to(format!("{line}\n").as_bytes(), dest.as_str());
             }
         }
-        if let Some(gui) = &mut self.gui {
-            if self.hold_values {
-                gui.push_row(t_s, &self.held);
-            } else {
-                self.row_scratch.fill(f64::NAN);
-                for &(col, val) in updates {
-                    if col < self.row_scratch.len() {
-                        self.row_scratch[col] = val;
-                    }
-                }
-                gui.push_row(t_s, &self.row_scratch);
-            }
-        }
         Ok(())
     }
 
     pub(super) fn finish(&mut self) -> Result<(), String> {
         if let Some(bw) = &mut self.csv {
             bw.flush().map_err(|e| e.to_string())?;
-        }
-        if let Some(gui) = &mut self.gui {
-            gui.close();
         }
         Ok(())
     }

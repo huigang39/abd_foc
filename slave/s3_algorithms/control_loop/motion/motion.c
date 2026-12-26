@@ -29,9 +29,9 @@ static float profile_ramp(SCurve *curve,
                           bool halt) {
     if (!smoothing_us || halt) {
         curve->count = 0;
-        return motion_ramp(value, halt ? 0 : target, up, down, dt);
+        return motion_ramp(value, halt ? 0.0f : target, up, down, dt);
     }
-    return s_curve_ramp(curve, value, target, up, down, smoothing_us * 1e-6, dt);
+    return s_curve_ramp(curve, value, target, up, down, (double)((float)smoothing_us * 1e-6f), dt);
 }
 
 float motion_velocity(
@@ -73,7 +73,7 @@ void motion_position(
                                                limit,
                                                loop_config->acceleration,
                                                loop_config->deceleration,
-                                               smoothing_us * 1e-6,
+                                               (double)((float)smoothing_us * 1e-6f),
                                                dt);
         if (finished)
             motion_state->busy = false;
@@ -81,17 +81,17 @@ void motion_position(
     }
     motion_state->curve.count = 0;
     const double distance = motion_state->goal - motion_state->position;
-
-    const double a = loop_config->deceleration, t = dt;
-    const float stopping = (float)(sqrt(a * a * t * t + 2.0 * a * fabs((double)distance)) - a * t);
-    const float wanted = halt ? 0.0f : copysignf(fminf(limit, stopping), distance);
+    const float dist_f = (float)distance;
+    const float a = loop_config->deceleration, t = dt;
+    const float at = a * t;
+    const float stopping = sqrtf(at * at + 2.0f * a * fabsf(dist_f)) - at;
+    const float wanted = halt ? 0.0f : copysignf(fminf(limit, stopping), dist_f);
     const float old = motion_state->velocity;
     motion_state->velocity =
         motion_ramp(old, wanted, loop_config->acceleration, loop_config->deceleration, dt);
-    motion_state->position += ((double)old + motion_state->velocity) * 0.5 * dt;
-    if (!halt && fabs(motion_state->goal - motion_state->position) < 1e-6 &&
-        fabsf(old) <= loop_config->deceleration * dt &&
-        fabsf(motion_state->velocity) < loop_config->deceleration * dt) {
+    motion_state->position += (double)((old + motion_state->velocity) * (0.5f * dt));
+    if (!halt && fabs(motion_state->goal - motion_state->position) < 1e-6 && fabsf(old) <= at &&
+        fabsf(motion_state->velocity) < at) {
         motion_state->position = motion_state->goal;
         motion_state->velocity = 0.0f;
         motion_state->busy = false;

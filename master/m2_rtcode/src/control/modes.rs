@@ -11,8 +11,6 @@ pub enum ControlMode {
     Pt,
     Hm,
     Csp,
-    If,
-    Vf,
     Asc,
 }
 
@@ -39,8 +37,6 @@ impl ControlMode {
         Self::Pt,
         Self::Hm,
         Self::Csp,
-        Self::If,
-        Self::Vf,
         Self::Asc,
     ];
 
@@ -54,8 +50,6 @@ impl ControlMode {
             Self::Pt => "PT",
             Self::Hm => "HM",
             Self::Csp => "CSP",
-            Self::If => "IF",
-            Self::Vf => "VF",
             Self::Asc => "ASC",
         }
     }
@@ -69,8 +63,6 @@ impl ControlMode {
             Self::Velocity => "周期同步速度",
             Self::Current => "周期同步力矩",
             Self::Pd => "力位混合",
-            Self::If => "电流开环",
-            Self::Vf => "电压开环",
             Self::Asc => "主动短路制动",
             Self::Hm => "回零",
         }
@@ -86,8 +78,6 @@ impl ControlMode {
             Self::Pt => 4,
             Self::Hm => 6,
             Self::Csp => 8,
-            Self::If => -126,
-            Self::Vf => -125,
             Self::Asc => -124,
         }
     }
@@ -106,14 +96,12 @@ impl ControlMode {
             Self::Pt => "pt",
             Self::Hm => "hm",
             Self::Csp => "csp",
-            Self::If => "if",
-            Self::Vf => "vf",
             Self::Asc => "asc",
         }
     }
 
     pub fn velocity_target(self) -> bool {
-        matches!(self, Self::Velocity | Self::Pv | Self::If | Self::Vf)
+        matches!(self, Self::Velocity | Self::Pv)
     }
 
     pub fn effort_target(self) -> bool {
@@ -190,8 +178,6 @@ impl ControlModes {
             ControlMode::Pt => 16,
             ControlMode::Hm => 17,
             ControlMode::Csp => 18,
-            ControlMode::If => 19,
-            ControlMode::Vf => 20,
             ControlMode::Asc => 21,
         };
         self.0 & (1 << bit) != 0

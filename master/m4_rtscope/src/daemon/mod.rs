@@ -1,4 +1,5 @@
 mod actions;
+mod engine;
 mod export;
 mod profile;
 pub use profile::*;
@@ -8,9 +9,8 @@ mod ring;
 mod samples;
 mod tabs;
 use cursors::*;
+pub use engine::{ScopeEngine, ScopeSampleDelta, daemon_shm_file, run_shm_daemon};
 pub use ring::SampleRing;
-mod rpc;
-pub use rpc::{daemon_discovery_file, handle_rpc_request, run_daemon};
 #[cfg(test)]
 mod tests;
 
@@ -20,11 +20,8 @@ use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     fs,
-    io::{BufReader, Write},
-    net::{TcpListener, TcpStream},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
-    thread,
 };
 
 const PALETTE: [&str; 8] = [
@@ -60,6 +57,7 @@ pub struct RtscopeDaemonState {
     pub ingest_seq: u64,
     pub user_customized_channels: bool,
     pub samples: SampleRing,
+    pub shm_writer: Option<rt_shared::shm::ShmSampleRingWriter>,
     pub tabs: Vec<ScopeTab>,
     pub active_tab: String,
     pub last_export_path: Option<String>,
@@ -122,6 +120,7 @@ impl RtscopeDaemonState {
             ingest_seq: 0,
             user_customized_channels: false,
             samples: SampleRing::new(max_points.max(1000)),
+            shm_writer: None,
             tabs: Self::default_tabs(),
             active_tab: "main".into(),
             last_export_path: None,
@@ -260,6 +259,13 @@ impl RtscopeDaemonState {
         if let Some(prof) = &self.profile
             && let Some(found) = prof.channels.iter().find(|c| c.id == id)
         {
+            let dashed = found.dashed.unwrap_or_else(|| {
+                rt_shared::contracts::is_default_dashed_channel(
+                    &found.id,
+                    found.group.as_deref(),
+                    Some(&found.label),
+                )
+            });
             return ResolvedChannelMeta {
                 id: found.id.clone(),
                 label: found.label.clone(),
@@ -274,7 +280,7 @@ impl RtscopeDaemonState {
                     .clone()
                     .unwrap_or_else(|| "generic".to_owned()),
                 default_visible: found.default_visible,
-                dashed: found.dashed,
+                dashed,
                 hidden: found.hidden,
             };
         }
@@ -286,7 +292,7 @@ impl RtscopeDaemonState {
             color: PALETTE[fallback_idx % PALETTE.len()].to_owned(),
             axis_group: "generic".to_owned(),
             default_visible: false,
-            dashed: false,
+            dashed: rt_shared::contracts::is_default_dashed_channel(id, None, None),
             hidden: false,
         }
     }

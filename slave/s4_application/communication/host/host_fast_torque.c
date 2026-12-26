@@ -45,9 +45,10 @@ bool host_fast_torque_read(volatile HostFastTorque *mailbox,
         !host_commit_newer(slot.commit, full_commit))
         return false;
     mailbox->last_seen_commit = slot.commit;
-    if (!enabled || !isfinite(slot.torque_nm) || fabsf(slot.torque_nm) > limit_nm)
+    if (!enabled || !isfinite(slot.torque_nm))
         return false;
     *result = slot;
+    result->torque_nm = fmaxf(-limit_nm, fminf(limit_nm, slot.torque_nm));
     return true;
 }
 

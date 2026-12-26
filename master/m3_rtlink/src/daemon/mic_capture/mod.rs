@@ -1,12 +1,12 @@
 use rt_shared::sound::{
-    SOUND_PCM_SAMPLE_RATE_HZ, SPECTRUM_BANDS, SPECTRUM_FFT_SIZE, ToneSettings,
-    compute_ulaw_spectrum,
+    AcousticCompFilter, LiveVoiceProcessor, SOUND_PCM_SAMPLE_RATE_HZ, SPECTRUM_BANDS,
+    SPECTRUM_FFT_SIZE, ToneSettings, compute_ulaw_spectrum,
 };
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicBool, AtomicI8, AtomicU16, AtomicU32, Ordering},
+    atomic::{AtomicBool, AtomicI8, AtomicU16, AtomicU32, AtomicU64, Ordering},
 };
 
 #[cfg(target_os = "windows")]
@@ -47,6 +47,7 @@ mod platform {
 
 const MAX_QUEUE_BYTES: usize = 3200;
 const MAX_RECORD_SAMPLES: usize = 5 * 60 * SOUND_PCM_SAMPLE_RATE_HZ as usize;
+const MAX_MONITOR_SAMPLES: usize = 2 * SOUND_PCM_SAMPLE_RATE_HZ as usize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AudioSourceKind {
@@ -141,6 +142,9 @@ pub struct MicShared {
     spectrum: Mutex<[u8; SPECTRUM_BANDS]>,
     error: Mutex<Option<String>>,
     record_pcm: Mutex<Option<Vec<f32>>>,
+    monitor_pcm: Mutex<Option<VecDeque<f32>>>,
+    acoustic_comp: Mutex<Option<AcousticCompFilter>>,
+    acoustic_gen: AtomicU64,
     level_bits: AtomicU32,
     gain_bits: AtomicU32,
     noise_gate: AtomicBool,
@@ -159,6 +163,7 @@ impl MicShared {
         music_mode: bool,
         tone: ToneSettings,
         record_raw: bool,
+        monitor_raw: bool,
     ) -> Self {
         let tone = tone.clamped();
         Self {
@@ -169,6 +174,11 @@ impl MicShared {
             record_pcm: Mutex::new(
                 record_raw.then(|| Vec::with_capacity(SOUND_PCM_SAMPLE_RATE_HZ as usize * 8)),
             ),
+            monitor_pcm: Mutex::new(
+                monitor_raw.then(|| VecDeque::with_capacity(SOUND_PCM_SAMPLE_RATE_HZ as usize)),
+            ),
+            acoustic_comp: Mutex::new(None),
+            acoustic_gen: AtomicU64::new(0),
             level_bits: AtomicU32::new(0.0f32.to_bits()),
             gain_bits: AtomicU32::new(gain.clamp(0.25, 8.0).to_bits()),
             noise_gate: AtomicBool::new(noise_gate),
@@ -192,6 +202,47 @@ impl MicShared {
         {
             let take = samples.len().min(MAX_RECORD_SAMPLES - buf.len());
             buf.extend_from_slice(&samples[..take]);
+        }
+        if let Ok(mut slot) = self.monitor_pcm.lock()
+            && let Some(ring) = slot.as_mut()
+        {
+            if ring.len() + samples.len() > MAX_MONITOR_SAMPLES {
+                let drop_n = (ring.len() + samples.len()) - MAX_MONITOR_SAMPLES;
+                for _ in 0..drop_n.min(ring.len()) {
+                    ring.pop_front();
+                }
+            }
+            ring.extend(samples.iter().copied());
+        }
+    }
+
+    pub fn drain_monitor_pcm(&self, out: &mut Vec<f32>) {
+        if let Ok(mut slot) = self.monitor_pcm.lock()
+            && let Some(ring) = slot.as_mut()
+        {
+            out.reserve(ring.len());
+            while let Some(s) = ring.pop_front() {
+                out.push(s);
+            }
+        }
+    }
+
+    pub fn set_acoustic_comp(&self, filter: Option<AcousticCompFilter>) {
+        if let Ok(mut slot) = self.acoustic_comp.lock() {
+            *slot = filter;
+            self.acoustic_gen.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    #[allow(dead_code)]
+    pub(super) fn sync_acoustic_comp(&self, dsp: &mut LiveVoiceProcessor, seen_gen: &mut u64) {
+        let gen_now = self.acoustic_gen.load(Ordering::Acquire);
+        if gen_now == *seen_gen {
+            return;
+        }
+        if let Ok(slot) = self.acoustic_comp.lock() {
+            dsp.set_acoustic_comp(slot.as_ref());
+            *seen_gen = gen_now;
         }
     }
 
@@ -364,6 +415,7 @@ impl MicCapture {
             source.is_music_mode(),
             tone,
             false,
+            false,
         ));
         let (_platform, active_label) =
             platform::PlatformCapture::start(source, device_id, Arc::clone(&shared))?;
@@ -380,6 +432,25 @@ impl MicCapture {
             false,
             false,
             ToneSettings::default(),
+            true,
+            false,
+        ));
+        let (_platform, active_label) =
+            platform::PlatformCapture::start(AudioSourceKind::Mic, device_id, Arc::clone(&shared))?;
+        Ok(Self {
+            shared,
+            active_label,
+            _platform,
+        })
+    }
+
+    pub fn start_acoustic_monitor(device_id: &str) -> Result<Self, String> {
+        let shared = Arc::new(MicShared::new(
+            1.0,
+            false,
+            false,
+            ToneSettings::default(),
+            false,
             true,
         ));
         let (_platform, active_label) =

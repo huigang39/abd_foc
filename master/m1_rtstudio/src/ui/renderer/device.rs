@@ -4,13 +4,7 @@ pub(super) fn render_device_status(ctx: &StudioCtx) -> AnyElement {
     let c = ctx.clone();
     let fast = ctx.link_fast;
     let diagnostics = ctx.device_diagnostics;
-    let layout = computed(move || {
-        let data = diagnostics.get();
-        (
-            data["alert"].as_str().unwrap_or("").trim().to_owned(),
-            data["cards"].as_array().map_or(0, Vec::len),
-        )
-    });
+    let layout = computed(move || diagnostics.get()["cards"].as_array().map_or(0, Vec::len));
     let resetting = computed(move || fast.with(|v| v["faultResetPending"] == true));
     let connected = computed(move || fast.with(|v| v["connected"] == true));
     let columns = signal(2usize);
@@ -34,8 +28,8 @@ pub(super) fn render_device_status(ctx: &StudioCtx) -> AnyElement {
             },
         )
         .child(dynamic(move || {
-            let (alert_txt, count) = layout.get();
-            if alert_txt.is_empty() && count == 0 {
+            let count = layout.get();
+            if count == 0 {
                 let is_conn = connected.get();
                 return view()
                     .flex()
@@ -58,28 +52,6 @@ pub(super) fn render_device_status(ctx: &StudioCtx) -> AnyElement {
                     .into_element();
             }
             let mut body_col = view().flex().flex_col().w_full().gap_2();
-
-            if !alert_txt.is_empty() {
-                body_col = body_col.child(
-                    view()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .p_1p5()
-                        .rounded_lg()
-                        .bg(pal::DANGER_SOFT)
-                        .border_1()
-                        .border_color(pal::DANGER_BORDER)
-                        .child(icon_svg("triangle-alert", 14.0).text_color(pal::DANGER))
-                        .child(
-                            text(alert_txt)
-                                .text_xs()
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(pal::DANGER),
-                        ),
-                );
-            }
 
             for index in 0..count {
                 let item = computed(move || diagnostics.with(|d| d["cards"][index].clone()));
@@ -115,7 +87,7 @@ fn diagnostic_card(
     let footer_lbl = card["footerLabel"].as_str().unwrap_or("").to_owned();
     let footer_txt = card["footerText"].as_str().unwrap_or("").to_owned();
     let footer_tone = card["footerTone"].as_str().unwrap_or("neutral");
-    let is_fault_card = card["id"] == "faults";
+    let is_faults_card = card["id"] == "faults";
     let can_clear = can_clear_faults(card, connected);
 
     let card_border = match c_badge_tone {
@@ -189,12 +161,18 @@ fn diagnostic_card(
         .as_ref()
         .and_then(|t| t["rows"].as_array())
         .is_some_and(|rows| !rows.is_empty());
-    if has_items {
-        let mut list_col = view().flex().flex_col().w_full().gap_1p5();
+    let render_items_list = |items: &[Value], in_row: bool, top_pad: bool| -> AnyElement {
+        let mut list_col = view()
+            .flex()
+            .flex_col()
+            .when(in_row, |v| v.flex_1().min_w(px(0.0)))
+            .when(!in_row, |v| v.w_full())
+            .gap_1p5()
+            .when(top_pad, |v| v.pt_1p5());
         for it in items {
             let it_txt = it["text"].as_str().unwrap_or("").to_owned();
             let it_tone = it["tone"].as_str().unwrap_or("danger");
-            let dot_c = if it_tone == "warning" {
+            let tone_c = if it_tone == "warning" {
                 pal::WARNING
             } else {
                 pal::DANGER
@@ -205,16 +183,111 @@ fn diagnostic_card(
                     .flex_row()
                     .items_center()
                     .gap_2()
-                    .child(view().size(px(6.0)).rounded_full().bg(dot_c))
+                    .child(
+                        view()
+                            .size(px(6.0))
+                            .flex_shrink_0()
+                            .rounded_full()
+                            .bg(tone_c),
+                    )
                     .child(
                         text(it_txt)
                             .text_xs()
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(pal::TEXT_PRIMARY),
+                            .text_color(tone_c)
+                            .flex_1()
+                            .min_w(px(0.0)),
                     ),
             );
         }
-        card_el = card_el.child(list_col);
+        list_col.into_element()
+    };
+    if is_faults_card {
+        let clear = c.clone();
+        let clear_w = estimate_action_btn_width(&["清除故障", "等待确认..."], true, true);
+        let multi_items = items.len() > 1;
+        let left_el = if has_items {
+            render_items_list(&items, true, multi_items)
+        } else {
+            text(empty_txt.clone())
+                .text_xs()
+                .text_color(pal::TEXT_FAINT)
+                .into_element()
+        };
+        card_el = card_el.child(
+            view()
+                .flex()
+                .flex_row()
+                .when(multi_items, |r| r.items_start())
+                .when(!multi_items, |r| r.items_center())
+                .justify_between()
+                .w_full()
+                .gap_2()
+                .child(left_el)
+                .child(action_btn_fixed_opts(
+                    clear_w,
+                    if pending {
+                        "等待确认..."
+                    } else {
+                        "清除故障"
+                    },
+                    Some("refresh"),
+                    BtnTone::Outline,
+                    pending || !can_clear,
+                    true,
+                    None,
+                    move || {
+                        clear.call_rtlink(
+                            "device.clear_fault",
+                            json!({}),
+                            Some("设备已确认故障清除"),
+                        );
+                    },
+                )),
+        );
+    }
+    if !actions.is_empty() {
+        let mut act_row = view()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_end()
+            .w_full()
+            .gap_1p5();
+        for act in actions {
+            let label = act["label"].as_str().unwrap_or("").to_owned();
+            let action_method = act["actionMethod"].as_str().unwrap_or("").to_owned();
+            if label.is_empty() || action_method.is_empty() {
+                continue;
+            }
+            let icon = act["icon"].as_str().map(str::to_owned);
+            let action_params = act
+                .get("actionParams")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+            let success_msg = act["successMessage"].as_str().map(str::to_owned);
+            let disabled = !connected || act["disabled"].as_bool() == Some(true);
+            let owner = c.clone();
+            act_row = act_row.child(action_btn_flex(
+                label,
+                icon.as_deref(),
+                BtnTone::Outline,
+                disabled,
+                false,
+                true,
+                move || {
+                    owner.call_rtlink(
+                        &action_method,
+                        action_params.clone(),
+                        success_msg.as_deref(),
+                    );
+                },
+            ));
+        }
+        card_el = card_el.child(act_row);
+    }
+    if !is_faults_card && has_items {
+        card_el = card_el.child(render_items_list(&items, false, false));
     }
     if let Some(table_val) = table
         && has_table
@@ -323,73 +396,13 @@ fn diagnostic_card(
                 .child(scroll().w_full().max_h(px(240.0)).child(body)),
         );
     }
-    if is_fault_card {
-        let clear = c.clone();
-        let label = if has_items { String::new() } else { empty_txt };
-        card_el = card_el.child(
-            view()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .w_full()
-                .child(text(label).text_xs().text_color(pal::TEXT_FAINT))
-                .child(action_btn_flex(
-                    if pending {
-                        "等待确认..."
-                    } else {
-                        "清除故障"
-                    },
-                    Some("refresh"),
-                    BtnTone::Outline,
-                    pending || !can_clear,
-                    false,
-                    true,
-                    move || {
-                        clear.call_rtlink(
-                            "device.clear_fault",
-                            json!({}),
-                            Some("设备已确认故障清除"),
-                        );
-                    },
-                )),
-        );
-    } else if !has_items && !has_table && !empty_txt.is_empty() && metrics.is_empty() {
-        card_el = card_el.child(text(empty_txt).text_xs().text_color(pal::TEXT_FAINT));
-    }
-
-    if !actions.is_empty() {
-        let mut act_row = view()
-            .flex()
-            .flex_row()
-            .items_center()
-            .justify_end()
-            .w_full()
-            .gap_1p5();
-        for act in actions {
-            let label = act["label"].as_str().unwrap_or("").to_owned();
-            let rpc_method = act["rpcMethod"].as_str().unwrap_or("").to_owned();
-            if label.is_empty() || rpc_method.is_empty() {
-                continue;
-            }
-            let icon = act["icon"].as_str().map(str::to_owned);
-            let rpc_params = act.get("rpcParams").cloned().unwrap_or_else(|| json!({}));
-            let success_msg = act["successMessage"].as_str().map(str::to_owned);
-            let disabled = !connected || act["disabled"].as_bool() == Some(true);
-            let owner = c.clone();
-            act_row = act_row.child(action_btn_flex(
-                label,
-                icon.as_deref(),
-                BtnTone::Outline,
-                disabled,
-                false,
-                true,
-                move || {
-                    owner.call_rtlink(&rpc_method, rpc_params.clone(), success_msg.as_deref());
-                },
-            ));
-        }
-        card_el = card_el.child(act_row);
+    if !is_faults_card && !has_items && !has_table && !empty_txt.is_empty() && metrics.is_empty() {
+        let empty_icon = match card["id"].as_str() {
+            Some("events") => "logs",
+            Some("profiling") => "gauge",
+            _ => "info",
+        };
+        card_el = card_el.child(empty_state_compact(empty_icon, empty_txt));
     }
 
     if !footer_lbl.is_empty() && !footer_txt.is_empty() {
@@ -552,12 +565,15 @@ mod tests {
 
     #[test]
     fn clear_is_available_only_for_connected_faults() {
-        let fault = json!({"id":"faults","items":[{"text":"fault"}]});
+        let fault = json!({"id":"faults","items":[{"text":"fault","tone":"danger"}]});
+        let warning_in_faults = json!({"id":"faults","items":[{"text":"warn","tone":"warning"}]});
         assert!(can_clear_faults(&fault, true));
         assert!(!can_clear_faults(&fault, false));
         assert!(!can_clear_faults(&json!({"id":"faults","items":[]}), true));
+        assert!(can_clear_faults(&warning_in_faults, true));
+        assert!(!can_clear_faults(&warning_in_faults, false));
         assert!(!can_clear_faults(
-            &json!({"id":"warnings","items":[{}]}),
+            &json!({"id":"timing","items":[{}]}),
             true
         ));
     }
@@ -609,5 +625,143 @@ mod tests {
                 "{title} badge y={by} should align with title y={ty}"
             );
         }
+    }
+
+    #[test]
+    fn fault_clear_button_stays_on_same_row_as_fault_items() {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+        struct FaultCardDemoProps {
+            count: usize,
+        }
+
+        #[component]
+        fn FaultCardDemo(props: FaultCardDemoProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+            let ctx = StudioCtx::new_headless(json!({"workspaces": []}), false);
+            let items = match props.count {
+                0 => json!([]),
+                1 => json!([{"text": "监控 · 指令超时或无效", "tone": "danger"}]),
+                _ => json!([
+                    {"text": "监控 · 指令超时或无效", "tone": "danger"},
+                    {"text": "电流 · 相电流过流", "tone": "danger"},
+                ]),
+            };
+            let card = json!({
+                "id": "faults",
+                "title": "故障",
+                "badgeLabel": if props.count == 0 { "正常" } else { "故障" },
+                "badgeTone": if props.count == 0 { "success" } else { "danger" },
+                "metrics": [],
+                "items": items,
+                "emptyText": "无",
+            });
+            diagnostic_card(&ctx, &card, 2, true, false)
+        }
+
+        let measure = |count: usize| {
+            let mut core = Core::new(ApproxTextEngine, Size::new(px(360.0), px(200.0)));
+            core.mount_root(&Root::new::<FaultCardDemo>(move || FaultCardDemoProps {
+                count,
+            }));
+            let mount = core.commit().expect("mount fault card");
+            let mut boxes = std::collections::HashMap::<String, (f32, f32, f32)>::new();
+            for item in &mount.items {
+                if let MountItem::Text { id, text, .. } = item
+                    && let Some(b) = core.measure(*id)
+                {
+                    boxes.insert(
+                        text.text.clone(),
+                        (b.page.x.0, b.page.y.0, b.frame.size.width.0),
+                    );
+                }
+            }
+            boxes
+        };
+
+        let empty_boxes = measure(0);
+        let one_boxes = measure(1);
+        let two_boxes = measure(2);
+
+        let (_, empty_btn_y, _) = empty_boxes["清除故障"];
+        let (one_fx, one_fy, one_fw) = one_boxes["监控 · 指令超时或无效"];
+        let (one_bx, one_by, _) = one_boxes["清除故障"];
+        assert!(
+            one_bx > one_fx + one_fw,
+            "clear button x={one_bx} should be right of fault text {}",
+            one_fx + one_fw
+        );
+        assert!(
+            (one_fy - one_by).abs() < 4.0,
+            "single fault y={one_fy} should align with clear button y={one_by}"
+        );
+        assert!(
+            (empty_btn_y - one_by).abs() < 2.0,
+            "clear button y should not shift from empty ({empty_btn_y}) to 1 fault ({one_by})"
+        );
+
+        let (two_fx, two_fy, two_fw) = two_boxes["监控 · 指令超时或无效"];
+        let (two_bx, two_by, _) = two_boxes["清除故障"];
+        assert!(
+            two_bx > two_fx + two_fw,
+            "clear button x={two_bx} should be right of first fault text {}",
+            two_fx + two_fw
+        );
+        assert!(
+            (two_fy - two_by).abs() < 4.0,
+            "first fault y={two_fy} should align with clear button y={two_by}"
+        );
+        assert!(
+            (one_by - two_by).abs() < 2.0,
+            "clear button y should not shift from 1 fault ({one_by}) to 2 faults ({two_by})"
+        );
+    }
+
+    #[test]
+    fn fault_card_renders_mixed_errors_and_warnings_with_single_clear_button() {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+        struct MixedFaultCardDemoProps {}
+
+        #[component]
+        fn MixedFaultCardDemo(
+            _props: MixedFaultCardDemoProps,
+            _cx: Scope<NoEvent>,
+        ) -> impl IntoElement {
+            let ctx = StudioCtx::new_headless(json!({"workspaces": []}), false);
+            let card = json!({
+                "id": "faults",
+                "title": "故障",
+                "badgeLabel": "故障",
+                "badgeTone": "danger",
+                "metrics": [],
+                "items": [
+                    {"text": "电压 · 母线过压", "tone": "danger"},
+                    {"text": "温度 · 驱动板过温", "tone": "warning"}
+                ],
+                "emptyText": "无",
+            });
+            diagnostic_card(&ctx, &card, 2, true, false)
+        }
+
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(360.0), px(200.0)));
+        core.mount_root(&Root::new::<MixedFaultCardDemo>(
+            MixedFaultCardDemoProps::default,
+        ));
+        let mount = core.commit().expect("mount mixed fault card");
+        let mut boxes = std::collections::HashMap::<String, (f32, f32, f32)>::new();
+        for item in &mount.items {
+            if let MountItem::Text { id, text, .. } = item
+                && let Some(b) = core.measure(*id)
+            {
+                boxes.insert(
+                    text.text.clone(),
+                    (b.page.x.0, b.page.y.0, b.frame.size.width.0),
+                );
+            }
+        }
+        let (ex, ey, ew) = boxes["电压 · 母线过压"];
+        let (_, wy, _) = boxes["温度 · 驱动板过温"];
+        let (bx, by, _) = boxes["清除故障"];
+        assert!(bx > ex + ew);
+        assert!((ey - by).abs() < 4.0);
+        assert!(wy > ey);
     }
 }

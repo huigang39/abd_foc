@@ -35,6 +35,56 @@ void boot_foe_poll(BootFoe *foe, uint32_t now_us) {
     }
 }
 
+static bool retry_matches(BootFoe *foe, const uint8_t *payload, size_t payload_bytes) {
+    if (payload_bytes != foe->previous_bytes)
+        return false;
+    if (!payload_bytes)
+        return true;
+    const Bootloader *loader = foe->loader;
+    if (!loader || foe->received < payload_bytes || loader->receiving_slot > 1u)
+        return false;
+    if (foe->previous_digest[0] || foe->previous_digest[1] || foe->previous_digest[2] ||
+        foe->previous_digest[3]) {
+        uint8_t digest[32];
+        boot_hash(payload, payload_bytes, digest);
+        return !memcmp(digest, foe->previous_digest, sizeof(digest));
+    }
+    const uint32_t start = foe->received - (uint32_t)payload_bytes;
+    const uint32_t persisted = foe->complete ? foe->received : loader->persisted;
+    BootHash stored_hash;
+    boot_hash_init(&stored_hash);
+    uint32_t pos = start;
+    size_t remaining = payload_bytes;
+    if (pos < persisted) {
+        if (!loader->storage.read)
+            return false;
+        const uint32_t base = loader->configuration.package[loader->receiving_slot].address;
+        uint8_t chunk[64];
+        uint32_t flash_end = persisted < foe->received ? persisted : foe->received;
+        while (pos < flash_end) {
+            uint32_t n = flash_end - pos;
+            if (n > sizeof(chunk))
+                n = (uint32_t)sizeof(chunk);
+            if (loader->storage.service)
+                loader->storage.service(loader->storage.context);
+            if (!loader->storage.read(loader->storage.context, base + pos, chunk, n))
+                return false;
+            boot_hash_update(&stored_hash, chunk, n);
+            pos += n;
+            remaining -= n;
+        }
+    }
+    if (remaining) {
+        if (pos < loader->persisted || pos - loader->persisted + remaining > loader->buffered)
+            return false;
+        boot_hash_update(&stored_hash, loader->page + (pos - loader->persisted), remaining);
+    }
+    boot_hash_finish(&stored_hash, foe->previous_digest);
+    uint8_t digest[32];
+    boot_hash(payload, payload_bytes, digest);
+    return !memcmp(digest, foe->previous_digest, sizeof(digest));
+}
+
 size_t boot_foe_receive(BootFoe *foe,
                         bool bootstrap,
                         uint32_t now_us,
@@ -61,17 +111,19 @@ size_t boot_foe_receive(BootFoe *foe,
             return reject(foe, response, 0x8007);
         foe->active = true;
         foe->sequence = foe->received = 0;
+        foe->previous_bytes = 0;
+        memset(foe->previous_digest, 0, sizeof(foe->previous_digest));
         foe->updated_us = now_us;
         return reply(response, 4, 0);
     }
     if (data[0] != 3 || bytes - 6 > foe->block_bytes || (!foe->active && !foe->complete))
         return reject(foe, response, 0x8004);
-    uint8_t digest[32];
-    boot_hash(data + 6, bytes - 6, digest);
-    if (foe->sequence && value == foe->sequence && bytes - 6 == foe->previous_bytes &&
-        !memcmp(digest, foe->previous_digest, sizeof(digest))) {
-        foe->updated_us = now_us;
-        return reply(response, 4, value);
+    if (foe->sequence && value == foe->sequence) {
+        if (retry_matches(foe, data + 6, bytes - 6)) {
+            foe->updated_us = now_us;
+            return reply(response, 4, value);
+        }
+        return reject(foe, response, 0x8005);
     }
     if (!foe->active || foe->sequence == UINT32_MAX || value != foe->sequence + 1)
         return reject(foe, response, 0x8005);
@@ -88,7 +140,7 @@ size_t boot_foe_receive(BootFoe *foe,
     foe->sequence = value;
     foe->received += (uint32_t)(bytes - 6);
     foe->previous_bytes = bytes - 6;
-    memcpy(foe->previous_digest, digest, sizeof(digest));
+    memset(foe->previous_digest, 0, sizeof(foe->previous_digest));
     foe->updated_us = now_us;
     return reply(response, 4, value);
 }

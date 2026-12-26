@@ -70,6 +70,20 @@ static SoundOscillatorReference oscillator(float hz,
         sqrtf(1.0f + 1.25f * (output.second * output.second + output.third * output.third +
                               output.fifth * output.fifth));
     output.amplitude_a = amplitude / energy_norm;
+    const float lo = 785.3982f;
+    const float hi = 1225.2211f;
+    if (output.omega_rad_s <= lo) {
+        output.split_q = 1.0f;
+        output.split_d = 0.0f;
+    } else if (output.omega_rad_s >= hi) {
+        output.split_q = 0.0f;
+        output.split_d = 1.0f;
+    } else {
+        const float t = (output.omega_rad_s - lo) * (1.0f / (hi - lo));
+        const float qp = 1.0f - t * t * (3.0f - 2.0f * t);
+        output.split_q = qp >= 1.0f ? 1.0f : (qp <= 0.0f ? 0.0f : sqrtf(qp));
+        output.split_d = qp <= 0.0f ? 1.0f : (qp >= 1.0f ? 0.0f : sqrtf(1.0f - qp));
+    }
     return output;
 }
 
@@ -299,4 +313,7 @@ void sound_prepare(SoundSynthesis *state,
         state->transition_gain;
     for (unsigned i = 0; i < SOUND_OSCILLATOR_COUNT; ++i)
         frame->voices[i].amplitude_a *= gain;
+    if (peak <= 0.0f && (frame->drum.sequence == 0u || frame->drum.peak_a <= 0.0f ||
+                         now_us - frame->drum.received_us >= 250000u))
+        frame->duration_us = 0u;
 }

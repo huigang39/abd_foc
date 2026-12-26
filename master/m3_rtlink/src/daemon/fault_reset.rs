@@ -21,7 +21,7 @@ impl RtlinkDaemonState {
         reply: Option<Sender<Result<(), String>>>,
     ) -> Result<(), String> {
         if !self.connected {
-            return Err("尚未连接关节设备".into());
+            return Err("尚未连接设备".into());
         }
         if self.fault_reset.is_some() || self.reboot_requested {
             return Err("正在复位, 请等待设备反馈".into());
@@ -37,10 +37,14 @@ impl RtlinkDaemonState {
         self.workflow_active_variant.clear();
         self.workflow_scatter.clear();
         self.archive.cancel();
-        if self.has_canfd_pdo() || self.ethercat_pdo_active {
-            self.pending_ctrl_pulses.push_back(0);
+        if self.huayan_active.is_some() {
+            self.pending_ctrl_pulses.extend([6, 0x86, 6]);
+        } else {
+            if self.has_canfd_pdo() || self.ethercat_pdo_active {
+                self.pending_ctrl_pulses.push_back(0);
+            }
+            self.pending_ctrl_pulses.extend([6, 128, 6]);
         }
-        self.pending_ctrl_pulses.extend([6, 128, 6]);
         self.fault_reset = Some(Pending {
             started: Instant::now(),
             started_generation: self.diagnostics.mask_generation(),
@@ -51,7 +55,7 @@ impl RtlinkDaemonState {
             healthy_since: None,
             reply,
         });
-        self.push_log("info", "control", "已请求清除故障, 等待设备确认");
+        self.push_log("info", LogSource::Control, "已请求清除故障, 等待设备确认");
         self.revision += 1;
         Ok(())
     }
@@ -196,27 +200,29 @@ impl RtlinkDaemonState {
                 .filter(|v| v.is_finite())
                 .map(|v| v as u16);
             if self.tchl_active.is_none()
+                && self.huayan_active.is_none()
+                && self.yt_active.is_none()
                 && rt_shared::drive_error::words_only_slot(
                     &active_faults,
                     self.electrical_offset_slot(),
                 )
             {
-                "\"电角度零位未校准\"无法通过复位清除, 请先完成\"电角度零位校准\", 关节保持失能请求"
+                "\"电角度零位未校准\"无法通过复位清除, 请先完成\"电角度零位校准\", 设备保持失能请求"
                     .into()
             } else if rt_shared::drive_error::words_any(&active_faults) {
                 format!(
-                    "仍有活动故障 ({}), 请检查当前故障, 关节保持失能请求",
+                    "仍有活动故障 ({}), 请检查当前故障, 设备保持失能请求",
                     rt_shared::drive_error::format_words(&active_faults)
                 )
             } else if let Some(sw) = status
                 && (sw & 0x006f) != 0x21
             {
-                format!("设备状态字为 0x{sw:04X} (未回到就绪失能状态), 关节保持失能请求")
+                format!("设备状态字为 0x{sw:04X} (未回到就绪失能状态), 设备保持失能请求")
             } else {
-                "未确认故障解除, 请检查当前故障和设备反馈, 关节保持失能请求".into()
+                "未确认故障解除, 请检查当前故障和设备反馈, 设备保持失能请求".into()
             }
         } else {
-            "复位指令未收到设备回显, 关节保持失能请求".into()
+            "复位指令未收到设备回显, 设备保持失能请求".into()
         };
         self.finish_fault_reset(Err(reason));
     }
@@ -236,8 +242,8 @@ impl RtlinkDaemonState {
         self.last_pulse_step_at = None;
         self.last_cmd_write_at = None;
         match &result {
-            Ok(()) => self.push_log("info", "control", "设备已确认故障清除, 关节已失能"),
-            Err(err) => self.push_log("warn", "control", err),
+            Ok(()) => self.push_log("info", LogSource::Control, "设备已确认故障清除, 设备已失能"),
+            Err(err) => self.push_log("warn", LogSource::Control, err),
         }
         self.revision += 1;
         if let Some(reply) = reset.reply {
@@ -246,28 +252,22 @@ impl RtlinkDaemonState {
     }
 }
 
-pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value {
-    let run = || -> Result<Value, String> {
-        let (tx, rx) = mpsc::channel();
-        let session = {
-            let mut state = shared.lock().map_err(|_| "通信服务不可用")?;
-            super::rpc::check_assistant_context(&state, "device.clear_fault", &req["params"])?;
-            state.begin_fault_reset(Some(tx))?;
-            state.device_session.as_ref().map(|s| s.id)
-        };
-        let result = rx.recv_timeout(DEADLINE + Duration::from_millis(250));
+pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, params: &Value) -> Result<Value, String> {
+    let (tx, rx) = mpsc::channel();
+    let session = {
         let mut state = shared.lock().map_err(|_| "通信服务不可用")?;
-        state.expire_fault_reset(Instant::now());
-        result.map_err(|_| "未收到设备复位确认")??;
-        if !state.connected || session != state.device_session.as_ref().map(|s| s.id) {
-            return Err("设备会话已切换".into());
-        }
-        Ok(json!({"ok":true,"state":state.build_full_state()}))
+        super::actions::check_assistant_context(&state, "device.clear_fault", params)?;
+        state.begin_fault_reset(Some(tx))?;
+        state.device_session.as_ref().map(|s| s.id)
     };
-    match run() {
-        Ok(value) => json!({"jsonrpc":"2.0","id":req["id"],"result":value}),
-        Err(err) => json!({"jsonrpc":"2.0","id":req["id"],"error":{"code":-32000,"message":err}}),
+    let result = rx.recv_timeout(DEADLINE + Duration::from_millis(250));
+    let mut state = shared.lock().map_err(|_| "通信服务不可用")?;
+    state.expire_fault_reset(Instant::now());
+    result.map_err(|_| "未收到设备复位确认".to_owned())??;
+    if !state.connected || session != state.device_session.as_ref().map(|s| s.id) {
+        return Err("设备会话已切换".into());
     }
+    Ok(json!({"ok":true,"state":state.build_full_state()}))
 }
 
 #[cfg(test)]
@@ -275,15 +275,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn single_rpc_waits_for_device_confirmation_and_returns_disabled_state() {
+    fn single_action_waits_for_device_confirmation_and_returns_disabled_state() {
         let mut s = RtlinkDaemonState::initialize(None, None);
         s.connected = true;
         s.txpdo_values.insert("statusword".into(), 8.);
         s.txpdo_values.insert("fault_bits".into(), 1.);
         let shared = Mutex::new(s);
         std::thread::scope(|scope| {
-            let reply =
-                scope.spawn(|| dispatch(&shared, &json!({"id":9,"method":"device.clear_fault"})));
+            let reply = scope.spawn(|| dispatch(&shared, &Value::Null));
             loop {
                 let mut s = shared.lock().unwrap();
                 if s.fault_reset.is_some() {
@@ -304,10 +303,9 @@ mod tests {
                 assert!(!reply.is_finished());
                 std::thread::sleep(Duration::from_millis(1));
             }
-            let result = reply.join().unwrap();
-            assert_eq!(result["id"], 9);
-            assert_eq!(result["result"]["ok"], true);
-            let state = &result["result"]["state"];
+            let result = reply.join().unwrap().unwrap();
+            assert_eq!(result["ok"], true);
+            let state = &result["state"];
             assert_eq!(state["enabled"], false);
             assert_eq!(state["faultResetPending"], false);
             assert_eq!(state["rxpdoValues"]["controlword"], 6);
@@ -324,9 +322,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         s.begin_fault_reset(Some(tx)).unwrap();
         assert_eq!(s.pending_ctrl_pulses, [6, 128, 6]);
-        assert!(
-            handle_rpc_request(&mut s, &json!({"method":"device.enable"}))["error"].is_object()
-        );
+        assert!(execute_state_action(&mut s, "device.enable", &Value::Null).is_err());
         let now = Instant::now();
         s.pending_ctrl_pulses.clear();
         s.fault_reset_sent();

@@ -19,53 +19,6 @@ fn storage_key(row: &Value) -> Option<u32> {
     u32::from_str_radix(row["key"].as_str()?.strip_prefix("0x")?, 16).ok()
 }
 
-fn torque_result(row: &Value) -> bool {
-    matches!(storage_key(row), Some(0x1202 | 0x1204 | 0x1205))
-}
-
-fn latest(snapshot: &Value) -> bool {
-    snapshot["sequence"].is_string() && snapshot["sequence"] == snapshot["versions"][0]["sequence"]
-}
-
-fn calibration_view(data: &mut Rc<Value>, parameters: &Value) -> &'static str {
-    let has_torque = data["rows"]
-        .as_array()
-        .is_some_and(|rows| rows.iter().any(torque_result));
-    if has_torque {
-        return "";
-    }
-    if !latest(data) {
-        return "历史版本未关联力矩传感器零位校准结果";
-    }
-    if parameters.is_null() {
-        return "正在读取参数区...";
-    }
-    if parameters["error"].is_string() {
-        return "参数区读取失败, 请重新读取";
-    }
-    if parameters["region"] == 0
-        && latest(parameters)
-        && let Some(version) = parameters["sequence"].as_str()
-        && let Some(rows) = Rc::make_mut(data)["rows"].as_array_mut()
-    {
-        let original_len = rows.len();
-        for row in parameters["rows"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|r| torque_result(r))
-        {
-            let mut saved = row.clone();
-            saved["backupSource"] = json!(format!("参数区 · 版本 {version}"));
-            rows.push(saved);
-        }
-        if rows.len() > original_len {
-            return "";
-        }
-    }
-    "无记录"
-}
-
 fn section(row: &mut Value, layer: &str, (title, icon): (&str, &str)) {
     row["layer"] = json!(layer);
     row["page"] = json!(title);
@@ -75,20 +28,20 @@ fn section(row: &mut Value, layer: &str, (title, icon): (&str, &str)) {
 
 fn calibration_group(row: &Value) -> usize {
     match storage_key(row) {
-        Some(0xE204) => 0,
-        Some(0xE201..=0xE203) => 1,
-        Some(0x8203..=0x820B | 0xE101..=0xE120) => 2,
-        Some(0x8103..=0x810F) => 3,
-        _ if torque_result(row) => 4,
+        Some(0xE001..=0xE0FF) => 0,
+        Some(0xE101..=0xE1FF) => 1,
+        Some(0xE201..=0xE2FF) => 2,
+        Some(0xE301..=0xE3FF) => 3,
+        Some(0xE401..=0xE4FF) => 4,
         _ => CALIBRATIONS.len(),
     }
 }
 
 fn log_group(row: &Value) -> usize {
     match storage_key(row) {
-        Some(0xF101 | 0xF105..=0xF108) => 0,
-        Some(0xF109..=0xF110) => 1,
-        Some(0xF102..=0xF104) => 2,
+        Some(0xF101..=0xF1FF) => 0,
+        Some(0xF201..=0xF2FF) => 1,
+        Some(0xF301..=0xF3FF) => 2,
         _ => LOGS.len(),
     }
 }
@@ -121,7 +74,11 @@ fn catalog_rows(
     let mut rows = data["rows"].as_array().cloned().unwrap_or_default();
     let region = data["region"].as_u64();
     for row in &mut rows {
-        row["id"] = row["key"].clone();
+        row["id"] = if let Some(inst) = row["instance"].as_u64().filter(|&i| i > 0) {
+            json!(format!("{}:{inst}", row["key"].as_str().unwrap_or("")))
+        } else {
+            row["key"].clone()
+        };
         if let Some(id) = row["index"]
             .as_str()
             .and_then(|s| s.strip_prefix("0x"))
@@ -149,12 +106,8 @@ fn catalog_rows(
                 .unwrap_or(("其他记录", "database"));
             section(row, "", group);
             match storage_key(row) {
-                Some(0x820A) => row["label"] = json!("LuGre 刚度"),
-                Some(0x820B) => row["label"] = json!("LuGre 阻尼"),
-                Some(0xF109) if !row["label"].as_str().is_some_and(|s| s.contains(" · ")) => {
-                    row["label"] = json!("故障字");
-                }
-                Some(0xF10F) => row["label"] = json!("故障码"),
+                Some(0xE208) => row["label"] = json!("LuGre 刚度"),
+                Some(0xE209) => row["label"] = json!("LuGre 阻尼"),
                 _ => {}
             }
         }
@@ -179,31 +132,32 @@ fn catalog_rows(
     rows = expanded;
     rows.retain(|row| row["key"].is_string());
     for row in &mut rows {
-        if matches!(storage_key(row), Some(0x9601 | 0x9602)) {
-            section(row, "", ("输出轴零位", "target"));
-            row["label"] = json!("零位");
-        } else if torque_result(row) {
-            section(row, "应用", TORQUE_ZERO);
-            row["page"] = json!("校准");
-            row["icon"] = json!("app-calibration");
+        if storage_key(row) == Some(0xDF01) {
+            section(row, "应用", ("其他", "database"));
+            row["label"] = json!("输出轴零位");
+        } else if storage_key(row) == Some(0xDF02) {
+            section(row, "应用", ("其他", "database"));
+            row["label"] = json!("上电音效");
         } else if row["group"].as_str().unwrap_or("").is_empty() {
-            section(row, "应用", ("其他记录", "database"));
+            section(row, "应用", ("其他", "database"));
         }
     }
-    rows.sort_by_key(|row| !matches!(storage_key(row), Some(0x9601 | 0x9602)));
+    rows.sort_by_key(|row| match storage_key(row) {
+        Some(0xDF01) => 1u8,
+        Some(0xDF02) => 2u8,
+        _ if row["group"] == "其他" => 3u8,
+        _ => 0u8,
+    });
     rows
 }
 
 pub fn render_backup_table(
     ctx: &StudioCtx,
-    mut data: Rc<Value>,
-    parameters: Option<Rc<Value>>,
+    data: Rc<Value>,
     query: Signal<String>,
     workspace: &'static str,
 ) -> AnyElement {
-    let calibration = parameters
-        .as_deref()
-        .map(|p| calibration_view(&mut data, p));
+    let calibration = data["region"] == 1;
     let c = ctx.clone();
     let entries = computed(move || {
         let wb = c.workbench.get();
@@ -251,14 +205,15 @@ pub fn render_backup_table(
 }
 
 fn completed_mask(items: &[&Value]) -> Option<u16> {
-    let row = items.iter().find(|r| storage_key(r) == Some(0xE204))?;
+    let row = items.iter().find(|r| storage_key(r) == Some(0xE001))?;
     u16::from_str_radix(row["value"].as_str()?.strip_prefix("0x")?, 16).ok()
 }
 
-const STATUS_ROWS: [(&str, u16, &str, &str); 6] = [
+const STATUS_ROWS: [(&str, u16, &str, &str); 7] = [
     ("编码器", 6, "已校准", "未校准"),
     ("电角度零位", 1, "已校准", "未校准"),
-    ("摩擦辨识", 16, "已辨识", "未辨识"),
+    ("摩擦辨识模型", 16, "已辨识", "未辨识"),
+    ("齿槽补偿表", 4096, "已辨识", "未辨识"),
     ("负载力矩倍频辨识", 32, "已辨识", "未辨识"),
     ("力矩传感器零位", 8, "已校准", "未校准"),
     ("输出轴零位", 64, "已标零", "未标零"),
@@ -377,7 +332,7 @@ pub(super) fn summary(items: &[&Value]) -> AnyElement {
 }
 
 pub(super) fn backup_row(row: &Value) -> ParameterRow {
-    let raw = row["value"].as_str().unwrap_or("—");
+    let raw = row["value"].as_str().unwrap_or("-");
     let label = row["options"]
         .get(raw)
         .and_then(Value::as_str)
@@ -385,7 +340,7 @@ pub(super) fn backup_row(row: &Value) -> ParameterRow {
     let unit = row["unit"]
         .as_str()
         .filter(|u| !u.is_empty())
-        .unwrap_or("—");
+        .unwrap_or("-");
     ParameterRow {
         index: row["index"]
             .as_str()
@@ -408,18 +363,23 @@ mod tests {
     use super::*;
     #[test]
     fn saved_completion_distinguishes_a_general_model_from_independent_points() {
-        let row = json!({"key":"0xE204","value":"0x003F"});
+        let row = json!({"key":"0xE001","value":"0x003F"});
         let mask = completed_mask(&[&row]);
         assert_eq!(
             STATUS_ROWS.map(|r| completion(mask, r.1).unwrap()),
-            [true, true, true, true, true, false]
+            [true, true, true, false, true, true, false]
+        );
+        let with_cog = completed_mask(&[&json!({"key":"0xE001","value":"0x103F"})]);
+        assert_eq!(
+            STATUS_ROWS.map(|r| completion(with_cog, r.1).unwrap()),
+            [true, true, true, true, true, true, false]
         );
         assert_eq!(
             [2, 4].map(|bit| completion(mask, bit).unwrap()),
             [true, true]
         );
         assert_eq!(completion(mask, 0xf00), Some(false));
-        let one = json!({"key":"0xE204","value":"0x0410"});
+        let one = json!({"key":"0xE001","value":"0x0410"});
         let mask = completed_mask(&[&one]);
         assert_eq!(
             [256, 512, 1024, 2048].map(|bit| completion(mask, bit).unwrap()),
@@ -427,31 +387,31 @@ mod tests {
         );
         assert_eq!(completion(completed_mask(&[]), 1), None);
         assert_eq!(
-            completed_mask(&[&json!({"key":"0xE204","value":"已清除"})]),
+            completed_mask(&[&json!({"key":"0xE001","value":"已清除"})]),
             None
         );
     }
     #[test]
     fn backup_uses_configuration_groups_without_injecting_project_values() {
         let wb: Value = crate::ui::workbench::load_repo_workbench();
-        let code = json!({"sdoPreview":[{"sdoId":0x1207,"label":"力矩传感器型号","moduleId":"actuator","group":"力矩传感器","value":2}],
-            "sdoFieldIndices":{"$code/driverDevices/torqueDeviceId":"0x1207"}});
-        let stored = json!({"region":0,"rows":[{"index":"0x1207","key":"0x1207","value":"1","group":"原始分组"}]});
+        let code = json!({"sdoPreview":[{"sdoId":0x1401,"label":"力矩传感器型号","moduleId":"actuator","group":"力矩传感器","value":2}],
+            "sdoFieldIndices":{"$code/driverDevices/torqueDeviceId":"0x1401"}});
+        let stored = json!({"region":0,"rows":[{"index":"0x1401","key":"0x1401","value":"1","group":"原始分组"}]});
         let rows = catalog_rows(&stored, &code, &wb, "configure", |_| true);
         assert_eq!(rows.len(), 1);
         assert_eq!(module(&rows[0]).1, "执行器");
         assert_eq!(heading(&rows[0]), "力矩传感器");
         assert_eq!(rows[0]["value"], "1");
         assert!(rows[0].get("projectField").is_none());
-        assert!(matches_filter(&rows[0], "全部", "全部", "1207"));
+        assert!(matches_filter(&rows[0], "全部", "全部", "1401"));
     }
 
     #[test]
     fn non_sdo_records_keep_device_keys_and_independent_sections() {
         for (part, key, section) in [
-            (1, "0xE201", "电角度零位校准"),
-            (2, "0xF107", "事件记录"),
-            (2, "0xF109", "故障"),
+            (1, "0xE101", "电角度零位校准"),
+            (2, "0xF101", "事件记录"),
+            (2, "0xF201", "故障"),
         ] {
             let data = json!({"region":part,"rows":[{"key":key,"value":"saved"}]});
             let rows = catalog_rows(&data, &Value::Null, &Value::Null, "configure", |_| true);
@@ -491,25 +451,21 @@ mod tests {
     }
 
     #[test]
-    fn calibration_groups_override_sdo_layout_and_show_separately_versioned_zero_results() {
-        let params = snapshot(0, &[0x9601, 0x1201, 0x1202, 0x1204, 0x1205, 0x1206]);
+    fn calibration_groups_override_sdo_layout_with_native_zero_results() {
         let mut cal = snapshot(
             1,
             &[
-                0x8103, 0x8104, 0x8105, 0x8106, 0x8107, 0x8108, 0x8109, 0x810a, 0x810b, 0x8203,
-                0x8204, 0x8205, 0x8206, 0x8207, 0x8208, 0x8209, 0x820a, 0x820b, 0xE201, 0xE202,
-                0xE203, 0xE204, 0x810c, 0x810d, 0x810e, 0x810f,
+                0xE401, 0xE402, 0xE403, 0xE301, 0xE302, 0xE303, 0xE304, 0xE305, 0xE306, 0xE307,
+                0xE308, 0xE309, 0xE201, 0xE202, 0xE203, 0xE204, 0xE205, 0xE206, 0xE207, 0xE208,
+                0xE209, 0xE101, 0xE102, 0xE103, 0xE001, 0xE30a, 0xE30b, 0xE30c, 0xE30d,
             ],
         );
         cal["sequence"] = json!("19");
         cal["versions"][0]["sequence"] = json!("19");
-        cal["rows"][16]["index"] = json!("0x820A");
+        cal["rows"][19]["index"] = json!("0xE208");
         let wb: Value = crate::ui::workbench::load_repo_workbench();
-        let code = json!({"sdoPreview":[{"sdoId":0x820a,"moduleId":"compensator","group":"摩擦补偿","value":999}]});
-        let original = Rc::new(cal);
-        let mut view = original.clone();
-        assert!(calibration_view(&mut view, &params).is_empty());
-        let rows = catalog_rows(&view, &code, &wb, "configure", |_| true);
+        let code = json!({"sdoPreview":[{"sdoId":0xE208,"moduleId":"compensator","group":"摩擦补偿","value":999}]});
+        let rows = catalog_rows(&cal, &code, &wb, "configure", |_| true);
         check_groups(
             &rows,
             true,
@@ -521,25 +477,17 @@ mod tests {
                 ("力矩传感器零位校准", 3),
             ],
         );
-        assert_eq!(original["rows"].as_array().unwrap().len(), 26);
-        assert!(
-            rows[26..]
-                .iter()
-                .all(|r| r["backupSource"] == "参数区 · 版本 13")
-        );
-        let sigma = rows.iter().find(|r| r["key"] == "0x820A").unwrap();
+        assert!(rows.iter().all(|r| r.get("backupSource").is_none()));
+        let sigma = rows.iter().find(|r| r["key"] == "0xE208").unwrap();
         assert_eq!(sigma["label"], "LuGre 刚度");
         assert_eq!(sigma["value"], "2.25");
-        assert!(matches_filter(sigma, "全部", "摩擦辨识", "820a"));
+        assert!(matches_filter(sigma, "全部", "摩擦辨识", "e208"));
     }
 
     #[test]
-    fn historical_or_native_zero_results_are_never_filled_in_from_another_version() {
-        let params = snapshot(0, &[0x1202, 0x1204, 0x1205]);
-        let mut old = snapshot(1, &[0xE201]);
+    fn calibration_without_zero_results_leaves_torque_zero_section_empty() {
+        let mut old = snapshot(1, &[0xE101]);
         old["sequence"] = json!("12");
-        let mut old = Rc::new(old);
-        assert!(calibration_view(&mut old, &params).contains("历史版本"));
         let rows = catalog_rows(&old, &Value::Null, &Value::Null, "", |_| true);
         check_groups(
             &rows,
@@ -552,51 +500,60 @@ mod tests {
                 ("力矩传感器零位校准", 0),
             ],
         );
-        let mut native = Rc::new(snapshot(1, &[0x1204]));
-        calibration_view(&mut native, &params);
-        assert_eq!(native["rows"].as_array().unwrap().len(), 1);
-        assert!(native["rows"][0].get("backupSource").is_none());
     }
 
     #[test]
-    fn parameter_history_retains_encoder_zero_and_groups_torque_zero() {
-        let params = snapshot(0, &[0x9601, 0x9602, 0x1202, 0x1204, 0x1205]);
-        let rows = catalog_rows(&params, &Value::Null, &Value::Null, "", |_| true);
-        assert_eq!(rows.len(), 5);
-        assert!(
-            rows[..2]
-                .iter()
-                .all(|row| module(row) == ("", "输出轴零位", "target")
-                    && heading(row) == "输出轴零位")
-        );
-        assert!(
-            rows[2..]
-                .iter()
-                .all(|row| module(row).1 == "校准" && heading(row) == "力矩传感器零位校准")
-        );
+    fn parameter_history_places_output_zero_and_startup_sound_in_trailing_other_card() {
+        let wb: Value = crate::ui::workbench::load_repo_workbench();
+        let code = json!({"sdoPreview":[{"sdoId":0x1401,"label":"力矩传感器型号","moduleId":"actuator","group":"力矩传感器","value":2}],
+            "sdoFieldIndices":{"$code/driverDevices/torqueDeviceId":"0x1401"}});
+        let params = json!({
+            "region": 0,
+            "rows": [
+                {"key": "0xDF01", "index": "0xDF01", "value": "0.15", "unit": "rad"},
+                {"key": "0x1401", "index": "0x1401", "value": "2"},
+                {"key": "0xDF02", "value": "开启 · demo"}
+            ]
+        });
+        let rows = catalog_rows(&params, &code, &wb, "configure", |_| true);
+        assert_eq!(rows.len(), 3);
+        assert_eq!(module(&rows[0]).1, "执行器");
+        assert_eq!(heading(&rows[0]), "力矩传感器");
+        assert_eq!(module(&rows[1]), ("应用", "其他", "database"));
+        assert_eq!(heading(&rows[1]), "其他");
+        assert_eq!(rows[1]["label"], "输出轴零位");
+        assert_eq!(module(&rows[2]), ("应用", "其他", "database"));
+        assert_eq!(heading(&rows[2]), "其他");
+        assert_eq!(rows[2]["label"], "上电音效");
     }
 
     #[test]
     fn log_navigation_counts_and_filters_match_the_cards() {
-        let logs = snapshot(
+        let mut logs = snapshot(
             2,
             &[
-                0xF107, 0xF101, 0xF109, 0xF10A, 0xF103, 0xF104, 0xF105, 0xF106, 0xF102, 0xF108,
-                0xF10F,
+                0xF101, 0xF102, 0xF201, 0xF202, 0xF302, 0xF303, 0xF103, 0xF104, 0xF301, 0xF105,
+                0xF203,
             ],
         );
+        logs["rows"][2]["label"] = json!("错误 #1");
+        logs["rows"][3]["label"] = json!("警告 #2");
+        logs["rows"][10]["label"] = json!("力矩故障原因");
         let rows = catalog_rows(&logs, &Value::Null, &Value::Null, "", |_| true);
         check_groups(
             &rows,
             false,
             &[("事件记录", 5), ("故障", 3), ("运行时间", 3)],
         );
-        assert_eq!(rows[5]["label"], "故障字");
-        assert_eq!(rows[7]["label"], "故障码");
-        assert!(matches_filter(&rows[7], "全部", "故障", "故障码"));
-        let changes = snapshot(2, &[0xF10B, 0xF10C, 0xF10D, 0xF10E, 0xF110, 0xffff]);
-        let rows = catalog_rows(&changes, &Value::Null, &Value::Null, "", |_| true);
-        check_groups(&rows, false, &[("故障", 5), ("其他记录", 1)]);
+        assert_eq!(rows[5]["label"], "错误 #1");
+        assert_eq!(rows[6]["label"], "警告 #2");
+        assert_eq!(rows[7]["label"], "力矩故障原因");
+        assert!(matches_filter(&rows[5], "全部", "故障", "错误"));
+
+        let other = snapshot(2, &[0xF201, 0xffff]);
+        let rows = catalog_rows(&other, &Value::Null, &Value::Null, "", |_| true);
+        check_groups(&rows, false, &[("故障", 1), ("其他记录", 1)]);
+        assert_eq!(rows[0]["key"], "0xF201");
     }
 
     #[test]

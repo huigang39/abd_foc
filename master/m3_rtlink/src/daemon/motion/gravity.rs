@@ -17,6 +17,7 @@ impl RtlinkDaemonState {
             self.stop_gravity();
         }
         self.gravity_link = GravityLink::default();
+        self.reset_sysid_session();
         self.motion_feedback = MotionFeedback::default();
     }
 
@@ -34,7 +35,7 @@ impl RtlinkDaemonState {
 
     fn abort_gravity(&mut self, reason: impl Into<String>) {
         self.stop_gravity();
-        self.push_log("warn", "gravity", reason);
+        self.push_log("warn", LogSource::Gravity, reason);
         self.revision += 1;
     }
 
@@ -96,7 +97,8 @@ impl RtlinkDaemonState {
 
     pub(in crate::daemon) fn check_gravity_start(&self) -> Result<(f64, f64), String> {
         if self.gravity_running()
-            || self.midi.playing
+            || self.sysid_running()
+            || self.sound_injection_busy()
             || self.waveform_running
             || !self.pending_ctrl_pulses.is_empty()
             || !self.pending_flag_pulses.is_empty()
@@ -225,7 +227,7 @@ impl RtlinkDaemonState {
                     model.fit_rms
                 );
                 self.stop_gravity();
-                self.push_log("info", "gravity", message);
+                self.push_log("info", LogSource::Gravity, message);
                 self.revision += 1;
             }
         }

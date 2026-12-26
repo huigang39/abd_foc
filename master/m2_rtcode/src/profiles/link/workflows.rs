@@ -36,6 +36,28 @@ impl Definition {
             workflow["progressView"]["warmupCycles"] = zero["warmup_cycles"].clone();
             workflow["progressView"]["pairs"] = zero["pairs"].clone();
         }
+        if workflow["id"] == "friction_id" && !config.is_null() {
+            let fric_cfg = config["friction_configured"] == true;
+            let cog_cfg = config["cogging_configured"] == true;
+            let mask = (if fric_cfg { 16u64 } else { 0 }) | (if cog_cfg { 4096u64 } else { 0 });
+            if mask != 0 {
+                workflow["completedMask"] = json!(mask);
+            }
+            if !fric_cfg {
+                if let Some(obj) = workflow.as_object_mut() {
+                    obj.remove("variants");
+                }
+                if let Some(poll) = workflow["poll"].as_object_mut() {
+                    poll.remove("previewScopeModel");
+                }
+                if let Some(confirm) = workflow["onConfirm"].as_object_mut() {
+                    confirm.remove("commitScopeModel");
+                }
+                if let Some(archive) = workflow["archive"].as_object_mut() {
+                    archive.remove("report");
+                }
+            }
+        }
         if let Some(us) = self
             .timeout_path
             .as_deref()

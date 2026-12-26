@@ -99,6 +99,9 @@ pub(super) fn initialize(args: &[String]) -> Result<AppState, String> {
     } else {
         Vec::new()
     };
+    let mailbox_base = profile
+        .as_ref()
+        .and_then(DeviceProfile::mailbox_base_address);
 
     let mut watches = Vec::new();
     if let Some(p) = &profile {
@@ -108,7 +111,7 @@ pub(super) fn initialize(args: &[String]) -> Result<AppState, String> {
                 e.group = Some("TxPDO".into());
             }
             let binding = e
-                .resolve_for_transport(transport, Some(&loaded_symbols))
+                .resolve_for_transport_with_mailbox(transport, Some(&loaded_symbols), mailbox_base)
                 .ok();
             watches.push(WatchItem::new(e, binding, false));
         }
@@ -117,7 +120,7 @@ pub(super) fn initialize(args: &[String]) -> Result<AppState, String> {
                 e.group = Some("RxPDO".into());
             }
             let binding = e
-                .resolve_for_transport(transport, Some(&loaded_symbols))
+                .resolve_for_transport_with_mailbox(transport, Some(&loaded_symbols), mailbox_base)
                 .ok();
             watches.push(WatchItem::new(e, binding, false));
         }
@@ -126,17 +129,19 @@ pub(super) fn initialize(args: &[String]) -> Result<AppState, String> {
                 e.group = Some("SDO".into());
             }
             let binding = e
-                .resolve_for_transport(transport, Some(&loaded_symbols))
+                .resolve_for_transport_with_mailbox(transport, Some(&loaded_symbols), mailbox_base)
                 .ok();
             watches.push(WatchItem::new(e, binding, false));
         }
     }
     for sym in collect_options(args, "--watch") {
-        let (entry, binding) = make_entry_from_spec(&sym, transport, &loaded_symbols)?;
+        let (entry, binding) =
+            make_entry_from_spec(&sym, transport, &loaded_symbols, mailbox_base)?;
         watches.push(WatchItem::new(entry, binding, true));
     }
     for var_spec in collect_options(args, "--var") {
-        let (entry, binding) = make_entry_from_spec(&var_spec, transport, &loaded_symbols)?;
+        let (entry, binding) =
+            make_entry_from_spec(&var_spec, transport, &loaded_symbols, mailbox_base)?;
         watches.push(WatchItem::new(entry, binding, true));
     }
 
@@ -152,6 +157,7 @@ pub(super) fn initialize(args: &[String]) -> Result<AppState, String> {
         input_mode: InputMode::Normal,
         input_buf: String::new(),
         profile_name: profile.map(|p| p.name).unwrap_or_default(),
+        mailbox_base,
         transport,
         probe,
         device,
@@ -179,8 +185,6 @@ pub(super) fn initialize(args: &[String]) -> Result<AppState, String> {
         session_table: TableState::default(),
         discover_table: TableState::default(),
         adapter_table: TableState::default(),
-        jlink: None,
-        share_host: None,
         shared_session: if transport != Some(TransportKind::Ethercat) {
             active_jlink
         } else {

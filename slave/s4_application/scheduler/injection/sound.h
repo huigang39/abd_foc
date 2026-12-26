@@ -27,7 +27,7 @@ typedef struct {
     bool initialized;
 } SoundSynthesis;
 
-#define STARTUP_SOUND_RECORD_ID 0xE301u
+#define STARTUP_SOUND_RECORD_ID 0xDF02u
 #define STARTUP_SOUND_RECORD_TYPE 5u
 #define STARTUP_SOUND_MAGIC 0x314d4353u
 #define STARTUP_SOUND_EMPTY_MAGIC 0x304d4353u

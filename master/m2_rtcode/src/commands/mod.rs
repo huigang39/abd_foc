@@ -7,7 +7,7 @@ use catalog::run_catalog;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
-use crate::{build_review, driver_integration, driver_registration, generator, seal, toolchains};
+use crate::{build_review, generator, toolchains};
 
 mod schema;
 pub use schema::schema;
@@ -207,8 +207,6 @@ pub fn run_command(
 ) -> Result<Value, String> {
     if find_option(args, "--root").is_some() {
         crate::config::catalog::set_cli_root(&resolve_root(args)?);
-    } else if let Some(cwd) = working_catalog_root() {
-        crate::config::catalog::set_cli_root(&cwd);
     }
     run(args, progress)
 }
@@ -238,11 +236,9 @@ pub fn run(
             | "toolchains"
             | "bootloader"
             | "profile"
-            | "serve"
+            | "shm-worker"
             | "bundle"
             | "review-candidates"
-            | "driver-source"
-            | "driver-register"
             | "module-source"
     ) {
         return Err(tr_format!(
@@ -269,16 +265,10 @@ pub fn run(
         return contracts::export_contracts(&root, project_cfg.as_ref());
     }
 
-    if action == "serve" {
+    if action == "shm-worker" {
         let proj = find_option(args, "--project").map(PathBuf::from);
-        if let Some(port_raw) = find_option(args, "--port") {
-            let port: u16 = port_raw.parse().map_err(|_| {
-                tr_format!("Invalid port number {port_raw}", "无效端口号: {port_raw}")
-            })?;
-            return crate::service::run_tcp(root, proj.as_deref(), port);
-        }
-        crate::service::run_stdio(root, proj.as_deref())?;
-        return Ok(json!({"status": "stopped"}));
+        let shm_path = PathBuf::from(required_option(args, "--shm")?);
+        return crate::service::run_shm_worker(root, proj.as_deref(), shm_path);
     }
 
     if action == "review-candidates" {
@@ -313,59 +303,6 @@ pub fn run(
             return Ok(toolchains::project_report(&view, list));
         }
         return Ok(json!(list));
-    }
-
-    if action == "driver-source" {
-        let bytes = std::fs::read(required_option(args, "--descriptor")?)
-            .map_err(|error| error.to_string())?;
-        if bytes.len() > 65536 {
-            return Err(tr(
-                "Driver descriptor exceeds the size limit",
-                "驱动描述符超过上限",
-            )
-            .into());
-        }
-        let descriptor: Value =
-            serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
-        return driver_integration::generate_source(&descriptor, "driver_parse");
-    }
-
-    if action == "driver-register" {
-        let bytes =
-            std::fs::read(required_option(args, "--input")?).map_err(|error| error.to_string())?;
-        if bytes.len() > 2 * 1024 * 1024 {
-            return Err(tr(
-                "Driver registration exceeds the size limit",
-                "驱动注册输入超过上限",
-            )
-            .into());
-        }
-        let input: Value = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
-        let document = std::fs::read(required_option(args, "--document")?)
-            .map_err(|error| error.to_string())?;
-        let provenance = seal::rule_provenance(&root)?;
-        let rules = provenance["rulesVersion"]
-            .as_str()
-            .ok_or(tr("Missing rules version", "规则版本缺失"))?;
-        if input["rulesVersion"] != rules {
-            return Err(tr(
-                "Driver registration rules version mismatch",
-                "驱动注册请求规则版本不匹配",
-            )
-            .into());
-        }
-        let generator = generator::Generator::with_assets(&root, &root);
-        let inspection = generator.inspect(&input["project"]);
-        if inspection["sourceReady"] != true {
-            return Err(serde_json::to_string(&inspection).map_err(|error| error.to_string())?);
-        }
-        return driver_registration::validate(
-            &input["project"],
-            &input["package"],
-            &input["document"],
-            &document,
-            rules,
-        );
     }
 
     if action == "module-source" {
@@ -499,10 +436,6 @@ pub fn run(
         || find_option(args, "--deployment").is_some()
         || family.is_some()
         || toolchain.is_some();
-    let driver_bytes = match find_option(args, "--drivers") {
-        Some(path) => std::fs::read(path).map_err(|error| error.to_string())?,
-        None => b"null".to_vec(),
-    };
     let output = match find_option(args, "--output") {
         Some(path) => PathBuf::from(path),
         None => {
@@ -523,7 +456,6 @@ pub fn run(
         strict: has_flag(args, "--strict"),
         resolve_toolchain: toolchain.is_none(),
         source: (!has_cli_mut).then_some(raw_bytes),
-        drivers: driver_bytes,
     }
     .execute(project, progress)
 }

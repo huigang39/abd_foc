@@ -32,7 +32,7 @@ static uint32_t host_capabilities(const DriveConfig *config) {
         for (unsigned mode = CONTROL_MODE_PP; mode < CONTROL_MODE_COUNT; ++mode) {
 #include "composition/host_feedback_mode_capabilities.inc"
             if (config->supported_modes & CONTROL_MODE_BIT(mode))
-                capabilities |= 1u << (mode + 11u);
+                capabilities |= 1u << (mode == CONTROL_MODE_ASC ? 21u : (mode + 11u));
         }
     }
 #include "composition/host_feedback_sound.inc"

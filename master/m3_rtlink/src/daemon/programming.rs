@@ -1,10 +1,11 @@
 use super::*;
 use crate::jlink::flash::{
-    FlashOptions, Segment, erase_with_progress, flash_checked_with_progress, read_image,
+    FlashOptions, FlashProgressEvent, FlashProgressStage, Segment, erase_with_event,
+    flash_checked_with_event, read_image,
 };
 use std::ops::Range;
 
-type Progress<'a> = &'a (dyn Fn(&str) + Send + Sync);
+pub(super) type Progress<'a> = &'a (dyn Fn(&FlashProgressEvent) + Send + Sync);
 
 struct Firmware {
     digest: String,
@@ -80,7 +81,7 @@ impl Firmware {
             })
             .ok_or("所选固件不在当前工程的构建清单中")?;
         if artifact["format"] == "ota-package" {
-            return Err("当前文件是 OTA 升级包, J-Link 烧录请选择合并固件 foc.hex".into());
+            return Err("当前文件是 OTA 升级包, J-Link 烧录请选择合并固件 slave.hex".into());
         }
         let digest = artifact["sha256"]
             .as_str()
@@ -226,22 +227,45 @@ impl Firmware {
         Ok(boot)
     }
 
+    fn diagnose_missing_boot_identity(
+        &self,
+        read: impl Fn(u32, &mut [u8]) -> Result<(), String>,
+    ) -> Option<String> {
+        let loader = self.protected.iter().find(|r| r.end <= self.address)?;
+        let mut head = [0u8; 8];
+        read(loader.start, &mut head).ok()?;
+        if head.iter().all(|&b| b == 0xFF) {
+            return Some(format!(
+                "尚未读到有效的固件启动标识: 引导区 0x{:08X} 为空白 (全 0xFF), 设备未烧录外部 Bootloader; 请先烧录 Bootloader, 或在\"构建 → 启动引导\"中切换为\"禁用\"后重新编译烧录",
+                loader.start
+            ));
+        }
+        None
+    }
+
     fn verify_booted(
         &self,
-        state: &RtlinkDaemonState,
+        profile: &DeviceProfile,
+        speed_khz: u32,
+        device: &str,
+        iface: DebugInterface,
         serial: u32,
         progress: Progress<'_>,
     ) -> Result<(Jlink, u32), String> {
-        progress("[参数 0/4] 等待新固件启动并核对标识");
+        progress(&FlashProgressEvent::new(
+            FlashProgressStage::Parameters,
+            Some((0, 4)),
+            "等待新固件启动并核对标识",
+        ));
         let (probe, _) = tuning::open_device_with_attach_tuned(
             Some(serial),
-            state.jlink_speed_khz,
-            &state.jlink_device,
-            state.current_debug_interface(),
-            state.profile.connection.live_attach.clone(),
+            speed_khz,
+            device,
+            iface,
+            profile.connection.live_attach.clone(),
         )?;
         let read = |addr, out: &mut [u8]| probe.read(addr, out);
-        let base = sdo::address(&state.profile).ok_or("缺少参数邮箱")?;
+        let base = sdo::address(profile).ok_or("缺少参数邮箱")?;
         let start = Instant::now();
         let boot = loop {
             let mut id = [0; 64];
@@ -256,26 +280,43 @@ impl Firmware {
                 });
             match result {
                 Ok(value) => break value,
-                Err(e) if start.elapsed() >= Duration::from_secs(6) => return Err(e),
+                Err(e) if start.elapsed() >= Duration::from_secs(6) => {
+                    if e == "尚未读到有效的固件启动标识"
+                        && let Some(detail) = self.diagnose_missing_boot_identity(read)
+                    {
+                        return Err(detail);
+                    }
+                    return Err(e);
+                }
                 Err(_) => thread::sleep(Duration::from_millis(50)),
             }
         };
         Ok((probe, boot))
     }
 
-    fn provision(
+    fn provision_profile(
         &self,
-        state: &mut RtlinkDaemonState,
+        profile: &DeviceProfile,
+        speed_khz: u32,
+        device: &str,
+        iface: DebugInterface,
         serial: u32,
         overwrite_parameters: bool,
         progress: Progress<'_>,
     ) -> Result<(), String> {
-        let (probe, boot) = self.verify_booted(state, serial, progress)?;
+        let (probe, boot) =
+            self.verify_booted(profile, speed_khz, device, iface, serial, progress)?;
         if !overwrite_parameters {
-            progress("[参数 4/4] 已跳过参数区覆盖, 保留设备原有参数");
+            progress(&FlashProgressEvent::new(
+                FlashProgressStage::Parameters,
+                Some((4, 4)),
+                "已跳过参数区覆盖, 保留设备原有参数",
+            ));
             return Ok(());
         }
-        state.install_flash_parameters(
+        let mut temp_state = RtlinkDaemonState::initialize_with_prefs(None, None, None);
+        temp_state.profile = profile.clone();
+        temp_state.install_flash_parameters(
             boot,
             |addr, out| probe.read(addr, out),
             |a, b| probe.write(a, b),
@@ -312,8 +353,8 @@ fn image_path(state: &RtlinkDaemonState, params: &Value) -> PathBuf {
         .is_some_and(|e| e.eq_ignore_ascii_case("elf"))
     {
         for name in [
+            rt_shared::project::SLAVE_HEX_FILE,
             rt_shared::project::SLAVE_BIN_FILE,
-            "foc.hex",
             "firmware.hex",
             "rv32.bin",
             "firmware.bin",
@@ -325,6 +366,190 @@ fn image_path(state: &RtlinkDaemonState, params: &Value) -> PathBuf {
         }
     }
     explicit
+}
+
+struct FlashingGuard<'a>(&'a Mutex<RtlinkDaemonState>);
+
+impl Drop for FlashingGuard<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.0.lock() {
+            guard.flashing_in_progress = false;
+        }
+    }
+}
+
+struct PreparedFlash {
+    profile: DeviceProfile,
+    file: PathBuf,
+    jlink_probe: String,
+    jlink_speed_khz: u32,
+    jlink_device: String,
+    debug_iface: DebugInterface,
+    overwrite_parameters: bool,
+    clear_calibration: bool,
+    clear_logs: bool,
+}
+
+fn prepare_jlink_flash(
+    state: &mut RtlinkDaemonState,
+    params: &Value,
+) -> Result<PreparedFlash, String> {
+    if state.flashing_in_progress {
+        return Err("正在执行固件烧录或 Flash 擦除, 请稍候".into());
+    }
+    if state.connected {
+        return Err("请先断开设备在线连接, 再执行固件烧录".into());
+    }
+    if state.ensemble.is_connected() {
+        state.band.stop();
+        state.ensemble.disconnect();
+    }
+    if let Some(fingerprint) = params.get("projectFingerprint")
+        && fingerprint.as_str() != state.profile.project_fingerprint.as_deref()
+    {
+        return Err("当前工程配置已修改, 请重新编译后再烧录".into());
+    }
+    let file = image_path(state, params);
+    let overwrite_parameters = params["overwriteParameters"]
+        .as_bool()
+        .unwrap_or(state.flash_overwrite_parameters);
+    let clear_calibration = params["clearCalibration"]
+        .as_bool()
+        .unwrap_or(state.flash_clear_calibration);
+    let clear_logs = params["clearLogs"]
+        .as_bool()
+        .unwrap_or(state.flash_clear_logs);
+    Ok(PreparedFlash {
+        profile: state.profile.clone(),
+        file,
+        jlink_probe: state.jlink_probe.clone(),
+        jlink_speed_khz: state.jlink_speed_khz,
+        jlink_device: state.jlink_device.clone(),
+        debug_iface: state.current_debug_interface(),
+        overwrite_parameters,
+        clear_calibration,
+        clear_logs,
+    })
+}
+
+fn execute_jlink_flash(
+    prep: &PreparedFlash,
+    params: &Value,
+    progress: Progress<'_>,
+) -> Result<(u32, FlashProgressEvent, String), String> {
+    progress(&FlashProgressEvent::new(
+        FlashProgressStage::Prepare,
+        None,
+        "核对当前工程与构建清单",
+    ));
+    if !prep.file.is_file() {
+        return Err("请先编译并选择当前工程的固件文件 (.hex / .bin)".into());
+    }
+    let firmware = Firmware::load(&prep.profile, &prep.file)?;
+    if let Some(expected) = params.get("expectedImage")
+        && (expected["digest"] != firmware.digest || expected["device"] != prep.jlink_device)
+    {
+        return Err("固件或目标芯片已变化, 请重新确认烧录".into());
+    }
+    progress(&FlashProgressEvent::new(
+        FlashProgressStage::Probe,
+        None,
+        "检测 J-Link 调试器",
+    ));
+    let probes = list_probes();
+    let serial = if prep.jlink_probe == "auto" {
+        match probes.as_slice() {
+            [serial] => *serial,
+            [] => return Err("请连接 J-Link 调试器并确认目标板供电后再执行烧录".into()),
+            _ => return Err("检测到多台 J-Link, 请明确选择调试器".into()),
+        }
+    } else {
+        prep.jlink_probe
+            .parse::<u32>()
+            .map_err(|_| "J-Link 调试器序列号无效")?
+    };
+    if let Some(expected) = params.get("expectedImage")
+        && expected["probe"] != serial
+    {
+        return Err("J-Link 调试器已变化, 请重新确认烧录".into());
+    }
+    let erase_regions = firmware.erase_regions(prep.clear_calibration, prep.clear_logs);
+    let opts = FlashOptions {
+        probe: Some(serial),
+        speed_khz: prep.jlink_speed_khz,
+        device: prep.jlink_device.clone(),
+        transport: Some(prep.debug_iface),
+        address: Some(firmware.address),
+        protected_regions: firmware.protected.clone(),
+        erase_regions,
+    };
+    let result = flash_checked_with_event(&prep.file, opts, Some(&firmware.digest), &|ev| {
+        if ev.stage != FlashProgressStage::Done {
+            progress(ev);
+        }
+    })
+    .and_then(|_| {
+        firmware
+            .provision_profile(
+                &prep.profile,
+                prep.jlink_speed_khz,
+                &prep.jlink_device,
+                prep.debug_iface,
+                serial,
+                prep.overwrite_parameters,
+                progress,
+            )
+            .map_err(|e| {
+                if prep.overwrite_parameters {
+                    format!("固件已烧录, 工程参数写入或校验未完成. {e}")
+                } else {
+                    format!("固件已烧录, 新固件启动标识校验未完成 (未覆盖参数区). {e}")
+                }
+            })
+    });
+    if let Err(e) = result {
+        return Err(e);
+    }
+    let mut cleared = Vec::new();
+    if prep.clear_calibration {
+        cleared.push("校准区");
+    }
+    if prep.clear_logs {
+        cleared.push("日志区");
+    }
+    let cleared_text = cleared.join(", ");
+    let (done_detail, message) = match (prep.overwrite_parameters, cleared.is_empty()) {
+        (true, true) => (
+            "固件和工程参数均已校验".to_owned(),
+            format!(
+                "{} 固件及工程参数已写入并校验完成 (J-Link S/N {serial})",
+                prep.profile.name
+            ),
+        ),
+        (true, false) => (
+            format!("固件和工程参数均已校验 (已清空{cleared_text})"),
+            format!(
+                "{} 固件及工程参数已写入并校验完成, 已清空{cleared_text} (J-Link S/N {serial})",
+                prep.profile.name
+            ),
+        ),
+        (false, true) => (
+            "固件已校验 (已保留设备参数区)".to_owned(),
+            format!(
+                "{} 固件已写入并校验完成, 已保留设备原有参数区 (J-Link S/N {serial})",
+                prep.profile.name
+            ),
+        ),
+        (false, false) => (
+            format!("固件已校验 (已保留设备参数区, 已清空{cleared_text})"),
+            format!(
+                "{} 固件已写入并校验完成, 已保留设备原有参数区, 已清空{cleared_text} (J-Link S/N {serial})",
+                prep.profile.name
+            ),
+        ),
+    };
+    let done_event = FlashProgressEvent::new(FlashProgressStage::Done, Some((1, 1)), done_detail);
+    Ok((serial, done_event, message))
 }
 
 pub(super) fn flash(
@@ -343,10 +568,16 @@ pub(super) fn flash(
         let Some(mut dev) = state.external_device.take() else {
             return Err("当前外部设备未连接".into());
         };
-        let res = dev.transfer_update(&file, progress);
+        let res = dev.transfer_update(&file, &|line| {
+            progress(&FlashProgressEvent::new(
+                FlashProgressStage::Program,
+                None,
+                line,
+            ));
+        });
         state.external_device = Some(dev);
         let message = res?;
-        state.push_log("info", "update", &message);
+        state.push_log("info", LogSource::Flash, &message);
         state.revision += 1;
         return Ok(json!({
             "ok": true,
@@ -354,130 +585,82 @@ pub(super) fn flash(
             "state": state.build_full_state()
         }));
     }
-    if state.connected {
-        return Err("请先断开设备在线连接, 再执行固件烧录".into());
+    let prep = prepare_jlink_flash(state, params)?;
+    if prep.file.is_file() {
+        state.firmware_file = prep.file.display().to_string();
     }
-    progress("[准备] 核对当前工程与构建清单");
-    if let Some(fingerprint) = params.get("projectFingerprint")
-        && fingerprint.as_str() != state.profile.project_fingerprint.as_deref()
-    {
-        return Err("当前工程配置已修改, 请重新编译后再烧录".into());
-    }
-    let file = image_path(state, params);
-    if !file.is_file() {
-        return Err("请先编译并选择当前工程的固件文件 (.hex / .bin)".into());
-    }
-    let firmware = Firmware::load(&state.profile, &file)?;
-    if let Some(expected) = params.get("expectedImage")
-        && (expected["digest"] != firmware.digest || expected["device"] != state.jlink_device)
-    {
-        return Err("固件或目标芯片已变化, 请重新确认烧录".into());
-    }
-    progress("[调试器] 检测 J-Link 调试器");
-    let probes = list_probes();
-    let serial = if state.jlink_probe == "auto" {
-        match probes.as_slice() {
-            [serial] => *serial,
-            [] => return Err("请连接 J-Link 调试器并确认目标板供电后再执行烧录".into()),
-            _ => return Err("检测到多台 J-Link, 请明确选择调试器".into()),
-        }
-    } else {
-        state
-            .jlink_probe
-            .parse::<u32>()
-            .map_err(|_| "J-Link 调试器序列号无效")?
-    };
-    if let Some(expected) = params.get("expectedImage")
-        && expected["probe"] != serial
-    {
-        return Err("J-Link 调试器已变化, 请重新确认烧录".into());
-    }
-    let overwrite_parameters = params["overwriteParameters"]
-        .as_bool()
-        .unwrap_or(state.flash_overwrite_parameters);
-    let clear_calibration = params["clearCalibration"]
-        .as_bool()
-        .unwrap_or(state.flash_clear_calibration);
-    let clear_logs = params["clearLogs"]
-        .as_bool()
-        .unwrap_or(state.flash_clear_logs);
-    let erase_regions = firmware.erase_regions(clear_calibration, clear_logs);
-    let opts = FlashOptions {
-        probe: Some(serial),
-        speed_khz: state.jlink_speed_khz,
-        device: state.jlink_device.clone(),
-        transport: Some(state.current_debug_interface()),
-        address: Some(firmware.address),
-        protected_regions: firmware.protected.clone(),
-        erase_regions,
-    };
-    state.firmware_file = file.display().to_string();
-    let result = flash_checked_with_progress(&file, opts, Some(&firmware.digest), &|line| {
-        if !line.starts_with("[完成") {
-            progress(line);
-        }
-    })
-    .and_then(|_| {
-        firmware
-            .provision(state, serial, overwrite_parameters, progress)
-            .map_err(|e| {
-                if overwrite_parameters {
-                    format!("固件已烧录, 工程参数写入或校验未完成. {e}")
-                } else {
-                    format!("固件已烧录, 新固件启动标识校验未完成 (未覆盖参数区). {e}")
-                }
-            })
-    });
+    let outcome = execute_jlink_flash(&prep, params, progress);
+    state.reset_link_commands();
+    state.last_mbox_feedback = None;
+    state.mbox_storage_busy = false;
+    state.sdo.reset();
     state.revision += 1;
-    if let Err(e) = result {
-        state.push_log("error", "flash", &e);
-        return Err(e);
-    }
-    let mut cleared = Vec::new();
-    if clear_calibration {
-        cleared.push("校准区");
-    }
-    if clear_logs {
-        cleared.push("日志区");
-    }
-    let cleared_text = cleared.join(", ");
-    let (done_detail, message) = match (overwrite_parameters, cleared.is_empty()) {
-        (true, true) => (
-            "[完成 1/1] 固件和工程参数均已校验".to_owned(),
-            format!(
-                "{} 固件及工程参数已写入并校验完成 (J-Link S/N {serial})",
-                state.profile.name
-            ),
-        ),
-        (true, false) => (
-            format!("[完成 1/1] 固件和工程参数均已校验 (已清空{cleared_text})"),
-            format!(
-                "{} 固件及工程参数已写入并校验完成, 已清空{cleared_text} (J-Link S/N {serial})",
-                state.profile.name
-            ),
-        ),
-        (false, true) => (
-            "[完成 1/1] 固件已校验 (已保留设备参数区)".to_owned(),
-            format!(
-                "{} 固件已写入并校验完成, 已保留设备原有参数区 (J-Link S/N {serial})",
-                state.profile.name
-            ),
-        ),
-        (false, false) => (
-            format!("[完成 1/1] 固件已校验 (已保留设备参数区, 已清空{cleared_text})"),
-            format!(
-                "{} 固件已写入并校验完成, 已保留设备原有参数区, 已清空{cleared_text} (J-Link S/N {serial})",
-                state.profile.name
-            ),
-        ),
+    let (_, done_event, message) = match outcome {
+        Ok(ok) => ok,
+        Err(e) => {
+            state.push_log("error", LogSource::Flash, &e);
+            return Err(e);
+        }
     };
-    progress(&done_detail);
-    state.push_log("info", "flash", &message);
+    progress(&done_event);
+    state.push_log("info", LogSource::Flash, &message);
     Ok(json!({
         "ok": true,
-        "overwriteParameters": overwrite_parameters,
-        "clearCalibration": clear_calibration,
-        "clearLogs": clear_logs,
+        "overwriteParameters": prep.overwrite_parameters,
+        "clearCalibration": prep.clear_calibration,
+        "clearLogs": prep.clear_logs,
+        "message": message,
+        "state": state.build_full_state()
+    }))
+}
+
+pub(super) fn flash_shared(
+    shared: &Mutex<RtlinkDaemonState>,
+    params: &Value,
+    progress: Progress<'_>,
+) -> Result<Value, String> {
+    let prep = {
+        let mut state = shared.lock().map_err(|_| "通信服务状态不可用")?;
+        actions::check_assistant_context(&state, "update.transfer", params)?;
+        if state.fault_reset.is_some() {
+            return Err("正在清除故障, 请等待设备确认".into());
+        }
+        if !state.device_capabilities().can_update_transfer {
+            return Err("当前设备不支持固件升级".into());
+        }
+        if state.external_device.is_some() {
+            return flash(&mut state, params, progress);
+        }
+        let prep = prepare_jlink_flash(&mut state, params)?;
+        if prep.file.is_file() {
+            state.firmware_file = prep.file.display().to_string();
+        }
+        state.flashing_in_progress = true;
+        prep
+    };
+    let _guard = FlashingGuard(shared);
+    let outcome = execute_jlink_flash(&prep, params, progress);
+    let mut state = shared.lock().map_err(|_| "通信服务状态不可用")?;
+    state.flashing_in_progress = false;
+    state.reset_link_commands();
+    state.last_mbox_feedback = None;
+    state.mbox_storage_busy = false;
+    state.sdo.reset();
+    state.revision += 1;
+    let (_, done_event, message) = match outcome {
+        Ok(ok) => ok,
+        Err(e) => {
+            state.push_log("error", LogSource::Flash, &e);
+            return Err(e);
+        }
+    };
+    progress(&done_event);
+    state.push_log("info", LogSource::Flash, &message);
+    Ok(json!({
+        "ok": true,
+        "overwriteParameters": prep.overwrite_parameters,
+        "clearCalibration": prep.clear_calibration,
+        "clearLogs": prep.clear_logs,
         "message": message,
         "state": state.build_full_state()
     }))
@@ -518,12 +701,34 @@ fn protected_for_backup_erase(
         .collect())
 }
 
-pub(super) fn erase_backup(
+struct PreparedEraseBackup {
+    region_index: u64,
+    label: &'static str,
+    address: u32,
+    end: u32,
+    capacity: u32,
+    protected: Vec<Range<u32>>,
+    jlink_probe: String,
+    connected_serial: Option<u32>,
+    jlink_speed_khz: u32,
+    jlink_device: String,
+    debug_iface: DebugInterface,
+    was_connected: bool,
+}
+
+fn prepare_erase_backup(
     state: &mut RtlinkDaemonState,
     params: &Value,
     progress: Progress<'_>,
-) -> Result<Value, String> {
-    progress("[准备] 核对备份分区范围");
+) -> Result<PreparedEraseBackup, String> {
+    if state.flashing_in_progress {
+        return Err("正在执行固件烧录或 Flash 擦除, 请稍候".into());
+    }
+    progress(&FlashProgressEvent::new(
+        FlashProgressStage::Prepare,
+        None,
+        "核对备份分区范围",
+    ));
     let region_index = params["region"].as_u64().ok_or("请指定要擦除的备份分区")?;
     let (key, label) = backup_region_spec(region_index)?;
     if state.transport != "jlink" {
@@ -531,6 +736,10 @@ pub(super) fn erase_backup(
     }
     if state.connected && (state.is_drive_enabled() || state.feedback_calibrating()) {
         return Err("请先失能电机并停止校准后再擦除分区".into());
+    }
+    if state.ensemble.is_connected() {
+        state.band.stop();
+        state.ensemble.disconnect();
     }
     let (address, capacity) = match state.diagnostics.storage_region(key) {
         Some(live) => live,
@@ -541,10 +750,46 @@ pub(super) fn erase_backup(
         .ok_or("分区擦除结束地址溢出")?;
     let protected =
         protected_for_backup_erase(state.profile.protected_ranges()?, address, capacity)?;
-    progress("[调试器] 检测 J-Link 调试器");
     let connected_serial = state.live_jlink.as_ref().and_then(Jlink::serial);
-    let serial = if state.jlink_probe == "auto" {
-        if let Some(serial) = connected_serial {
+    let was_connected = state.connected;
+    if was_connected {
+        progress(&FlashProgressEvent::new(
+            FlashProgressStage::Disconnect,
+            None,
+            "断开设备在线连接",
+        ));
+        state.end_link();
+        state.mbox_release_requested = true;
+        let mut live = state.live_jlink.take();
+        state.release_jlink(&mut live);
+    }
+    Ok(PreparedEraseBackup {
+        region_index,
+        label,
+        address,
+        end,
+        capacity,
+        protected,
+        jlink_probe: state.jlink_probe.clone(),
+        connected_serial,
+        jlink_speed_khz: state.jlink_speed_khz,
+        jlink_device: state.jlink_device.clone(),
+        debug_iface: state.current_debug_interface(),
+        was_connected,
+    })
+}
+
+fn execute_erase_backup(prep: &PreparedEraseBackup, progress: Progress<'_>) -> Result<(), String> {
+    if prep.was_connected {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    progress(&FlashProgressEvent::new(
+        FlashProgressStage::Probe,
+        None,
+        "检测 J-Link 调试器",
+    ));
+    let serial = if prep.jlink_probe == "auto" {
+        if let Some(serial) = prep.connected_serial {
             serial
         } else {
             let probes = list_probes();
@@ -555,56 +800,97 @@ pub(super) fn erase_backup(
             }
         }
     } else {
-        state
-            .jlink_probe
+        prep.jlink_probe
             .parse::<u32>()
             .map_err(|_| "J-Link 调试器序列号无效")?
     };
     let opts = FlashOptions {
         probe: Some(serial),
-        speed_khz: state.jlink_speed_khz,
-        device: state.jlink_device.clone(),
-        transport: Some(state.current_debug_interface()),
-        address: Some(address),
-        protected_regions: protected,
+        speed_khz: prep.jlink_speed_khz,
+        device: prep.jlink_device.clone(),
+        transport: Some(prep.debug_iface),
+        address: Some(prep.address),
+        protected_regions: prep.protected.clone(),
         erase_regions: Vec::new(),
     };
-
-    if state.connected {
-        progress("[断开] 断开设备在线连接");
-        state.end_link();
-        state.mbox_release_requested = true;
-        let mut live = state.live_jlink.take();
-        state.release_jlink(&mut live);
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-
-    let result = erase_with_progress(opts, Some((address, end)), &|line| {
-        if !line.starts_with("[完成") {
-            progress(line);
+    erase_with_event(opts, Some((prep.address, prep.end)), &|ev| {
+        if ev.stage != FlashProgressStage::Done {
+            progress(ev);
         }
-    });
+    })?;
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    Ok(())
+}
+
+fn finalize_erase_backup(
+    state: &mut RtlinkDaemonState,
+    prep: &PreparedEraseBackup,
+    outcome: Result<(), String>,
+    progress: Progress<'_>,
+) -> Result<Value, String> {
     state.revision += 1;
-    if let Err(e) = result {
-        state.push_log("error", "flash", format!("擦除{label}失败: {e}"));
+    if let Err(e) = outcome {
+        state.push_log(
+            "error",
+            LogSource::Flash,
+            format!("擦除{}失败: {e}", prep.label),
+        );
         return Err(e);
     }
-    std::thread::sleep(std::time::Duration::from_millis(150));
-    progress("[完成 1/1] 分区擦除完成");
+    progress(&FlashProgressEvent::new(
+        FlashProgressStage::Done,
+        Some((1, 1)),
+        "分区擦除完成",
+    ));
     let message = format!(
-        "已擦除{label} (0x{address:08X}–0x{end:08X}, {} KiB)",
-        capacity / 1024
+        "已擦除{} (0x{:08X}~0x{:08X}, {} KiB)",
+        prep.label,
+        prep.address,
+        prep.end,
+        prep.capacity / 1024
     );
-    state.push_log("info", "flash", &message);
+    state.push_log("info", LogSource::Flash, &message);
     Ok(json!({
         "ok": true,
-        "region": region_index,
-        "label": label,
-        "address": address,
-        "bytes": capacity,
+        "region": prep.region_index,
+        "label": prep.label,
+        "address": prep.address,
+        "bytes": prep.capacity,
         "message": message,
         "state": state.build_full_state()
     }))
+}
+
+pub(super) fn erase_backup(
+    state: &mut RtlinkDaemonState,
+    params: &Value,
+    progress: Progress<'_>,
+) -> Result<Value, String> {
+    let prep = prepare_erase_backup(state, params, progress)?;
+    let outcome = execute_erase_backup(&prep, progress);
+    finalize_erase_backup(state, &prep, outcome, progress)
+}
+
+pub(super) fn erase_backup_shared(
+    shared: &Mutex<RtlinkDaemonState>,
+    params: &Value,
+    progress: Progress<'_>,
+) -> Result<Value, String> {
+    let prep = {
+        let mut state = shared.lock().map_err(|_| "通信服务状态不可用")?;
+        actions::check_assistant_context(&state, "device.erase_backup", params)?;
+        if state.fault_reset.is_some() {
+            return Err("正在清除故障, 请等待设备确认".into());
+        }
+        let prep = prepare_erase_backup(&mut state, params, progress)?;
+        state.flashing_in_progress = true;
+        prep
+    };
+    let _guard = FlashingGuard(shared);
+    let outcome = execute_erase_backup(&prep, progress);
+    let mut state = shared.lock().map_err(|_| "通信服务状态不可用")?;
+    state.flashing_in_progress = false;
+    finalize_erase_backup(&mut state, &prep, outcome, progress)
 }
 
 #[cfg(test)]

@@ -3,15 +3,13 @@ pub use host::SessionShareHost;
 
 use serde::{Deserialize, Deserializer, Serialize};
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     fs,
-    io::{BufRead, BufReader, Write},
-    net::{TcpListener, TcpStream},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc, Condvar, Mutex, OnceLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
-        mpsc::{self, SyncSender},
+        mpsc::{self, Receiver, SyncSender},
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -236,12 +234,19 @@ pub struct ActiveSessionInfo {
     pub identity: SessionIdentity,
     pub owner: String,
     pub pid: u32,
-    pub port: u16,
+    pub shm_path: String,
     pub allow_shared_reads: bool,
     #[serde(default)]
     pub leased_to_pid: Option<u32>,
     #[serde(flatten, default)]
     pub extras: SessionExtras,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryReadSpan {
+    pub address: u32,
+    pub len: usize,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -251,6 +256,9 @@ enum ShareRequest {
     ReadMemory {
         address: u32,
         len: usize,
+    },
+    ReadMemoryBatch {
+        spans: Vec<MemoryReadSpan>,
     },
     ReadSdo {
         slave: u16,
@@ -264,15 +272,20 @@ enum ShareRequest {
     AcquireLease {
         caller: CallerIdentity,
     },
+    ReleaseLease {
+        token: u64,
+    },
     Disconnect,
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", rename_all_fields = "camelCase")]
 enum ShareResponse {
     Pong(Box<ActiveSessionInfo>),
     Memory(Vec<u8>),
+    MemoryBatch(Vec<Vec<u8>>),
     Sdo(Vec<u8>),
+    LeaseGranted { token: u64 },
     Ack,
     Error(String),
 }
@@ -282,6 +295,10 @@ enum MemoryJob {
         address: u32,
         len: usize,
         reply: SyncSender<Result<Vec<u8>, String>>,
+    },
+    ReadBatch {
+        spans: Vec<MemoryReadSpan>,
+        reply: SyncSender<Result<Vec<Vec<u8>>, String>>,
     },
     Write {
         caller: CallerIdentity,
@@ -309,8 +326,10 @@ enum SdoJob {
 }
 
 pub struct LeaseHandle {
-    stream: TcpStream,
     caller_pid: u32,
+    ack_tx: Option<SyncSender<()>>,
+    release_rx: Receiver<()>,
+    resumed_tx: Option<SyncSender<()>>,
 }
 
 impl LeaseHandle {
@@ -319,43 +338,43 @@ impl LeaseHandle {
     }
 
     pub fn acknowledge_and_wait_release(&mut self) {
-        let _ = self.stream.set_write_timeout(Some(Duration::from_secs(3)));
-        let _ = self
-            .stream
-            .set_read_timeout(Some(Duration::from_secs(3600)));
-        if let Ok(mut ack) = serde_json::to_string(&ShareResponse::Ack) {
-            ack.push('\n');
-            if self.stream.write_all(ack.as_bytes()).is_err() || self.stream.flush().is_err() {
-                return;
-            }
+        if let Some(ack) = self.ack_tx.take() {
+            let _ = ack.send(());
         }
-        if let Ok(cloned) = self.stream.try_clone() {
-            let mut reader = BufReader::new(cloned);
-            let mut line = String::new();
-            let _ = reader.read_line(&mut line);
+        loop {
+            match self.release_rx.recv_timeout(Duration::from_millis(40)) {
+                Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if self.caller_pid != std::process::id()
+                        && !rt_shared::shm::is_process_alive(self.caller_pid)
+                    {
+                        break;
+                    }
+                }
+            }
         }
     }
 
     pub fn notify_resumed(mut self) {
-        let _ = self.stream.write_all(b"ok\n");
-        let _ = self.stream.flush();
+        if let Some(tx) = self.resumed_tx.take() {
+            let _ = tx.send(());
+        }
     }
 }
 
 pub struct ExclusiveLeaseGuard {
-    stream: Option<TcpStream>,
+    shm_path: String,
+    token: Option<u64>,
 }
 
 impl Drop for ExclusiveLeaseGuard {
     fn drop(&mut self) {
-        if let Some(mut stream) = self.stream.take() {
-            let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
-            let _ = stream.set_read_timeout(Some(Duration::from_secs(8)));
-            if stream.write_all(b"release\n").is_ok() && stream.flush().is_ok() {
-                let mut reader = BufReader::new(stream);
-                let mut line = String::new();
-                let _ = reader.read_line(&mut line);
-            }
+        if let Some(token) = self.token.take() {
+            let _ = send_request_ephemeral(
+                &self.shm_path,
+                &ShareRequest::ReleaseLease { token },
+                Duration::from_secs(8),
+            );
         }
     }
 }
@@ -366,9 +385,8 @@ fn sessions_dir() -> PathBuf {
     dir
 }
 
-fn session_file_for(key: &str) -> PathBuf {
-    let safe: String = key
-        .chars()
+fn sanitize_session_key(key: &str) -> String {
+    key.chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
                 c
@@ -376,58 +394,146 @@ fn session_file_for(key: &str) -> PathBuf {
                 '_'
             }
         })
-        .collect();
-    sessions_dir().join(format!("{safe}.json"))
+        .collect()
 }
 
-fn send_request(
-    port: u16,
+fn session_file_for(key: &str) -> PathBuf {
+    sessions_dir().join(format!("{}.json", sanitize_session_key(key)))
+}
+
+fn session_shm_file_for(key: &str) -> PathBuf {
+    static NEXT_SESSION_SHM: AtomicU64 = AtomicU64::new(1);
+    let seq = NEXT_SESSION_SHM.fetch_add(1, Ordering::Relaxed);
+    sessions_dir().join(format!(
+        "{}-{}-{seq}.shm",
+        sanitize_session_key(key),
+        std::process::id()
+    ))
+}
+
+pub struct SharedSessionClient {
+    shm_path: String,
+    conn: Option<rt_shared::shm::ShmCommandClient>,
+}
+
+impl SharedSessionClient {
+    pub fn new(shm_path: impl Into<String>) -> Self {
+        Self {
+            shm_path: shm_path.into(),
+            conn: None,
+        }
+    }
+
+    fn connect_fresh(&mut self) -> Result<&mut rt_shared::shm::ShmCommandClient, String> {
+        let client = rt_shared::shm::ShmCommandClient::open(&self.shm_path).map_err(|e| {
+            if crate::transport::is_zh() {
+                format!("无法连接共享会话信箱 ({}): {e}", self.shm_path)
+            } else {
+                format!(
+                    "Failed to connect to shared session mailbox ({}): {e}",
+                    self.shm_path
+                )
+            }
+        })?;
+        self.conn = Some(client);
+        Ok(self.conn.as_mut().unwrap())
+    }
+
+    fn try_exchange(
+        &mut self,
+        payload: &[u8],
+        timeout: Duration,
+    ) -> Result<(ShareResponse, bool), (String, bool)> {
+        let reused = self.conn.is_some();
+        let client = match self.conn.as_mut() {
+            Some(existing) => existing,
+            None => self.connect_fresh().map_err(|e| (e, false))?,
+        };
+        let resp_bytes = match client.call_raw(payload, timeout, None) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                self.conn = None;
+                return Err((e, reused));
+            }
+        };
+        serde_json::from_slice(&resp_bytes)
+            .map(|r| (r, reused))
+            .map_err(|e| {
+                self.conn = None;
+                let msg = if crate::transport::is_zh() {
+                    format!("解析共享会话响应失败: {e}")
+                } else {
+                    format!("Failed to parse shared session response: {e}")
+                };
+                (msg, false)
+            })
+    }
+
+    fn request(
+        &mut self,
+        request: &ShareRequest,
+        timeout: Duration,
+    ) -> Result<ShareResponse, String> {
+        let encoded = serde_json::to_vec(request).map_err(|e| e.to_string())?;
+        match self.try_exchange(&encoded, timeout) {
+            Ok((resp, _)) => Ok(resp),
+            Err((_, true)) => self
+                .try_exchange(&encoded, timeout)
+                .map(|(resp, _)| resp)
+                .map_err(|(e, _)| e),
+            Err((e, false)) => Err(e),
+        }
+    }
+}
+
+fn client_pool() -> &'static Mutex<HashMap<String, Vec<SharedSessionClient>>> {
+    static POOL: OnceLock<Mutex<HashMap<String, Vec<SharedSessionClient>>>> = OnceLock::new();
+    POOL.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn evict_pooled_clients(shm_path: &str) {
+    if let Ok(mut pool) = client_pool().lock() {
+        pool.remove(shm_path);
+    }
+}
+
+fn send_request_ephemeral(
+    shm_path: &str,
     request: &ShareRequest,
     timeout: Duration,
 ) -> Result<ShareResponse, String> {
-    let mut stream = TcpStream::connect_timeout(
-        &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
-        Duration::from_millis(400),
-    )
-    .map_err(|e| {
-        if crate::transport::is_zh() {
-            format!("无法连接共享会话端口 {port}: {e}")
-        } else {
-            format!("Failed to connect to shared session port {port}: {e}")
-        }
-    })?;
-    let _ = stream.set_read_timeout(Some(timeout));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
-    let mut line = serde_json::to_string(request).map_err(|e| e.to_string())?;
-    line.push('\n');
-    stream.write_all(line.as_bytes()).map_err(|e| {
-        if crate::transport::is_zh() {
-            format!("发送共享会话请求失败: {e}")
-        } else {
-            format!("Failed to send shared session request: {e}")
-        }
-    })?;
-    stream.flush().ok();
-    let mut reader = BufReader::new(stream);
-    let mut resp_line = String::new();
-    reader.read_line(&mut resp_line).map_err(|e| {
-        if crate::transport::is_zh() {
-            format!("读取共享会话响应失败: {e}")
-        } else {
-            format!("Failed to read shared session response: {e}")
-        }
-    })?;
-    serde_json::from_str(resp_line.trim()).map_err(|e| {
-        if crate::transport::is_zh() {
-            format!("解析共享会话响应失败: {e}")
-        } else {
-            format!("Failed to parse shared session response: {e}")
-        }
-    })
+    let mut client = SharedSessionClient::new(shm_path);
+    client.request(request, timeout)
 }
 
-fn ping_port(port: u16) -> Option<ActiveSessionInfo> {
-    match send_request(port, &ShareRequest::Ping, Duration::from_millis(400)).ok()? {
+fn send_request(
+    shm_path: &str,
+    request: &ShareRequest,
+    timeout: Duration,
+) -> Result<ShareResponse, String> {
+    let mut client = client_pool()
+        .lock()
+        .ok()
+        .and_then(|mut pool| pool.get_mut(shm_path).and_then(Vec::pop))
+        .unwrap_or_else(|| SharedSessionClient::new(shm_path));
+    let res = client.request(request, timeout);
+    if res.is_ok()
+        && client.conn.is_some()
+        && let Ok(mut pool) = client_pool().lock()
+    {
+        let bucket = pool.entry(shm_path.to_owned()).or_default();
+        if bucket.len() < 4 {
+            bucket.push(client);
+        }
+    }
+    res
+}
+
+fn ping_session(shm_path: &str) -> Option<ActiveSessionInfo> {
+    if !Path::new(shm_path).is_file() {
+        return None;
+    }
+    match send_request_ephemeral(shm_path, &ShareRequest::Ping, Duration::from_millis(400)).ok()? {
         ShareResponse::Pong(info) => Some(*info),
         _ => None,
     }
@@ -449,7 +555,7 @@ pub fn list_active_sessions() -> Vec<ActiveSessionInfo> {
         let Ok(saved) = serde_json::from_slice::<ActiveSessionInfo>(&bytes) else {
             continue;
         };
-        if let Some(live) = ping_port(saved.port) {
+        if let Some(live) = ping_session(&saved.shm_path) {
             out.push(live);
         } else {
             let _ = fs::remove_file(&path);
@@ -490,7 +596,12 @@ pub fn require_jlink_session(probe: Option<u32>) -> Result<ActiveSessionInfo, St
 }
 
 pub fn disconnect_session(info: &ActiveSessionInfo) -> Result<(), String> {
-    match send_request(info.port, &ShareRequest::Disconnect, Duration::from_secs(4))? {
+    evict_pooled_clients(&info.shm_path);
+    match send_request_ephemeral(
+        &info.shm_path,
+        &ShareRequest::Disconnect,
+        Duration::from_secs(4),
+    )? {
         ShareResponse::Ack => {}
         ShareResponse::Error(err) => return Err(err),
         _ => {
@@ -503,7 +614,7 @@ pub fn disconnect_session(info: &ActiveSessionInfo) -> Result<(), String> {
     }
     let deadline = Instant::now() + Duration::from_secs(5);
     while Instant::now() < deadline {
-        if ping_port(info.port).is_none() {
+        if ping_session(&info.shm_path).is_none() {
             let _ = fs::remove_file(session_file_for(&info.identity.key));
             return Ok(());
         }
@@ -523,40 +634,14 @@ pub fn acquire_exclusive_lease(
     info: &ActiveSessionInfo,
     owner: &str,
 ) -> Result<ExclusiveLeaseGuard, String> {
-    let mut stream = TcpStream::connect_timeout(
-        &std::net::SocketAddr::from(([127, 0, 0, 1], info.port)),
-        Duration::from_millis(500),
-    )
-    .map_err(|e| {
-        if crate::transport::is_zh() {
-            format!("无法连接共享会话宿主端口 {}: {e}", info.port)
-        } else {
-            format!(
-                "Failed to connect to shared session host port {}: {e}",
-                info.port
-            )
-        }
-    })?;
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(6)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
+    evict_pooled_clients(&info.shm_path);
     let req = ShareRequest::AcquireLease {
         caller: CallerIdentity::new(owner),
     };
-    let mut line = serde_json::to_string(&req).map_err(|e| e.to_string())?;
-    line.push('\n');
-    stream
-        .write_all(line.as_bytes())
-        .map_err(|e| e.to_string())?;
-    stream.flush().ok();
-    let cloned = stream.try_clone().map_err(|e| e.to_string())?;
-    let mut reader = BufReader::new(cloned);
-    let mut resp_line = String::new();
-    reader
-        .read_line(&mut resp_line)
-        .map_err(|e| e.to_string())?;
-    match serde_json::from_str::<ShareResponse>(resp_line.trim()).map_err(|e| e.to_string())? {
-        ShareResponse::Ack => Ok(ExclusiveLeaseGuard {
-            stream: Some(stream),
+    match send_request_ephemeral(&info.shm_path, &req, Duration::from_secs(6))? {
+        ShareResponse::LeaseGranted { token } => Ok(ExclusiveLeaseGuard {
+            shm_path: info.shm_path.clone(),
+            token: Some(token),
         }),
         ShareResponse::Error(err) => Err(err),
         _ => Err(crate::transport::tr(
@@ -645,6 +730,87 @@ pub fn ensure_exclusive_access(identity: &SessionIdentity) -> Result<(), String>
     Ok(())
 }
 
+pub fn read_memory_batch_shared(
+    info: &ActiveSessionInfo,
+    spans: &[MemoryReadSpan],
+) -> Result<Vec<Vec<u8>>, String> {
+    if !info.allow_shared_reads {
+        return Err(if crate::transport::is_zh() {
+            format!(
+                "当前持有连接的 {} (PID {}) 正在执行独占操作, 暂不支持并发读取",
+                info.owner, info.pid
+            )
+        } else {
+            format!(
+                "{} (PID {}) is performing an exclusive operation; concurrent reads are temporarily unavailable",
+                info.owner, info.pid
+            )
+        });
+    }
+    if spans.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::with_capacity(spans.len());
+    let mut idx = 0usize;
+    while idx < spans.len() {
+        let mut batch = Vec::new();
+        let mut batch_bytes = 0usize;
+        while idx < spans.len() && batch.len() < 256 {
+            let sp = spans[idx];
+            if sp.len == 0 || sp.len > SHARED_MEMORY_CHUNK_MAX {
+                let bytes = read_memory_shared(info, sp.address, sp.len as u32, None)?;
+                if !batch.is_empty() {
+                    match send_request(
+                        &info.shm_path,
+                        &ShareRequest::ReadMemoryBatch {
+                            spans: std::mem::take(&mut batch),
+                        },
+                        Duration::from_secs(5),
+                    )? {
+                        ShareResponse::MemoryBatch(chunks) => out.extend(chunks),
+                        ShareResponse::Error(err) => return Err(err),
+                        _ => {
+                            return Err(crate::transport::tr(
+                                "Unexpected response during shared batch memory read",
+                                "共享批量内存读取返回了非预期响应",
+                            )
+                            .into());
+                        }
+                    }
+                    batch_bytes = 0;
+                }
+                out.push(bytes);
+                idx += 1;
+                continue;
+            }
+            if !batch.is_empty() && batch_bytes + sp.len > SHARED_MEMORY_CHUNK_MAX {
+                break;
+            }
+            batch.push(sp);
+            batch_bytes += sp.len;
+            idx += 1;
+        }
+        if !batch.is_empty() {
+            match send_request(
+                &info.shm_path,
+                &ShareRequest::ReadMemoryBatch { spans: batch },
+                Duration::from_secs(5),
+            )? {
+                ShareResponse::MemoryBatch(chunks) => out.extend(chunks),
+                ShareResponse::Error(err) => return Err(err),
+                _ => {
+                    return Err(crate::transport::tr(
+                        "Unexpected response during shared batch memory read",
+                        "共享批量内存读取返回了非预期响应",
+                    )
+                    .into());
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
 pub fn read_memory_shared(
     info: &ActiveSessionInfo,
     address: u32,
@@ -676,7 +842,7 @@ pub fn read_memory_shared(
             .to_owned()
         })?;
         match send_request(
-            info.port,
+            &info.shm_path,
             &ShareRequest::ReadMemory {
                 address: current,
                 len: chunk as usize,
@@ -736,7 +902,7 @@ pub fn write_memory_shared(
     }
     let caller = CallerIdentity::new(owner);
     match send_request(
-        info.port,
+        &info.shm_path,
         &ShareRequest::Write {
             caller,
             op: WriteOp::WriteMemory {
@@ -776,7 +942,7 @@ pub fn read_sdo_shared(
         });
     }
     match send_request(
-        info.port,
+        &info.shm_path,
         &ShareRequest::ReadSdo {
             slave,
             index,
@@ -817,7 +983,7 @@ pub fn write_sdo_shared(
     }
     let caller = CallerIdentity::new(owner);
     match send_request(
-        info.port,
+        &info.shm_path,
         &ShareRequest::Write {
             caller,
             op: WriteOp::WriteSdo {
@@ -840,9 +1006,10 @@ pub fn write_sdo_shared(
 }
 
 pub fn request_release_for_flash(info: &ActiveSessionInfo, owner: &str) -> Result<(), String> {
+    evict_pooled_clients(&info.shm_path);
     let caller = CallerIdentity::new(owner);
-    match send_request(
-        info.port,
+    match send_request_ephemeral(
+        &info.shm_path,
         &ShareRequest::Write {
             caller,
             op: WriteOp::ReleaseForFlash,
@@ -861,7 +1028,7 @@ pub fn request_release_for_flash(info: &ActiveSessionInfo, owner: &str) -> Resul
     }
     let deadline = Instant::now() + Duration::from_secs(8);
     while Instant::now() < deadline {
-        if ping_port(info.port).is_none() {
+        if ping_session(&info.shm_path).is_none() {
             return Ok(());
         }
         thread::sleep(Duration::from_millis(50));

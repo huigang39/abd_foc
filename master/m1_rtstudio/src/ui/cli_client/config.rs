@@ -48,6 +48,15 @@ impl AppearanceMode {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DisplayUnits {
+    #[default]
+    Rad,
+    Deg,
+    Round,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StudioPreferences {
@@ -55,15 +64,17 @@ pub struct StudioPreferences {
     pub developer_mode: bool,
     #[serde(default)]
     pub appearance: AppearanceMode,
+    #[serde(default)]
+    pub display_units: DisplayUnits,
 }
 
 impl StudioPreferences {
     pub fn load() -> Self {
-        Self::load_from(&ToolPathsConfig::preferences_file())
+        Self::load_from(&StudioPaths::preferences_file())
     }
 
     pub fn save(&self) {
-        self.save_to(&ToolPathsConfig::preferences_file());
+        self.save_to(&StudioPaths::preferences_file());
     }
 
     pub fn load_from(path: &Path) -> Self {
@@ -113,7 +124,7 @@ impl WorkspaceViewState {
         if cfg!(test) {
             return Self::default();
         }
-        Self::load_from(&ToolPathsConfig::view_state_file())
+        Self::load_from(&StudioPaths::view_state_file())
     }
 
     pub fn load_from(path: &Path) -> Self {
@@ -142,15 +153,9 @@ impl WorkspaceViewState {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ToolPathsConfig {
-    pub rtcode: Option<String>,
-    pub rtlink: Option<String>,
-    pub rtscope: Option<String>,
-}
+pub struct StudioPaths;
 
-impl ToolPathsConfig {
+impl StudioPaths {
     pub fn config_dir() -> PathBuf {
         let base = if cfg!(target_os = "macos") {
             std::env::var_os("HOME")
@@ -175,10 +180,6 @@ impl ToolPathsConfig {
         dir
     }
 
-    pub fn config_file() -> PathBuf {
-        Self::config_dir().join("tools.json")
-    }
-
     pub fn last_project_file() -> PathBuf {
         Self::config_dir().join("last_project.json")
     }
@@ -189,18 +190,6 @@ impl ToolPathsConfig {
 
     pub fn view_state_file() -> PathBuf {
         Self::config_dir().join("view_state.json")
-    }
-
-    pub fn load() -> Self {
-        fs::read(Self::config_file())
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
-    }
-
-    pub fn save(&self) -> Result<(), String> {
-        let bytes = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
-        fs::write(Self::config_file(), bytes).map_err(|e| e.to_string())
     }
 
     pub fn dock_layouts_file() -> PathBuf {
@@ -219,16 +208,6 @@ impl ToolPathsConfig {
             let _ = fs::write(Self::dock_layouts_file(), bytes);
         }
     }
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct DiscoveredTools {
-    pub rtcode_bin: Option<PathBuf>,
-    pub rtlink_bin: Option<PathBuf>,
-    pub rtscope_bin: Option<PathBuf>,
-    pub rtcode_port: Option<u16>,
-    pub rtlink_port: Option<u16>,
-    pub rtscope_port: Option<u16>,
 }
 
 #[cfg(test)]
@@ -282,11 +261,13 @@ mod tests {
             StudioPreferences {
                 developer_mode: false,
                 appearance: AppearanceMode::System,
+                display_units: DisplayUnits::default(),
             }
         );
         let saved = StudioPreferences {
             developer_mode: true,
             appearance: AppearanceMode::Schedule,
+            display_units: DisplayUnits::Deg,
         };
         saved.save_to(&file);
         assert_eq!(StudioPreferences::load_from(&file), saved);
