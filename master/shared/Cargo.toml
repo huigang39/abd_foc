@@ -34,4 +34,4 @@ sha2 = { version = "0.10", optional = true }
 tempfile = { version = "3", optional = true }
 ureq = { version = "3", default-features = false, features = ["json", "gzip", "rustls-no-provider", "rustls-webpki-roots"], optional = true }
 uuid = { version = "1", features = ["v4", "v7"], optional = true }
-zip = { version = "4.6", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
+zip = { version = "9.0", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
