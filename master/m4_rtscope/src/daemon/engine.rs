@@ -485,7 +485,7 @@ pub fn run_shm_daemon(
         let _ = std::io::stdout().flush();
     }
     let stop = AtomicBool::new(false);
-    server.serve_actions(&stop, |action, params, _| {
+    server.serve_actions_with_samples(&stop, &engine, |action, params, _| {
         if action == "server.shutdown" || action == "daemon.shutdown" {
             stop.store(true, Ordering::Release);
             return Ok(json!({"ok": true}));

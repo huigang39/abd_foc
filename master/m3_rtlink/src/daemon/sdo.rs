@@ -1182,6 +1182,14 @@ pub(super) fn dispatch(
             {
                 return Err("当前外部 EtherCAT 设备暂不支持参数历史备份".into());
             }
+            let wait_deadline = Instant::now() + Duration::from_millis(250);
+            while (state.sdo.running() || state.sdo.calibration_refresh.is_some())
+                && Instant::now() < wait_deadline
+            {
+                drop(state);
+                thread::sleep(Duration::from_millis(2));
+                state = shared.lock().map_err(|_| "服务状态不可用")?;
+            }
             let (rx, device, boot) = history::begin(&mut state, params)?;
             drop(state);
             let snapshot = rx

@@ -33,6 +33,7 @@ static const CurrentLoopConfig loop_config = {
                 .current_limit_a = 12.0f,
                 .feedforward = true,
                 .angle_delay_cycles = 1.5f,
+                .deadtime_compensation = 0.55f,
                 .resistance_ohm = 0.12f,
                 .inductance_d_h = 0.00024f,
                 .inductance_q_h = 0.00027f,

@@ -16,7 +16,8 @@
             "bandwidthHz",
             "decoupling",
             "angleSource",
-            "angleDelayCycles"
+            "angleDelayCycles",
+            "deadtimeCompensation"
           ]
         }
       ]

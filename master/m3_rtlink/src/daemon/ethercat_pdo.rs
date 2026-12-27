@@ -1134,6 +1134,17 @@ impl RtlinkDaemonState {
                 return Err(e);
             }
         };
+        let backend = ethercat::backend_label();
+        if !backend.is_empty() {
+            self.push_log(
+                "info",
+                LogSource::Connect,
+                format!("EtherCAT 传输层已启用: {backend}"),
+            );
+        }
+        for hint in ethercat::inspect_nic_realtime(&self.ethercat_nic).warnings {
+            self.push_log("warn", LogSource::Connect, hint);
+        }
         self.scanned_slaves = Self::format_ethercat_slaves(&master.slaves);
         let slave = if self.ethercat_slave > 0
             && master
@@ -1907,7 +1918,12 @@ impl RtlinkDaemonState {
                     (1_000_000.0 / self.configured_sample_hz.clamp(100.0, 1_000.0)).round() as u32
                 }
             }
-            _ => (1_000_000.0 / self.configured_sample_hz.clamp(50.0, 2_000.0)).round() as u32,
+            _ => (1_000_000.0 / self.configured_sample_hz.clamp(50.0, 10_000.0))
+                .round()
+                .clamp(
+                    f64::from(ethercat::MIN_CYCLE_US),
+                    f64::from(ethercat::MAX_CYCLE_US),
+                ) as u32,
         };
         if let Err(e) = session.master.exchange_cycle(cycle_us) {
             *live = Some(session);

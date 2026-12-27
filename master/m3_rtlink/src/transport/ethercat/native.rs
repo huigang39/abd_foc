@@ -42,6 +42,7 @@ unsafe extern "C" {
     pub fn ethercat_dc(slave: u16, period_ns: u32, enable: c_int) -> c_int;
     pub fn ethercat_exchange(timeout_us: c_int, retry: c_int) -> c_int;
     pub fn ethercat_transport_details(data: *mut c_char, capacity: c_int);
+    pub fn ethercat_backend(data: *mut c_char, capacity: c_int);
     pub fn ethercat_inputs(slave: u16, data: *mut u8, capacity: c_int) -> c_int;
     pub fn ethercat_outputs(slave: u16, data: *const u8, size: c_int) -> c_int;
     pub fn ethercat_sdo_read_timeout(

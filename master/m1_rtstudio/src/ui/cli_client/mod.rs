@@ -108,9 +108,11 @@ impl HostedEngines {
                 if let Ok(th) = std::thread::Builder::new()
                     .name("rtstudio-scope-shm".into())
                     .spawn(move || {
-                        server.serve_actions(&stop, |action, params, _| {
-                            scope_ref.execute(action, params)
-                        });
+                        server.serve_actions_with_samples(
+                            &stop,
+                            scope_ref.as_ref(),
+                            |action, params, _| scope_ref.execute(action, params),
+                        );
                         server.shutdown();
                         let _ = fs::remove_file(&scope_shm);
                     })

@@ -60,8 +60,12 @@ fn main() {
         root.join("oshw").join(os),
     ] {
         for entry in std::fs::read_dir(directory).unwrap().flatten() {
-            if entry.path().extension().is_some_and(|ext| ext == "c") {
-                vendor.file(entry.path());
+            let p = entry.path();
+            if p.file_name().and_then(|n| n.to_str()) == Some("nicdrv.c") {
+                continue;
+            }
+            if p.extension().is_some_and(|ext| ext == "c") {
+                vendor.file(p);
             }
         }
     }
@@ -78,12 +82,17 @@ fn main() {
         .file("native/ethercat/bus_health.c")
         .file("native/ethercat/station_alias.c");
     if target == "windows" {
-        native.file("native/ethercat/npcap.c");
+        native
+            .file("native/ethercat/npcap.c")
+            .file("native/ethercat/nicdrv_win32.c");
         println!("cargo:rustc-link-lib=ws2_32");
         println!("cargo:rustc-link-lib=winmm");
     } else {
         println!("cargo:rustc-link-lib=pthread");
-        if target == "macos" {
+        if target == "linux" {
+            native.file("native/ethercat/nicdrv_linux.c");
+        } else if target == "macos" {
+            native.file("native/ethercat/nicdrv_macos.c");
             println!("cargo:rustc-link-lib=pcap");
         }
     }

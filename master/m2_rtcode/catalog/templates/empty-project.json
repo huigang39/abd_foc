@@ -121,7 +121,8 @@
         "kpQ": null,
         "kiQ": null,
         "angleSource": "unselected",
-        "forcedAngleRad": 0
+        "forcedAngleRad": 0,
+        "deadtimeCompensation": 0.55
       }
     },
     "algo-modulation": {

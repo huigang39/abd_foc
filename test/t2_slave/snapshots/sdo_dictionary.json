@@ -408,6 +408,10 @@
         {
           "field": "angleDelayCycles",
           "index": "3105"
+        },
+        {
+          "field": "deadtimeCompensation",
+          "index": "3106"
         }
       ],
       "page": "algo-current",
@@ -2498,6 +2502,16 @@
           "index": "0x3105",
           "key": "angleDelayCycles",
           "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-current.deadtimeCompensation",
+          "index": "0x3106",
+          "key": "deadtimeCompensation",
+          "max": 2.0,
           "min": 0.0,
           "subindex": "0x00",
           "type": "f32",
@@ -5303,6 +5317,16 @@
           "index": "0x3105",
           "key": "angleDelayCycles",
           "max": null,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-current.deadtimeCompensation",
+          "index": "0x3106",
+          "key": "deadtimeCompensation",
+          "max": 2.0,
           "min": 0.0,
           "subindex": "0x00",
           "type": "f32",

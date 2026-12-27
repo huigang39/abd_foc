@@ -1,4 +1,5 @@
 #include "bus_health.h"
+#include "capture_guard.h"
 #include "ethercat.h"
 #include "process_retry.h"
 #include "station_alias.h"
@@ -9,10 +10,6 @@
 #ifdef WIN32
 #include <mmsystem.h>
 #include <windows.h>
-int ethercat_capture_failure(void);
-int ethercat_capture_conflict(void);
-int ethercat_capture_check(pcap_t *p, unsigned listen_ms, char *data, int capacity);
-void ethercat_capture_details(pcap_t *p, char *data, int capacity);
 #endif
 
 #define IO_CAPACITY (64u * 1024u)
@@ -104,12 +101,14 @@ int ethercat_probe(const char *interface_name, uint16_t *states, int capacity) {
     if (result <= 0)
         return result;
 #ifdef WIN32
-    result = ethercat_capture_check(ecx_port.sockhandle, 250, scan_error, sizeof(scan_error));
+    result = ethercat_capture_check_primary(250, scan_error, sizeof(scan_error));
+#else
+    result = ethercat_capture_check_primary(40, scan_error, sizeof(scan_error));
+#endif
     if (result <= 0) {
         ethercat_close();
         return result;
     }
-#endif
     int n = detect();
     if (n <= 0) {
         ethercat_close();
@@ -153,14 +152,12 @@ int ethercat_open(const char *interface_name) {
     }
     if (found > 0)
         ec_statecheck(0, EC_STATE_PRE_OP, EC_TIMEOUTSTATE);
-#ifdef WIN32
-    int check = ethercat_capture_check(ecx_port.sockhandle, 0, scan_error, sizeof(scan_error));
+    int check = ethercat_capture_check_primary(0, scan_error, sizeof(scan_error));
     if (check <= 0) {
         ownership_lost = 1;
         ethercat_close();
         return check;
     }
-#endif
     if (found <= 0) {
         snprintf(scan_error,
                  sizeof(scan_error),
@@ -176,9 +173,7 @@ int ethercat_open(const char *interface_name) {
 
 void ethercat_close(void) {
     if (opened) {
-#ifdef WIN32
         ownership_lost |= ethercat_capture_conflict();
-#endif
         if (iomap)
             memset(iomap, 0, IO_CAPACITY);
         if (iomap && !ownership_lost) {
@@ -205,16 +200,11 @@ void ethercat_close(void) {
 int ethercat_health(uint16_t expected_state) {
     if (!opened || !configured)
         return ETHERCAT_BUS_NO_RESPONSE;
-    int result = 1;
-#ifdef WIN32
-    result = ethercat_capture_check(ecx_port.sockhandle, 0, scan_error, sizeof(scan_error));
-#endif
+    int result = ethercat_capture_check_primary(0, scan_error, sizeof(scan_error));
     if (result > 0)
         result = ethercat_bus_health(&ecx_context, expected_state, scan_error, sizeof(scan_error));
-#ifdef WIN32
     if (ethercat_capture_conflict())
-        result = ethercat_capture_check(ecx_port.sockhandle, 0, scan_error, sizeof(scan_error));
-#endif
+        result = ethercat_capture_check_primary(0, scan_error, sizeof(scan_error));
     if (result <= 0)
         ownership_lost = 1;
     return result;
@@ -433,18 +423,14 @@ int ethercat_dc(uint16_t slave, uint32_t period_ns, int enable) {
 int ethercat_exchange(int timeout_us, int retry) {
     if (!iomap)
         return -2;
-#ifdef WIN32
     if (ethercat_capture_conflict())
         return ETHERCAT_BUS_FOREIGN;
-#endif
     int wkc = ethercat_process_attempt(&ecx_context, &process_batch, timeout_us, retry);
-#ifdef WIN32
     if (ethercat_capture_conflict())
         return ETHERCAT_BUS_FOREIGN;
     int failure = ethercat_capture_failure();
     if (failure)
         return failure == 2 ? -3 : -4;
-#endif
     return wkc;
 }
 
@@ -452,10 +438,14 @@ void ethercat_transport_details(char *data, int capacity) {
     if (!data || capacity <= 0)
         return;
     data[0] = 0;
-#ifdef WIN32
     if (opened)
-        ethercat_capture_details(ecx_port.sockhandle, data, capacity);
-#endif
+        ethercat_capture_details_primary(data, capacity);
+}
+
+void ethercat_backend(char *data, int capacity) {
+    if (!data || capacity <= 0)
+        return;
+    snprintf(data, (size_t)capacity, "%s", ethercat_backend_label());
 }
 
 int ethercat_inputs(uint16_t slave, uint8_t *data, int capacity) {
@@ -547,12 +537,10 @@ void ethercat_error(char *buffer, int capacity) {
     if (capacity <= 0)
         return;
     buffer[0] = 0;
-#ifdef WIN32
     if (opened && ethercat_capture_conflict()) {
-        ethercat_capture_check(ecx_port.sockhandle, 0, buffer, capacity);
+        ethercat_capture_check_primary(0, buffer, capacity);
         return;
     }
-#endif
     if (scan_error[0]) {
         snprintf(buffer, capacity, "%s", scan_error);
         scan_error[0] = 0;

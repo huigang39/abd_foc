@@ -25,6 +25,10 @@ pub fn validate(ms: u64, max: u64) -> Result<(), String> {
 pub struct DeadlineWaiter {
     #[cfg(windows)]
     timer: *mut std::ffi::c_void,
+    #[cfg(target_os = "macos")]
+    numer: u32,
+    #[cfg(target_os = "macos")]
+    denom: u32,
 }
 
 impl Default for DeadlineWaiter {
@@ -49,7 +53,20 @@ impl DeadlineWaiter {
                 }
             }
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        {
+            let mut tb = MacTimebase { numer: 1, denom: 1 };
+            unsafe {
+                if mach_timebase_info(&mut tb) != 0 || tb.numer == 0 || tb.denom == 0 {
+                    tb = MacTimebase { numer: 1, denom: 1 };
+                }
+            }
+            Self {
+                numer: tb.numer,
+                denom: tb.denom,
+            }
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
             Self {}
         }
@@ -79,12 +96,70 @@ impl DeadlineWaiter {
             }
             return;
         }
-        let coarse = duration.saturating_sub(Duration::from_micros(500));
-        if !coarse.is_zero() {
-            std::thread::sleep(coarse);
+        #[cfg(target_os = "macos")]
+        {
+            let sleep_part = duration.saturating_sub(Duration::from_micros(120));
+            if !sleep_part.is_zero() {
+                let ns = sleep_part.as_nanos().min(u128::from(u64::MAX / 2)) as u64;
+                let delta_ticks = (ns / u64::from(self.numer))
+                    .saturating_mul(u64::from(self.denom))
+                    .saturating_add(
+                        ((ns % u64::from(self.numer)).saturating_mul(u64::from(self.denom)))
+                            / u64::from(self.numer),
+                    );
+                unsafe {
+                    let target = mach_absolute_time().saturating_add(delta_ticks);
+                    let _ = mach_wait_until(target);
+                }
+            }
+            while Instant::now() < deadline {
+                std::hint::spin_loop();
+            }
+            return;
         }
-        while Instant::now() < deadline {
-            std::hint::spin_loop();
+        #[cfg(target_os = "linux")]
+        {
+            let sleep_part = duration.saturating_sub(Duration::from_micros(120));
+            if !sleep_part.is_zero() {
+                let mut now_ts = libc::timespec {
+                    tv_sec: 0,
+                    tv_nsec: 0,
+                };
+                if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut now_ts) } == 0 {
+                    let add_ns = sleep_part.as_nanos() as i64;
+                    let total_ns = now_ts.tv_nsec as i64 + (add_ns % 1_000_000_000);
+                    let target_ts = libc::timespec {
+                        tv_sec: now_ts.tv_sec
+                            + (add_ns / 1_000_000_000) as libc::time_t
+                            + (total_ns / 1_000_000_000) as libc::time_t,
+                        tv_nsec: (total_ns % 1_000_000_000) as _,
+                    };
+                    unsafe {
+                        let _ = libc::clock_nanosleep(
+                            libc::CLOCK_MONOTONIC,
+                            libc::TIMER_ABSTIME,
+                            &target_ts,
+                            std::ptr::null_mut(),
+                        );
+                    }
+                } else {
+                    std::thread::sleep(sleep_part);
+                }
+            }
+            while Instant::now() < deadline {
+                std::hint::spin_loop();
+            }
+            return;
+        }
+        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+        {
+            let coarse = duration.saturating_sub(Duration::from_micros(500));
+            if !coarse.is_zero() {
+                std::thread::sleep(coarse);
+            }
+            while Instant::now() < deadline {
+                std::hint::spin_loop();
+            }
         }
     }
 }
@@ -127,6 +202,20 @@ unsafe extern "system" {
 unsafe extern "system" {
     fn timeBeginPeriod(period: u32) -> u32;
     fn timeEndPeriod(period: u32) -> u32;
+}
+
+#[cfg(target_os = "macos")]
+#[repr(C)]
+struct MacTimebase {
+    numer: u32,
+    denom: u32,
+}
+
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    fn mach_timebase_info(info: *mut MacTimebase) -> i32;
+    fn mach_absolute_time() -> u64;
+    fn mach_wait_until(deadline: u64) -> i32;
 }
 
 #[cfg(test)]

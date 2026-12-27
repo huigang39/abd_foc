@@ -4,6 +4,8 @@
 #define HAVE_REMOTE
 #include <pcap.h>
 #include <Win32-Extensions.h>
+#include "capture_guard.h"
+#include "ethercat.h"
 #include "traffic_guard.h"
 
 static INIT_ONCE once = INIT_ONCE_STATIC_INIT;
@@ -22,6 +24,7 @@ static int (*stats_fn)(pcap_t *, struct pcap_stat *);
 static char *(*error_fn)(pcap_t *);
 static HANDLE (*event_fn)(pcap_t *);
 static int (*min_to_copy_fn)(pcap_t *, int);
+static int (*setbuff_fn)(pcap_t *, int);
 static uint64_t sent, received;
 static int failure;
 static char last_error[PCAP_ERRBUF_SIZE];
@@ -59,6 +62,7 @@ static BOOL CALLBACK load(PINIT_ONCE init, PVOID arg, PVOID *context) {
     LOAD(error_fn, "pcap_geterr");
     LOAD(event_fn, "pcap_getevent");
     LOAD(min_to_copy_fn, "pcap_setmintocopy");
+    LOAD(setbuff_fn, "pcap_setbuff");
 #undef LOAD
     return TRUE;
 }
@@ -86,6 +90,8 @@ pcap_t *pcap_open(const char *source,
     pcap_t *p = open_fn(source, snaplen, flags, 1, auth, err_out);
     if (!p)
         return NULL;
+    if (setbuff_fn)
+        (void)setbuff_fn(p, 262144);
     if (min_to_copy_fn && min_to_copy_fn(p, 0) != 0) {
         if (error)
             snprintf(error, PCAP_ERRBUF_SIZE, "%s", error_fn(p));
@@ -217,6 +223,18 @@ void ethercat_capture_details(pcap_t *p, char *data, int capacity) {
                  (unsigned long long)sent,
                  (unsigned long long)received,
                  last_error);
+}
+
+const char *ethercat_backend_label(void) {
+    return "Npcap (BPF JIT + QPC spin)";
+}
+
+int ethercat_capture_check_primary(unsigned listen_ms, char *detail, int capacity) {
+    return ethercat_capture_check(ecx_port.sockhandle, listen_ms, detail, capacity);
+}
+
+void ethercat_capture_details_primary(char *data, int capacity) {
+    ethercat_capture_details(ecx_port.sockhandle, data, capacity);
 }
 
 void pcap_close(pcap_t *p) {

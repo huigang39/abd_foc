@@ -327,6 +327,18 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         ));
     }
     let feedforward = current["decoupling"] == true;
+    let deadtime_compensation = if current["deadtimeCompensation"].is_null() {
+        0.55
+    } else {
+        number(
+            &current["deadtimeCompensation"],
+            "algo-current.deadtimeCompensation",
+            0.0,
+            2.0,
+            false,
+            &mut errors,
+        )
+    };
     let flux = if feedforward {
         number(
             &motor["fluxWb"],
@@ -689,7 +701,7 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     } else {
         0u32
     };
-    let mut config = json!({"current":{"kp_d":kp_d,"kp_q":kp_q,"ki":ki,"current_limit_a":limit,"feedforward":feedforward,"resistance_ohm":resistance,"inductance_d_h":ld,"inductance_q_h":lq,"flux_wb":flux},"modulation":{"duty_min":duty_min,"duty_max":max_duty,"method":modulation_method},"adc_current_scale_a":scales,"adc_offset_tolerance":tolerance,"offset_samples":offset_samples,"sample_period_us":sample_period,"current_divider":divider,"bus_min_v":bus_min,"bus_max_v":bus_max,"pole_pairs":pole_pairs,"ratio":ratio,"calibration_current_a":calibration_current,"bus_protection_enabled":boolean(&fault_parameters["busVoltageProtectionEnabled"],"app-fault.busVoltageProtectionEnabled",&mut errors),"phase_current_protection_enabled":boolean(&fault_parameters["phaseCurrentProtectionEnabled"],"app-fault.phaseCurrentProtectionEnabled",&mut errors),"angle_source":if source=="encoder"{1}else{2}});
+    let mut config = json!({"current":{"kp_d":kp_d,"kp_q":kp_q,"ki":ki,"current_limit_a":limit,"feedforward":feedforward,"deadtime_compensation":deadtime_compensation,"resistance_ohm":resistance,"inductance_d_h":ld,"inductance_q_h":lq,"flux_wb":flux},"modulation":{"duty_min":duty_min,"duty_max":max_duty,"method":modulation_method},"adc_current_scale_a":scales,"adc_offset_tolerance":tolerance,"offset_samples":offset_samples,"sample_period_us":sample_period,"current_divider":divider,"bus_min_v":bus_min,"bus_max_v":bus_max,"pole_pairs":pole_pairs,"ratio":ratio,"calibration_current_a":calibration_current,"bus_protection_enabled":boolean(&fault_parameters["busVoltageProtectionEnabled"],"app-fault.busVoltageProtectionEnabled",&mut errors),"phase_current_protection_enabled":boolean(&fault_parameters["phaseCurrentProtectionEnabled"],"app-fault.phaseCurrentProtectionEnabled",&mut errors),"angle_source":if source=="encoder"{1}else{2}});
     let deadtime_ns = params("hw-peripherals")["deadtimeNs"]
         .as_f64()
         .unwrap_or(0.0);

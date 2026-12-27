@@ -10,6 +10,7 @@ fn owner(member: &str) -> Result<&'static str, String> {
         | "current.current_limit_a"
         | "current.feedforward"
         | "current.angle_delay_cycles"
+        | "current.deadtime_compensation"
         | "current_divider"
         | "angle_source" => "algo-current",
         "current.resistance_ohm"

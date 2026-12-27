@@ -78,6 +78,7 @@ struct CachedView {
 struct LiveQueryCache {
     latest_revision: AtomicU64,
     latest_feedback_seq: AtomicU64,
+    live_activity: AtomicBool,
     fast: RwLock<CachedView>,
     feedback: RwLock<CachedView>,
     shm_telemetry: Mutex<Option<ShmTelemetryWriter>>,
@@ -96,6 +97,7 @@ impl LiveQueryCache {
         Self {
             latest_revision: AtomicU64::new(rev),
             latest_feedback_seq: AtomicU64::new(0),
+            live_activity: AtomicBool::new(false),
             fast: RwLock::new(CachedView::default()),
             feedback: RwLock::new(CachedView::default()),
             shm_telemetry: Mutex::new(shm_telemetry),
@@ -140,6 +142,26 @@ impl LiveQueryCache {
     fn mark_state_versions(&self, rev: u64, fb_seq: u64) {
         self.latest_revision.store(rev, Ordering::Release);
         self.latest_feedback_seq.store(fb_seq, Ordering::Release);
+    }
+
+    fn needs_publish(&self, rev: u64, fb_seq: u64, now: Instant, live_activity: bool) -> bool {
+        let need_fast = self.fast.read().ok().is_none_or(|c| {
+            c.revision != rev
+                || c.feedback_seq != fb_seq
+                || c.captured_at.is_none_or(|t| {
+                    live_activity && now.saturating_duration_since(t) >= Duration::from_millis(12)
+                })
+        });
+        if need_fast {
+            return true;
+        }
+        self.feedback.read().ok().is_none_or(|c| {
+            c.revision != rev
+                || c.feedback_seq != fb_seq
+                || c.captured_at.is_none_or(|t| {
+                    live_activity && now.saturating_duration_since(t) >= Duration::from_millis(6)
+                })
+        })
     }
 
     fn snapshot_for_tick(
@@ -252,16 +274,19 @@ struct LinkEngineInner {
     shutdown_flag: Arc<AtomicBool>,
     tick_stopped: Arc<AtomicBool>,
     tick_wake: Arc<TickWake>,
+    telemetry_wake: Arc<TickWake>,
 }
 
 impl Drop for LinkEngineInner {
     fn drop(&mut self) {
+        self.telemetry_wake.notify();
         cleanup_state_for_shutdown(
             &self.state,
             &self.shutdown_flag,
             &self.tick_stopped,
             &self.tick_wake,
         );
+        self.telemetry_wake.notify();
         self.cache.close_shm();
     }
 }
@@ -313,6 +338,48 @@ impl LinkEngine {
         let shutdown_flag = Arc::new(AtomicBool::new(false));
         let tick_stopped = Arc::new(AtomicBool::new(false));
         let tick_wake = Arc::new(TickWake::new());
+        let telemetry_wake = Arc::new(TickWake::new());
+
+        let pub_state = Arc::clone(&state);
+        let pub_cache = Arc::clone(&query_cache);
+        let pub_shutdown = Arc::clone(&shutdown_flag);
+        let pub_wake = Arc::clone(&telemetry_wake);
+        let _ = thread::Builder::new()
+            .name("rtlink-telemetry-pub".into())
+            .spawn(move || {
+                let mut seen = pub_wake.current();
+                loop {
+                    if pub_shutdown.load(Ordering::Acquire) {
+                        return;
+                    }
+                    let _ = pub_wake.wait_idle(&mut seen, Duration::from_millis(25));
+                    if pub_shutdown.load(Ordering::Acquire) {
+                        return;
+                    }
+                    let rev = pub_cache.latest_revision.load(Ordering::Acquire);
+                    let fb_seq = pub_cache.latest_feedback_seq.load(Ordering::Acquire);
+                    let live = pub_cache.live_activity.load(Ordering::Acquire);
+                    let now = Instant::now();
+                    if !pub_cache.needs_publish(rev, fb_seq, now, live) {
+                        pub_cache.touch_shm_heartbeat();
+                        continue;
+                    }
+                    let pending = if live {
+                        pub_state
+                            .try_lock()
+                            .ok()
+                            .map(|g| pub_cache.snapshot_for_tick(&g, Instant::now(), live))
+                    } else {
+                        pub_state
+                            .lock()
+                            .ok()
+                            .map(|g| pub_cache.snapshot_for_tick(&g, Instant::now(), live))
+                    };
+                    if let Some(p) = pending {
+                        pub_cache.commit_tick_publish(p);
+                    }
+                }
+            });
 
         let devices = Arc::clone(&state);
         let devices_cache = Arc::clone(&query_cache);
@@ -366,6 +433,7 @@ impl LinkEngine {
         let tick_shutdown = Arc::clone(&shutdown_flag);
         let tick_done = Arc::clone(&tick_stopped);
         let tick_wake_loop = Arc::clone(&tick_wake);
+        let tick_telem_wake = Arc::clone(&telemetry_wake);
         let scope_shm_for_tick = options.scope_shm_path;
         let _ = thread::Builder::new()
             .name("rtlink-rt-tick".into())
@@ -411,7 +479,7 @@ impl LinkEngine {
                     }
 
                     let mut target_hz = 100.0_f64;
-                    let mut pending_pub = None;
+                    let mut should_wake_telemetry = false;
                     if let Ok(mut guard) = tick_state.lock() {
                         let any_active = guard.connected || guard.ensemble.is_connected();
                         idle = !any_active;
@@ -582,24 +650,27 @@ impl LinkEngine {
                             || guard.ensemble.is_connected()
                             || guard.audio.mic_active
                             || guard.audio.is_active();
-                        if pub_now.saturating_duration_since(last_cache_pub)
-                            >= Duration::from_millis(10)
-                            || tick_cache.latest_revision.load(Ordering::Relaxed) != guard.revision
-                            || tick_cache.latest_feedback_seq.load(Ordering::Relaxed)
-                                != guard.motion_feedback.generation
+                        let prev_rev = tick_cache.latest_revision.load(Ordering::Relaxed);
+                        let prev_fb = tick_cache.latest_feedback_seq.load(Ordering::Relaxed);
+                        tick_cache
+                            .live_activity
+                            .store(live_activity, Ordering::Release);
+                        tick_cache
+                            .mark_state_versions(guard.revision, guard.motion_feedback.generation);
+                        if prev_rev != guard.revision
+                            || prev_fb != guard.motion_feedback.generation
+                                && pub_now.saturating_duration_since(last_cache_pub)
+                                    >= Duration::from_millis(6)
+                            || live_activity
+                                && pub_now.saturating_duration_since(last_cache_pub)
+                                    >= Duration::from_millis(10)
                         {
                             last_cache_pub = pub_now;
-                            pending_pub =
-                                Some(tick_cache.snapshot_for_tick(&guard, pub_now, live_activity));
-                        } else {
-                            tick_cache.mark_state_versions(
-                                guard.revision,
-                                guard.motion_feedback.generation,
-                            );
+                            should_wake_telemetry = true;
                         }
                     }
-                    if let Some(pending) = pending_pub {
-                        tick_cache.commit_tick_publish(pending);
+                    if should_wake_telemetry {
+                        tick_telem_wake.notify();
                     }
 
                     let period_s = if target_hz.is_finite() && target_hz > 0.0 {
@@ -624,6 +695,7 @@ impl LinkEngine {
                 shutdown_flag,
                 tick_stopped,
                 tick_wake,
+                telemetry_wake,
             }),
         }
     }
@@ -637,12 +709,14 @@ impl LinkEngine {
     }
 
     pub fn shutdown(&self) {
+        self.inner.telemetry_wake.notify();
         cleanup_state_for_shutdown(
             &self.inner.state,
             &self.inner.shutdown_flag,
             &self.inner.tick_stopped,
             &self.inner.tick_wake,
         );
+        self.inner.telemetry_wake.notify();
         self.inner.cache.close_shm();
     }
 
@@ -755,6 +829,7 @@ impl LinkEngine {
                     .cache
                     .mark_state_versions(guard.revision, guard.motion_feedback.generation);
             }
+            self.inner.telemetry_wake.notify();
             self.inner.tick_wake.notify();
         }
         res

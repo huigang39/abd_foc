@@ -10,6 +10,7 @@ static inline bool controller_config_equal(const CurrentControllerConfig *a,
     return a->kp_d == b->kp_d && a->kp_q == b->kp_q && a->ki == b->ki &&
            a->current_limit_a == b->current_limit_a && a->feedforward == b->feedforward &&
            a->angle_delay_cycles == b->angle_delay_cycles &&
+           a->deadtime_compensation == b->deadtime_compensation &&
            a->resistance_ohm == b->resistance_ohm && a->inductance_d_h == b->inductance_d_h &&
            a->inductance_q_h == b->inductance_q_h && a->flux_wb == b->flux_wb;
 }

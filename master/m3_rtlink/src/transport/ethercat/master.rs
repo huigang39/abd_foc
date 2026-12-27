@@ -80,6 +80,14 @@ impl Slave {
 pub fn available() -> bool {
     unsafe { native::ethercat_available() != 0 }
 }
+pub fn backend_label() -> String {
+    let mut data = [0 as c_char; 128];
+    unsafe { native::ethercat_backend(data.as_mut_ptr(), data.len() as i32) };
+    unsafe { CStr::from_ptr(data.as_ptr()) }
+        .to_string_lossy()
+        .trim()
+        .to_owned()
+}
 pub fn probe(interface: &str) -> Result<Vec<u16>, String> {
     let (_lease, interface) = Master::acquire(interface)?;
     let mut states = [0u16; 200];

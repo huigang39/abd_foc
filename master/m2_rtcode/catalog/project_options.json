@@ -3144,6 +3144,18 @@
           "min": 0,
           "max": 6.283185307179586,
           "hidden": true
+        },
+        {
+          "key": "deadtimeCompensation",
+          "label": "死区补偿",
+          "type": "number",
+          "unit": "",
+          "phase": "runtime",
+          "description": "按硬件死区占空比补偿三相桥臂压降的比例系数, 设为 0 关闭死区补偿",
+          "required": false,
+          "defaultValue": 0.55,
+          "min": 0,
+          "max": 2
         }
       ],
       "firmware": {

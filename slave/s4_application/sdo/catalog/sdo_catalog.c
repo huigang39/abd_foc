@@ -189,6 +189,8 @@ float sdo_config_value(const DriveConfig *drive_config, uint32_t id) {
         return drive_config->current.feedforward ? 1 : 0;
     case 0x3105:
         return drive_config->current.angle_delay_cycles;
+    case 0x3106:
+        return drive_config->current.deadtime_compensation;
     case 0x3101:
         return (float)drive_config->current_divider;
     case 0x3104:
@@ -691,6 +693,9 @@ void sdo_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
         break;
     case 0x3105:
         drive_config->current.angle_delay_cycles = v;
+        break;
+    case 0x3106:
+        drive_config->current.deadtime_compensation = v;
         break;
     case 0x3101:
         drive_config->current_divider = (uint32_t)roundf(v);
@@ -2379,6 +2384,7 @@ void sdo_catalog_init(SdoService *sdo, const DriveConfig *limits) {
         "周期",
         0,
         100);
+    add(sdo, limits, 0x3106, SDO_TYPE_FLOAT32, 0, "电流环", "死区补偿", "", 0, 2.0f);
     add(sdo,
         limits,
         0x5101,

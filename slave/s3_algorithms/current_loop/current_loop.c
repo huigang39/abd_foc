@@ -520,9 +520,10 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
                 v_alpha_offset;
             observer_v_beta_v =
                 bus_v * (previous.duty[1] - previous.duty[2]) * 0.5773502691896258f - v_beta_offset;
-            if (drive_config->deadtime_fraction > 0.0f && !ref->voltage_mode &&
-                !ref->friction_calibration) {
-                const float v_dt_obs = drive_config->deadtime_fraction * bus_v * 0.55f;
+            const float dt_obs_gain = ref->current.deadtime_compensation;
+            if (drive_config->deadtime_fraction > 0.0f && dt_obs_gain > 0.0f &&
+                !ref->voltage_mode && !ref->friction_calibration) {
+                const float v_dt_obs = drive_config->deadtime_fraction * bus_v * dt_obs_gain;
                 float correction_alpha, correction_beta;
                 deadtime_voltage((CurrentVector){observer_alpha_a, observer_beta_a},
                                  v_dt_obs,
@@ -888,8 +889,9 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
                                                        dt,
                                                        &current);
     float dt_comp_alpha_v = 0.0f, dt_comp_beta_v = 0.0f;
-    if (controlled && drive_config->deadtime_fraction > 0.0f && !ref->voltage_mode &&
-        (!ref->friction_calibration || ref->sensorless)) {
+    const float dt_gain = ref->current.deadtime_compensation;
+    if (controlled && drive_config->deadtime_fraction > 0.0f && dt_gain > 0.0f &&
+        !ref->voltage_mode && (!ref->friction_calibration || ref->sensorless)) {
         if (!realtime->dt_current_ready) {
             realtime->dt_current_alpha_a = controller_phase.alpha_a;
             realtime->dt_current_beta_a = controller_phase.beta_a;
@@ -937,12 +939,14 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
                     rise_ph[ph] -= di_rip;
                     fall_ph[ph] += di_rip;
                 }
+                const float hfi_gain =
+                    dt_gain == 0.55f ? 0.85f : fminf(2.0f, dt_gain * (0.85f / 0.55f));
                 const float v_dt_hfi =
-                    drive_config->deadtime_fraction * sample_frame->bus_v * 0.85f;
+                    drive_config->deadtime_fraction * sample_frame->bus_v * hfi_gain;
                 deadtime_voltage_phase_edges(
                     rise_ph, fall_ph, v_dt_hfi, 1.0f / 0.16f, &dt_comp_alpha_v, &dt_comp_beta_v);
             } else {
-                const float v_dt = drive_config->deadtime_fraction * sample_frame->bus_v * 0.55f;
+                const float v_dt = drive_config->deadtime_fraction * sample_frame->bus_v * dt_gain;
                 deadtime_voltage(fund_current, v_dt, &dt_comp_alpha_v, &dt_comp_beta_v);
             }
         } else {
@@ -950,9 +954,11 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
                 .alpha_a = current.cosine * id_a - current.sine * iq_a,
                 .beta_a = current.sine * id_a + current.cosine * iq_a,
             };
-            const float v_dt = drive_config->deadtime_fraction * sample_frame->bus_v * 0.55f;
+            const float v_dt = drive_config->deadtime_fraction * sample_frame->bus_v * dt_gain;
             deadtime_voltage(reference, v_dt, &dt_comp_alpha_v, &dt_comp_beta_v);
         }
+    } else if (dt_gain <= 0.0f) {
+        realtime->dt_current_ready = false;
     }
     realtime->observer_dt_comp_alpha_v = dt_comp_alpha_v;
     realtime->observer_dt_comp_beta_v = dt_comp_beta_v;

@@ -156,7 +156,8 @@
       {"index": "3102", "field": "bandwidthHz"},
       {"index": "3103", "field": "decoupling"},
       {"index": "3104", "field": "angleSource"},
-      {"index": "3105", "field": "angleDelayCycles"}
+      {"index": "3105", "field": "angleDelayCycles"},
+      {"index": "3106", "field": "deadtimeCompensation"}
     ]
   },
   {

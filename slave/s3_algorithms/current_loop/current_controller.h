@@ -6,7 +6,7 @@
 typedef struct {
     float kp_d, kp_q, ki, current_limit_a;
     bool feedforward;
-    float angle_delay_cycles;
+    float angle_delay_cycles, deadtime_compensation;
     float resistance_ohm, inductance_d_h, inductance_q_h, flux_wb;
 } CurrentControllerConfig;
 

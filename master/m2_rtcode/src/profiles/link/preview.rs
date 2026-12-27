@@ -561,6 +561,15 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
         0.,
         100.,
     );
+    rows.add(
+        0x3106,
+        "电流环",
+        "死区补偿",
+        "",
+        number(&current["deadtime_compensation"]),
+        0.,
+        2.,
+    );
     rows.0.push(json!({
         "sdoId":0x5101, "group":"调制器", "label":"调制方式", "unit":"",
         "value":number(&config["modulation"]["method"]), "min":0., "max":1., "integer":true,

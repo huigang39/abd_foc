@@ -180,7 +180,7 @@ static float read_sdo(uint16_t index) {
             (index == 0x1501u || index == 0x1601u) ? SDO_TYPE_CURVE : SDO_TYPE_FLOAT32;
         assert(box.response[7] == index && box.response[9] == expected_type);
         assert(box.response[8] == 0 && !(box.response[10] & 16));
-        if (index < 0x4000)
+        if (index < 0x3000)
             assert(box.response[10] & SDO_FLAG_DISABLED);
         assert(request_ext(SDO_OP_DESCRIBE, i, 0, true, 0x3156494Cu) == SDO_OK);
         assert((box.response[10] & 16) &&
@@ -453,6 +453,13 @@ int main(void) {
         assert(request(SDO_OP_WRITE, 0x2402, 600.f, true) == SDO_OK);
     }
     assert(request(SDO_OP_WRITE, 0x3101, 2.f, true) == SDO_OK);
+    assert(fabsf(read_sdo(0x3106) - .55f) < 1e-6f);
+    assert(request(SDO_OP_TUNE, 0x3106, .8f, false) == SDO_OK);
+    assert(fabsf(sdo_config_value(&drive.config, 0x3106) - .8f) < 1e-6f);
+    assert(request(SDO_OP_WRITE, 0x3106, 0.f, false) == SDO_OK);
+    assert(read_sdo(0x3106) == 0.f && drive.config.current.deadtime_compensation == 0.f);
+    assert(request(SDO_OP_WRITE, 0x3106, 2.5f, false) == SDO_INVALID);
+    assert(request(SDO_OP_WRITE, 0x3106, .55f, false) == SDO_OK);
     assert(request(SDO_OP_WRITE, 0x5101, 1.f, true) == SDO_OK);
     assert(drive.config.modulation.method == MODULATION_SPWM);
     assert(request_bool(SDO_OP_WRITE, 0xA101, true, true) == SDO_OK);

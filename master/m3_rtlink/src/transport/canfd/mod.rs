@@ -6,6 +6,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[cfg(target_os = "linux")]
+mod linux;
+
 #[cfg(windows)]
 use std::{
     ffi::{CString, c_char, c_void},
@@ -359,15 +362,35 @@ pub fn capability() -> crate::transport::AdapterCapability {
             ),
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        let adapters = linux::discover_socketcan_adapters();
+        crate::transport::AdapterCapability {
+            kind: crate::transport::TransportKind::CanFd,
+            name: "CAN-FD (Linux SocketCAN)",
+            available: true,
+            reason: if adapters.is_empty() {
+                crate::transport::tr(
+                    "Linux SocketCAN ready (no active canX interface detected)",
+                    "Linux 内核 SocketCAN 已就绪 (当前未检测到活动 canX 接口)",
+                )
+            } else {
+                crate::transport::tr(
+                    "Linux SocketCAN kernel driver ready",
+                    "Linux 内核 SocketCAN 驱动已就绪",
+                )
+            },
+        }
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         crate::transport::AdapterCapability {
             kind: crate::transport::TransportKind::CanFd,
             name: "CAN-FD",
             available: false,
             reason: crate::transport::tr(
-                "ZLG USBCANFD driver is only supported on Windows x64",
-                "周立功 USBCANFD 驱动当前仅支持 Windows x64",
+                "CAN-FD driver is supported on Windows (ZLG) and Linux (SocketCAN)",
+                "CAN-FD 驱动当前支持 Windows (ZLG) 与 Linux (SocketCAN)",
             ),
         }
     }
@@ -1129,14 +1152,17 @@ mod win_zlg {
 #[cfg(windows)]
 pub use win_zlg::ZlgCanFdChannel;
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub use linux::ZlgCanFdChannel;
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub struct ZlgCanFdChannel {
     pub info: CanFdAdapterInfo,
     pub nominal_bps: u32,
     pub data_bps: u32,
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 impl ZlgCanFdChannel {
     pub fn open(
         _adapter_id: &str,
@@ -1144,7 +1170,7 @@ impl ZlgCanFdChannel {
         _data_bps: u32,
         _termination: bool,
     ) -> Result<Self, String> {
-        Err("CAN-FD 驱动当前仅支持 Windows x64".into())
+        Err("CAN-FD 驱动当前支持 Windows x64 与 Linux SocketCAN".into())
     }
 
     pub fn clear_buffer(&self) {}
@@ -1156,11 +1182,11 @@ impl ZlgCanFdChannel {
         _brs: bool,
         _payload: &[u8],
     ) -> Result<(), String> {
-        Err("CAN-FD 驱动当前仅支持 Windows x64".into())
+        Err("CAN-FD 驱动当前支持 Windows x64 与 Linux SocketCAN".into())
     }
 
     pub fn receive_batch(&mut self, _timeout_ms: i32) -> Result<Vec<CanFdFrame>, String> {
-        Err("CAN-FD 驱动当前仅支持 Windows x64".into())
+        Err("CAN-FD 驱动当前支持 Windows x64 与 Linux SocketCAN".into())
     }
 
     pub fn configure_stream_rate(
@@ -1170,7 +1196,7 @@ impl ZlgCanFdChannel {
         _enable: bool,
         _sample_hz: f64,
     ) -> Result<(), String> {
-        Err("CAN-FD 驱动当前仅支持 Windows x64".into())
+        Err("CAN-FD 驱动当前支持 Windows x64 与 Linux SocketCAN".into())
     }
 
     pub fn scan_online_nodes(
@@ -1196,7 +1222,7 @@ impl ZlgCanFdChannel {
         _sdo_req_base: u16,
         _slice: u8,
     ) -> Result<(), String> {
-        Err("CAN-FD 驱动当前仅支持 Windows x64".into())
+        Err("CAN-FD 驱动当前支持 Windows x64 与 Linux SocketCAN".into())
     }
 
     pub fn request_telemetry_frame(
@@ -1207,11 +1233,11 @@ impl ZlgCanFdChannel {
         _arg0: u8,
         _arg1: u8,
     ) -> Result<(), String> {
-        Err("CAN-FD 驱动当前仅支持 Windows x64".into())
+        Err("CAN-FD 驱动当前支持 Windows x64 与 Linux SocketCAN".into())
     }
 
     pub fn send_software_reboot(&self, _node_id: u8, _sdo_req_base: u16) -> Result<(), String> {
-        Err("CAN-FD 驱动当前仅支持 Windows x64".into())
+        Err("CAN-FD 驱动当前支持 Windows x64 与 Linux SocketCAN".into())
     }
 }
 
@@ -1220,7 +1246,11 @@ pub fn has_open_channels() -> bool {
     {
         win_zlg::has_open_channels()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        linux::has_open_channels()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         false
     }
@@ -1231,7 +1261,11 @@ pub fn cached_or_active_adapters() -> Vec<CanFdAdapterInfo> {
     {
         win_zlg::cached_or_active_adapters()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        linux::discover_socketcan_adapters()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         Vec::new()
     }
@@ -1242,7 +1276,11 @@ pub fn list_adapters() -> Vec<CanFdAdapterInfo> {
     {
         win_zlg::discover_zlg_adapters()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        linux::discover_socketcan_adapters()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         Vec::new()
     }

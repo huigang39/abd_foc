@@ -370,6 +370,7 @@ fn spawn_elevated_platform(
     ElevationOutcome::Failed("当前平台不支持自动提权".into())
 }
 
+#[cfg(any(windows, target_os = "linux", test))]
 pub fn pick_dedicated_core_from_list(cores: &[usize]) -> Option<usize> {
     if cores.len() >= 4 {
         Some(cores[2])
@@ -401,6 +402,8 @@ pub struct RealtimeScheduler {
     dma_latency_file: Option<std::fs::File>,
     #[cfg(target_os = "linux")]
     memory_locked: bool,
+    #[cfg(target_os = "macos")]
+    mach_rt_active: bool,
 }
 
 unsafe impl Send for RealtimeScheduler {}
@@ -434,6 +437,8 @@ impl RealtimeScheduler {
             dma_latency_file: None,
             #[cfg(target_os = "linux")]
             memory_locked: false,
+            #[cfg(target_os = "macos")]
+            mach_rt_active: false,
         }
     }
 
@@ -722,14 +727,20 @@ impl RealtimeScheduler {
             if mode == RealtimeMode::Extreme {
                 let _ = libc::setpriority(libc::PRIO_PROCESS, 0, -20);
                 let _ = libc::mlockall(libc::MCL_CURRENT | libc::MCL_FUTURE);
+                self.mach_rt_active = set_macos_mach_time_constraint(500_000, 350_000, 500_000);
             } else if mode == RealtimeMode::HighPerformance {
                 let _ = libc::setpriority(libc::PRIO_PROCESS, 0, -10);
+                self.mach_rt_active = set_macos_mach_time_constraint(1_000_000, 600_000, 1_000_000);
             }
         }
     }
 
     #[cfg(target_os = "macos")]
     fn leave_active(&mut self) {
+        if self.mach_rt_active {
+            restore_macos_mach_standard_policy();
+            self.mach_rt_active = false;
+        }
         unsafe {
             let _ = libc::setpriority(libc::PRIO_PROCESS, 0, 0);
             let _ = libc::munlockall();
@@ -749,6 +760,84 @@ impl Drop for RealtimeScheduler {
             self.leave_active();
             self.applied_mode = None;
             self.pinned_core = None;
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[repr(C)]
+struct MachTimebaseInfo {
+    numer: u32,
+    denom: u32,
+}
+
+#[cfg(target_os = "macos")]
+#[repr(C)]
+struct ThreadTimeConstraintPolicy {
+    period: u32,
+    computation: u32,
+    constraint: u32,
+    preemptible: i32,
+}
+
+#[cfg(target_os = "macos")]
+#[repr(C)]
+struct ThreadStandardPolicy {
+    no_data: u32,
+}
+
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    fn mach_timebase_info(info: *mut MachTimebaseInfo) -> i32;
+    fn thread_policy_set(thread: u32, flavor: u32, policy_info: *const u32, count: u32) -> i32;
+}
+
+#[cfg(target_os = "macos")]
+fn set_macos_mach_time_constraint(period_ns: u64, computation_ns: u64, constraint_ns: u64) -> bool {
+    const THREAD_TIME_CONSTRAINT_POLICY: u32 = 2;
+    const THREAD_TIME_CONSTRAINT_POLICY_COUNT: u32 = 4;
+    let mut tb = MachTimebaseInfo { numer: 0, denom: 0 };
+    if unsafe { mach_timebase_info(&mut tb) } != 0 || tb.numer == 0 || tb.denom == 0 {
+        return false;
+    }
+    let to_abs = |ns: u64| -> u32 {
+        let ticks = (ns.saturating_mul(u64::from(tb.denom))) / u64::from(tb.numer);
+        ticks.clamp(1, u64::from(u32::MAX)) as u32
+    };
+    let policy = ThreadTimeConstraintPolicy {
+        period: to_abs(period_ns),
+        computation: to_abs(computation_ns),
+        constraint: to_abs(constraint_ns),
+        preemptible: 1,
+    };
+    let thread_port = unsafe { libc::pthread_mach_thread_np(libc::pthread_self()) };
+    if thread_port == 0 {
+        return false;
+    }
+    unsafe {
+        thread_policy_set(
+            thread_port,
+            THREAD_TIME_CONSTRAINT_POLICY,
+            (&policy as *const ThreadTimeConstraintPolicy).cast(),
+            THREAD_TIME_CONSTRAINT_POLICY_COUNT,
+        ) == 0
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn restore_macos_mach_standard_policy() {
+    const THREAD_STANDARD_POLICY: u32 = 1;
+    const THREAD_STANDARD_POLICY_COUNT: u32 = 1;
+    let policy = ThreadStandardPolicy { no_data: 0 };
+    let thread_port = unsafe { libc::pthread_mach_thread_np(libc::pthread_self()) };
+    if thread_port != 0 {
+        unsafe {
+            let _ = thread_policy_set(
+                thread_port,
+                THREAD_STANDARD_POLICY,
+                (&policy as *const ThreadStandardPolicy).cast(),
+                THREAD_STANDARD_POLICY_COUNT,
+            );
         }
     }
 }

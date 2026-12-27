@@ -437,6 +437,20 @@ fn current_loop(project: &Value, issues: &mut Vec<Value>) {
             "bandwidthHz",
         ));
     }
+    if !params["deadtimeCompensation"].is_null()
+        && !params["deadtimeCompensation"]
+            .as_f64()
+            .is_some_and(|v| v.is_finite() && (0.0..=2.0).contains(&v))
+    {
+        issues.push(issue(
+            "current-loop-deadtime-compensation-range",
+            "error",
+            "死区补偿系数无效",
+            "死区补偿比例系数必须位于 0 到 2 之间, 设为 0 关闭死区补偿",
+            "algo-current",
+            "deadtimeCompensation",
+        ));
+    }
     if let Some(rate) = sample_hz(project) {
         if bandwidth.is_some_and(|v| v > 0.0 && v >= rate / 2.0) {
             issues.push(issue("current-loop-bandwidth-sampling","error","带宽达到或超过采样限制",format!("当前电流环采样频率为 {rate} Hz, 带宽必须小于其一半. 满足此条件仍不能证明闭环稳定"),"algo-current","bandwidthHz"));

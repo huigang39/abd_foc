@@ -391,7 +391,51 @@ fn platform_adapter_metadata() -> Option<std::collections::HashMap<String, OsAda
     Some(map)
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+#[cfg(target_os = "macos")]
+fn platform_adapter_metadata() -> Option<std::collections::HashMap<String, OsAdapterMeta>> {
+    use std::collections::HashMap;
+
+    let mut addrs: *mut libc::ifaddrs = std::ptr::null_mut();
+    if unsafe { libc::getifaddrs(&mut addrs) } != 0 || addrs.is_null() {
+        return None;
+    }
+    let mut map: HashMap<String, OsAdapterMeta> = HashMap::new();
+    let mut cur = addrs;
+    while !cur.is_null() {
+        let ifa = unsafe { &*cur };
+        if !ifa.ifa_name.is_null() {
+            let name = unsafe { CStr::from_ptr(ifa.ifa_name) }
+                .to_string_lossy()
+                .into_owned();
+            let flags = ifa.ifa_flags as i32;
+            let is_loopback = (flags & libc::IFF_LOOPBACK) != 0;
+            let is_pointopoint = (flags & libc::IFF_POINTOPOINT) != 0;
+            let is_up_running = (flags & libc::IFF_UP) != 0 && (flags & libc::IFF_RUNNING) != 0;
+            let is_af_link = !ifa.ifa_addr.is_null()
+                && unsafe { (*ifa.ifa_addr).sa_family as i32 } == libc::AF_LINK;
+            if is_af_link && !is_loopback && !is_pointopoint {
+                let wired_candidate = name.starts_with("en");
+                map.insert(
+                    name.clone(),
+                    OsAdapterMeta {
+                        friendly_name: name,
+                        description: String::new(),
+                        is_hardware: wired_candidate,
+                        is_wired_ethernet: wired_candidate,
+                        link_up: Some(is_up_running),
+                    },
+                );
+            }
+        }
+        cur = ifa.ifa_next;
+    }
+    unsafe {
+        libc::freeifaddrs(addrs);
+    }
+    Some(map)
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
 fn platform_adapter_metadata() -> Option<std::collections::HashMap<String, OsAdapterMeta>> {
     None
 }

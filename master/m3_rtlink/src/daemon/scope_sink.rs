@@ -185,21 +185,38 @@ pub(super) fn spawn(
                         let include_channels = last_channel_version != Some(batch.channel_version);
                         let (raw, stride) = batch.rows.raw_data();
                         if stride >= 2 && !raw.is_empty() {
-                            let mut payload = json!({
-                                "schemaVersion": SAMPLE_BATCH_SCHEMA_VERSION,
-                                "channelVersion": batch.channel_version,
-                                "seq": batch.seq,
-                                "source": "rtlink",
-                                "rowStride": stride,
-                                "rowsB64": rt_shared::f64_b64::encode_f64s(raw),
-                            });
-                            if include_channels {
-                                payload["channels"] = json!(batch.channels.as_ref());
-                            }
-                            if client
-                                .call_action("scope.ingest", &payload, Duration::from_millis(300))
-                                .is_ok()
-                            {
+                            let sent_ok = if client.supports_binary_samples() {
+                                client
+                                    .send_sample_batch(
+                                        batch.channel_version,
+                                        batch.seq,
+                                        include_channels.then_some(batch.channels.as_ref()),
+                                        stride,
+                                        raw,
+                                        Duration::from_millis(300),
+                                    )
+                                    .is_ok()
+                            } else {
+                                let mut payload = json!({
+                                    "schemaVersion": SAMPLE_BATCH_SCHEMA_VERSION,
+                                    "channelVersion": batch.channel_version,
+                                    "seq": batch.seq,
+                                    "source": "rtlink",
+                                    "rowStride": stride,
+                                    "rowsB64": rt_shared::f64_b64::encode_f64s(raw),
+                                });
+                                if include_channels {
+                                    payload["channels"] = json!(batch.channels.as_ref());
+                                }
+                                client
+                                    .call_action(
+                                        "scope.ingest",
+                                        &payload,
+                                        Duration::from_millis(300),
+                                    )
+                                    .is_ok()
+                            };
+                            if sent_ok {
                                 last_channel_version = Some(batch.channel_version);
                             } else {
                                 shm_client = None;
@@ -369,5 +386,85 @@ mod tests {
             }
             other => panic!("unexpected event: {other:?}"),
         }
+    }
+
+    #[test]
+    fn scope_sink_uses_binary_shm_fast_path_when_server_advertises_capability() {
+        let shm_path = std::env::temp_dir().join(format!(
+            "rtlink_scope_binsink_test_{}.shm",
+            std::process::id()
+        ));
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let sink = Arc::new(RecordedSink::default());
+        let server =
+            rt_shared::shm::ShmCommandServer::create_with_caps(&shm_path, 512, 131_072, 8192)
+                .unwrap();
+        let stop_bg = Arc::clone(&stop);
+        let sink_bg = Arc::clone(&sink);
+        let srv_thread = thread::spawn(move || {
+            server.serve_actions_with_samples(&stop_bg, sink_bg.as_ref(), |action, params, _| {
+                sink_bg.dispatch_action(action, params.clone());
+                Ok(json!({"ok": true}))
+            });
+        });
+
+        let handle = spawn(None, Some(shm_path.clone()));
+        let mut state = RtlinkDaemonState::initialize(None, Some(shm_path.clone()));
+        state.profile.pdo.txpdo = serde_json::from_value(json!([
+            {"name": "iq_a", "unit": "A"},
+            {"name": "vel_rad_s", "unit": "rad/s"}
+        ]))
+        .unwrap();
+        state.txpdo_values.insert("iq_a".into(), 2.25);
+        state.txpdo_values.insert("vel_rad_s".into(), 12.5);
+        state.queue_scope_sample(0.001);
+        assert!(enqueue(&handle, &mut state));
+
+        state.txpdo_values.insert("iq_a".into(), 3.5);
+        state.queue_scope_sample(0.002);
+        assert!(enqueue(&handle, &mut state));
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            let total_rows: usize = sink
+                .events
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|ev| match ev {
+                    RecordedEvent::Rows {
+                        stride, flat_rows, ..
+                    } if *stride > 0 => flat_rows.len() / *stride,
+                    _ => 0,
+                })
+                .sum();
+            if total_rows >= 2 {
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+
+        let captured = sink.events.lock().unwrap().clone();
+        assert!(!captured.is_empty());
+        match &captured[0] {
+            RecordedEvent::Rows {
+                channels,
+                stride,
+                flat_rows,
+                ..
+            } => {
+                assert_eq!(*stride, 3);
+                assert_eq!(channels.as_ref().map(Vec::len), Some(2));
+                assert!(flat_rows.len() >= 3);
+                assert!((flat_rows[0] - 0.001).abs() < 1e-9);
+                assert!((flat_rows[1] - 2.25).abs() < 1e-9);
+                assert!((flat_rows[2] - 12.5).abs() < 1e-9);
+            }
+            other => panic!("expected binary rows event, got {other:?}"),
+        }
+
+        stop.store(true, std::sync::atomic::Ordering::Release);
+        srv_thread.join().unwrap();
+        let _ = fs::remove_file(&shm_path);
     }
 }

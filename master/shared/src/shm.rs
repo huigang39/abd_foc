@@ -29,6 +29,9 @@ pub const CMD_STATE_IDLE: u32 = 0;
 pub const CMD_STATE_READY: u32 = 1;
 pub const CMD_STATE_RUNNING: u32 = 2;
 pub const CMD_STATE_DONE: u32 = 3;
+pub const CMD_CAP_BINARY_SAMPLES: u32 = 1;
+const BINARY_SAMPLE_MAGIC: &[u8; 8] = b"RTSMPB01";
+const BINARY_SAMPLE_HEADER_BYTES: usize = 32;
 
 pub trait SampleSink: Send + Sync + 'static {
     fn ingest_rows(
@@ -1123,7 +1126,7 @@ impl DoorbellPair {
             }
             return;
         }
-        std::thread::sleep(max_wait.min(Duration::from_micros(300)));
+        std::thread::sleep(max_wait.min(Duration::from_micros(50)));
     }
 
     #[inline]
@@ -1136,7 +1139,7 @@ impl DoorbellPair {
             }
             return;
         }
-        std::thread::sleep(max_wait.min(Duration::from_micros(300)));
+        std::thread::sleep(max_wait.min(Duration::from_micros(50)));
     }
 }
 
@@ -1378,17 +1381,14 @@ impl ShmCommandServer {
                 len, self.req_cap
             ))
         } else {
-            let mut req_buf = vec![0u8; len];
-            if len > 0 {
-                unsafe {
-                    let src = self.raw_ptr().add(req_offset);
-                    std::ptr::copy_nonoverlapping(src, req_buf.as_mut_ptr(), len);
-                }
-            }
+            let req_slice = unsafe {
+                let src = self.raw_ptr().add(req_offset);
+                std::slice::from_raw_parts(src, len)
+            };
             let progress_cb = |pct: u8, detail: &str| {
                 self.write_progress(pct, detail);
             };
-            handler(&req_buf, &progress_cb)
+            handler(req_slice, &progress_cb)
         };
 
         let (is_err, payload) = match outcome {
@@ -1499,6 +1499,94 @@ impl ShmCommandServer {
             serde_json::to_vec(&val).map_err(|e| format!("序列化共享内存响应失败: {e}"))
         });
     }
+
+    pub fn serve_actions_with_samples<F>(
+        &self,
+        stop: &AtomicBool,
+        sample_sink: &dyn SampleSink,
+        mut handler: F,
+    ) where
+        F: FnMut(
+            &str,
+            &serde_json::Value,
+            &(dyn Fn(u8, &str) + Send + Sync),
+        ) -> Result<serde_json::Value, String>,
+    {
+        self.header()
+            .reserved_u32
+            .fetch_or(CMD_CAP_BINARY_SAMPLES, Ordering::Release);
+        self.serve_raw(stop, |raw, progress| {
+            if raw.len() >= BINARY_SAMPLE_HEADER_BYTES && &raw[..8] == BINARY_SAMPLE_MAGIC {
+                dispatch_binary_sample_frame(raw, sample_sink)?;
+                return Ok(b"{\"ok\":true}".to_vec());
+            }
+            let parsed: ShmActionRequest =
+                serde_json::from_slice(raw).map_err(|e| format!("解析共享内存请求失败: {e}"))?;
+            let val = handler(&parsed.action, &parsed.params, progress)?;
+            serde_json::to_vec(&val).map_err(|e| format!("序列化共享内存响应失败: {e}"))
+        });
+    }
+}
+
+fn align_up_8(n: usize) -> usize {
+    (n + 7) & !7
+}
+
+fn dispatch_binary_sample_frame(raw: &[u8], sink: &dyn SampleSink) -> Result<(), String> {
+    if raw.len() < BINARY_SAMPLE_HEADER_BYTES {
+        return Err("二进制采样帧头部不完整".into());
+    }
+    let channel_version = u64::from_le_bytes(raw[8..16].try_into().unwrap());
+    let seq = u64::from_le_bytes(raw[16..24].try_into().unwrap());
+    let row_stride = u32::from_le_bytes(raw[24..28].try_into().unwrap()) as usize;
+    let meta_len = u32::from_le_bytes(raw[28..32].try_into().unwrap()) as usize;
+    let padded_meta = align_up_8(meta_len);
+    let data_offset = BINARY_SAMPLE_HEADER_BYTES
+        .checked_add(padded_meta)
+        .ok_or_else(|| "二进制采样帧偏移溢出".to_owned())?;
+    if data_offset > raw.len() {
+        return Err("二进制采样帧通道元数据越界".into());
+    }
+    let parsed_meta = if meta_len > 0 {
+        let meta_slice = &raw[BINARY_SAMPLE_HEADER_BYTES..BINARY_SAMPLE_HEADER_BYTES + meta_len];
+        let decoded: Vec<SampleChannelMeta> = serde_json::from_slice(meta_slice)
+            .map_err(|e| format!("解析二进制采样通道元数据失败: {e}"))?;
+        Some(decoded)
+    } else {
+        None
+    };
+    let data_bytes = &raw[data_offset..];
+    if !data_bytes.len().is_multiple_of(std::mem::size_of::<f64>()) {
+        return Err("二进制采样帧数据字节未对齐 f64".into());
+    }
+    let count = data_bytes.len() / std::mem::size_of::<f64>();
+    if row_stride < 2 || (count > 0 && !count.is_multiple_of(row_stride)) {
+        return Err("二进制采样帧步长不匹配".into());
+    }
+    let ptr = data_bytes.as_ptr();
+    if (ptr as usize).is_multiple_of(std::mem::align_of::<f64>()) {
+        let rows = unsafe { std::slice::from_raw_parts(ptr.cast::<f64>(), count) };
+        sink.ingest_rows(
+            channel_version,
+            seq,
+            parsed_meta.as_deref(),
+            row_stride,
+            rows,
+        );
+    } else {
+        let mut aligned = Vec::with_capacity(count);
+        for chunk in data_bytes.chunks_exact(8) {
+            aligned.push(f64::from_le_bytes(chunk.try_into().unwrap()));
+        }
+        sink.ingest_rows(
+            channel_version,
+            seq,
+            parsed_meta.as_deref(),
+            row_stride,
+            &aligned,
+        );
+    }
+    Ok(())
 }
 
 impl Drop for ShmCommandServer {
@@ -1561,6 +1649,10 @@ impl ShmCommandClient {
 
     pub fn server_pid(&self) -> u32 {
         self.header().server_pid.load(Ordering::Relaxed)
+    }
+
+    pub fn supports_binary_samples(&self) -> bool {
+        (self.header().reserved_u32.load(Ordering::Acquire) & CMD_CAP_BINARY_SAMPLES) != 0
     }
 
     pub fn is_alive(&self) -> bool {
@@ -1649,13 +1741,36 @@ impl ShmCommandClient {
         &self,
         req_bytes: &[u8],
         timeout: Duration,
-        mut on_progress: Option<&mut dyn FnMut(u8, &str)>,
+        on_progress: Option<&mut dyn FnMut(u8, &str)>,
     ) -> Result<Vec<u8>, String> {
-        if req_bytes.len() > self.req_cap {
+        self.call_raw_writer(
+            req_bytes.len(),
+            |dst| {
+                if !req_bytes.is_empty() {
+                    unsafe {
+                        std::ptr::copy_nonoverlapping(req_bytes.as_ptr(), dst, req_bytes.len());
+                    }
+                }
+            },
+            timeout,
+            on_progress,
+        )
+    }
+
+    fn call_raw_writer<W>(
+        &self,
+        total_len: usize,
+        write_payload: W,
+        timeout: Duration,
+        mut on_progress: Option<&mut dyn FnMut(u8, &str)>,
+    ) -> Result<Vec<u8>, String>
+    where
+        W: FnOnce(*mut u8),
+    {
+        if total_len > self.req_cap {
             return Err(format!(
                 "共享内存请求大小超出上限: {} > {}",
-                req_bytes.len(),
-                self.req_cap
+                total_len, self.req_cap
             ));
         }
         let deadline = Instant::now() + timeout;
@@ -1669,13 +1784,9 @@ impl ShmCommandClient {
         let mut seen_progress_seq = hdr.progress_seqlock.load(Ordering::Acquire);
         hdr.progress_pct.store(0, Ordering::Relaxed);
         hdr.progress_len.store(0, Ordering::Relaxed);
-        if !req_bytes.is_empty() {
-            unsafe {
-                let dst = self.map.as_ptr().add(req_offset);
-                std::ptr::copy_nonoverlapping(req_bytes.as_ptr(), dst, req_bytes.len());
-            }
-        }
-        hdr.req_len.store(req_bytes.len() as u32, Ordering::Relaxed);
+        let dst = unsafe { self.map.as_ptr().add(req_offset) };
+        write_payload(dst);
+        hdr.req_len.store(total_len as u32, Ordering::Relaxed);
         let my_seq = hdr
             .req_seq
             .fetch_add(1, Ordering::AcqRel)
@@ -1777,6 +1888,79 @@ impl ShmCommandClient {
         let encoded = serde_json::to_vec(&req).map_err(|e| format!("编码共享内存请求失败: {e}"))?;
         let resp = self.call_raw(&encoded, timeout, on_progress)?;
         serde_json::from_slice(&resp).map_err(|e| format!("解码共享内存响应失败: {e}"))
+    }
+
+    pub fn send_sample_batch(
+        &self,
+        channel_version: u64,
+        seq: u64,
+        channels: Option<&[SampleChannelMeta]>,
+        row_stride: usize,
+        flat_rows: &[f64],
+        timeout: Duration,
+    ) -> Result<(), String> {
+        let meta_bytes = match channels {
+            Some(ch) => {
+                Some(serde_json::to_vec(ch).map_err(|e| format!("编码采样通道定义失败: {e}"))?)
+            }
+            None => None,
+        };
+        let meta_len = meta_bytes.as_ref().map_or(0, Vec::len);
+        let padded_meta = align_up_8(meta_len);
+        let data_bytes_len = std::mem::size_of_val(flat_rows);
+        let total_len = BINARY_SAMPLE_HEADER_BYTES
+            .checked_add(padded_meta)
+            .and_then(|v| v.checked_add(data_bytes_len))
+            .ok_or_else(|| "二进制采样批次长度溢出".to_owned())?;
+        let _ = self.call_raw_writer(
+            total_len,
+            |dst| unsafe {
+                std::ptr::copy_nonoverlapping(BINARY_SAMPLE_MAGIC.as_ptr(), dst, 8);
+                std::ptr::copy_nonoverlapping(
+                    channel_version.to_le_bytes().as_ptr(),
+                    dst.add(8),
+                    8,
+                );
+                std::ptr::copy_nonoverlapping(seq.to_le_bytes().as_ptr(), dst.add(16), 8);
+                std::ptr::copy_nonoverlapping(
+                    (row_stride as u32).to_le_bytes().as_ptr(),
+                    dst.add(24),
+                    4,
+                );
+                std::ptr::copy_nonoverlapping(
+                    (meta_len as u32).to_le_bytes().as_ptr(),
+                    dst.add(28),
+                    4,
+                );
+                if let Some(ref meta) = meta_bytes {
+                    if !meta.is_empty() {
+                        std::ptr::copy_nonoverlapping(
+                            meta.as_ptr(),
+                            dst.add(BINARY_SAMPLE_HEADER_BYTES),
+                            meta.len(),
+                        );
+                    }
+                    let pad = padded_meta - meta.len();
+                    if pad > 0 {
+                        std::ptr::write_bytes(
+                            dst.add(BINARY_SAMPLE_HEADER_BYTES + meta.len()),
+                            0,
+                            pad,
+                        );
+                    }
+                }
+                if data_bytes_len > 0 {
+                    std::ptr::copy_nonoverlapping(
+                        flat_rows.as_ptr().cast::<u8>(),
+                        dst.add(BINARY_SAMPLE_HEADER_BYTES + padded_meta),
+                        data_bytes_len,
+                    );
+                }
+            },
+            timeout,
+            None,
+        )?;
+        Ok(())
     }
 }
 
@@ -1970,6 +2154,88 @@ mod tests {
             .call_action("fail", &serde_json::json!({}), Duration::from_secs(2))
             .unwrap_err();
         assert_eq!(err, "模拟业务失败");
+
+        stop.store(true, Ordering::Release);
+        worker.join().unwrap();
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn shm_binary_sample_batch_streams_zero_base64_f64_rows() {
+        use std::sync::{Arc, Mutex};
+
+        #[derive(Default)]
+        struct TestSink {
+            batches: Mutex<Vec<(u64, u64, Option<Vec<SampleChannelMeta>>, usize, Vec<f64>)>>,
+        }
+        impl SampleSink for TestSink {
+            fn ingest_rows(
+                &self,
+                channel_version: u64,
+                seq: u64,
+                channels: Option<&[SampleChannelMeta]>,
+                row_stride: usize,
+                flat_rows: &[f64],
+            ) {
+                self.batches.lock().unwrap().push((
+                    channel_version,
+                    seq,
+                    channels.map(|c| c.to_vec()),
+                    row_stride,
+                    flat_rows.to_vec(),
+                ));
+            }
+            fn dispatch_action(&self, _action: &str, _params: serde_json::Value) {}
+        }
+
+        let path =
+            std::env::temp_dir().join(format!("rt_shm_binsmp_test_{}.shm", std::process::id()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let sink = Arc::new(TestSink::default());
+        let server = ShmCommandServer::create_with_caps(&path, 512, 65536, 4096).unwrap();
+        let stop_bg = Arc::clone(&stop);
+        let sink_bg = Arc::clone(&sink);
+        let worker = std::thread::spawn(move || {
+            server.serve_actions_with_samples(&stop_bg, sink_bg.as_ref(), |action, _, _| {
+                Ok(serde_json::json!({ "action": action }))
+            });
+        });
+
+        let client = ShmCommandClient::open(&path).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while !client.supports_binary_samples() && Instant::now() < deadline {
+            std::thread::yield_now();
+        }
+        assert!(client.supports_binary_samples());
+
+        let channels = vec![SampleChannelMeta {
+            name: "iq_a".into(),
+            unit: "A".into(),
+        }];
+        client
+            .send_sample_batch(
+                2,
+                1,
+                Some(&channels),
+                2,
+                &[0.001, 1.25, 0.002, 2.5],
+                Duration::from_secs(1),
+            )
+            .unwrap();
+        client
+            .send_sample_batch(2, 2, None, 2, &[0.003, 3.75], Duration::from_secs(1))
+            .unwrap();
+
+        let captured = sink.batches.lock().unwrap().clone();
+        assert_eq!(captured.len(), 2);
+        assert_eq!(captured[0].0, 2);
+        assert_eq!(captured[0].1, 1);
+        assert_eq!(captured[0].2, Some(channels));
+        assert_eq!(captured[0].3, 2);
+        assert_eq!(captured[0].4, vec![0.001, 1.25, 0.002, 2.5]);
+        assert_eq!(captured[1].1, 2);
+        assert_eq!(captured[1].2, None);
+        assert_eq!(captured[1].4, vec![0.003, 3.75]);
 
         stop.store(true, Ordering::Release);
         worker.join().unwrap();

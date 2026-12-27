@@ -17,6 +17,9 @@ bool current_controller_validate(const CurrentControllerConfig *controller_confi
            positive(controller_config->current_limit_a) &&
            isfinite(controller_config->angle_delay_cycles) &&
            controller_config->angle_delay_cycles >= 0.0f &&
+           isfinite(controller_config->deadtime_compensation) &&
+           controller_config->deadtime_compensation >= 0.0f &&
+           controller_config->deadtime_compensation <= 2.0f &&
            (!controller_config->feedforward ||
             (positive(controller_config->resistance_ohm) &&
              positive(controller_config->inductance_d_h) &&

@@ -17,6 +17,7 @@ static const CurrentLoopConfig config = {
                 .current_limit_a = 12.f,
                 .feedforward = true,
                 .angle_delay_cycles = 1.5f,
+                .deadtime_compensation = .55f,
                 .resistance_ohm = .12f,
                 .inductance_d_h = .00024f,
                 .inductance_q_h = .00027f,
@@ -498,6 +499,7 @@ static void check_sensorless_40khz_hfi_1rpm_closed_loop(void) {
                     .current_limit_a = 40.0f,
                     .feedforward = true,
                     .angle_delay_cycles = 1.5f,
+                    .deadtime_compensation = 0.55f,
                     .resistance_ohm = r_ohm,
                     .inductance_d_h = ld_h,
                     .inductance_q_h = lq_h,
@@ -757,6 +759,48 @@ static void check_sensorless_40khz_hfi_1rpm_closed_loop(void) {
     assert(max_angle_err < 0.06f);
 }
 
+static void check_deadtime_compensation(void) {
+    CurrentControllerConfig invalid_low = config.current;
+    invalid_low.deadtime_compensation = -0.01f;
+    assert(!current_controller_validate(&invalid_low));
+    CurrentControllerConfig invalid_high = config.current;
+    invalid_high.deadtime_compensation = 2.01f;
+    assert(!current_controller_validate(&invalid_high));
+
+    CurrentLoopState st_no_hw, st_zero_gain, st_default, st_double;
+    DriveSetpoint ref_no_hw = prepare(&st_no_hw);
+    st_no_hw.config.deadtime_fraction = 0.0f;
+
+    DriveSetpoint ref_zero = prepare(&st_zero_gain);
+    ref_zero.current.deadtime_compensation = 0.0f;
+
+    DriveSetpoint ref_def = prepare(&st_default);
+    ref_def.current.deadtime_compensation = 0.55f;
+
+    DriveSetpoint ref_dbl = prepare(&st_double);
+    ref_dbl.current.deadtime_compensation = 1.10f;
+
+    DriveFrame next = frame();
+    next.now_us = next.motor_sample_us = 50u;
+    next.motor_angle_rad = 0.2f;
+    current_loop_step(&st_no_hw, &next, &ref_no_hw);
+    current_loop_step(&st_zero_gain, &next, &ref_zero);
+    current_loop_step(&st_default, &next, &ref_def);
+    current_loop_step(&st_double, &next, &ref_dbl);
+
+    assert(st_zero_gain.observer_dt_comp_alpha_v == 0.0f);
+    assert(st_zero_gain.observer_dt_comp_beta_v == 0.0f);
+    for (unsigned ph = 0u; ph < 3u; ++ph)
+        assert(st_zero_gain.sample.output.duty[ph] == st_no_hw.sample.output.duty[ph]);
+
+    const float comp_def =
+        hypotf(st_default.observer_dt_comp_alpha_v, st_default.observer_dt_comp_beta_v);
+    const float comp_dbl =
+        hypotf(st_double.observer_dt_comp_alpha_v, st_double.observer_dt_comp_beta_v);
+    assert(comp_def > 0.05f);
+    assert(fabsf(comp_dbl - 2.0f * comp_def) < 1e-5f);
+}
+
 int main(int argc, char **argv) {
     const bool benchmark = argc == 2 && strcmp(argv[1], "--benchmark") == 0;
     check_angles();
@@ -764,6 +808,7 @@ int main(int argc, char **argv) {
     check_faults();
     check_overcurrent_margin();
     check_idle_pause_recovery();
+    check_deadtime_compensation();
     if (!benchmark) {
         check_sensorless_40khz_hfi_handoff(ROTOR_OBSERVER_FLUX);
         check_sensorless_40khz_hfi_handoff(ROTOR_OBSERVER_SLIDING_MODE);
