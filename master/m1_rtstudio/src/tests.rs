@@ -95,6 +95,7 @@ fn every_declarative_invoke_in_workbench_template_uses_supported_backend_methods
         "device.reboot",
         "device.erase_backup",
         "device.load_description",
+        "device.optimize_host",
         "device.action",
         "adapter.exchange",
         "update.transfer",

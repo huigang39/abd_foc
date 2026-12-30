@@ -195,7 +195,11 @@ fn failed_aborted_or_switched_projects_do_not_export() {
                 sample(&mut s, 2., false, 5., 100.);
             }
             "discard" => s.discard_workflow("electrical_zero"),
-            "switch" => s.apply_profile(s.profile.clone(), None),
+            "switch" => {
+                let mut other = s.profile.clone();
+                other.name = "other-project".into();
+                s.apply_profile(other, None);
+            }
             "disconnect" => {
                 let _ = execute_state_action(&mut s, "device.disconnect", &Value::Null);
             }

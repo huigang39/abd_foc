@@ -835,10 +835,24 @@ fn single_matching_ethercat_adapter_is_auto_selected_without_manual_choice() {
     .apply(&mut state);
     assert_eq!(state.ethercat_nic, r"\Device\NPF_{SINGLE-NIC}");
 
+    let mut single_up_state = RtlinkDaemonState::initialize(None, None);
+    let single_up = vec![
+        json!({"value": "nic-a", "label": "NIC A", "note": "已连接"}),
+        json!({"value": "nic-b", "label": "NIC B", "note": "未连接"}),
+    ];
+    HardwareOptions {
+        probes: Vec::new(),
+        network: single_up,
+        canfd: Vec::new(),
+        serial: Vec::new(),
+    }
+    .apply(&mut single_up_state);
+    assert_eq!(single_up_state.ethercat_nic, "nic-a");
+
     let mut multi_state = RtlinkDaemonState::initialize(None, None);
     let multi = vec![
         json!({"value": "nic-a", "label": "NIC A", "note": "已连接"}),
-        json!({"value": "nic-b", "label": "NIC B", "note": "未连接"}),
+        json!({"value": "nic-b", "label": "NIC B", "note": "已连接"}),
     ];
     HardwareOptions {
         probes: Vec::new(),
