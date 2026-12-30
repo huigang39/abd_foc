@@ -347,7 +347,7 @@ pub(in crate::daemon) fn huayan_device_capabilities() -> DeviceCapabilities {
     }
 }
 
-pub(in crate::daemon) fn yt_device_capabilities(
+pub(in crate::daemon) fn yita_device_capabilities(
     can_save: bool,
     can_restore: bool,
 ) -> DeviceCapabilities {
@@ -470,12 +470,12 @@ pub(in crate::daemon) fn huayan_capabilities_json() -> Value {
     })
 }
 
-pub(in crate::daemon) fn yt_capabilities_json(can_save: bool, can_restore: bool) -> Value {
-    let caps = yt_device_capabilities(can_save, can_restore);
+pub(in crate::daemon) fn yita_capabilities_json(can_save: bool, can_restore: bool) -> Value {
+    let caps = yita_device_capabilities(can_save, can_restore);
     json!({
         "kind": "actuator",
-        "deviceId": "yt_ethercat",
-        "label": "外部执行器 (YT)",
+        "deviceId": "yita_ethercat",
+        "label": "外部执行器 (YITA)",
         "isJoint": true,
         "isExternal": true,
         "canEnable": true,

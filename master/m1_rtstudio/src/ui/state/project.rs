@@ -80,14 +80,7 @@ impl StudioCtx {
         if pending {
             self.push_keyed_toast(REBUILD_NOTICE_KEY, "warning", REBUILD_NOTICE, "");
         } else {
-            let id = self
-                .keyed_toast_ids
-                .borrow()
-                .get(REBUILD_NOTICE_KEY)
-                .copied();
-            if let Some(id) = id {
-                self.dismiss_toast(id);
-            }
+            self.resolve_keyed_notification(REBUILD_NOTICE_KEY);
         }
     }
 

@@ -135,7 +135,7 @@ fn apply_legacy_external_channel_labels(
         "TCHL" => {
             labels.insert("iq_a".into(), "Tx 相电流有效值".into());
         }
-        "Huayan" | "YT" => {
+        "Huayan" | "YITA" | "YT" => {
             labels.insert("iq_a".into(), "Tx 电机电流".into());
         }
         _ => {}

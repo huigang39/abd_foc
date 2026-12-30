@@ -132,13 +132,25 @@ impl StudioCtx {
     }
 
     pub fn clear_input_warning(&self) {
-        let active_id = self
-            .keyed_toast_ids
-            .borrow()
-            .get(INPUT_WARNING_TOAST_KEY)
-            .copied();
+        self.resolve_keyed_notification(INPUT_WARNING_TOAST_KEY);
+    }
+
+    pub(crate) fn resolve_keyed_notification(&self, key: &str) {
+        let active_id = self.keyed_toast_ids.borrow().get(key).copied();
         if let Some(id) = active_id {
             self.dismiss_toast(id);
+        }
+        let mut history = self.notifications.get_untracked();
+        let mut changed = false;
+        for item in history
+            .iter_mut()
+            .filter(|item| !item.resolved && item.key.as_deref() == Some(key))
+        {
+            item.resolved = true;
+            changed = true;
+        }
+        if changed {
+            self.notifications.set(history);
         }
     }
 
@@ -176,12 +188,15 @@ impl StudioCtx {
             return;
         }
         let mut hist = self.notifications.get_untracked();
+        let prev_unread = self.unread_count.get_untracked();
+        let mut replaced_unread = false;
         if let Some(ref k) = item.key
             && !k.starts_with("job:")
             && let Some(pos) = hist
                 .iter()
                 .position(|n| n.key.as_deref() == Some(k.as_str()))
         {
+            replaced_unread = (pos as u32) < prev_unread;
             hist.remove(pos);
             hist.insert(0, item.clone());
         } else {
@@ -203,12 +218,12 @@ impl StudioCtx {
         }
         let max_unread = hist.len() as u32;
         self.notifications.set(hist);
-        self.unread_count.set(
-            self.unread_count
-                .get_untracked()
-                .saturating_add(1)
-                .min(max_unread),
-        );
+        let next_unread = if replaced_unread {
+            prev_unread.min(max_unread)
+        } else {
+            prev_unread.saturating_add(1).min(max_unread)
+        };
+        self.unread_count.set(next_unread);
     }
 
     pub fn sync_visible_toasts(&self) {

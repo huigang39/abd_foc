@@ -148,17 +148,44 @@ int main(void) {
         FrictionIdentificationInput test = in;
         cfg.current_a = direction < 0 ? 2.f : 3.f;
         test.limit_a = direction < 0 ? 3.f : 2.f;
-        test.iq_a = direction * 2.f;
+        test.iq_a = direction * 2.25f;
+        test.id_a = .25f;
         test.position_sample_us = test.now_us += 1000;
         assert(!friction_identification_step(&cfg, &guarded, &test));
-        assert(guarded.active && !guarded.error);
+        assert(guarded.active && !guarded.error && !guarded.overcurrent_us);
+        for (unsigned spike = 0; spike < 4; ++spike) {
+            test.iq_a = direction * 2.8f;
+            test.position_sample_us = test.now_us += 1000;
+            assert(!friction_identification_step(&cfg, &guarded, &test));
+            assert(guarded.active && !guarded.error);
+        }
+        test.iq_a = direction * 2.f;
+        test.id_a = 0.f;
+        test.position_sample_us = test.now_us += 1000;
+        assert(!friction_identification_step(&cfg, &guarded, &test));
+        assert(guarded.active && !guarded.error && !guarded.overcurrent_us);
+        for (unsigned spike = 0; spike < 4; ++spike) {
+            test.iq_a = direction * 2.8f;
+            test.position_sample_us = test.now_us += 1000;
+            assert(!friction_identification_step(&cfg, &guarded, &test));
+            assert(guarded.active && !guarded.error);
+        }
         guarded.effort_a = guarded.integral_a = guarded.reference_rad_s = .4f;
-        test.iq_a = direction * 1.99f;
-        test.id_a = .25f;
         test.position_sample_us = test.now_us += 1000;
         assert(!friction_identification_step(&cfg, &guarded, &test));
         assert(!guarded.active && !guarded.completed && guarded.error == CAL_REASON_FRICTION_LIMIT);
         assert(!guarded.effort_a && !guarded.integral_a && !guarded.reference_rad_s);
+
+        FrictionIdentificationState hard_guarded = id_state;
+        FrictionIdentificationInput hard_in = in;
+        hard_guarded.effort_a = hard_guarded.integral_a = hard_guarded.reference_rad_s = .4f;
+        hard_in.limit_a = test.limit_a;
+        hard_in.iq_a = direction * 4.05f;
+        hard_in.position_sample_us = hard_in.now_us += 1000;
+        assert(!friction_identification_step(&cfg, &hard_guarded, &hard_in));
+        assert(!hard_guarded.active && !hard_guarded.completed &&
+               hard_guarded.error == CAL_REASON_FRICTION_LIMIT);
+        assert(!hard_guarded.effort_a && !hard_guarded.integral_a && !hard_guarded.reference_rad_s);
     }
 
     FrictionIdentificationState moving = id_state;

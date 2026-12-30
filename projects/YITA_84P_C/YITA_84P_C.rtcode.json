@@ -229,7 +229,7 @@
       "ratedVelocityRpm": 1000.0,
       "maxVelocityRpm": 3110.0,
       "ntcModel": "B3900_100K",
-      "inertiaKgM2": 0.000026718,
+      "inertiaKgM2": 2.6718e-05,
       "ratedTorqueNm": 2.1003,
       "maxTorqueNm": 4.2006,
       "warningTemperatureC": 85.0,
@@ -264,7 +264,7 @@
             "dataType": "unsigned",
             "dataBits": 24,
             "byteOrder": "little",
-            "valueScale": 0.000047936899621426287,
+            "valueScale": 4.7936899621426287e-05,
             "valueOffset": 0.0,
             "checksum": "xor8",
             "checksumStart": 0,
@@ -303,7 +303,7 @@
             "dataType": "unsigned",
             "dataBits": 24,
             "byteOrder": "little",
-            "valueScale": 0.000011984224905356572,
+            "valueScale": 1.1984224905356572e-05,
             "valueOffset": 0.0,
             "checksum": "xor8",
             "checksumStart": 0,
@@ -477,6 +477,22 @@
         "parameters": {
           "children": [
             {
+              "id": "friction",
+              "type": "friction",
+              "name": "摩擦与齿槽补偿",
+              "compiled": true,
+              "enabled": true,
+              "routing": {
+                "source": "feedback.velocity"
+              },
+              "parameters": {
+                "gain": 0.85,
+                "limitA": 5.0,
+                "coggingGain": 1,
+                "coggingLimitA": 5.0
+              }
+            },
+            {
               "id": "angle-delay",
               "name": "电角度延迟补偿",
               "type": "angle_delay",
@@ -487,20 +503,6 @@
               },
               "parameters": {
                 "delayCycles": 1.5
-              }
-            },
-            {
-              "id": "friction",
-              "type": "friction",
-              "name": "摩擦补偿",
-              "compiled": true,
-              "enabled": true,
-              "routing": {
-                "source": "feedback.velocity"
-              },
-              "parameters": {
-                "gain": 0.85,
-                "limitA": 5.0
               }
             }
           ]

@@ -2073,7 +2073,7 @@
           "title": "电角度零位校准"
         },
         {
-          "completedMask": 16,
+          "completedMask": 4112,
           "id": "friction_id",
           "readyValue": 94,
           "requiresConfirm": null,
@@ -2974,7 +2974,7 @@
           "title": "电角度零位校准"
         },
         {
-          "completedMask": 16,
+          "completedMask": 4112,
           "id": "friction_id",
           "readyValue": 94,
           "requiresConfirm": null,

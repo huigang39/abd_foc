@@ -86,9 +86,10 @@ resume(FrictionThermal *t, FrictionIdentificationState *s, const FrictionIdentif
         in->velocity_rad_s;
     s->trajectory = (SCurve){0};
     s->sampling = s->velocity_window_ready = s->have_sequence = false;
-    s->count = s->stable_us = s->moving_us = 0;
+    s->count = s->stable_us = s->moving_us = s->overcurrent_us = 0;
     s->reference_rad_s = s->integral_a = s->effort_a = 0;
     s->controller_scale = 1;
+    t->heater.overcurrent_us = 0;
     t->window_us = 0;
     t->window_c_us = 0;
     t->phase = FT_MEASURE;
@@ -210,10 +211,19 @@ bool friction_thermal_step(FrictionThermal *t,
     if (!h->gate && t->phase != FT_CHECK)
         return failed(t, s, CAL_REASON_FRICTION_FEEDBACK);
     const float norm = hypotf(in->id_a, in->iq_a);
-    if (norm > w->vector_limit ||
+    const float soft_limit = w->vector_limit * 1.15f + fminf(0.35f, 0.35f * w->vector_limit);
+    const float hard_limit = w->vector_limit * 1.5f + fminf(1.0f, w->vector_limit);
+    if (norm > hard_limit ||
         fabsf(in->velocity_rad_s) >
             cfg->velocity_rad_s * FRICTION_VELOCITY_FACTOR + FRICTION_VELOCITY_MARGIN)
         return failed(t, s, CAL_REASON_FRICTION_LIMIT);
+    if (norm > soft_limit) {
+        w->overcurrent_us += us;
+        if (w->overcurrent_us >= 5000u)
+            return failed(t, s, CAL_REASON_FRICTION_LIMIT);
+    } else {
+        w->overcurrent_us = 0u;
+    }
     if (!us)
         return false;
     w->filter_us += us;

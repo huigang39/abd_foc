@@ -142,11 +142,11 @@ impl RtlinkDaemonState {
                     self.ethercat_slave
                 );
             }
-            if let Some(yt) = &self.yt_active {
+            if let Some(yita) = &self.yita_active {
                 return format!(
                     "以太网 (EtherCAT) · {} · {} · 从站 #{}",
-                    yt.info.display_model(),
-                    yt.info.reduction_ratio_display(),
+                    yita.info.display_model(),
+                    yita.info.reduction_ratio_display(),
                     self.ethercat_slave
                 );
             }

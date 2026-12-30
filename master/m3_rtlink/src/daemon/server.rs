@@ -965,9 +965,9 @@ impl LinkEngine {
                             } else {
                                 guard.configured_sample_hz.clamp(100.0, 1_000.0)
                             }
-                        } else if let Some(yt) = &guard.yt_active {
-                            if yt.dc_enabled && yt.dc_period_us > 0 {
-                                (1_000_000.0 / f64::from(yt.dc_period_us)).clamp(100.0, 1_000.0)
+                        } else if let Some(yita) = &guard.yita_active {
+                            if yita.dc_enabled && yita.dc_period_us > 0 {
+                                (1_000_000.0 / f64::from(yita.dc_period_us)).clamp(100.0, 1_000.0)
                             } else {
                                 guard.configured_sample_hz.clamp(100.0, 1_000.0)
                             }

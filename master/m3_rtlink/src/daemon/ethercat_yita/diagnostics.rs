@@ -1,8 +1,8 @@
-use super::YtDeviceInfo;
+use super::YitaDeviceInfo;
 use rt_shared::drive_error::{FAULT_WORD_COUNT, FaultWords, words_set_slot};
 use serde_json::{Value, json};
 
-pub(in crate::daemon) struct YtFaultBitDef {
+pub(in crate::daemon) struct YitaFaultBitDef {
     pub(in crate::daemon) bit: u32,
     pub(in crate::daemon) slot: usize,
     pub(in crate::daemon) category: &'static str,
@@ -10,146 +10,146 @@ pub(in crate::daemon) struct YtFaultBitDef {
     pub(in crate::daemon) title: &'static str,
 }
 
-pub(in crate::daemon) const FAULT_BITS_2130: &[YtFaultBitDef] = &[
-    YtFaultBitDef {
+pub(in crate::daemon) const FAULT_BITS_2130: &[YitaFaultBitDef] = &[
+    YitaFaultBitDef {
         bit: 1 << 0,
         slot: 0,
         category: "硬件",
-        id: "yt_adc_cal_fault",
+        id: "yita_adc_cal_fault",
         title: "ADC 电流偏置校准故障 (0x2130.0)",
     },
-    YtFaultBitDef {
+    YitaFaultBitDef {
         bit: 1 << 1,
         slot: 1,
         category: "电流",
-        id: "yt_over_current",
+        id: "yita_over_current",
         title: "电机相电流过流保护 (0x2130.1)",
     },
-    YtFaultBitDef {
+    YitaFaultBitDef {
         bit: 1 << 2,
         slot: 2,
         category: "电源",
-        id: "yt_over_vbus",
+        id: "yita_over_vbus",
         title: "直流母线过压保护 (0x2130.2)",
     },
-    YtFaultBitDef {
+    YitaFaultBitDef {
         bit: 1 << 3,
         slot: 3,
         category: "电源",
-        id: "yt_under_vbus",
+        id: "yita_under_vbus",
         title: "直流母线欠压保护 (0x2130.3)",
     },
-    YtFaultBitDef {
+    YitaFaultBitDef {
         bit: 1 << 4,
         slot: 4,
         category: "传感器",
-        id: "yt_encoder_not_cali",
+        id: "yita_encoder_not_cali",
         title: "编码器/电角度尚未完成校准 (0x2130.4, 请先执行校准)",
     },
-    YtFaultBitDef {
+    YitaFaultBitDef {
         bit: 1 << 5,
         slot: 5,
         category: "传感器",
-        id: "yt_encoder_cali_failed",
+        id: "yita_encoder_cali_failed",
         title: "编码器校准失败 (0x2130.5)",
     },
-    YtFaultBitDef {
+    YitaFaultBitDef {
         bit: 1 << 6,
         slot: 6,
         category: "传感器",
-        id: "yt_encoder_timeout",
+        id: "yita_encoder_timeout",
         title: "编码器位置反馈通信超时 (0x2130.6)",
     },
-    YtFaultBitDef {
+    YitaFaultBitDef {
         bit: 1 << 7,
         slot: 7,
         category: "温度",
-        id: "yt_motor_overload_temp",
+        id: "yita_motor_overload_temp",
         title: "电机过载过温保护 (0x2130.7)",
     },
-    YtFaultBitDef {
+    YitaFaultBitDef {
         bit: 1 << 8,
         slot: 8,
         category: "硬件",
-        id: "yt_mosfet_err",
+        id: "yita_mosfet_err",
         title: "功率桥 MOS 自检故障 (0x2130.8)",
     },
-    YtFaultBitDef {
+    YitaFaultBitDef {
         bit: 1 << 9,
         slot: 9,
         category: "温度",
-        id: "yt_over_temp_coil",
+        id: "yita_over_temp_coil",
         title: "电机绕组过温保护 (0x2130.9)",
     },
-    YtFaultBitDef {
+    YitaFaultBitDef {
         bit: 1 << 10,
         slot: 10,
         category: "温度",
-        id: "yt_over_temp_mos",
+        id: "yita_over_temp_mos",
         title: "驱动板 MOS 过温保护 (0x2130.10)",
     },
-    YtFaultBitDef {
+    YitaFaultBitDef {
         bit: 1 << 11,
         slot: 11,
         category: "温度",
-        id: "yt_over_temp_chip",
+        id: "yita_over_temp_chip",
         title: "主控芯片过温保护 (0x2130.11)",
     },
-    YtFaultBitDef {
+    YitaFaultBitDef {
         bit: 1 << 12,
         slot: 12,
         category: "传感器",
-        id: "yt_gw_self_cali_not_done",
+        id: "yita_gw_self_cali_not_done",
         title: "编码器内部自校准未完成 (0x2130.12)",
     },
-    YtFaultBitDef {
+    YitaFaultBitDef {
         bit: 1 << 13,
         slot: 13,
         category: "传感器",
-        id: "yt_elec_zero_not_done",
+        id: "yita_elec_zero_not_done",
         title: "电角度零位校准未完成 (0x2130.13)",
     },
 ];
 
-pub(in crate::daemon) const WARNING_BITS_2132: &[YtFaultBitDef] = &[
-    YtFaultBitDef {
+pub(in crate::daemon) const WARNING_BITS_2132: &[YitaFaultBitDef] = &[
+    YitaFaultBitDef {
         bit: 1 << 0,
         slot: 16,
         category: "温度",
-        id: "yt_mos_temp_warn",
+        id: "yita_mos_temp_warn",
         title: "驱动板 MOS 过温警告 (0x2132.0)",
     },
-    YtFaultBitDef {
+    YitaFaultBitDef {
         bit: 1 << 1,
         slot: 17,
         category: "温度",
-        id: "yt_coil_temp_warn",
+        id: "yita_coil_temp_warn",
         title: "电机绕组过温警告 (0x2132.1)",
     },
-    YtFaultBitDef {
+    YitaFaultBitDef {
         bit: 1 << 2,
         slot: 18,
         category: "传感器",
-        id: "yt_ntc_warn",
+        id: "yita_ntc_warn",
         title: "温度传感器 NTC 异常警告 (0x2132.2)",
     },
-    YtFaultBitDef {
+    YitaFaultBitDef {
         bit: 1 << 3,
         slot: 19,
         category: "传感器",
-        id: "yt_dual_encoder_warn",
+        id: "yita_dual_encoder_warn",
         title: "双编码器偏差警告 (0x2132.3)",
     },
-    YtFaultBitDef {
+    YitaFaultBitDef {
         bit: 1 << 4,
         slot: 20,
         category: "控制",
-        id: "yt_comm_timeout_warn",
+        id: "yita_comm_timeout_warn",
         title: "通信超时警告 (0x2132.4)",
     },
 ];
 
-pub(in crate::daemon) struct YtFaultClassDef {
+pub(in crate::daemon) struct YitaFaultClassDef {
     pub(in crate::daemon) high_nibble: u16,
     pub(in crate::daemon) slot: usize,
     pub(in crate::daemon) category: &'static str,
@@ -157,54 +157,54 @@ pub(in crate::daemon) struct YtFaultClassDef {
     pub(in crate::daemon) title: &'static str,
 }
 
-pub(in crate::daemon) const CIA402_FALLBACK_CLASSES: &[YtFaultClassDef] = &[
-    YtFaultClassDef {
+pub(in crate::daemon) const CIA402_FALLBACK_CLASSES: &[YitaFaultClassDef] = &[
+    YitaFaultClassDef {
         high_nibble: 0x2000,
         slot: 24,
         category: "电流",
-        id: "yt_cia402_current",
+        id: "yita_cia402_current",
         title: "电流保护故障 (CiA 402 0x2xxx)",
     },
-    YtFaultClassDef {
+    YitaFaultClassDef {
         high_nibble: 0x3000,
         slot: 25,
         category: "电源",
-        id: "yt_cia402_voltage",
+        id: "yita_cia402_voltage",
         title: "母线电压故障 (CiA 402 0x3xxx)",
     },
-    YtFaultClassDef {
+    YitaFaultClassDef {
         high_nibble: 0x4000,
         slot: 26,
         category: "温度",
-        id: "yt_cia402_temperature",
+        id: "yita_cia402_temperature",
         title: "温度保护故障 (CiA 402 0x4xxx)",
     },
-    YtFaultClassDef {
+    YitaFaultClassDef {
         high_nibble: 0x5000,
         slot: 27,
         category: "硬件",
-        id: "yt_cia402_hardware",
+        id: "yita_cia402_hardware",
         title: "驱动器硬件故障 (CiA 402 0x5xxx)",
     },
-    YtFaultClassDef {
+    YitaFaultClassDef {
         high_nibble: 0x6000,
         slot: 28,
         category: "软件",
-        id: "yt_cia402_software",
+        id: "yita_cia402_software",
         title: "固件或参数故障 (CiA 402 0x6xxx)",
     },
-    YtFaultClassDef {
+    YitaFaultClassDef {
         high_nibble: 0x7000,
         slot: 29,
         category: "传感器",
-        id: "yt_cia402_sensor",
+        id: "yita_cia402_sensor",
         title: "编码器或传感器故障 (CiA 402 0x7xxx)",
     },
-    YtFaultClassDef {
+    YitaFaultClassDef {
         high_nibble: 0x8000,
         slot: 30,
         category: "控制",
-        id: "yt_cia402_control",
+        id: "yita_cia402_control",
         title: "通信或跟踪监控故障 (CiA 402 0x8xxx)",
     },
 ];
@@ -265,7 +265,7 @@ pub(in crate::daemon) fn decode_fault_state(
     (faults, warnings)
 }
 
-pub(in crate::daemon) fn build_profile(info: &YtDeviceInfo) -> Value {
+pub(in crate::daemon) fn build_profile(info: &YitaDeviceInfo) -> Value {
     let mut fault_defs: Vec<Value> = Vec::with_capacity(
         FAULT_BITS_2130.len() + WARNING_BITS_2132.len() + CIA402_FALLBACK_CLASSES.len() + 1,
     );
@@ -300,7 +300,7 @@ pub(in crate::daemon) fn build_profile(info: &YtDeviceInfo) -> Value {
         "bitIndex": UNKNOWN_FAULT_SLOT % 32,
         "bit": 1u32 << (UNKNOWN_FAULT_SLOT % 32),
         "slot": UNKNOWN_FAULT_SLOT,
-        "id": "yt_unknown_fault",
+        "id": "yita_unknown_fault",
         "title": "驱动器故障 (请查看 0x603F 错误码与 0x2130..0x2132 故障寄存器)",
         "category": "状态"
     }));

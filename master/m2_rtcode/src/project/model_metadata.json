@@ -191,26 +191,14 @@
     "friction": {
       "group": "转矩补偿",
       "quantity": "motor-velocity",
-      "input": "电机侧机械速度, 摩擦辨识参数",
-      "output": "受限电机侧补偿转矩与有效标志",
-      "state": "过零平滑与限幅状态",
-      "use": "叠加到电机侧转矩给定, 合成后总限幅, 再换算 Iq",
+      "input": "电机侧机械速度与转子角度相位, 摩擦模型参数与 512 点零均值齿槽转矩查表",
+      "output": "受限电机侧摩擦与齿槽补偿前馈及有效标志",
+      "state": "过零平滑, 周期线性插值与限幅状态",
+      "use": "按速度模型与校准角度域查表插值后叠加到电机侧 q 轴前馈给定",
       "defaults": {
         "source": "feedback.velocity"
       },
-      "formula": "$T_f=T_c\\tanh(\\omega_m/\\omega_s)+B\\omega_m$"
-    },
-    "cogging": {
-      "group": "转矩补偿",
-      "quantity": "electrical-angle",
-      "input": "机械角或电角度相位, 512 点零均值齿槽转矩查表",
-      "output": "受限 q 轴齿槽补偿电流与有效标志",
-      "state": "周期线性插值与限幅状态",
-      "use": "按校准角度域查表插值后叠加到 q 轴电流给定",
-      "defaults": {
-        "source": "feedback.angle"
-      },
-      "formula": "$i_{q,\\text{cog}}=g\\cdot\\operatorname{LUT}(\\theta)$"
+      "formula": "$T_f=T_c\\tanh(\\omega_m/\\omega_s)+B\\omega_m$, $i_{q,\\text{cog}}=g\\cdot\\operatorname{LUT}(\\theta)$"
     },
     "angle_delay": {
       "group": "角度补偿",

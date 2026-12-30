@@ -9,7 +9,7 @@ mod ensemble;
 mod ethercat_huayan;
 mod ethercat_pdo;
 mod ethercat_tchl;
-mod ethercat_yt;
+mod ethercat_yita;
 mod ethernet_fsa;
 mod external_device;
 mod fault_reset;
@@ -140,7 +140,7 @@ pub struct RtlinkDaemonState {
     pub(in crate::daemon) tchl_active: Option<ethercat_tchl::TchlRuntimeState>,
     pub(in crate::daemon) huayan_active: Option<ethercat_huayan::HuayanRuntimeState>,
     pub(in crate::daemon) huayan_scaling: Option<ethercat_huayan::HuayanScalingConfig>,
-    pub(in crate::daemon) yt_active: Option<ethercat_yt::YtRuntimeState>,
+    pub(in crate::daemon) yita_active: Option<ethercat_yita::YitaRuntimeState>,
     pub(in crate::daemon) fsa_active: Option<ethernet_fsa::FsaRuntimeState>,
     pub(in crate::daemon) canopen_active: Option<canopen::CanopenRuntimeState>,
     pub(in crate::daemon) external_device: Option<Box<dyn external_device::ExternalDevice>>,
@@ -327,8 +327,8 @@ impl RtlinkDaemonState {
         if let Some(h) = &self.huayan_active {
             return &h.motion_catalog;
         }
-        if let Some(y) = &self.yt_active {
-            return &y.motion_catalog;
+        if let Some(yita) = &self.yita_active {
+            return &yita.motion_catalog;
         }
         &self.motion_catalog
     }
@@ -349,8 +349,8 @@ impl RtlinkDaemonState {
         if let Some(h) = &self.huayan_active {
             return &h.diagnostic_profile;
         }
-        if let Some(y) = &self.yt_active {
-            return &y.diagnostic_profile;
+        if let Some(yita) = &self.yita_active {
+            return &yita.diagnostic_profile;
         }
         &self.profile.diagnostics
     }
@@ -388,8 +388,11 @@ impl RtlinkDaemonState {
             external_device::tchl_device_capabilities()
         } else if self.huayan_active.is_some() {
             external_device::huayan_device_capabilities()
-        } else if let Some(y) = &self.yt_active {
-            external_device::yt_device_capabilities(y.info.save_supported, y.info.restore_supported)
+        } else if let Some(yita) = &self.yita_active {
+            external_device::yita_device_capabilities(
+                yita.info.save_supported,
+                yita.info.restore_supported,
+            )
         } else {
             self.profile
                 .capabilities
@@ -419,8 +422,11 @@ impl RtlinkDaemonState {
             external_device::tchl_capabilities_json()
         } else if self.huayan_active.is_some() {
             external_device::huayan_capabilities_json()
-        } else if let Some(y) = &self.yt_active {
-            external_device::yt_capabilities_json(y.info.save_supported, y.info.restore_supported)
+        } else if let Some(yita) = &self.yita_active {
+            external_device::yita_capabilities_json(
+                yita.info.save_supported,
+                yita.info.restore_supported,
+            )
         } else {
             external_device::joint_capabilities_json(&self.device_capabilities())
         }
@@ -447,8 +453,8 @@ impl RtlinkDaemonState {
             Some(t.scope_profile.clone())
         } else if let Some(h) = &self.huayan_active {
             Some(h.scope_profile.clone())
-        } else if let Some(y) = &self.yt_active {
-            Some(y.scope_profile.clone())
+        } else if let Some(yita) = &self.yita_active {
+            Some(yita.scope_profile.clone())
         } else if self
             .live_ethercat
             .as_ref()
@@ -759,7 +765,7 @@ impl RtlinkDaemonState {
             tchl_active: None,
             huayan_active: None,
             huayan_scaling: None,
-            yt_active: None,
+            yita_active: None,
             fsa_active: None,
             canopen_active: None,
             external_device: None,

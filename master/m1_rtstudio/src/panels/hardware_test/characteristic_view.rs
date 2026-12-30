@@ -689,9 +689,6 @@ fn render_char_left_pane(
             .clone()
             .unwrap_or_else(|| "回填参数".into());
 
-        let show_live_detail =
-            !rec.detail.is_empty() && matches!(rec.status, CaseStatus::Running | CaseStatus::Fail);
-
         let header_card = view()
             .flex()
             .flex_col()
@@ -756,16 +753,7 @@ fn render_char_left_pane(
                             })
                             .child(run_btn),
                     ),
-            )
-            .when(show_live_detail, |card| {
-                card.child(text(rec.detail.clone()).text_sm().text_color(
-                    if rec.status == CaseStatus::Fail {
-                        pal::DANGER
-                    } else {
-                        pal::TEXT_SECONDARY
-                    },
-                ))
-            });
+            );
 
         let mut col = view()
             .flex()

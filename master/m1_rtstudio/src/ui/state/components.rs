@@ -107,11 +107,14 @@ impl StudioCtx {
                             if ok {
                                 installed += 1;
                             } else {
-                                failures.push(format!(
+                                let msg = format!(
                                     "{} · {}",
                                     item["label"].as_str().unwrap_or("组件"),
                                     item["error"].as_str().unwrap_or("安装失败")
-                                ));
+                                );
+                                if !failures.contains(&msg) {
+                                    failures.push(msg);
+                                }
                             }
                         }
                         ctx.apply_rtcode_payload(payload);

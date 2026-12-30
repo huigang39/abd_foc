@@ -1,4 +1,4 @@
-use super::{YtDeviceInfo, YtPdoLayout};
+use super::{YitaDeviceInfo, YitaPdoLayout};
 use crate::daemon::motion::catalog::Catalog;
 use crate::profile::DeviceProfile;
 use serde_json::{Map, Value, json};
@@ -117,7 +117,7 @@ const OPT_DIRECTION_SIGN: &[(&str, &str)] = &[("-1", "反向 (-1)"), ("1", "正�
 
 pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
     SdoSpec {
-        id: "yt.2100",
+        id: "yita.2100",
         index: 0x2100,
         subindex: 0,
         label: "力矩位置环比例增益 Kp (0x2100)",
@@ -136,7 +136,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.2101",
+        id: "yita.2101",
         index: 0x2101,
         subindex: 0,
         label: "力矩速度环比例增益 Kp (0x2101)",
@@ -155,7 +155,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.2102",
+        id: "yita.2102",
         index: 0x2102,
         subindex: 0,
         label: "力矩速度环积分增益 Ki (0x2102)",
@@ -174,7 +174,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.2103",
+        id: "yita.2103",
         index: 0x2103,
         subindex: 0,
         label: "PD 比例增益 Kp (0x2103)",
@@ -193,7 +193,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.2104",
+        id: "yita.2104",
         index: 0x2104,
         subindex: 0,
         label: "PD 微分增益 Kd (0x2104)",
@@ -212,7 +212,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.2105",
+        id: "yita.2105",
         index: 0x2105,
         subindex: 0,
         label: "电流位置环比例增益 Kp (0x2105)",
@@ -231,7 +231,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.2106",
+        id: "yita.2106",
         index: 0x2106,
         subindex: 0,
         label: "电流速度环比例增益 Kp (0x2106)",
@@ -250,7 +250,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.2107",
+        id: "yita.2107",
         index: 0x2107,
         subindex: 0,
         label: "电流速度环积分增益 Ki (0x2107)",
@@ -269,7 +269,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.2110",
+        id: "yita.2110",
         index: 0x2110,
         subindex: 0,
         label: "速度前馈 (0x2110)",
@@ -288,7 +288,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.2111",
+        id: "yita.2111",
         index: 0x2111,
         subindex: 0,
         label: "电流前馈 (0x2111)",
@@ -307,7 +307,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.2112",
+        id: "yita.2112",
         index: 0x2112,
         subindex: 0,
         label: "力矩前馈 (0x2112)",
@@ -326,7 +326,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.29A0",
+        id: "yita.29A0",
         index: 0x29A0,
         subindex: 0,
         label: "方向符号 (0x29A0)",
@@ -345,7 +345,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: OPT_DIRECTION_SIGN,
     },
     SdoSpec {
-        id: "yt.29A1",
+        id: "yita.29A1",
         index: 0x29A1,
         subindex: 0,
         label: "减速比 (0x29A1)",
@@ -364,7 +364,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.29AF",
+        id: "yita.29AF",
         index: 0x29AF,
         subindex: 0,
         label: "电机相序 (0x29AF)",
@@ -383,7 +383,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.29CC",
+        id: "yita.29CC",
         index: 0x29CC,
         subindex: 0,
         label: "电机极对数 (0x29CC)",
@@ -402,7 +402,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.29CD",
+        id: "yita.29CD",
         index: 0x29CD,
         subindex: 0,
         label: "电机相电阻 (0x29CD)",
@@ -421,7 +421,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.29CE",
+        id: "yita.29CE",
         index: 0x29CE,
         subindex: 0,
         label: "电机直轴电感 Ld (0x29CE)",
@@ -440,7 +440,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.29CF",
+        id: "yita.29CF",
         index: 0x29CF,
         subindex: 0,
         label: "电机交轴电感 Lq (0x29CF)",
@@ -459,7 +459,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.29C9",
+        id: "yita.29C9",
         index: 0x29C9,
         subindex: 0,
         label: "执行器型号配置 (0x29C9)",
@@ -478,7 +478,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.29CB",
+        id: "yita.29CB",
         index: 0x29CB,
         subindex: 0,
         label: "当前生效执行器型号 (0x29CB)",
@@ -497,7 +497,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.29CA",
+        id: "yita.29CA",
         index: 0x29CA,
         subindex: 0,
         label: "执行器有效字段掩码 (0x29CA)",
@@ -516,7 +516,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.29C8",
+        id: "yita.29C8",
         index: 0x29C8,
         subindex: 0,
         label: "通信模式 (0x29C8, 重启生效)",
@@ -535,7 +535,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.29A2",
+        id: "yita.29A2",
         index: 0x29A2,
         subindex: 0,
         label: "电流限制 (0x29A2, 重启生效)",
@@ -554,7 +554,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.29A4",
+        id: "yita.29A4",
         index: 0x29A4,
         subindex: 0,
         label: "速度限制 (0x29A4, 重启生效)",
@@ -573,7 +573,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.29A5",
+        id: "yita.29A5",
         index: 0x29A5,
         subindex: 0,
         label: "加速度限制 (0x29A5, 重启生效)",
@@ -592,7 +592,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.2A20",
+        id: "yita.2A20",
         index: 0x2A20,
         subindex: 0,
         label: "减速度限制 (0x2A20, 重启生效)",
@@ -611,7 +611,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.607D.01",
+        id: "yita.607D.01",
         index: 0x607D,
         subindex: 1,
         label: "软件位置负限位 (0x607D:01)",
@@ -630,7 +630,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.607D.02",
+        id: "yita.607D.02",
         index: 0x607D,
         subindex: 2,
         label: "软件位置正限位 (0x607D:02)",
@@ -649,7 +649,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.6085",
+        id: "yita.6085",
         index: 0x6085,
         subindex: 0,
         label: "急停减速度 (0x6085)",
@@ -668,7 +668,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.60C2.01",
+        id: "yita.60C2.01",
         index: 0x60C2,
         subindex: 1,
         label: "插补周期数值 (0x60C2:01)",
@@ -687,7 +687,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.60C2.02",
+        id: "yita.60C2.02",
         index: 0x60C2,
         subindex: 2,
         label: "插补周期指数 (0x60C2:02)",
@@ -706,7 +706,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.29A9",
+        id: "yita.29A9",
         index: 0x29A9,
         subindex: 0,
         label: "轮廓加加速度 (0x29A9)",
@@ -725,7 +725,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.29AA",
+        id: "yita.29AA",
         index: 0x29AA,
         subindex: 0,
         label: "轮廓力矩上升率 (0x29AA)",
@@ -744,7 +744,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.2A21",
+        id: "yita.2A21",
         index: 0x2A21,
         subindex: 0,
         label: "轮廓力矩下降率 (0x2A21)",
@@ -763,7 +763,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.29AB",
+        id: "yita.29AB",
         index: 0x29AB,
         subindex: 0,
         label: "轮廓力矩变化率 (0x29AB)",
@@ -782,7 +782,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.29AC",
+        id: "yita.29AC",
         index: 0x29AC,
         subindex: 0,
         label: "位置轮廓曲线类型 (0x29AC)",
@@ -801,7 +801,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.29AD",
+        id: "yita.29AD",
         index: 0x29AD,
         subindex: 0,
         label: "速度轮廓曲线类型 (0x29AD)",
@@ -820,7 +820,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.29AE",
+        id: "yita.29AE",
         index: 0x29AE,
         subindex: 0,
         label: "力矩轮廓曲线类型 (0x29AE)",
@@ -839,7 +839,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.605A",
+        id: "yita.605A",
         index: 0x605A,
         subindex: 0,
         label: "急停选项码 (0x605A)",
@@ -858,7 +858,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.605B",
+        id: "yita.605B",
         index: 0x605B,
         subindex: 0,
         label: "关机选项码 (0x605B)",
@@ -877,7 +877,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.605C",
+        id: "yita.605C",
         index: 0x605C,
         subindex: 0,
         label: "失能操作选项码 (0x605C)",
@@ -896,7 +896,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.605E",
+        id: "yita.605E",
         index: 0x605E,
         subindex: 0,
         label: "故障响应选项码 (0x605E)",
@@ -915,7 +915,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.2000",
+        id: "yita.2000",
         index: 0x2000,
         subindex: 0,
         label: "应用命令字 (0x2000)",
@@ -934,7 +934,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.2153",
+        id: "yita.2153",
         index: 0x2153,
         subindex: 0,
         label: "主机模式请求 (0x2153)",
@@ -953,7 +953,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.215A",
+        id: "yita.215A",
         index: 0x215A,
         subindex: 0,
         label: "抱闸状态 (0x215A)",
@@ -972,7 +972,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.2123",
+        id: "yita.2123",
         index: 0x2123,
         subindex: 0,
         label: "第二绕组温度 (0x2123)",
@@ -991,7 +991,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.2130",
+        id: "yita.2130",
         index: 0x2130,
         subindex: 0,
         label: "驱动故障码 (0x2130)",
@@ -1010,7 +1010,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.2131",
+        id: "yita.2131",
         index: 0x2131,
         subindex: 0,
         label: "扩展故障码 2 (0x2131)",
@@ -1029,7 +1029,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.2132",
+        id: "yita.2132",
         index: 0x2132,
         subindex: 0,
         label: "扩展故障码 3 (0x2132)",
@@ -1048,7 +1048,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.603F",
+        id: "yita.603F",
         index: 0x603F,
         subindex: 0,
         label: "CiA 402 错误码 (0x603F)",
@@ -1067,7 +1067,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.2985",
+        id: "yita.2985",
         index: 0x2985,
         subindex: 0,
         label: "固件版本号 (0x2985)",
@@ -1086,7 +1086,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.2151",
+        id: "yita.2151",
         index: 0x2151,
         subindex: 0,
         label: "运动接口版本 (0x2151)",
@@ -1105,7 +1105,7 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
         options: &[],
     },
     SdoSpec {
-        id: "yt.6502",
+        id: "yita.6502",
         index: 0x6502,
         subindex: 0,
         label: "支持驱动模式掩码 (0x6502)",
@@ -1126,6 +1126,10 @@ pub(in crate::daemon) const SDO_SPECS: &[SdoSpec] = &[
 ];
 
 pub(in crate::daemon) fn spec_index(id: &str) -> Option<usize> {
+    if let Some(rest) = id.strip_prefix("yt.") {
+        let mapped = format!("yita.{rest}");
+        return SDO_SPECS.iter().position(|s| s.id == mapped);
+    }
     SDO_SPECS.iter().position(|s| s.id == id)
 }
 
@@ -1182,8 +1186,8 @@ pub(in crate::daemon) fn format_sdo_entry(spec: &SdoSpec, value: f64, saved: Opt
 }
 
 pub(in crate::daemon) fn build_modes(
-    info: &YtDeviceInfo,
-    layout: &YtPdoLayout,
+    info: &YitaDeviceInfo,
+    layout: &YitaPdoLayout,
 ) -> (Vec<Value>, Map<String, Value>, Catalog) {
     let vel_span = (info.max_output_vel_rad_s.clamp(0.5, 100.0) * 100.0).round() / 100.0;
     let torque_span = (info.output_torque_span_nm.clamp(1.0, 500.0) * 100.0).round() / 100.0;
@@ -1322,7 +1326,7 @@ pub(in crate::daemon) fn build_modes(
 }
 
 pub(in crate::daemon) fn build_txpdo_entries(
-    layout: &YtPdoLayout,
+    layout: &YitaPdoLayout,
     mode_labels: &Map<String, Value>,
 ) -> Vec<Value> {
     let mut entries = vec![json!({
@@ -1479,7 +1483,7 @@ pub(in crate::daemon) fn build_txpdo_entries(
 }
 
 pub(in crate::daemon) fn build_rxpdo_entries(
-    layout: &YtPdoLayout,
+    layout: &YitaPdoLayout,
     mode_labels: &Map<String, Value>,
 ) -> Vec<Value> {
     let mut entries = Vec::new();
@@ -1589,27 +1593,27 @@ pub(in crate::daemon) fn build_tuning_groups(sdo_entries: &[Value]) -> Vec<Value
     let present = |key: &str| sdo_entries.iter().any(|e| e["id"] == key);
     let mut groups = Vec::new();
 
-    if present("yt.2100") {
+    if present("yita.2100") {
         groups.push(json!({
             "label": "位置环",
             "modes": [1, 8],
-            "keys": ["yt.2100"],
+            "keys": ["yita.2100"],
             "anchors": {
-                "yt.2100": 50.0
+                "yita.2100": 50.0
             }
         }));
-    } else if present("yt.2105") {
+    } else if present("yita.2105") {
         groups.push(json!({
             "label": "位置环",
             "modes": [1, 8],
-            "keys": ["yt.2105"],
+            "keys": ["yita.2105"],
             "anchors": {
-                "yt.2105": 50.0
+                "yita.2105": 50.0
             }
         }));
     }
 
-    let vel_keys: Vec<&str> = ["yt.2101", "yt.2102"]
+    let vel_keys: Vec<&str> = ["yita.2101", "yita.2102"]
         .into_iter()
         .filter(|k| present(k))
         .collect();
@@ -1619,12 +1623,12 @@ pub(in crate::daemon) fn build_tuning_groups(sdo_entries: &[Value]) -> Vec<Value
             "modes": [1, 3, 8, 9],
             "keys": vel_keys,
             "anchors": {
-                "yt.2101": 5.0,
-                "yt.2102": 1.0
+                "yita.2101": 5.0,
+                "yita.2102": 1.0
             }
         }));
     } else {
-        let cur_vel_keys: Vec<&str> = ["yt.2106", "yt.2107"]
+        let cur_vel_keys: Vec<&str> = ["yita.2106", "yita.2107"]
             .into_iter()
             .filter(|k| present(k))
             .collect();
@@ -1634,14 +1638,14 @@ pub(in crate::daemon) fn build_tuning_groups(sdo_entries: &[Value]) -> Vec<Value
                 "modes": [1, 3, 8, 9],
                 "keys": cur_vel_keys,
                 "anchors": {
-                    "yt.2106": 5.0,
-                    "yt.2107": 1.0
+                    "yita.2106": 5.0,
+                    "yita.2107": 1.0
                 }
             }));
         }
     }
 
-    let pd_loop: Vec<&str> = ["yt.2103", "yt.2104"]
+    let pd_loop: Vec<&str> = ["yita.2103", "yita.2104"]
         .into_iter()
         .filter(|k| present(k))
         .collect();
@@ -1651,13 +1655,13 @@ pub(in crate::daemon) fn build_tuning_groups(sdo_entries: &[Value]) -> Vec<Value
             "modes": [-128],
             "keys": pd_loop,
             "anchors": {
-                "yt.2103": 50.0,
-                "yt.2104": 1.0
+                "yita.2103": 50.0,
+                "yita.2104": 1.0
             }
         }));
     }
 
-    let ff_keys: Vec<&str> = ["yt.2110", "yt.2111", "yt.2112"]
+    let ff_keys: Vec<&str> = ["yita.2110", "yita.2111", "yita.2112"]
         .into_iter()
         .filter(|k| present(k))
         .collect();
@@ -1671,7 +1675,7 @@ pub(in crate::daemon) fn build_tuning_groups(sdo_entries: &[Value]) -> Vec<Value
     groups
 }
 
-pub(in crate::daemon) fn build_workflows(info: &YtDeviceInfo) -> Vec<Value> {
+pub(in crate::daemon) fn build_workflows(info: &YitaDeviceInfo) -> Vec<Value> {
     let mut workflows = Vec::new();
     if info.encoder_cal_supported {
         workflows.push(json!({
@@ -1714,7 +1718,7 @@ pub(in crate::daemon) fn build_workflows(info: &YtDeviceInfo) -> Vec<Value> {
     }
     if info.app_cmd_supported {
         workflows.push(json!({
-            "id": "yt_friction_id",
+            "id": "yita_friction_id",
             "title": "摩擦辨识",
             "subtitle": "辨识静摩擦与 Stribeck 曲线并自动写入冷机/热机槽 (0x2000=0x1025/0x1026)",
             "actionLabel": "辨识",
@@ -1740,7 +1744,10 @@ pub(in crate::daemon) fn build_workflows(info: &YtDeviceInfo) -> Vec<Value> {
     workflows
 }
 
-pub(in crate::daemon) fn build_scope_profile(info: &YtDeviceInfo, layout: &YtPdoLayout) -> Value {
+pub(in crate::daemon) fn build_scope_profile(
+    info: &YitaDeviceInfo,
+    layout: &YitaPdoLayout,
+) -> Value {
     let mut channels = vec![
         json!({ "id": "output_position_rad", "label": "Tx 输出轴位置", "group": "TxPDO · 输出轴", "unit": "rad", "axisGroup": "angle", "color": "#8B5CF6", "defaultVisible": false, "dashed": false }),
     ];
@@ -1813,7 +1820,7 @@ pub(in crate::daemon) fn build_scope_profile(info: &YtDeviceInfo, layout: &YtPdo
     };
     json!({
         "schema": "rtscope-profile/v1",
-        "name": format!("YT · {}", info.display_model()),
+        "name": format!("YITA · {}", info.display_model()),
         "axisGroups": {
             "current": { "title": "电流 (A)" },
             "velocity": { "title": "速度 (rad/s)" },

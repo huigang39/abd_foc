@@ -27,6 +27,7 @@ pub fn is_uid_key(sn: &str) -> bool {
     let trimmed = sn.trim();
     if (trimmed.starts_with("TCHL-") && trimmed.len() > 5)
         || (trimmed.starts_with("HUAYAN-") && trimmed.len() > 7)
+        || (trimmed.starts_with("YITA-") && trimmed.len() > 5)
         || (trimmed.starts_with("YT-") && trimmed.len() > 3)
     {
         return true;
@@ -75,6 +76,7 @@ pub fn format_uid_badge(uid: &str, max_len: usize) -> String {
     let short = format_uid_short(&cleaned, max_len);
     if cleaned.starts_with("TCHL-")
         || cleaned.starts_with("HUAYAN-")
+        || cleaned.starts_with("YITA-")
         || cleaned.starts_with("YT-")
         || cleaned.contains(':')
     {

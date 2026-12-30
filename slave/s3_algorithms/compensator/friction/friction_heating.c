@@ -98,7 +98,7 @@ static void heat_power(FrictionThermal *t,
     const float factor = clamp((stop - h->board_c - 1) / 8, 0, 1);
     const float board =
         configured * fminf(factor, target < 60 ? 1 : clamp((high - h->board_c) / 4, 0, 1));
-    const float vector = .95f * s->vector_limit;
+    const float vector = .90f * s->vector_limit;
     s->limit_a = fminf(board, sqrtf(fmaxf(0, vector * vector - s->iq * s->iq)));
     if (h->modulation > .82f)
         s->limit_a = fminf(s->limit_a, fmaxf(.5f, s->id));
@@ -163,7 +163,7 @@ uint8_t friction_heat_run(FrictionThermal *t,
     } else {
         const bool low = s->topup || t->phase == FT_INTERRUPT;
         const float iq_max = low ? in->limit_a : fminf(fmaxf(5, 2.5f * in->limit_a), .4f * h->imax);
-        const float cap = .95f * s->vector_limit;
+        const float cap = .90f * s->vector_limit;
         const float limit = fminf(iq_max, sqrtf(fmaxf(0, cap * cap - s->id * s->id)));
         const float error = s->reference - velocity;
         const float prop = (low ? 1.4f : .6f) * error;

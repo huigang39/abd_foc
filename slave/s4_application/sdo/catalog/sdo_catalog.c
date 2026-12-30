@@ -2032,14 +2032,14 @@ void sdo_catalog_init(SdoService *sdo, const DriveConfig *limits) {
             10000.0f);
     }
     if (limits->friction_configured) {
-        add(sdo, limits, 0x7101, SDO_TYPE_FLOAT32, 0, "摩擦补偿", "增益", "", 0, 2);
+        add(sdo, limits, 0x7101, SDO_TYPE_FLOAT32, 0, "摩擦与齿槽补偿", "摩擦增益", "", 0, 2);
         add(sdo,
             limits,
             0x7102,
             SDO_TYPE_FLOAT32,
             SDO_FLAG_DISABLED,
-            "摩擦补偿",
-            "q 轴电流限幅",
+            "摩擦与齿槽补偿",
+            "摩擦 q 轴电流限幅",
             "A",
             .000001f,
             1e6f);
@@ -2203,14 +2203,14 @@ void sdo_catalog_init(SdoService *sdo, const DriveConfig *limits) {
             limits->current.current_limit_a);
     }
     if (limits->cogging_configured) {
-        add(sdo, limits, 0x7103, SDO_TYPE_FLOAT32, 0, "齿槽转矩补偿", "增益", "", 0, 2);
+        add(sdo, limits, 0x7103, SDO_TYPE_FLOAT32, 0, "摩擦与齿槽补偿", "齿槽增益", "", 0, 2);
         add(sdo,
             limits,
             0x7104,
             SDO_TYPE_FLOAT32,
             SDO_FLAG_DISABLED,
-            "齿槽转矩补偿",
-            "q 轴电流限幅",
+            "摩擦与齿槽补偿",
+            "齿槽 q 轴电流限幅",
             "A",
             .000001f,
             1e6f);

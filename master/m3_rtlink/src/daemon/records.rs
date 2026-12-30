@@ -611,11 +611,11 @@ impl RtlinkDaemonState {
                 false,
             );
         }
-        if let Some(yt) = &self.yt_active {
+        if let Some(yita) = &self.yita_active {
             return (
-                self.external_devices_base().join("YT"),
-                "YT".to_owned(),
-                yt.info.display_model(),
+                self.external_devices_base().join("YITA"),
+                "YITA".to_owned(),
+                yita.info.display_model(),
                 false,
             );
         }
@@ -742,15 +742,17 @@ impl RtlinkDaemonState {
                         false,
                     );
                 }
-                if family == "yt" {
-                    let label = if raw_name.is_empty() || raw_name == "YT_Objects" {
-                        "YT 关节模组".to_owned()
+                if family == "yita" {
+                    let label = if raw_name.is_empty()
+                        || ethercat_yita::is_default_yita_object_name(raw_name)
+                    {
+                        "YITA 关节模组".to_owned()
                     } else {
-                        format!("YT ({raw_name})")
+                        format!("YITA ({raw_name})")
                     };
                     return (
-                        self.external_devices_base().join("YT"),
-                        "YT".to_owned(),
+                        self.external_devices_base().join("YITA"),
+                        "YITA".to_owned(),
                         label,
                         false,
                     );

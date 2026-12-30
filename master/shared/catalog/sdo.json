@@ -256,18 +256,12 @@
   },
   {
     "page": "algo-compensator",
-    "title": "摩擦补偿",
+    "title": "摩擦与齿槽补偿",
     "items": [
       {"index": "7101", "field": "friction.gain"},
-      {"index": "7102", "field": "friction.limitA"}
-    ]
-  },
-  {
-    "page": "algo-compensator",
-    "title": "齿槽转矩补偿",
-    "items": [
-      {"index": "7103", "field": "cogging.gain"},
-      {"index": "7104", "field": "cogging.limitA"}
+      {"index": "7102", "field": "friction.limitA"},
+      {"index": "7103", "field": "friction.coggingGain"},
+      {"index": "7104", "field": "friction.coggingLimitA"}
     ]
   },
   {

@@ -5,7 +5,7 @@ use crate::daemon::{RtlinkDaemonState, ethercat_pdo::EthercatProtocol, execute_s
 use serde_json::json;
 use std::time::{Duration, Instant};
 
-fn build_yt_daemon() -> (RtlinkDaemonState, EthercatProtocol) {
+fn build_yita_daemon() -> (RtlinkDaemonState, EthercatProtocol) {
     let mut state = RtlinkDaemonState::initialize(None, None);
     state.connected = true;
     state.transport = "ethernet".into();
@@ -15,10 +15,10 @@ fn build_yt_daemon() -> (RtlinkDaemonState, EthercatProtocol) {
     state.ethercat_pdo_active = true;
     state.ethercat_session_claimed = true;
 
-    let mut info = YtDeviceInfo {
-        device_name: "YT_Objects".into(),
+    let mut info = YitaDeviceInfo {
+        device_name: "YITA_Objects".into(),
         firmware_version: Some(0x0104),
-        serial_number: "YT20260001".into(),
+        serial_number: "YITA20260001".into(),
         active_actuator_model: Some(100),
         reduction_ratio: 100.0,
         current_limit_a: 30.0,
@@ -34,23 +34,23 @@ fn build_yt_daemon() -> (RtlinkDaemonState, EthercatProtocol) {
     };
     info.recompute_derived();
 
-    let layout = YtPdoLayout::default_1600_1a00();
-    let mut sdo = sdo::YtSdoState::default();
+    let layout = YitaPdoLayout::default_1600_1a00();
+    let mut sdo = sdo::YitaSdoState::default();
     for spec in SDO_SPECS {
         sdo.entries
             .push(format_sdo_entry(spec, 1.0, spec.writable.then_some(1.0)));
     }
     sdo.generation = 1;
 
-    let yt = YtRuntimeState::new(info, layout.clone(), false, 0, sdo);
+    let yita = YitaRuntimeState::new(info, layout.clone(), false, 0, sdo);
     state.rxpdo_values.insert("controlword".into(), json!(6));
     state.rxpdo_values.insert("mode".into(), json!(8));
     state.rxpdo_values.insert("target".into(), json!(0.25));
     state.rxpdo_values.insert("velocity_ff".into(), json!(0.0));
     state.rxpdo_values.insert("torque_ff".into(), json!(0.0));
-    state.yt_active = Some(yt);
+    state.yita_active = Some(yita);
 
-    let proto = EthercatProtocol::Yt(Box::new(YtSession {
+    let proto = EthercatProtocol::Yita(Box::new(YitaSession {
         layout,
         dc_enabled: false,
         dc_period_us: 0,
@@ -59,7 +59,7 @@ fn build_yt_daemon() -> (RtlinkDaemonState, EthercatProtocol) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn encode_yt_tx_frame(
+fn encode_yita_tx_frame(
     sw: u16,
     pos_rad: f32,
     vel_rad_s: f32,
@@ -92,12 +92,12 @@ fn encode_yt_tx_frame(
 }
 
 #[test]
-fn yt_default_pdo_layout_matches_esi_16b_rx_and_48b_tx() {
-    let layout = YtPdoLayout::default_1600_1a00();
+fn yita_default_pdo_layout_matches_esi_16b_rx_and_48b_tx() {
+    let layout = YitaPdoLayout::default_1600_1a00();
     assert_eq!(layout.rx_bytes, 16);
     assert_eq!(layout.tx_bytes, 48);
 
-    let cmd = YtRxCommand {
+    let cmd = YitaRxCommand {
         controlword: 0x000F,
         mode: 8,
         target_pos_rad: 1.25,
@@ -113,8 +113,8 @@ fn yt_default_pdo_layout_matches_esi_16b_rx_and_48b_tx() {
     assert_eq!(wire[14] as i8, 8);
     assert_eq!(wire[15], 0);
 
-    let info = YtDeviceInfo::default();
-    let tx = encode_yt_tx_frame(
+    let info = YitaDeviceInfo::default();
+    let tx = encode_yita_tx_frame(
         0x0027, 0.5, -1.25, 8.5, 8, 4.2, 123_456, 654_321, -1200, 9, 42.5, 51.0, 48.2,
     );
     let dec = layout.decode_tx(&tx, &info).unwrap();
@@ -135,12 +135,12 @@ fn yt_default_pdo_layout_matches_esi_16b_rx_and_48b_tx() {
 }
 
 #[test]
-fn yt_identification_serial_decoding_and_sdo_f32_codec_work() {
+fn yita_identification_serial_decoding_and_sdo_f32_codec_work() {
     let slave = ethercat::Slave {
         position: 1,
         name: "YT_Objects".into(),
-        vendor: YT_VENDOR_ID,
-        product: YT_PRODUCT_CODE,
+        vendor: YITA_VENDOR_ID,
+        product: YITA_PRODUCT_CODE,
         revision: 4,
         serial: 0x0000_002A,
         alias: 0,
@@ -150,14 +150,18 @@ fn yt_identification_serial_decoding_and_sdo_f32_codec_work() {
         input_bits: 384,
         al_code: 0,
     };
-    assert!(is_yt_slave_info(&slave));
+    assert!(is_yita_slave_info(&slave));
     assert_eq!(
-        normalize_yt_serial(" YT-SN009/A. \0"),
-        Some("YT-SN009_A".into())
+        normalize_yita_serial(" YITA-SN009/A. \0"),
+        Some("YITA-SN009_A".into())
+    );
+    assert_eq!(
+        normalize_yita_serial(" YT-SN009/A. \0"),
+        Some("YITA-SN009_A".into())
     );
     let mut raw_sn = [0u8; 20];
-    raw_sn[..8].copy_from_slice(b"YT100P07");
-    assert_eq!(decode_serial_bytes(&raw_sn), Some("YT-YT100P07".into()));
+    raw_sn[..10].copy_from_slice(b"YITA100P07");
+    assert_eq!(decode_serial_bytes(&raw_sn), Some("YITA-YITA100P07".into()));
 
     let encoded = SdoDataType::F32.encode_raw(12.345).unwrap();
     let decoded = SdoDataType::F32.decode_raw(&encoded).unwrap();
@@ -165,11 +169,11 @@ fn yt_identification_serial_decoding_and_sdo_f32_codec_work() {
 }
 
 #[test]
-fn yt_cia402_enable_csp_csv_cst_and_snapshot_metadata_work() {
-    let (mut state, proto) = build_yt_daemon();
+fn yita_cia402_enable_csp_csv_cst_and_snapshot_metadata_work() {
+    let (mut state, proto) = build_yita_daemon();
     let t0 = Instant::now();
 
-    let tx_ready = encode_yt_tx_frame(
+    let tx_ready = encode_yita_tx_frame(
         0x0021, 0.4, 0.0, 0.0, 8, 0.0, 10, 20, 0, 0, 30.0, 32.0, 48.0,
     );
     assert!(state.ingest_ethercat_rx(&proto, &tx_ready, t0, 0.0));
@@ -194,7 +198,7 @@ fn yt_cia402_enable_csp_csv_cst_and_snapshot_metadata_work() {
         .unwrap();
     assert_eq!(u16::from_le_bytes([last_wire[0], last_wire[1]]), 7);
 
-    let tx_switched = encode_yt_tx_frame(
+    let tx_switched = encode_yita_tx_frame(
         0x0023, 0.4, 0.0, 0.0, 8, 0.0, 10, 20, 0, 0, 30.0, 32.0, 48.0,
     );
     state.ingest_ethercat_rx(&proto, &tx_switched, t0 + Duration::from_millis(4), 0.004);
@@ -206,7 +210,7 @@ fn yt_cia402_enable_csp_csv_cst_and_snapshot_metadata_work() {
         .unwrap();
     assert_eq!(u16::from_le_bytes([last_wire[0], last_wire[1]]), 15);
 
-    let tx_enabled = encode_yt_tx_frame(
+    let tx_enabled = encode_yita_tx_frame(
         0x0027, 0.4, 0.0, 0.0, 8, 0.5, 10, 20, 0, 0, 30.0, 32.0, 48.0,
     );
     state.ingest_ethercat_rx(&proto, &tx_enabled, t0 + Duration::from_millis(6), 0.006);
@@ -257,7 +261,7 @@ fn yt_cia402_enable_csp_csv_cst_and_snapshot_metadata_work() {
 
     let full = state.build_full_state();
     assert_eq!(full["sdoSource"], "coe");
-    assert_eq!(full["deviceModel"], "YT");
+    assert_eq!(full["deviceModel"], "YITA");
     assert_eq!(full["deviceProjectBound"], false);
     assert_eq!(full["capabilities"]["canSdoSave"], true);
     assert_eq!(full["capabilities"]["canSdoRestore"], true);
@@ -274,12 +278,12 @@ fn yt_cia402_enable_csp_csv_cst_and_snapshot_metadata_work() {
             "encoder_calibration",
             "electrical_zero",
             "position_zero",
-            "yt_friction_id"
+            "yita_friction_id"
         ]
     );
 
     execute_state_action(&mut state, "device.disable", &Value::Null).unwrap();
-    let tx_disabled = encode_yt_tx_frame(
+    let tx_disabled = encode_yita_tx_frame(
         0x0040, 0.4, 0.0, 0.0, 8, 0.0, 10, 20, 0, 0, 30.0, 32.0, 48.0,
     );
     state.ingest_ethercat_rx(&proto, &tx_disabled, t0 + Duration::from_millis(12), 0.012);
@@ -297,18 +301,32 @@ fn yt_cia402_enable_csp_csv_cst_and_snapshot_metadata_work() {
         &json!({"id": "encoder_calibration"}),
     )
     .unwrap();
-    assert!(state.yt_active.as_ref().unwrap().active_workflow.is_some());
+    assert!(
+        state
+            .yita_active
+            .as_ref()
+            .unwrap()
+            .active_workflow
+            .is_some()
+    );
     execute_state_action(
         &mut state,
         "workflow.discard",
         &json!({"id": "encoder_calibration"}),
     )
     .unwrap();
-    assert!(state.yt_active.as_ref().unwrap().active_workflow.is_none());
+    assert!(
+        state
+            .yita_active
+            .as_ref()
+            .unwrap()
+            .active_workflow
+            .is_none()
+    );
 }
 
 #[test]
-fn yt_fault_classification_maps_2130_bitmask_warnings_and_cia402() {
+fn yita_fault_classification_maps_2130_bitmask_warnings_and_cia402() {
     let (f_uncal, w_none) = decode_fault_state(0x3010, 0x0000_3010, 0, 0x0008);
     assert_eq!(f_uncal[0], (1 << 4) | (1 << 12) | (1 << 13));
     assert_eq!(w_none[0], 0);
@@ -328,7 +346,7 @@ fn yt_fault_classification_maps_2130_bitmask_warnings_and_cia402() {
     cal_bytes[8..12].copy_from_slice(&1u32.to_le_bytes());
     cal_bytes[16..20].copy_from_slice(&USER_CALI_COMPLETED.to_le_bytes());
     cal_bytes[24..28].copy_from_slice(&3u32.to_le_bytes());
-    let snap = YtCalibrationSnapshot::decode(&cal_bytes).unwrap();
+    let snap = YitaCalibrationSnapshot::decode(&cal_bytes).unwrap();
     assert!(snap.can_start && snap.calibrated);
     assert_eq!(snap.phase, USER_CALI_COMPLETED);
     assert_eq!(snap.attempt, 3);

@@ -1030,11 +1030,9 @@ fn sdo_entries_strictly_mirror_configuration_cards_and_prerequisites() {
             .contains("力矩传感器")
     );
     let comp_opts = st["availableOptions"]["compensator"].as_array().unwrap();
-    let cog_comp = comp_opts.iter().find(|o| o["value"] == "cogging").unwrap();
-    assert_eq!(cog_comp["label"], "齿槽转矩补偿");
-    assert_ne!(cog_comp["disabled"], true);
+    assert!(!comp_opts.iter().any(|o| o["value"] == "cogging"));
     let fric_comp = comp_opts.iter().find(|o| o["value"] == "friction").unwrap();
-    assert_eq!(fric_comp["label"], "摩擦补偿");
+    assert_eq!(fric_comp["label"], "摩擦与齿槽补偿");
     assert_ne!(fric_comp["disabled"], true);
 
     let loop_opts = st["availableOptions"]["controlLoops"].as_array().unwrap();
@@ -1716,8 +1714,7 @@ fn offline_parameters_follow_compiled_features_and_are_read_only() {
             assert!(!matches!(
                 row["sdoId"].as_u64(),
                 Some(
-                    0x9305 | 0x9306 | 0x9307 | 0x9403 | 0x9404 | 0x9501 | 0x9502 | 0xDF01 | 0xE201
-                        ..=0xE403
+                    0x9306 | 0x9307 | 0x9403 | 0x9404 | 0x9501 | 0x9502 | 0xDF01 | 0xE201..=0xE403
                 )
             ));
             if row["type"] != "bool" {
@@ -3577,7 +3574,7 @@ fn calibration_wysiwyg_fields_sync_with_sdo_preview_and_codegen() {
     assert_eq!(sdo(0x9303)["label"], "目标温升率");
     assert_eq!(sdo(0x9304)["value"], 3.5);
     assert_eq!(sdo(0x9304)["label"], "d 轴电流限幅");
-    for removed in [0x9305, 0x9306, 0x9307, 0x9403, 0x9404, 0x9501, 0x9502] {
+    for removed in [0x9306, 0x9307, 0x9403, 0x9404, 0x9501, 0x9502] {
         assert!(!rows.iter().any(|r| r["sdoId"] == removed));
     }
 }
@@ -3807,17 +3804,16 @@ fn toggling_features_and_restoring_parameters_clears_dirty_and_rebuild_pending()
     assert_eq!(initial["rebuildPending"], false);
 
     let orig_comp = initial["compiledChildren"]["algo-compensator"].clone();
-    let mut with_cog = orig_comp.as_array().unwrap().clone();
-    with_cog.push(json!("cogging"));
-    let s1 = state
-        .apply_mutation(&json!({
-            "op": "set_compiled_children",
-            "moduleId": "algo-compensator",
-            "types": with_cog
-        }))
-        .unwrap();
-    assert_eq!(s1["dirty"], true);
-    let preview = s1["sdoPreview"].as_array().unwrap();
+    assert_eq!(
+        orig_comp,
+        json!([
+            "friction",
+            "harmonic_reducer_torque_harmonic",
+            "torque_thermal_gradient",
+            "vibration_damping"
+        ])
+    );
+    let preview = initial["sdoPreview"].as_array().unwrap();
     let sdo_group = |id: u64| {
         preview
             .iter()
@@ -3825,25 +3821,15 @@ fn toggling_features_and_restoring_parameters_clears_dirty_and_rebuild_pending()
             .and_then(|r| r["group"].as_str())
             .unwrap()
     };
-    assert_eq!(sdo_group(0x7101), "摩擦补偿");
-    assert_eq!(sdo_group(0x7102), "摩擦补偿");
-    assert_eq!(sdo_group(0x7103), "齿槽转矩补偿");
-    assert_eq!(sdo_group(0x7104), "齿槽转矩补偿");
+    assert_eq!(sdo_group(0x7101), "摩擦与齿槽补偿");
+    assert_eq!(sdo_group(0x7102), "摩擦与齿槽补偿");
+    assert_eq!(sdo_group(0x7103), "摩擦与齿槽补偿");
+    assert_eq!(sdo_group(0x7104), "摩擦与齿槽补偿");
     assert_eq!(sdo_group(0x7201), "谐波减速机力矩倍频补偿");
     assert_eq!(sdo_group(0x7301), "力矩传感器热梯度补偿");
     assert_eq!(sdo_group(0x7401), "振动抑制");
     assert_eq!(sdo_group(0x8101), "温度低通滤波器");
     assert_eq!(sdo_group(0x8201), "负载力矩低通滤波器");
-
-    let s2 = state
-        .apply_mutation(&json!({
-            "op": "set_compiled_children",
-            "moduleId": "algo-compensator",
-            "types": orig_comp
-        }))
-        .unwrap();
-    assert_eq!(s2["dirty"], false);
-    assert_eq!(s2["rebuildPending"], false);
 
     let without_fric: Vec<Value> = orig_comp
         .as_array()
@@ -3860,15 +3846,37 @@ fn toggling_features_and_restoring_parameters_clears_dirty_and_rebuild_pending()
         }))
         .unwrap();
     assert_eq!(s3["dirty"], true);
+    let mut readded = without_fric;
+    readded.push(json!("friction"));
     let s4 = state
         .apply_mutation(&json!({
             "op": "set_compiled_children",
             "moduleId": "algo-compensator",
-            "types": orig_comp
+            "types": readded
         }))
         .unwrap();
     assert_eq!(s4["dirty"], false);
     assert_eq!(s4["rebuildPending"], false);
+    let comp_titles: Vec<&str> = s4["moduleCatalog"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == "algo-compensator")
+        .unwrap()["children"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| c["title"].as_str())
+        .collect();
+    assert_eq!(
+        comp_titles,
+        [
+            "摩擦与齿槽补偿",
+            "谐波减速机力矩倍频补偿",
+            "力矩传感器热梯度补偿",
+            "振动抑制"
+        ]
+    );
 
     let orig_filt = initial["compiledChildren"]["algo-filter"].clone();
     let s_f1 = state

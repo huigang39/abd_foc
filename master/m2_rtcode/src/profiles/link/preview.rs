@@ -1128,10 +1128,20 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
     if c["friction_configured"] == true {
         rows.fields(
             &t["friction"],
-            "摩擦补偿",
+            "摩擦与齿槽补偿",
             &[
-                (0x7101, "gain", "增益", "", 0., 2.),
-                (0x7102, "limit_a", "q 轴电流限幅", "A", 1e-6, 1e6),
+                (0x7101, "gain", "摩擦增益", "", 0., 2.),
+                (0x7102, "limit_a", "摩擦 q 轴电流限幅", "A", 1e-6, 1e6),
+            ],
+        );
+    }
+    if c["cogging_configured"] == true {
+        rows.fields(
+            &t["cogging"],
+            "摩擦与齿槽补偿",
+            &[
+                (0x7103, "gain", "齿槽增益", "", 0., 2.),
+                (0x7104, "limit_a", "齿槽 q 轴电流限幅", "A", 1e-6, 1e6),
             ],
         );
     }
@@ -1142,16 +1152,6 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
             &[
                 (0x7201, "gain", "增益", "", 0., 2.),
                 (0x7202, "limit_nm", "力矩限幅", "N·m", 1e-6, 1e6),
-            ],
-        );
-    }
-    if c["cogging_configured"] == true {
-        rows.fields(
-            &t["cogging"],
-            "齿槽转矩补偿",
-            &[
-                (0x7103, "gain", "增益", "", 0., 2.),
-                (0x7104, "limit_a", "q 轴电流限幅", "A", 1e-6, 1e6),
             ],
         );
     }

@@ -677,6 +677,24 @@ pub fn dropdown_select(
     )
 }
 
+pub fn dropdown_select_plain(
+    current: &Value,
+    options: &[Value],
+    placeholder: &str,
+    max_width: f32,
+    on_select: impl Fn(Value) + 'static,
+) -> AnyElement {
+    dropdown_with_options(
+        current,
+        options,
+        placeholder,
+        max_width,
+        true,
+        Some(false),
+        on_select,
+    )
+}
+
 pub(crate) fn dropdown_select_plain_with_commit(
     current: &Value,
     options: &[Value],

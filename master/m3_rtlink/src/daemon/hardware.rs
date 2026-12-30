@@ -205,8 +205,8 @@ impl RtlinkDaemonState {
         if let Some(mut huayan) = self.huayan_active.take() {
             huayan.sdo.fail_all("连接已断开");
         }
-        if let Some(mut yt) = self.yt_active.take() {
-            yt.sdo.fail_all("连接已断开");
+        if let Some(mut yita) = self.yita_active.take() {
+            yita.sdo.fail_all("连接已断开");
         }
         if let Some(mut fsa) = self.fsa_active.take() {
             fsa.close();

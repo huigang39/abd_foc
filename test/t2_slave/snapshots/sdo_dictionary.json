@@ -668,24 +668,18 @@
         {
           "field": "friction.limitA",
           "index": "7102"
-        }
-      ],
-      "page": "algo-compensator",
-      "title": "摩擦补偿"
-    },
-    {
-      "items": [
+        },
         {
-          "field": "cogging.gain",
+          "field": "friction.coggingGain",
           "index": "7103"
         },
         {
-          "field": "cogging.limitA",
+          "field": "friction.coggingLimitA",
           "index": "7104"
         }
       ],
       "page": "algo-compensator",
-      "title": "齿槽转矩补偿"
+      "title": "摩擦与齿槽补偿"
     },
     {
       "items": [
@@ -2955,7 +2949,7 @@
           "id": "algo-compensator.friction.gain",
           "index": "0x7101",
           "key": "gain",
-          "max": 100.0,
+          "max": 2.0,
           "min": 0.0,
           "subindex": "0x00",
           "type": "f32",
@@ -2965,6 +2959,26 @@
           "id": "algo-compensator.friction.limitA",
           "index": "0x7102",
           "key": "limitA",
+          "max": 1000000.0,
+          "min": 1e-06,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-compensator.friction.coggingGain",
+          "index": "0x7103",
+          "key": "coggingGain",
+          "max": 2.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-compensator.friction.coggingLimitA",
+          "index": "0x7104",
+          "key": "coggingLimitA",
           "max": 1000000.0,
           "min": 1e-06,
           "subindex": "0x00",
@@ -3227,6 +3241,16 @@
           "key": "frictionHeatLimitA",
           "max": null,
           "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-calibration.coggingCurrentA",
+          "index": "0x9305",
+          "key": "coggingCurrentA",
+          "max": null,
+          "min": 0.01,
           "subindex": "0x00",
           "type": "f32",
           "writable": true
@@ -5480,7 +5504,7 @@
           "id": "algo-compensator.friction.gain",
           "index": "0x7101",
           "key": "gain",
-          "max": 100.0,
+          "max": 2.0,
           "min": 0.0,
           "subindex": "0x00",
           "type": "f32",
@@ -5490,6 +5514,26 @@
           "id": "algo-compensator.friction.limitA",
           "index": "0x7102",
           "key": "limitA",
+          "max": 1000000.0,
+          "min": 1e-06,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-compensator.friction.coggingGain",
+          "index": "0x7103",
+          "key": "coggingGain",
+          "max": 2.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-compensator.friction.coggingLimitA",
+          "index": "0x7104",
+          "key": "coggingLimitA",
           "max": 1000000.0,
           "min": 1e-06,
           "subindex": "0x00",
@@ -5602,6 +5646,16 @@
           "key": "frictionHeatLimitA",
           "max": null,
           "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-calibration.coggingCurrentA",
+          "index": "0x9305",
+          "key": "coggingCurrentA",
+          "max": null,
+          "min": 0.01,
           "subindex": "0x00",
           "type": "f32",
           "writable": true

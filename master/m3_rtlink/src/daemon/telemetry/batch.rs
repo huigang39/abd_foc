@@ -358,13 +358,16 @@ impl RtlinkDaemonState {
             );
             return out;
         }
-        if let Some(yt) = &self.yt_active {
+        if let Some(yita) = &self.yita_active {
             let mut out = BTreeMap::new();
-            out.insert("cmd_output_position_rad".into(), yt.last_rx_phys.0);
-            out.insert("cmd_output_velocity_rad_s".into(), yt.last_rx_phys.1);
-            out.insert("cmd_torque_nm".into(), yt.last_rx_phys.2);
-            out.insert("cmd_mode".into(), f64::from(yt.last_rx.mode));
-            out.insert("cmd_controlword".into(), f64::from(yt.last_rx.controlword));
+            out.insert("cmd_output_position_rad".into(), yita.last_rx_phys.0);
+            out.insert("cmd_output_velocity_rad_s".into(), yita.last_rx_phys.1);
+            out.insert("cmd_torque_nm".into(), yita.last_rx_phys.2);
+            out.insert("cmd_mode".into(), f64::from(yita.last_rx.mode));
+            out.insert(
+                "cmd_controlword".into(),
+                f64::from(yita.last_rx.controlword),
+            );
             return out;
         }
         if let Some(fsa) = &self.fsa_active {
@@ -416,12 +419,12 @@ impl RtlinkDaemonState {
         {
             return unit.to_owned();
         }
-        if let Some(yt) = &self.yt_active
-            && let Some(unit) = yt
+        if let Some(yita) = &self.yita_active
+            && let Some(unit) = yita
                 .txpdo_entries
                 .iter()
-                .chain(yt.rxpdo_entries.iter())
-                .chain(yt.host_command_entries.iter())
+                .chain(yita.rxpdo_entries.iter())
+                .chain(yita.host_command_entries.iter())
                 .find(|entry| entry["id"].as_str() == Some(key))
                 .and_then(|entry| entry["unit"].as_str())
                 .filter(|u| !u.is_empty())
@@ -467,7 +470,7 @@ impl RtlinkDaemonState {
     fn rebuild_scope_layout_if_needed(&mut self) {
         let suppress_host = self.tchl_active.is_some()
             || self.huayan_active.is_some()
-            || self.yt_active.is_some()
+            || self.yita_active.is_some()
             || self.fsa_active.is_some()
             || self.canopen_active.is_some()
             || self.external_device.is_some();
@@ -531,7 +534,7 @@ impl RtlinkDaemonState {
         let rx = &self.rxpdo_actual_values;
         let commands: &[ObjectEntry] = if self.tchl_active.is_some()
             || self.huayan_active.is_some()
-            || self.yt_active.is_some()
+            || self.yita_active.is_some()
             || self.fsa_active.is_some()
             || self.canopen_active.is_some()
             || self.external_device.is_some()
@@ -584,7 +587,7 @@ impl RtlinkDaemonState {
         let rx = &self.rxpdo_actual_values;
         let commands: &[ObjectEntry] = if self.tchl_active.is_some()
             || self.huayan_active.is_some()
-            || self.yt_active.is_some()
+            || self.yita_active.is_some()
             || self.fsa_active.is_some()
             || self.canopen_active.is_some()
             || self.external_device.is_some()

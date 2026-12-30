@@ -243,14 +243,14 @@ pub(super) enum EthercatProtocol {
     Fsaneo,
     Tchl(Box<ethercat_tchl::TchlSession>),
     Huayan(Box<ethercat_huayan::HuayanSession>),
-    Yt(Box<ethercat_yt::YtSession>),
+    Yita(Box<ethercat_yita::YitaSession>),
 }
 
 impl EthercatProtocol {
     pub(super) fn has_rx_tuning(&self) -> bool {
         match self {
             Self::AbdFoc(mapping) => mapping.has_rx_tuning(),
-            Self::Fsaneo | Self::Tchl(_) | Self::Huayan(_) | Self::Yt(_) => false,
+            Self::Fsaneo | Self::Tchl(_) | Self::Huayan(_) | Self::Yita(_) => false,
         }
     }
 
@@ -258,7 +258,7 @@ impl EthercatProtocol {
         match self {
             Self::AbdFoc(mapping) => mapping.has_tx_echo(),
             Self::Fsaneo => true,
-            Self::Tchl(_) | Self::Huayan(_) | Self::Yt(_) => false,
+            Self::Tchl(_) | Self::Huayan(_) | Self::Yita(_) => false,
         }
     }
 
@@ -272,7 +272,7 @@ impl EthercatProtocol {
             Self::Fsaneo => (FSANEO_RX_BYTES, FSANEO_TX_BYTES),
             Self::Tchl(session) => (session.layout.rx_bytes, session.layout.tx_bytes),
             Self::Huayan(session) => (session.layout.rx_bytes, session.layout.tx_bytes),
-            Self::Yt(session) => (session.layout.rx_bytes, session.layout.tx_bytes),
+            Self::Yita(session) => (session.layout.rx_bytes, session.layout.tx_bytes),
         }
     }
 }
@@ -652,8 +652,8 @@ impl LiveEthercatSession {
                 };
                 session.layout.pack_rx(&safe)
             }
-            EthercatProtocol::Yt(session) => {
-                let safe = ethercat_yt::YtRxCommand {
+            EthercatProtocol::Yita(session) => {
+                let safe = ethercat_yita::YitaRxCommand {
                     controlword: 0,
                     mode: 8,
                     ..Default::default()
@@ -1084,8 +1084,8 @@ impl RtlinkDaemonState {
         if let Some(mut huayan) = self.huayan_active.take() {
             huayan.sdo.fail_all("EtherCAT 会话已关闭");
         }
-        if let Some(mut yt) = self.yt_active.take() {
-            yt.sdo.fail_all("EtherCAT 会话已关闭");
+        if let Some(mut yita) = self.yita_active.take() {
+            yita.sdo.fail_all("EtherCAT 会话已关闭");
         }
     }
 
@@ -1101,10 +1101,10 @@ impl RtlinkDaemonState {
             .as_ref()
             .is_some_and(|s| matches!(s.protocol, EthercatProtocol::Huayan(_)))
             || self.huayan_active.is_some();
-        let is_yt = live
+        let is_yita = live
             .as_ref()
-            .is_some_and(|s| matches!(s.protocol, EthercatProtocol::Yt(_)))
-            || self.yt_active.is_some();
+            .is_some_and(|s| matches!(s.protocol, EthercatProtocol::Yita(_)))
+            || self.yita_active.is_some();
         let is_tchl = live
             .as_ref()
             .is_some_and(|s| matches!(s.protocol, EthercatProtocol::Tchl(_)))
@@ -1135,8 +1135,8 @@ impl RtlinkDaemonState {
         if let Some(mut huayan) = self.huayan_active.take() {
             huayan.sdo.fail_all("设备正在重启");
         }
-        if let Some(mut yt) = self.yt_active.take() {
-            yt.sdo.fail_all("设备正在重启");
+        if let Some(mut yita) = self.yita_active.take() {
+            yita.sdo.fail_all("设备正在重启");
         }
 
         if is_fsaneo {
@@ -1164,10 +1164,10 @@ impl RtlinkDaemonState {
                 ethercat_tchl::sdo::PR8_00_SOFTWARE_RESET_INDEX,
                 1u16.to_le_bytes().to_vec(),
             )
-        } else if is_yt {
+        } else if is_yita {
             (
-                ethercat_yt::APP_CMD_INDEX,
-                ethercat_yt::APP_CMD_RESET_MCU.to_le_bytes().to_vec(),
+                ethercat_yita::APP_CMD_INDEX,
+                ethercat_yita::APP_CMD_RESET_MCU.to_le_bytes().to_vec(),
             )
         } else {
             (
@@ -1279,10 +1279,10 @@ impl RtlinkDaemonState {
                 use_uid_identity,
             );
         }
-        if ethercat_yt::is_yt_slave_info(&slave_info)
-            && !ethercat_yt::is_abdfoc_magic_present(&mut master, slave)
+        if ethercat_yita::is_yita_slave_info(&slave_info)
+            && !ethercat_yita::is_abdfoc_magic_present(&mut master, slave)
         {
-            return self.open_yt_session(
+            return self.open_yita_session(
                 master,
                 slave,
                 &slave_info,
@@ -1318,8 +1318,8 @@ impl RtlinkDaemonState {
                         use_uid_identity,
                     );
                 }
-                if slave_info.coe() && ethercat_yt::probe_yt_coe_signature(&mut master, slave) {
-                    return self.open_yt_session(
+                if slave_info.coe() && ethercat_yita::probe_yita_coe_signature(&mut master, slave) {
+                    return self.open_yita_session(
                         master,
                         slave,
                         &slave_info,
@@ -1393,8 +1393,8 @@ impl RtlinkDaemonState {
                     use_uid_identity,
                 );
             }
-            if slave_info.coe() && ethercat_yt::probe_yt_coe_signature(&mut master, slave) {
-                return self.open_yt_session(
+            if slave_info.coe() && ethercat_yita::probe_yita_coe_signature(&mut master, slave) {
+                return self.open_yita_session(
                     master,
                     slave,
                     &slave_info,
@@ -1473,7 +1473,7 @@ impl RtlinkDaemonState {
             EthercatProtocol::Fsaneo => {
                 pack_fsaneo_rx(0, desired_mode, 0, self.mbox_sequence, 0.0, 0.0, 0.0).to_vec()
             }
-            EthercatProtocol::Tchl(_) | EthercatProtocol::Huayan(_) | EthercatProtocol::Yt(_) => {
+            EthercatProtocol::Tchl(_) | EthercatProtocol::Huayan(_) | EthercatProtocol::Yita(_) => {
                 unreachable!()
             }
         };
@@ -1508,7 +1508,7 @@ impl RtlinkDaemonState {
         let mode_tag = match &protocol {
             EthercatProtocol::AbdFoc(_) => "ABD-FOC",
             EthercatProtocol::Fsaneo => "FSANeo 外部 CM4",
-            EthercatProtocol::Tchl(_) | EthercatProtocol::Huayan(_) | EthercatProtocol::Yt(_) => {
+            EthercatProtocol::Tchl(_) | EthercatProtocol::Huayan(_) | EthercatProtocol::Yita(_) => {
                 unreachable!()
             }
         };
@@ -1606,8 +1606,8 @@ impl RtlinkDaemonState {
         if let EthercatProtocol::Huayan(session) = protocol {
             return self.step_huayan_tx(session, now, now_s, write_outputs);
         }
-        if let EthercatProtocol::Yt(session) = protocol {
-            return self.step_yt_tx(session, now, now_s, write_outputs);
+        if let EthercatProtocol::Yita(session) = protocol {
+            return self.step_yita_tx(session, now, now_s, write_outputs);
         }
         self.step_midi();
         let is_fsaneo = matches!(protocol, EthercatProtocol::Fsaneo);
@@ -1838,7 +1838,7 @@ impl RtlinkDaemonState {
                 );
                 &fsa_buf
             }
-            EthercatProtocol::Tchl(_) | EthercatProtocol::Huayan(_) | EthercatProtocol::Yt(_) => {
+            EthercatProtocol::Tchl(_) | EthercatProtocol::Huayan(_) | EthercatProtocol::Yita(_) => {
                 unreachable!()
             }
         };
@@ -1891,7 +1891,7 @@ impl RtlinkDaemonState {
             EthercatProtocol::Fsaneo => self.decode_fsaneo_feedback(inputs),
             EthercatProtocol::Tchl(session) => self.decode_tchl_feedback(session, inputs),
             EthercatProtocol::Huayan(session) => self.decode_huayan_feedback(session, inputs),
-            EthercatProtocol::Yt(session) => self.decode_yt_feedback(session, inputs),
+            EthercatProtocol::Yita(session) => self.decode_yita_feedback(session, inputs),
         };
         if let Some((statusword, fb_seq, echo_owned)) = decoded {
             let (fb_mode, echo_cw) = match protocol {
@@ -1912,7 +1912,7 @@ impl RtlinkDaemonState {
                 }
                 EthercatProtocol::Tchl(_)
                 | EthercatProtocol::Huayan(_)
-                | EthercatProtocol::Yt(_) => (
+                | EthercatProtocol::Yita(_) => (
                     self.txpdo_values
                         .get("feedback_mode")
                         .copied()
@@ -2021,9 +2021,9 @@ impl RtlinkDaemonState {
                     (1_000_000.0 / self.configured_sample_hz.clamp(100.0, 1_000.0)).round() as u32
                 }
             }
-            EthercatProtocol::Yt(yt_sess) => {
-                if yt_sess.dc_enabled && yt_sess.dc_period_us > 0 {
-                    yt_sess.dc_period_us.clamp(1_000, 4_000)
+            EthercatProtocol::Yita(yita_sess) => {
+                if yita_sess.dc_enabled && yita_sess.dc_period_us > 0 {
+                    yita_sess.dc_period_us.clamp(1_000, 4_000)
                 } else {
                     (1_000_000.0 / self.configured_sample_hz.clamp(100.0, 1_000.0)).round() as u32
                 }
@@ -2075,8 +2075,8 @@ impl RtlinkDaemonState {
             self.tick_tchl_sdo(&mut session);
         } else if matches!(session.protocol, EthercatProtocol::Huayan(_)) {
             self.tick_huayan_sdo(&mut session);
-        } else if matches!(session.protocol, EthercatProtocol::Yt(_)) {
-            self.tick_yt_sdo(&mut session);
+        } else if matches!(session.protocol, EthercatProtocol::Yita(_)) {
+            self.tick_yita_sdo(&mut session);
         }
         *live = Some(session);
     }
@@ -3729,7 +3729,7 @@ impl RtlinkDaemonState {
         }
     }
 
-    fn open_yt_session(
+    fn open_yita_session(
         &mut self,
         mut master: ethercat::Master,
         slave: u16,
@@ -3739,25 +3739,25 @@ impl RtlinkDaemonState {
         use_uid_identity: bool,
     ) -> Result<Option<LiveEthercatSession>, String> {
         if !slave_info.coe() {
-            return Err("YT 关节模组 EtherCAT 从站不支持 CoE 协议".into());
+            return Err("YITA 关节模组 EtherCAT 从站不支持 CoE 协议".into());
         }
-        let info = ethercat_yt::YtDeviceInfo::probe(&mut master, slave, slave_info);
-        let mut sdo = ethercat_yt::sdo::YtSdoState::default();
+        let info = ethercat_yita::YitaDeviceInfo::probe(&mut master, slave, slave_info);
+        let mut sdo = ethercat_yita::sdo::YitaSdoState::default();
         sdo.read_all_preop(&mut master, slave);
 
-        let layout = ethercat_yt::YtPdoLayout::configure_and_map(&mut master, slave)?;
+        let layout = ethercat_yita::YitaPdoLayout::configure_and_map(&mut master, slave)?;
         let sdo_count = sdo.entries.len();
-        let mut yt_state =
-            ethercat_yt::YtRuntimeState::new(info.clone(), layout.clone(), false, 0, sdo);
+        let mut yita_state =
+            ethercat_yita::YitaRuntimeState::new(info.clone(), layout.clone(), false, 0, sdo);
 
-        let yt_root = self.external_devices_base().join("YT");
+        let yita_root = self.external_devices_base().join("YITA");
         let display_model = info.display_model();
-        self.ensure_records_for(sn_param, &yt_root, "YT", &display_model)?;
-        let probed_uid = ethercat_yt::probe_yt_uid(&mut master, slave, slave_info);
+        self.ensure_records_for(sn_param, &yita_root, "YITA", &display_model)?;
+        let probed_uid = ethercat_yita::probe_yita_uid(&mut master, slave, slave_info);
         self.remember_active_uid(probed_uid, explicit_label, use_uid_identity);
-        self.record_parameter_entries("sdo.read", "coe", &yt_state.sdo.entries);
+        self.record_parameter_entries("sdo.read", "coe", &yita_state.sdo.entries);
 
-        let init_cmd = ethercat_yt::YtRxCommand {
+        let init_cmd = ethercat_yita::YitaRxCommand {
             controlword: 0,
             mode: info.initial_mode,
             target_pos_rad: info.initial_pos_rad as f32,
@@ -3765,7 +3765,7 @@ impl RtlinkDaemonState {
             target_torque_nm: 0.0,
         };
         let init_wire = layout.pack_rx(&init_cmd);
-        let (dc_enabled, dc_period_us) = ethercat_yt::start_with_dc_fallback(
+        let (dc_enabled, dc_period_us) = ethercat_yita::start_with_dc_fallback(
             &mut master,
             slave,
             &init_wire,
@@ -3799,12 +3799,12 @@ impl RtlinkDaemonState {
         self.rxpdo_values.insert("velocity_ff".into(), json!(0.0));
         self.rxpdo_values.insert("torque_ff".into(), json!(0.0));
 
-        yt_state.dc_enabled = dc_enabled;
-        yt_state.dc_period_us = dc_period_us;
-        yt_state.last_rx = init_cmd;
-        yt_state.last_rx_phys = (info.initial_pos_rad, 0.0, 0.0);
-        self.gravity.max_effort = yt_state.motion_catalog.effort_span.clamp(0.5, 500.0);
-        self.yt_active = Some(yt_state);
+        yita_state.dc_enabled = dc_enabled;
+        yita_state.dc_period_us = dc_period_us;
+        yita_state.last_rx = init_cmd;
+        yita_state.last_rx_phys = (info.initial_pos_rad, 0.0, 0.0);
+        self.gravity.max_effort = yita_state.motion_catalog.effort_span.clamp(0.5, 500.0);
+        self.yita_active = Some(yita_state);
         self.rxpdo_values.insert(
             "target".into(),
             json!(init_target * self.target_shaft_scale(i64::from(info.initial_mode))),
@@ -3819,7 +3819,7 @@ impl RtlinkDaemonState {
             "info",
             LogSource::Connect,
             format!(
-                "YT 关节模组 EtherCAT 已就绪 ({display_model} · {} · {sync_desc} · 从站 #{slave} · Rx {}B / Tx {}B · CoE SDO {sdo_count} 项)",
+                "YITA 关节模组 EtherCAT 已就绪 ({display_model} · {} · {sync_desc} · 从站 #{slave} · Rx {}B / Tx {}B · CoE SDO {sdo_count} 项)",
                 info.reduction_ratio_display(),
                 layout.rx_bytes,
                 layout.tx_bytes
@@ -3833,7 +3833,7 @@ impl RtlinkDaemonState {
             nic: self.ethercat_nic.clone(),
             slave,
             pdo_profile: self.ethercat_pdo_profile.clone(),
-            protocol: EthercatProtocol::Yt(Box::new(ethercat_yt::YtSession {
+            protocol: EthercatProtocol::Yita(Box::new(ethercat_yita::YitaSession {
                 layout,
                 dc_enabled,
                 dc_period_us,
@@ -3841,9 +3841,9 @@ impl RtlinkDaemonState {
         }))
     }
 
-    pub(super) fn step_yt_tx(
+    pub(super) fn step_yita_tx(
         &mut self,
-        session: &ethercat_yt::YtSession,
+        session: &ethercat_yita::YitaSession,
         now: Instant,
         now_s: f64,
         write_outputs: impl FnOnce(&[u8]) -> Result<(), String>,
@@ -3874,12 +3874,12 @@ impl RtlinkDaemonState {
         }
         let holding_pulse = self.last_pulse_step_at.is_some() && !pulse_ready;
 
-        let mut cmd = ethercat_yt::YtRxCommand::default();
+        let mut cmd = ethercat_yita::YitaRxCommand::default();
         let rx_phys;
         let mut consumed_pulse = false;
         let mut next_pp = None;
 
-        let (prev_cw, cal_active) = self.yt_active.as_ref().map_or((0, false), |y| {
+        let (prev_cw, cal_active) = self.yita_active.as_ref().map_or((0, false), |y| {
             (y.last_rx.controlword, y.active_workflow.is_some())
         });
         if cal_active {
@@ -3956,9 +3956,9 @@ impl RtlinkDaemonState {
             }
         }
 
-        if let Some(yt) = self.yt_active.as_mut() {
-            yt.last_rx = cmd;
-            yt.last_rx_phys = rx_phys;
+        if let Some(yita) = self.yita_active.as_mut() {
+            yita.last_rx = cmd;
+            yita.last_rx_phys = rx_phys;
         } else {
             return Ok(false);
         }
@@ -4010,9 +4010,9 @@ impl RtlinkDaemonState {
         Ok(true)
     }
 
-    pub(super) fn decode_yt_feedback(
+    pub(super) fn decode_yita_feedback(
         &mut self,
-        session: &ethercat_yt::YtSession,
+        session: &ethercat_yita::YitaSession,
         inputs: &[u8],
     ) -> Option<(u16, u32, Option<bool>)> {
         let (
@@ -4023,33 +4023,33 @@ impl RtlinkDaemonState {
             completed_calibrations,
             cal_active,
         ) = {
-            let yt = self.yt_active.as_mut()?;
-            let dec = session.layout.decode_tx(inputs, &yt.info)?;
+            let yita = self.yita_active.as_mut()?;
+            let dec = session.layout.decode_tx(inputs, &yita.info)?;
             let sw_flagged = (dec.statusword & 0x0088) != 0;
             if let Some(pdo_err) = dec.error_code {
-                yt.latched_error_code = pdo_err;
+                yita.latched_error_code = pdo_err;
             }
             if !sw_flagged {
                 if dec.error_code.is_none() {
-                    yt.latched_error_code = 0;
+                    yita.latched_error_code = 0;
                 }
-                yt.latched_fault_code = 0;
-                yt.latched_warning_code = 0;
-                yt.last_fault_poll_at = None;
-            } else if yt
+                yita.latched_fault_code = 0;
+                yita.latched_warning_code = 0;
+                yita.last_fault_poll_at = None;
+            } else if yita
                 .last_fault_poll_at
                 .is_none_or(|t| t.elapsed() >= Duration::from_millis(500))
             {
-                yt.last_fault_poll_at = Some(Instant::now());
-                yt.sdo.enqueue_poll_faults();
+                yita.last_fault_poll_at = Some(Instant::now());
+                yita.sdo.enqueue_poll_faults();
             }
             (
                 dec,
-                yt.latched_error_code,
-                yt.latched_fault_code,
-                yt.latched_warning_code,
-                yt.completed_calibrations,
-                yt.active_workflow.is_some(),
+                yita.latched_error_code,
+                yita.latched_fault_code,
+                yita.latched_warning_code,
+                yita.completed_calibrations,
+                yita.active_workflow.is_some(),
             )
         };
 
@@ -4119,7 +4119,7 @@ impl RtlinkDaemonState {
             f64::from(eff_error_code),
         );
 
-        let (faults, warnings) = ethercat_yt::diagnostics::decode_fault_state(
+        let (faults, warnings) = ethercat_yita::diagnostics::decode_fault_state(
             eff_error_code,
             eff_fault_code,
             eff_warn_code,
@@ -4132,61 +4132,63 @@ impl RtlinkDaemonState {
         Some((decoded.statusword, self.mbox_sequence, Some(true)))
     }
 
-    fn tick_yt_sdo(&mut self, session: &mut LiveEthercatSession) {
+    fn tick_yita_sdo(&mut self, session: &mut LiveEthercatSession) {
         let mut timed_out_wf: Option<String> = None;
         let event = {
-            let Some(yt) = self.yt_active.as_mut() else {
+            let Some(yita) = self.yita_active.as_mut() else {
                 return;
             };
-            if let Some(wf) = yt.active_workflow.as_mut() {
+            if let Some(wf) = yita.active_workflow.as_mut() {
                 let limit_s = match wf.kind {
-                    ethercat_yt::YtWorkflowKind::PositionZero => 6,
-                    ethercat_yt::YtWorkflowKind::EncoderCalibration => 240,
-                    ethercat_yt::YtWorkflowKind::ElectricalZero => 180,
-                    ethercat_yt::YtWorkflowKind::FrictionCold => 660,
-                    ethercat_yt::YtWorkflowKind::FrictionHot => 2500,
+                    ethercat_yita::YitaWorkflowKind::PositionZero => 6,
+                    ethercat_yita::YitaWorkflowKind::EncoderCalibration => 240,
+                    ethercat_yita::YitaWorkflowKind::ElectricalZero => 180,
+                    ethercat_yita::YitaWorkflowKind::FrictionCold => 660,
+                    ethercat_yita::YitaWorkflowKind::FrictionHot => 2500,
                 };
                 if wf.started.elapsed() > Duration::from_secs(limit_s) {
                     let id = wf.wf_id.clone();
                     match wf.kind {
-                        ethercat_yt::YtWorkflowKind::EncoderCalibration => {
-                            yt.sdo
-                                .enqueue_cal_abort(ethercat_yt::HOST_ENCODER_CAL_INDEX);
+                        ethercat_yita::YitaWorkflowKind::EncoderCalibration => {
+                            yita.sdo
+                                .enqueue_cal_abort(ethercat_yita::HOST_ENCODER_CAL_INDEX);
                         }
-                        ethercat_yt::YtWorkflowKind::ElectricalZero => {
-                            yt.sdo
-                                .enqueue_cal_abort(ethercat_yt::HOST_ELECTRICAL_CAL_INDEX);
+                        ethercat_yita::YitaWorkflowKind::ElectricalZero => {
+                            yita.sdo
+                                .enqueue_cal_abort(ethercat_yita::HOST_ELECTRICAL_CAL_INDEX);
                         }
-                        ethercat_yt::YtWorkflowKind::FrictionCold
-                        | ethercat_yt::YtWorkflowKind::FrictionHot => {
-                            yt.sdo.enqueue_app_command(ethercat_yt::APP_CMD_SERVO_OFF);
+                        ethercat_yita::YitaWorkflowKind::FrictionCold
+                        | ethercat_yita::YitaWorkflowKind::FrictionHot => {
+                            yita.sdo
+                                .enqueue_app_command(ethercat_yita::APP_CMD_SERVO_OFF);
                         }
-                        ethercat_yt::YtWorkflowKind::PositionZero => {}
+                        ethercat_yita::YitaWorkflowKind::PositionZero => {}
                     }
-                    yt.active_workflow = None;
+                    yita.active_workflow = None;
                     timed_out_wf = Some(id);
                 } else if wf.command_sent && wf.last_poll.elapsed() >= Duration::from_millis(120) {
                     wf.last_poll = Instant::now();
                     match wf.kind {
-                        ethercat_yt::YtWorkflowKind::EncoderCalibration
-                        | ethercat_yt::YtWorkflowKind::FrictionCold
-                        | ethercat_yt::YtWorkflowKind::FrictionHot => {
-                            yt.sdo.enqueue_cal_poll(ethercat_yt::HOST_ENCODER_CAL_INDEX);
+                        ethercat_yita::YitaWorkflowKind::EncoderCalibration
+                        | ethercat_yita::YitaWorkflowKind::FrictionCold
+                        | ethercat_yita::YitaWorkflowKind::FrictionHot => {
+                            yita.sdo
+                                .enqueue_cal_poll(ethercat_yita::HOST_ENCODER_CAL_INDEX);
                         }
-                        ethercat_yt::YtWorkflowKind::ElectricalZero => {
-                            yt.sdo
-                                .enqueue_cal_poll(ethercat_yt::HOST_ELECTRICAL_CAL_INDEX);
+                        ethercat_yita::YitaWorkflowKind::ElectricalZero => {
+                            yita.sdo
+                                .enqueue_cal_poll(ethercat_yita::HOST_ELECTRICAL_CAL_INDEX);
                         }
-                        ethercat_yt::YtWorkflowKind::PositionZero => {}
+                        ethercat_yita::YitaWorkflowKind::PositionZero => {}
                     }
                 }
             }
-            if !yt.sdo.busy() {
+            if !yita.sdo.busy() {
                 None
             } else {
-                let host_pid_supported = yt.info.host_pid_supported;
+                let host_pid_supported = yita.info.host_pid_supported;
                 let started = Instant::now();
-                let ev = yt
+                let ev = yita
                     .sdo
                     .step_live(&mut session.master, session.slave, host_pid_supported);
                 if started.elapsed() >= Duration::from_millis(4) {
@@ -4200,38 +4202,38 @@ impl RtlinkDaemonState {
             self.push_log(
                 "warn",
                 LogSource::Calibration,
-                "YT 关节模组校准流程执行超时, 已自动中止",
+                "YITA 关节模组校准流程执行超时, 已自动中止",
             );
             self.revision += 1;
         }
         if let Some(ev) = event {
-            self.handle_yt_sdo_event(ev);
+            self.handle_yita_sdo_event(ev);
         }
     }
 
-    fn handle_yt_sdo_event(&mut self, event: ethercat_yt::sdo::SdoEvent) {
-        use ethercat_yt::sdo::SdoEvent;
+    fn handle_yita_sdo_event(&mut self, event: ethercat_yita::sdo::SdoEvent) {
+        use ethercat_yita::sdo::SdoEvent;
         match event {
             SdoEvent::Refreshed | SdoEvent::RestoredDefaults => {
                 let is_restored = matches!(event, SdoEvent::RestoredDefaults);
                 let mut effort_span = None;
-                if let Some(yt) = self.yt_active.as_mut() {
+                if let Some(yita) = self.yita_active.as_mut() {
                     let mut changed = false;
                     for id in [
-                        "yt.29A1",
-                        "yt.29A2",
-                        "yt.29A4",
-                        "yt.29CC",
-                        "yt.607D.01",
-                        "yt.607D.02",
+                        "yita.29A1",
+                        "yita.29A2",
+                        "yita.29A4",
+                        "yita.29CC",
+                        "yita.607D.01",
+                        "yita.607D.02",
                     ] {
-                        if let Some(val) = yt.sdo.value_of(id) {
-                            changed |= yt.info.apply_sdo_change(id, val);
+                        if let Some(val) = yita.sdo.value_of(id) {
+                            changed |= yita.info.apply_sdo_change(id, val);
                         }
                     }
                     if changed || is_restored {
-                        yt.rebuild_metadata();
-                        effort_span = Some(yt.motion_catalog.effort_span);
+                        yita.rebuild_metadata();
+                        effort_span = Some(yita.motion_catalog.effort_span);
                     }
                 }
                 if let Some(span) = effort_span {
@@ -4242,18 +4244,18 @@ impl RtlinkDaemonState {
                     self.push_log(
                         "info",
                         LogSource::Sdo,
-                        "已恢复 YT 关节模组默认参数 (0x1011:01=0x64616F6C)",
+                        "已恢复 YITA 关节模组默认参数 (0x1011:01=0x64616F6C)",
                     );
                 }
                 self.revision += 1;
             }
             SdoEvent::Written { id, value } => {
                 let mut effort_span = None;
-                if let Some(yt) = self.yt_active.as_mut()
-                    && yt.info.apply_sdo_change(&id, value)
+                if let Some(yita) = self.yita_active.as_mut()
+                    && yita.info.apply_sdo_change(&id, value)
                 {
-                    yt.rebuild_metadata();
-                    effort_span = Some(yt.motion_catalog.effort_span);
+                    yita.rebuild_metadata();
+                    effort_span = Some(yita.motion_catalog.effort_span);
                 }
                 if let Some(span) = effort_span {
                     self.gravity.max_effort = span.clamp(0.5, 500.0);
@@ -4265,7 +4267,7 @@ impl RtlinkDaemonState {
                 self.push_log(
                     "info",
                     LogSource::Sdo,
-                    "已保存 YT 关节模组 PID/PD 参数至 Flash (0x2154)",
+                    "已保存 YITA 关节模组 PID/PD 参数至 Flash (0x2154)",
                 );
                 self.revision += 1;
             }
@@ -4276,41 +4278,41 @@ impl RtlinkDaemonState {
             } => {
                 let mut diag_update = None;
                 let cur_sw = self.txpdo_values.get("statusword").copied().unwrap_or(0.0) as u16;
-                if let Some(yt) = self.yt_active.as_mut() {
+                if let Some(yita) = self.yita_active.as_mut() {
                     if let Some(ec) = error_code {
-                        yt.latched_error_code = ec;
-                        yt.sdo.update_readonly_cached(
-                            ethercat_yt::ERROR_CODE_INDEX,
+                        yita.latched_error_code = ec;
+                        yita.sdo.update_readonly_cached(
+                            ethercat_yita::ERROR_CODE_INDEX,
                             0,
                             f64::from(ec),
                         );
                     }
                     if let Some(fc) = fault_code {
-                        yt.latched_fault_code = fc;
-                        yt.sdo.update_readonly_cached(
-                            ethercat_yt::FAULT_CODE_INDEX,
+                        yita.latched_fault_code = fc;
+                        yita.sdo.update_readonly_cached(
+                            ethercat_yita::FAULT_CODE_INDEX,
                             0,
                             f64::from(fc),
                         );
                     }
                     if let Some(wc) = warning_code {
-                        yt.latched_warning_code = wc;
-                        yt.sdo.update_readonly_cached(
-                            ethercat_yt::WARNING_CODE_INDEX,
+                        yita.latched_warning_code = wc;
+                        yita.sdo.update_readonly_cached(
+                            ethercat_yita::WARNING_CODE_INDEX,
                             0,
                             f64::from(wc),
                         );
                     }
                     diag_update = Some((
-                        yt.latched_error_code,
-                        yt.latched_fault_code,
-                        yt.latched_warning_code,
+                        yita.latched_error_code,
+                        yita.latched_fault_code,
+                        yita.latched_warning_code,
                     ));
                 }
                 if let Some((ec, fc, wc)) = diag_update {
                     update_value(&mut self.txpdo_values, "error_code", f64::from(ec));
                     let (faults, warnings) =
-                        ethercat_yt::diagnostics::decode_fault_state(ec, fc, wc, cur_sw);
+                        ethercat_yita::diagnostics::decode_fault_state(ec, fc, wc, cur_sw);
                     self.diagnostics.accept_aux_faults(faults, warnings);
                     self.update_fault_words_txpdo(&faults);
                     self.revision += 1;
@@ -4320,22 +4322,22 @@ impl RtlinkDaemonState {
                 index,
                 baseline_attempt,
             } => {
-                if let Some(yt) = self.yt_active.as_mut()
-                    && let Some(wf) = yt.active_workflow.as_mut()
+                if let Some(yita) = self.yita_active.as_mut()
+                    && let Some(wf) = yita.active_workflow.as_mut()
                 {
                     wf.command_sent = true;
                     wf.baseline_attempt = baseline_attempt;
                     wf.last_poll = Instant::now();
-                    yt.sdo.enqueue_cal_poll(index);
+                    yita.sdo.enqueue_cal_poll(index);
                 }
             }
             SdoEvent::CalibrationRejected { reason } => {
                 let mut wf_id_opt = None;
-                if let Some(yt) = self.yt_active.as_mut()
-                    && let Some(wf) = yt.active_workflow.take()
+                if let Some(yita) = self.yita_active.as_mut()
+                    && let Some(wf) = yita.active_workflow.take()
                 {
                     wf_id_opt = Some(wf.wf_id);
-                    yt.sdo.enqueue_poll_faults();
+                    yita.sdo.enqueue_poll_faults();
                 }
                 if let Some(wf_id) = wf_id_opt {
                     self.workflow_states.insert(wf_id, WorkflowPhase::Idle);
@@ -4353,38 +4355,38 @@ impl RtlinkDaemonState {
                     .unwrap_or(25.0);
                 let mut transition: Option<(String, WorkflowPhase, &'static str, String)> = None;
                 let mut progress_update: Option<(String, Instant, u16)> = None;
-                if let Some(yt) = self.yt_active.as_mut() {
-                    if index == ethercat_yt::HOST_ENCODER_CAL_INDEX {
+                if let Some(yita) = self.yita_active.as_mut() {
+                    if index == ethercat_yita::HOST_ENCODER_CAL_INDEX {
                         if snapshot.calibrated {
-                            yt.completed_calibrations |= ethercat_yt::CAL_MASK_ENCODER;
+                            yita.completed_calibrations |= ethercat_yita::CAL_MASK_ENCODER;
                         } else {
-                            yt.completed_calibrations &= !ethercat_yt::CAL_MASK_ENCODER;
+                            yita.completed_calibrations &= !ethercat_yita::CAL_MASK_ENCODER;
                         }
-                    } else if index == ethercat_yt::HOST_ELECTRICAL_CAL_INDEX {
+                    } else if index == ethercat_yita::HOST_ELECTRICAL_CAL_INDEX {
                         if snapshot.calibrated {
-                            yt.completed_calibrations |= ethercat_yt::CAL_MASK_ELECTRICAL_ZERO;
+                            yita.completed_calibrations |= ethercat_yita::CAL_MASK_ELECTRICAL_ZERO;
                         } else {
-                            yt.completed_calibrations &= !ethercat_yt::CAL_MASK_ELECTRICAL_ZERO;
+                            yita.completed_calibrations &= !ethercat_yita::CAL_MASK_ELECTRICAL_ZERO;
                         }
                     }
-                    if let Some(wf) = yt.active_workflow.as_mut() {
+                    if let Some(wf) = yita.active_workflow.as_mut() {
                         match wf.kind {
-                            ethercat_yt::YtWorkflowKind::EncoderCalibration
-                            | ethercat_yt::YtWorkflowKind::ElectricalZero => {
+                            ethercat_yita::YitaWorkflowKind::EncoderCalibration
+                            | ethercat_yita::YitaWorkflowKind::ElectricalZero => {
                                 let is_enc = matches!(
                                     wf.kind,
-                                    ethercat_yt::YtWorkflowKind::EncoderCalibration
+                                    ethercat_yita::YitaWorkflowKind::EncoderCalibration
                                 );
                                 let attempt_advanced =
                                     wf.baseline_attempt.is_none_or(|b| snapshot.attempt != b);
                                 if attempt_advanced {
-                                    if snapshot.phase == ethercat_yt::USER_CALI_COMPLETED {
+                                    if snapshot.phase == ethercat_yita::USER_CALI_COMPLETED {
                                         let id = wf.wf_id.clone();
                                         if is_enc {
-                                            yt.completed_calibrations |=
-                                                ethercat_yt::CAL_MASK_ENCODER;
-                                            yt.completed_calibrations &=
-                                                !ethercat_yt::CAL_MASK_ELECTRICAL_ZERO;
+                                            yita.completed_calibrations |=
+                                                ethercat_yita::CAL_MASK_ENCODER;
+                                            yita.completed_calibrations &=
+                                                !ethercat_yita::CAL_MASK_ELECTRICAL_ZERO;
                                             transition = Some((
                                                 id,
                                                 WorkflowPhase::Committed,
@@ -4392,8 +4394,8 @@ impl RtlinkDaemonState {
                                                 "\"编码器校准\"已完成并保存至 Flash, 请继续执行\"电角度零位校准\"".into(),
                                             ));
                                         } else {
-                                            yt.completed_calibrations |=
-                                                ethercat_yt::CAL_MASK_ELECTRICAL_ZERO;
+                                            yita.completed_calibrations |=
+                                                ethercat_yita::CAL_MASK_ELECTRICAL_ZERO;
                                             transition = Some((
                                                 id,
                                                 WorkflowPhase::Committed,
@@ -4401,11 +4403,11 @@ impl RtlinkDaemonState {
                                                 "\"电角度零位校准\"已完成并保存至 Flash".into(),
                                             ));
                                         }
-                                        yt.active_workflow = None;
-                                        yt.sdo.enqueue_poll_faults();
-                                    } else if snapshot.phase == ethercat_yt::USER_CALI_FAILED {
+                                        yita.active_workflow = None;
+                                        yita.sdo.enqueue_poll_faults();
+                                    } else if snapshot.phase == ethercat_yita::USER_CALI_FAILED {
                                         let id = wf.wf_id.clone();
-                                        let detail = ethercat_yt::describe_calibration_fault(
+                                        let detail = ethercat_yita::describe_calibration_fault(
                                             snapshot.fault_code,
                                         );
                                         let title = if is_enc {
@@ -4413,23 +4415,23 @@ impl RtlinkDaemonState {
                                         } else {
                                             "电角度零位校准"
                                         };
-                                        yt.active_workflow = None;
-                                        yt.sdo.enqueue_poll_faults();
+                                        yita.active_workflow = None;
+                                        yita.sdo.enqueue_poll_faults();
                                         transition = Some((
                                             id,
                                             WorkflowPhase::Idle,
                                             "error",
                                             format!("\"{title}\"失败: {detail}"),
                                         ));
-                                    } else if snapshot.phase == ethercat_yt::USER_CALI_ABORTED {
+                                    } else if snapshot.phase == ethercat_yita::USER_CALI_ABORTED {
                                         let id = wf.wf_id.clone();
                                         let title = if is_enc {
                                             "编码器校准"
                                         } else {
                                             "电角度零位校准"
                                         };
-                                        yt.active_workflow = None;
-                                        yt.sdo.enqueue_poll_faults();
+                                        yita.active_workflow = None;
+                                        yita.sdo.enqueue_poll_faults();
                                         transition = Some((
                                             id,
                                             WorkflowPhase::Idle,
@@ -4438,8 +4440,8 @@ impl RtlinkDaemonState {
                                         ));
                                     } else if matches!(
                                         snapshot.phase,
-                                        ethercat_yt::USER_CALI_PREPARING
-                                            | ethercat_yt::USER_CALI_RUNNING
+                                        ethercat_yita::USER_CALI_PREPARING
+                                            | ethercat_yita::USER_CALI_RUNNING
                                     ) {
                                         wf.observed_busy = true;
                                         let tenths = if is_enc {
@@ -4455,7 +4457,7 @@ impl RtlinkDaemonState {
                                                 _ => 80,
                                             }
                                         } else {
-                                            let total = (yt.info.pole_pairs.max(1) * 2).max(2);
+                                            let total = (yita.info.pole_pairs.max(1) * 2).max(2);
                                             match snapshot.step {
                                                 5 => {
                                                     (100 + (snapshot.sample_count.min(total) * 800)
@@ -4474,8 +4476,8 @@ impl RtlinkDaemonState {
                                     && !snapshot.enabled
                                 {
                                     let id = wf.wf_id.clone();
-                                    yt.active_workflow = None;
-                                    yt.sdo.enqueue_poll_faults();
+                                    yita.active_workflow = None;
+                                    yita.sdo.enqueue_poll_faults();
                                     transition = Some((
                                         id,
                                         WorkflowPhase::Idle,
@@ -4484,10 +4486,10 @@ impl RtlinkDaemonState {
                                     ));
                                 }
                             }
-                            ethercat_yt::YtWorkflowKind::FrictionCold
-                            | ethercat_yt::YtWorkflowKind::FrictionHot => {
+                            ethercat_yita::YitaWorkflowKind::FrictionCold
+                            | ethercat_yita::YitaWorkflowKind::FrictionHot => {
                                 let is_hot =
-                                    matches!(wf.kind, ethercat_yt::YtWorkflowKind::FrictionHot);
+                                    matches!(wf.kind, ethercat_yita::YitaWorkflowKind::FrictionHot);
                                 let busy_now = snapshot.enabled || (cur_sw & 0x006F) != 0x0040;
                                 if busy_now {
                                     wf.observed_busy = true;
@@ -4509,14 +4511,14 @@ impl RtlinkDaemonState {
                                     let id = wf.wf_id.clone();
                                     let faulted = (cur_sw & 0x0008) != 0;
                                     if !faulted {
-                                        yt.completed_calibrations |= if is_hot {
-                                            ethercat_yt::CAL_MASK_FRICTION_HOT
+                                        yita.completed_calibrations |= if is_hot {
+                                            ethercat_yita::CAL_MASK_FRICTION_HOT
                                         } else {
-                                            ethercat_yt::CAL_MASK_FRICTION_COLD
+                                            ethercat_yita::CAL_MASK_FRICTION_COLD
                                         };
                                     }
-                                    yt.active_workflow = None;
-                                    yt.sdo.enqueue_poll_faults();
+                                    yita.active_workflow = None;
+                                    yita.sdo.enqueue_poll_faults();
                                     transition = Some(if faulted {
                                         (
                                             id,
@@ -4537,8 +4539,8 @@ impl RtlinkDaemonState {
                                     });
                                 } else if wf.started.elapsed() >= Duration::from_millis(1600) {
                                     let id = wf.wf_id.clone();
-                                    yt.active_workflow = None;
-                                    yt.sdo.enqueue_poll_faults();
+                                    yita.active_workflow = None;
+                                    yita.sdo.enqueue_poll_faults();
                                     transition = Some((
                                         id,
                                         WorkflowPhase::Idle,
@@ -4547,7 +4549,7 @@ impl RtlinkDaemonState {
                                     ));
                                 }
                             }
-                            ethercat_yt::YtWorkflowKind::PositionZero => {}
+                            ethercat_yita::YitaWorkflowKind::PositionZero => {}
                         }
                     }
                 }
@@ -4570,10 +4572,10 @@ impl RtlinkDaemonState {
                 }
             }
             SdoEvent::PositionZeroFinished { result } => {
-                if let Some(yt) = self.yt_active.as_mut() {
-                    yt.active_workflow = None;
+                if let Some(yita) = self.yita_active.as_mut() {
+                    yita.active_workflow = None;
                     if result.is_ok() {
-                        yt.completed_calibrations |= ethercat_yt::CAL_MASK_POSITION_ZERO;
+                        yita.completed_calibrations |= ethercat_yita::CAL_MASK_POSITION_ZERO;
                     }
                 }
                 match result {
@@ -4601,13 +4603,13 @@ impl RtlinkDaemonState {
                 self.revision += 1;
             }
             SdoEvent::AppCommandSent { command, result } => {
-                if command == ethercat_yt::APP_CMD_SERVO_OFF {
+                if command == ethercat_yita::APP_CMD_SERVO_OFF {
                     return;
                 }
                 match result {
                     Ok(()) => {
-                        if let Some(yt) = self.yt_active.as_mut()
-                            && let Some(wf) = yt.active_workflow.as_mut()
+                        if let Some(yita) = self.yita_active.as_mut()
+                            && let Some(wf) = yita.active_workflow.as_mut()
                         {
                             wf.command_sent = true;
                             wf.last_poll = Instant::now();
@@ -4615,8 +4617,8 @@ impl RtlinkDaemonState {
                     }
                     Err(e) => {
                         let mut wf_id_opt = None;
-                        if let Some(yt) = self.yt_active.as_mut()
-                            && let Some(wf) = yt.active_workflow.take()
+                        if let Some(yita) = self.yita_active.as_mut()
+                            && let Some(wf) = yita.active_workflow.take()
                         {
                             wf_id_opt = Some(wf.wf_id);
                         }

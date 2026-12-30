@@ -271,19 +271,18 @@ pub(super) fn grouped_configuration_cards(cards: Vec<(usize, AnyElement)>) -> An
     if cards.is_empty() {
         return view().into_element();
     }
-    let total: usize = cards.iter().map(|(n, _)| n + 2).sum();
-    let mut left = 0;
-    let split = (1..cards.len())
-        .min_by_key(|&i| {
-            left += cards[i - 1].0 + 2;
-            total.abs_diff(left * 2)
-        })
-        .unwrap_or(1);
-    configuration_columns(
-        cards.into_iter().map(|(_, card)| card).collect(),
-        split,
-        None,
-    )
+    let mut left = Vec::with_capacity(cards.len().div_ceil(2));
+    let mut right = Vec::with_capacity(cards.len() / 2);
+    for (idx, (_, card)) in cards.into_iter().enumerate() {
+        if idx % 2 == 0 {
+            left.push(card);
+        } else {
+            right.push(card);
+        }
+    }
+    let split = left.len();
+    left.extend(right);
+    configuration_columns(left, split, None)
 }
 
 pub fn render_page_contents(ctx: &StudioCtx, page_spec: &Value) -> AnyElement {
@@ -870,6 +869,72 @@ mod tests {
         assert!(
             narrow_x.abs() < 0.5 && (narrow_w - 700.0).abs() < 0.5,
             "single card on narrow viewport should fill full width, got ({narrow_x}, {narrow_w})"
+        );
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct ThreeCardsProps {}
+
+    #[component]
+    fn ThreeCardsFixture(_props: ThreeCardsProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+        let cards = vec![
+            (
+                4,
+                view()
+                    .test_id("card-0x71")
+                    .w_full()
+                    .h(px(120.0))
+                    .into_element(),
+            ),
+            (
+                2,
+                view()
+                    .test_id("card-0x72")
+                    .w_full()
+                    .h(px(80.0))
+                    .into_element(),
+            ),
+            (
+                6,
+                view()
+                    .test_id("card-0x74")
+                    .w_full()
+                    .h(px(200.0))
+                    .into_element(),
+            ),
+        ];
+        view().w_full().child(grouped_configuration_cards(cards))
+    }
+
+    #[test]
+    fn grouped_cards_flow_left_to_right_then_top_to_bottom() {
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(1400.0), px(600.0)));
+        core.mount_root(&Root::new::<ThreeCardsFixture>(|| ThreeCardsProps {}));
+        let mount = core.commit().unwrap();
+        let pos = |tid: &str| {
+            let id = mount
+                .items
+                .iter()
+                .find_map(|item| match item {
+                    MountItem::ViewProps { id, props } if props.test_id.as_deref() == Some(tid) => {
+                        Some(*id)
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            let b = core.measure(id).unwrap();
+            (b.page.x.0, b.page.y.0)
+        };
+        let (x71, y71) = pos("card-0x71");
+        let (x72, y72) = pos("card-0x72");
+        let (x74, y74) = pos("card-0x74");
+        assert!(
+            (y71 - y72).abs() < 0.5 && x71 < x72,
+            "0x71 ({x71},{y71}) should be top-left and 0x72 ({x72},{y72}) top-right"
+        );
+        assert!(
+            (x71 - x74).abs() < 0.5 && y74 > y71,
+            "0x74 ({x74},{y74}) should sit below 0x71 ({x71},{y71}) in the left column"
         );
     }
 }

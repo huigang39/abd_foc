@@ -394,24 +394,23 @@ pub(super) fn render_component_updates(ctx: &StudioCtx, block: &Value) -> AnyEle
 
 pub(super) fn render_status_banner_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let path = block["textPath"].as_str().unwrap_or("").to_owned();
-    let c = ctx.clone();
-    dynamic(move || {
-        let txt = with_tracked_data(&c, false, false, |dc| {
+    let toast_key = format!("status-banner:{path}");
+    let c_track = ctx.clone();
+    let c_toast = ctx.clone();
+    let prev_txt = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
+    effect(move || {
+        let txt = with_tracked_data(&c_track, false, false, |dc| {
             value_to_plain_str(dc.resolve_ref(&path))
         });
-        if txt.is_empty() {
-            return view().into_element();
+        let mut prev = prev_txt.borrow_mut();
+        if txt != *prev {
+            *prev = txt.clone();
+            if !txt.is_empty() {
+                c_toast.push_keyed_toast(&toast_key, "warning", "环境检查提示", txt);
+            }
         }
-        view()
-            .p_2p5()
-            .rounded_md()
-            .bg(pal::card_subtle())
-            .border_1()
-            .border_color(pal::BORDER)
-            .child(text(txt).text_xs().text_color(pal::TEXT_PRIMARY))
-            .into_element()
-    })
-    .into_element()
+    });
+    view().into_element()
 }
 
 pub(super) fn render_status_control_box_block(ctx: &StudioCtx, block: &Value) -> AnyElement {

@@ -220,7 +220,10 @@ fn connect(ctx: &StudioCtx, input: &str, model_input: &str, id_state: &IdentifyS
     } else if let IdentifyState::Done(info) = id_state
         && info.model_identified
         && let Some(m) = info.model.as_deref()
-        && !matches!(m, "TCHL" | "Huayan" | "YT" | "ld_torque" | "smh_torque")
+        && !matches!(
+            m,
+            "TCHL" | "Huayan" | "YITA" | "YT" | "ld_torque" | "smh_torque"
+        )
     {
         params["deviceModel"] = json!(m);
     }

@@ -295,6 +295,7 @@ impl ProjectService {
             if !has_torque {
                 arr.retain(|c| c["type"].as_str() != Some("torque_dob"));
             }
+            crate::project_schema::normalize_module_children("algo-observer", arr);
             let any_compiled = arr.iter().any(|c| c["compiled"].as_bool() != Some(false));
             self.configuration["instances"]["algo-observer"]["enabled"] = json!(any_compiled);
         }
@@ -317,13 +318,13 @@ impl ProjectService {
                     c["type"].as_str() != Some("harmonic_reducer_load_torque_motor_velocity_notch")
                 });
             }
+            crate::project_schema::normalize_module_children("algo-filter", arr);
             let any_compiled = arr.iter().any(|c| c["compiled"].as_bool() != Some(false));
             self.configuration["instances"]["algo-filter"]["enabled"] = json!(any_compiled);
         }
 
         let mut has_friction_comp = false;
         let mut has_harmonic_comp = false;
-        let mut has_cogging_comp = false;
         if let Some(arr) =
             self.configuration["instances"]["algo-compensator"]["parameters"]["children"]
                 .as_array_mut()
@@ -340,12 +341,12 @@ impl ProjectService {
                     )
                 });
             }
+            crate::project_schema::normalize_module_children("algo-compensator", arr);
             for c in arr.iter() {
                 if c["compiled"].as_bool() != Some(false) && c["enabled"].as_bool() != Some(false) {
                     match c["type"].as_str() {
                         Some("friction") => has_friction_comp = true,
                         Some("harmonic_reducer_torque_harmonic") => has_harmonic_comp = true,
-                        Some("cogging") => has_cogging_comp = true,
                         _ => {}
                     }
                 }
@@ -406,10 +407,7 @@ impl ProjectService {
                         "electrical_zero"
                         | "motor_encoder_nonlinear"
                         | "output_encoder_nonlinear" => has_encoder,
-                        "friction" => {
-                            (has_encoder || is_hfi_sensorless)
-                                && (has_friction_comp || has_cogging_comp)
-                        }
+                        "friction" => (has_encoder || is_hfi_sensorless) && has_friction_comp,
                         "harmonic_reducer_torque_ripple" => {
                             has_torque && has_encoder && has_harmonic_comp
                         }

@@ -665,6 +665,7 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
     if (!ref->friction_calibration) {
         realtime->sample.friction_overcurrent = false;
         friction->tracking = false;
+        friction->overcurrent_us = 0u;
     } else if (enabled && !realtime->sample.friction_overcurrent) {
         const float alpha = phase_current.alpha_a;
         const float beta = phase_current.beta_a;
@@ -672,6 +673,7 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
         const float squared = alpha * alpha + beta * beta;
         if (!friction->tracking) {
             friction->count = 0;
+            friction->overcurrent_us = 0u;
             friction->peak_squared_a = 0;
             friction->velocity_rad_s = ref->electrical_velocity_rad_s;
             friction->tracking = true;
@@ -692,8 +694,19 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
                                     previous.duty[1],
                                     previous.duty[2],
                                     sample_frame->bus_v};
-        if (!ref->sensorless && !(limit > 0 && squared <= limit * limit))
-            realtime->sample.friction_overcurrent = true;
+        if (!ref->sensorless) {
+            const float soft = limit * 1.15f + fminf(0.35f, 0.35f * limit);
+            const float hard = limit * 1.5f + fminf(1.0f, limit);
+            if (!(limit > 0.0f) || !(squared <= hard * hard)) {
+                realtime->sample.friction_overcurrent = true;
+            } else if (!(squared <= soft * soft)) {
+                friction->overcurrent_us += control_elapsed;
+                if (friction->overcurrent_us >= 2000u)
+                    realtime->sample.friction_overcurrent = true;
+            } else {
+                friction->overcurrent_us = 0u;
+            }
+        }
     }
     if (!enabled || realtime->sample.friction_overcurrent) {
         if (ref->forced || sample_frame->motor_valid) {
@@ -775,10 +788,19 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
 #include "composition/current_sensorless_step.inc"
     if (ref->friction_calibration && ref->sensorless && !realtime->sample.friction_overcurrent &&
         realtime->sensorless.output.valid && realtime->sensorless.output.stage >= 2u) {
-        const float limit = ref->current.current_limit_a * 1.15f;
+        const float limit = ref->current.current_limit_a;
+        const float soft = limit * 1.15f + fminf(0.35f, 0.35f * limit);
+        const float hard = limit * 1.5f + fminf(1.0f, limit);
         const float sq = controller_phase.alpha_a * controller_phase.alpha_a +
                          controller_phase.beta_a * controller_phase.beta_a;
-        if (!(limit > 0.0f && sq <= limit * limit)) {
+        bool over = !(limit > 0.0f) || !(sq <= hard * hard);
+        if (!over && !(sq <= soft * soft)) {
+            friction->overcurrent_us += (uint32_t)(dt * 1e6f + 0.5f);
+            over = friction->overcurrent_us >= 2000u;
+        } else if (!over) {
+            friction->overcurrent_us = 0u;
+        }
+        if (over) {
             realtime->sample.friction_overcurrent = true;
             off(realtime);
             profiler_isr_end(PROFILER_ISR_FRICTION, friction_started);

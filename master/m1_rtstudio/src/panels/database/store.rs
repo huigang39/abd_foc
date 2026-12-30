@@ -838,7 +838,7 @@ fn external_group_meta(folder: &str) -> (&'static str, &'static str, &'static st
         "CANopen" => ("CANopen 伺服驱动", "CANopen", "CiA 402"),
         "TCHL" => ("TCHL 伺服驱动", "EtherCAT", "TCHL"),
         "Huayan" => ("华沿关节模组", "EtherCAT", "Huayan"),
-        "YT" => ("YT 关节模组", "EtherCAT", "YT_Objects"),
+        "YITA" | "YT" => ("YITA 关节模组", "EtherCAT", "YITA"),
         "ld_torque" => ("蓝点力矩传感器", "串口", "串口 / RS-485"),
         "smh_torque" => ("三木禾力矩传感器", "串口", "串口 / RS-485"),
         "serial" => ("串口外部设备", "串口", "串口"),

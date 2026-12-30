@@ -513,6 +513,19 @@ pub(super) fn render_workspace(
         )
     });
 
+    let c_err_toast = ctx.clone();
+    let last_ac_err = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
+    effect(move || {
+        let msg = header_status_memo.get().8.unwrap_or_default();
+        let mut prev = last_ac_err.borrow_mut();
+        if msg != *prev {
+            *prev = msg.clone();
+            if !msg.is_empty() {
+                c_err_toast.push_keyed_toast("sound-acoustic-error", "danger", "声学辨识失败", msg);
+            }
+        }
+    });
+
     let progress_meter_memo = computed(move || {
         let fa = fast.get();
         let ac = &fa["sound"]["acoustic"];
@@ -605,9 +618,6 @@ pub(super) fn render_workspace(
                         .text_color(pal::TEXT_PRIMARY),
                 )
                 .when(simulated, |row| row.child(status_badge("虚拟", "info")))
-                .when_some(err_msg, |row, msg| {
-                    row.child(text(msg).text_xs().text_color(pal::DANGER).truncate())
-                })
                 .into_element()
         }))
         .child(

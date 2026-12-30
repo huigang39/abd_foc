@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     fs,
     path::PathBuf,
     time::{Duration, SystemTime},
@@ -21,28 +21,41 @@ impl ProjectList {
     pub(super) fn list(&self, directories: &[PathBuf]) -> Vec<Value> {
         let mut cache = self.0.borrow_mut();
         let mut previous = std::mem::take(&mut *cache);
-        let mut files = BTreeSet::new();
+        let mut by_key = BTreeMap::<String, (String, PathBuf)>::new();
         for directory in directories {
             let Ok(entries) = fs::read_dir(directory) else {
                 continue;
             };
+            let mut dir_files = BTreeMap::<String, (String, PathBuf)>::new();
             for entry in entries.flatten() {
                 let p = entry.path();
                 let Some(name) = p.file_name().and_then(|s| s.to_str()) else {
                     continue;
                 };
-                let (stem, file) = if let Some(stem) = name.strip_suffix(".rtcode.json") {
-                    (stem, p.clone())
-                } else if p.is_dir() {
-                    (name, p.join(format!("{name}.rtcode.json")))
-                } else {
-                    continue;
-                };
-                if file.is_file() {
-                    files.insert((stem.to_owned(), file.canonicalize().unwrap_or(file)));
+                if p.is_dir() {
+                    let file = p.join(format!("{name}.rtcode.json"));
+                    if file.is_file() {
+                        dir_files.insert(
+                            name.to_ascii_lowercase(),
+                            (name.to_owned(), file.canonicalize().unwrap_or(file)),
+                        );
+                    }
+                } else if let Some(stem) = name.strip_suffix(".rtcode.json")
+                    && p.is_file()
+                {
+                    let key = stem.to_ascii_lowercase();
+                    let stem = stem.to_owned();
+                    dir_files
+                        .entry(key)
+                        .or_insert_with(|| (stem, p.canonicalize().unwrap_or(p)));
                 }
             }
+            for (key, pair) in dir_files {
+                by_key.entry(key).or_insert(pair);
+            }
         }
+        let mut files: Vec<(String, PathBuf)> = by_key.into_values().collect();
+        files.sort_by(|a, b| a.0.cmp(&b.0));
         let now = SystemTime::now();
         let safe_cutoff = now.checked_sub(Duration::from_secs(2));
         let mut rows = Vec::new();
@@ -130,5 +143,32 @@ mod tests {
         assert!(projects.0.borrow().is_empty());
         fs::rename(write("c", "C"), workspace.join("flat.rtcode.json")).unwrap();
         assert_eq!(projects.list(&dirs)[0]["label"], "flat");
+
+        let secondary_tmp = tempfile::tempdir().unwrap();
+        let secondary = secondary_tmp.path();
+        let dup_dir = secondary.join("flat");
+        fs::create_dir_all(&dup_dir).unwrap();
+        fs::write(
+            dup_dir.join("flat.rtcode.json"),
+            json!({"schema":crate::project_schema::SCHEMA_V1,"schemaVersion":1,
+                "board":{"mcu":"SECONDARY"},"firmware":{},"actuator":{}})
+            .to_string(),
+        )
+        .unwrap();
+        let extra_dir = secondary.join("only_in_secondary");
+        fs::create_dir_all(&extra_dir).unwrap();
+        fs::write(
+            extra_dir.join("only_in_secondary.rtcode.json"),
+            json!({"schema":crate::project_schema::SCHEMA_V1,"schemaVersion":1,
+                "board":{"mcu":"EXTRA"},"firmware":{},"actuator":{}})
+            .to_string(),
+        )
+        .unwrap();
+        let merged = projects.list(&[workspace.to_owned(), secondary.to_owned()]);
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0]["value"], "flat");
+        assert_eq!(merged[0]["note"], "C");
+        assert_eq!(merged[1]["value"], "only_in_secondary");
+        assert_eq!(merged[1]["note"], "EXTRA");
     }
 }

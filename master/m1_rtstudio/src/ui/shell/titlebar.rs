@@ -403,8 +403,12 @@ fn group_workspace_projects(
     let mut neo = Vec::new();
     let mut yita = Vec::new();
     let mut others = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
     for item in ws_projects {
         let stem = item["value"].as_str().unwrap_or("");
+        if !stem.is_empty() && !seen.insert(stem.to_ascii_lowercase()) {
+            continue;
+        }
         match project_category(stem) {
             Some("NEO") => neo.push(item.clone()),
             Some("YITA") => yita.push(item.clone()),

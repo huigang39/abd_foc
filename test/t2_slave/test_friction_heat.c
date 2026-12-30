@@ -118,6 +118,30 @@ static void protections(void) {
     tick(&r, 1000);
     assert(r.s.error == CAL_REASON_FRICTION_SOAK);
     r = warm;
+    for (int i = 0; i < 10; ++i) {
+        r.in.velocity_rad_s = r.t.heater.reference;
+        r.in.id_a = 11.9f * ((i & 1) ? 1.f : .85f);
+        r.in.iq_a = .45f * ((i & 1) ? 1.f : -1.f);
+        tick(&r, 1000);
+        assert(r.s.active && !r.s.error);
+    }
+    r = warm;
+    for (int i = 0; i < 4; ++i) {
+        r.in.velocity_rad_s = r.t.heater.reference;
+        r.in.id_a = 13.5f;
+        tick(&r, 1000);
+        assert(r.s.active && !r.s.error);
+    }
+    r.in.id_a = 13.5f;
+    tick(&r, 1000);
+    assert(!r.s.active && r.s.error == CAL_REASON_FRICTION_LIMIT && !r.t.heater.id &&
+           !r.t.heater.iq);
+    r = warm;
+    r.in.id_a = 17.5f;
+    tick(&r, 1000);
+    assert(!r.s.active && r.s.error == CAL_REASON_FRICTION_LIMIT && !r.t.heater.id &&
+           !r.t.heater.iq);
+    r = warm;
     for (int i = 0; i < 4000 && r.s.active; ++i) {
         tick(&r, 1000);
         assert(!r.t.heater.id);
@@ -155,7 +179,7 @@ static void simulate(unsigned mask, FrictionTable *saved, float initial, bool dr
             temp -= 12;
         }
         const FrictionHeatPhase phase = r.t.phase;
-        const float old_id = r.in.id_a;
+        const float old_id = r.t.heater.id;
         r.h.motor_c = (float)temp;
         r.h.board_c = 25 + .55f * (r.h.motor_c - 25);
         r.in.velocity_rad_s = (float)v;
@@ -186,10 +210,13 @@ static void simulate(unsigned mask, FrictionTable *saved, float initial, bool dr
             assert(r.s.plateau == resume_at);
         }
         const bool sampling = r.t.phase == FT_MEASURE;
-        r.in.id_a = sampling ? 0 : r.t.heater.id;
-        r.in.iq_a = sampling ? r.s.effort_a : r.t.heater.iq;
-        assert(r.in.id_a >= 0 && r.in.id_a <= old_id + .0041f);
-        assert(hypot(r.in.id_a, r.in.iq_a) <= (sampling ? cfg.current_a : r.h.rated) + .0001);
+        const float cmd_id = sampling ? 0 : r.t.heater.id;
+        const float cmd_iq = sampling ? r.s.effort_a : r.t.heater.iq;
+        const float ripple = !sampling && cmd_id > 5.f ? 1.15f * sinf(3.06f * (float)k) : 0.f;
+        r.in.id_a = sampling ? 0 : fmaxf(0.f, cmd_id + ripple);
+        r.in.iq_a = cmd_iq + (!sampling && cmd_id > 5.f ? .35f * cosf(3.06f * (float)k) : 0.f);
+        assert(cmd_id >= 0 && cmd_id <= old_id + .0041f);
+        assert(hypot(cmd_id, cmd_iq) <= (sampling ? cfg.current_a : .90f * r.h.rated) + .0001);
         assert(!sampling || !r.t.heater.id);
         temp += .001 *
                 (.225 * (1 + .00393 * (temp - 25)) * r.in.id_a * r.in.id_a - .025 * (temp - 25)) /

@@ -270,6 +270,16 @@ impl Library {
                 .iter()
                 .any(|root| module_path.starts_with(&format!("{root}/")))
             {
+                if !matches!(id, "common" | "bootloader" | "actuator") && mod_def.is_null() {
+                    let version = text(&library.manifest["version"]);
+                    let app_version = env!("CARGO_PKG_VERSION");
+                    if version != app_version {
+                        return Err(crate::terminal::tr_format!(
+                            "Firmware library {version} is incompatible with RTCode {app_version} ({path} uses legacy module '{id}'). Import a matching {app_version} source library in Component Manager.",
+                            "源码库 {version} 与当前 RTCode {app_version} 版本不兼容 ({path} 使用了旧版模块 \"{id}\"). 请在\"组件管理\"中导入 {app_version} 配套的源码库."
+                        ));
+                    }
+                }
                 return Err(crate::terminal::tr_format!(
                     "The path {path} does not match module '{id}'. Check path and moduleId in library.json.",
                     "文件 {path} 的目录与模块 \"{id}\" 不匹配. 请检查源码清单 library.json 中的 path 和 moduleId."
@@ -458,6 +468,21 @@ mod tests {
         std::fs::write(dir.path().join("library.json"), manifest.to_string()).unwrap();
         let error = Library::open(dir.path()).err().unwrap();
         for detail in ["2.8.9", "RTCode", path, "s1_boot/"] {
+            assert!(error.contains(detail), "{error}");
+        }
+        assert!(error.contains("Component Manager") || error.contains("组件管理"));
+    }
+
+    #[test]
+    fn legacy_v001_module_id_reports_library_version_incompatibility() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = "s3_algorithms/calibration/angle/alignment.c";
+        let manifest = json!({"id":"abd-foc","version":"0.0.1","files":[{
+            "moduleId":"app-calibration","layer":"algorithm","path":path
+        }]});
+        std::fs::write(dir.path().join("library.json"), manifest.to_string()).unwrap();
+        let error = Library::open(dir.path()).err().unwrap();
+        for detail in ["0.0.1", env!("CARGO_PKG_VERSION"), "app-calibration", path] {
             assert!(error.contains(detail), "{error}");
         }
         assert!(error.contains("Component Manager") || error.contains("组件管理"));

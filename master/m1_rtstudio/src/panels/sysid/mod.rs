@@ -249,6 +249,30 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
         }
     });
 
+    let c_alias_toast = ctx.clone();
+    let last_alias_warn = Rc::new(RefCell::new(String::new()));
+    effect(move || {
+        let live = ctrl_memo.get();
+        let live_hz = sample_hz_memo.get();
+        let msg = if live.connected && live_hz > 10.0 && live.config.end_hz > live_hz * 0.35 {
+            format!("终止频率接近当前采样率 ({live_hz:.0} Hz) 混叠区, 建议提高采样率或降低终止频率")
+        } else {
+            String::new()
+        };
+        let mut prev = last_alias_warn.borrow_mut();
+        if msg != *prev {
+            *prev = msg.clone();
+            if !msg.is_empty() {
+                c_alias_toast.push_keyed_toast(
+                    "sysid-aliasing-warn",
+                    "warning",
+                    "采样混叠提示",
+                    msg,
+                );
+            }
+        }
+    });
+
     let c = ctx.clone();
     instrument_panel(move || {
         let c_vis = c.clone();
@@ -700,7 +724,11 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     }
                 })
                 .child(icon_svg("target", 10.5).text_color(pal::TEXT_SECONDARY))
-                .child(text("当前值").text_size(px(10.5)).text_color(pal::TEXT_SECONDARY))
+                .child(
+                    text("当前值")
+                        .text_size(px(10.5))
+                        .text_color(pal::TEXT_SECONDARY),
+                )
                 .into_element();
 
             let c_auto = c_ctrl.clone();
@@ -740,9 +768,13 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                         .border_1()
                         .border_color(pal::BORDER)
                         .child(
-                            text(if auto_disable_val { "自动失能" } else { "保持使能" })
-                                .text_xs()
-                                .text_color(pal::TEXT_SECONDARY),
+                            text(if auto_disable_val {
+                                "自动失能"
+                            } else {
+                                "保持使能"
+                            })
+                            .text_xs()
+                            .text_color(pal::TEXT_SECONDARY),
                         )
                         .child(toggle_reactive(
                             "sysid-auto-disable",
@@ -771,7 +803,6 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 .into_element(),
             );
 
-            let end_hz_for_warn = cfg.end_hz;
             let sweep_body = view()
                 .flex()
                 .flex_col()
@@ -780,7 +811,6 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 .child(spacing_bar)
                 .child(
                     view()
-                        .test_id("sysid-aliasing-warn")
                         .flex()
                         .flex_row()
                         .w_full()
@@ -810,7 +840,6 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 )
                 .child(
                     view()
-                        .test_id("sysid-aliasing-warn")
                         .flex()
                         .flex_row()
                         .w_full()
@@ -854,7 +883,6 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 )
                 .child(
                     view()
-                        .test_id("sysid-aliasing-warn")
                         .flex()
                         .flex_row()
                         .w_full()
@@ -884,7 +912,6 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 )
                 .child(
                     view()
-                        .test_id("sysid-aliasing-warn")
                         .flex()
                         .flex_row()
                         .w_full()
@@ -902,46 +929,6 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                         ))
                         .child(auto_disable_cell),
                 )
-                .child(dynamic(move || {
-                    let live = state_memo.get();
-                    let live_hz = sample_hz_memo.get();
-                    let warn =
-                        live.connected && live_hz > 10.0 && end_hz_for_warn > live_hz * 0.35;
-                    if !warn {
-                        return view().into_element();
-                    }
-                    view()
-                        .test_id("sysid-aliasing-warn")
-                        .flex()
-                        .flex_row()
-                        .items_start()
-                        .w_full()
-                        .min_w(px(0.0))
-                        .overflow_hidden()
-                        .gap_1p5()
-                        .px_2p5()
-                        .py_1p5()
-                        .rounded(px(6.0))
-                        .bg(pal::WARNING_SOFT)
-                        .border_1()
-                        .border_color(pal::WARNING_BORDER)
-                        .child(
-                            icon_svg("triangle-alert", 13.0)
-                                .flex_shrink_0()
-                                .mt(px(1.5))
-                                .text_color(pal::WARNING),
-                        )
-                        .child(
-                            text(format!(
-                                "终止频率接近当前采样率 ({live_hz:.0} Hz) 混叠区, 建议提高采样率或降低终止频率"
-                            ))
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .text_xs()
-                            .text_color(pal::WARNING),
-                        )
-                        .into_element()
-                }))
                 .into_element();
 
             let (badge_lbl, badge_tone) = match st.phase.as_str() {
@@ -1003,7 +990,11 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                 (live.step_index + 1).min(live.total_steps.max(1)),
                                 live.total_steps.max(1),
                                 live.current_hz,
-                                if live.in_settle { "稳定中" } else { "采集中" }
+                                if live.in_settle {
+                                    "稳定中"
+                                } else {
+                                    "采集中"
+                                }
                             )
                         };
                         view()
@@ -1145,6 +1136,11 @@ mod tests {
 
         crate::install();
 
+        thread_local! {
+            static KEYED_IDS: RefCell<Option<Rc<RefCell<std::collections::BTreeMap<String, u64>>>>> =
+                const { RefCell::new(None) };
+        }
+
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
         struct SysIdWarnProps {}
 
@@ -1174,40 +1170,27 @@ mod tests {
                     }
                 }
             })));
+            KEYED_IDS.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&ctx.keyed_toast_ids)));
             view().w(px(900.0)).h(px(720.0)).child(render(&ctx))
         }
 
+        KEYED_IDS.with(|slot| *slot.borrow_mut() = None);
         let mut core = Core::new(ApproxTextEngine, Size::new(px(900.0), px(720.0)));
         core.mount_root(&Root::new::<SysIdWarnHarness>(SysIdWarnProps::default));
         let batch = core.commit().expect("mount sysid");
-        let box_id = batch
-            .items
-            .iter()
-            .find_map(|item| match item {
-                MountItem::ViewProps { id, props }
-                    if props.test_id.as_deref() == Some("sysid-aliasing-warn") =>
-                {
-                    Some(*id)
-                }
-                _ => None,
-            })
-            .expect("aliasing warning container");
-        let txt_id = batch
-            .items
-            .iter()
-            .find_map(|item| match item {
-                MountItem::Text { id, text, .. } if text.text.contains("混叠区") => Some(*id),
-                _ => None,
-            })
-            .expect("aliasing warning text");
-
-        let box_m = core.measure(box_id).expect("measure warning box");
-        let txt_m = core.measure(txt_id).expect("measure warning text");
-        assert!(
-            txt_m.frame.origin.x.0 + txt_m.frame.size.width.0 <= box_m.frame.size.width.0 + 0.5,
-            "warning text overflowed box: text={:?}, box={:?}",
-            txt_m.frame,
-            box_m.frame
+        let _ = core.commit();
+        let has_inline_warn = batch.items.iter().any(
+            |item| matches!(item, MountItem::Text { text, .. } if text.text.contains("混叠区")),
         );
+        assert!(
+            !has_inline_warn,
+            "aliasing warning must be delivered as a notification rather than an inline banner"
+        );
+        let notified = KEYED_IDS.with(|slot| {
+            slot.borrow()
+                .as_ref()
+                .is_some_and(|m| m.borrow().contains_key("sysid-aliasing-warn"))
+        });
+        assert!(notified, "expected sysid-aliasing-warn notification");
     }
 }

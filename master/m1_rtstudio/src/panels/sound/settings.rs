@@ -477,6 +477,26 @@ pub(super) fn render(
         .into_element();
 
     let c_dir = c.clone();
+    let c_vlink_toast = c.clone();
+    let prev_vlink_warn = std::rc::Rc::new(std::cell::Cell::new(false));
+    effect(move || {
+        let mode = velocity_link_cur.get();
+        let st = fast.get();
+        let conn = st["connected"] == true;
+        let eff_mode = st["effectiveMode"].as_i64().unwrap_or(9);
+        let need_warn = mode == "music_to_velocity" && conn && !matches!(eff_mode, 3 | 9);
+        if need_warn != prev_vlink_warn.get() {
+            prev_vlink_warn.set(need_warn);
+            if need_warn {
+                c_vlink_toast.push_keyed_toast(
+                    "sound-velocity-link-mode",
+                    "warning",
+                    "声速联动提示",
+                    "请切至速度模式 (CSV / PV) 以输出联动转速",
+                );
+            }
+        }
+    });
     let link_slider_mk = mk_mini_slider.clone();
     let velocity_link_body = view()
         .flex()
@@ -520,12 +540,7 @@ pub(super) fn render(
                         let eff_mode = st["effectiveMode"].as_i64().unwrap_or(9);
                         let active =
                             st["sound"]["playing"] == true && st["sound"]["paused"] != true;
-                        if conn && !matches!(eff_mode, 3 | 9) {
-                            text("请切至速度模式 (CSV / PV) 以输出联动转速")
-                                .text_size(px(11.0))
-                                .text_color(pal::WARNING)
-                                .into_element()
-                        } else if conn && active {
+                        if conn && active && matches!(eff_mode, 3 | 9) {
                             let vel = st["sound"]["linkedVelocityRadS"].as_f64().unwrap_or(0.0);
                             text(format!("当前联动转速: {vel:+.2} rad/s"))
                                 .app_class("tabular-nums")
@@ -594,19 +609,16 @@ pub(super) fn render(
                             st["sound"]["playing"] == true && st["sound"]["paused"] != true;
                         if conn && active {
                             let r = st["sound"]["effectiveRate"].as_f64().unwrap_or(0.0);
-                            if r > 0.01 {
-                                text(format!("当前联动倍速: {r:.2}x"))
-                                    .app_class("tabular-nums")
-                                    .text_size(px(11.0))
-                                    .font_family(pal::FONT_MONO)
-                                    .text_color(pal::brand_ink())
-                                    .into_element()
-                            } else {
-                                text("等待电机转动 (低于死区已静音保持进度)")
-                                    .text_size(px(11.0))
-                                    .text_color(pal::WARNING)
-                                    .into_element()
-                            }
+                            text(format!("当前联动倍速: {r:.2}x"))
+                                .app_class("tabular-nums")
+                                .text_size(px(11.0))
+                                .font_family(pal::FONT_MONO)
+                                .text_color(if r > 0.01 {
+                                    pal::brand_ink()
+                                } else {
+                                    pal::TEXT_FAINT
+                                })
+                                .into_element()
                         } else {
                             text("待机")
                                 .text_size(px(11.0))

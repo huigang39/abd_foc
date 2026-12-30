@@ -227,10 +227,9 @@ impl ProjectService {
                                         })
                                     })
                         };
-                        if key.starts_with("friction") && !comp_on("friction") {
-                            continue;
-                        }
-                        if key.starts_with("cogging") && !comp_on("cogging") {
+                        if (key.starts_with("friction") || key.starts_with("cogging"))
+                            && !comp_on("friction")
+                        {
                             continue;
                         }
                     }

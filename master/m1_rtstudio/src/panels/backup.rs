@@ -501,6 +501,26 @@ pub(super) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
             body_mode.set(next);
         }
     });
+    let c_issue_toast = ctx.clone();
+    let last_backup_issue = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
+    effect(move || {
+        let msg = match body_mode.get() {
+            Ok(i) => issue_message(&cache.pages[i].get()).unwrap_or_default(),
+            Err(_) => String::new(),
+        };
+        let mut prev = last_backup_issue.borrow_mut();
+        if msg != *prev {
+            *prev = msg.clone();
+            if !msg.is_empty() {
+                c_issue_toast.push_keyed_toast(
+                    "backup-partition-issue",
+                    "warning",
+                    "备份分区提示",
+                    msg,
+                );
+            }
+        }
+    });
     view()
         .flex()
         .flex_col()
@@ -531,18 +551,6 @@ pub(super) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
                             .flex_1()
                             .min_h(px(0.))
                             .w_full()
-                            .child(dynamic(move || {
-                                if let Some(w) = issue_message(&page_sig.get()) {
-                                    view()
-                                        .px_3()
-                                        .py_1()
-                                        .bg(pal::WARNING_SOFT)
-                                        .child(text(w).text_xs().text_color(pal::WARNING))
-                                        .into_element()
-                                } else {
-                                    view().into_element()
-                                }
-                            }))
                             .child(crate::ui::renderer::render_backup_table(
                                 &ctx,
                                 page_sig,

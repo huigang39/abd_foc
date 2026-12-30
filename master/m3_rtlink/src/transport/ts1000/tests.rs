@@ -76,6 +76,20 @@ fn parses_ams_net_id_and_ads_symbol_entries_strictly() {
     let list = parse_uploaded_symbols(&blob).unwrap();
     assert_eq!(list.len(), 2);
     assert_eq!(list[1].name, ".RmtInt.Write.digitOut[2]");
+
+    let tc2_padded =
+        build_raw_symbol_entry(".RMTINT.READ.RUNNING[0]\0", "BOOL\0", "\0", 0x4020, 0, 1);
+    let tc2_sym = parse_symbol_entry(&tc2_padded, Some(".RmtInt.Read.running[0]")).unwrap();
+    assert_eq!(tc2_sym.name, ".RMTINT.READ.RUNNING[0]");
+    assert_eq!(tc2_sym.plc_type, "BOOL");
+    assert_eq!(tc2_sym.size, 1);
+
+    let tc2_padded =
+        build_raw_symbol_entry(".RMTINT.READ.RUNNING[0]\0", "BOOL\0", "\0", 0x4020, 0, 1);
+    let tc2_sym = parse_symbol_entry(&tc2_padded, Some(".RmtInt.Read.running[0]")).unwrap();
+    assert_eq!(tc2_sym.name, ".RMTINT.READ.RUNNING[0]");
+    assert_eq!(tc2_sym.plc_type, "BOOL");
+    assert_eq!(tc2_sym.size, 1);
 }
 
 #[test]

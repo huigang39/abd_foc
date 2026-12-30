@@ -127,10 +127,24 @@ static void check_friction_trip(void) {
         assert(fabsf(raw - nominal) > nominal * .02f);
     }
     ref.electrical_velocity_rad_s = 0;
+    {
+        CurrentLoopState soft_loop = loop;
+        DriveFrame soft_frame = frame;
+        const unsigned persist_steps = 2000u / soft_loop.config.sample_period_us;
+        for (unsigned step = 0; step < persist_steps; ++step) {
+            soft_frame.now_us += soft_loop.config.sample_period_us;
+            soft_frame.motor_sample_us = soft_frame.now_us;
+            const float p = 2.4f;
+            soft_frame.phase_adc[1] = .5f + p / soft_loop.config.adc_current_scale_a[1];
+            soft_frame.phase_adc[2] = .5f - p / soft_loop.config.adc_current_scale_a[2];
+            current_loop_step(&soft_loop, &soft_frame, &ref);
+            assert(soft_loop.sample.friction_overcurrent == (step + 1 == persist_steps));
+        }
+    }
     for (int sample = 0; sample < 6; ++sample) {
         frame.now_us += loop.config.sample_period_us;
         frame.motor_sample_us = frame.now_us;
-        float peak = sample == 2 ? 1.9f : 0;
+        float peak = sample == 1 ? 1.9f : (sample == 2 ? 3.6f : 0);
         frame.phase_adc[1] = .5f + peak / loop.config.adc_current_scale_a[1];
         frame.phase_adc[2] = .5f - peak / loop.config.adc_current_scale_a[2];
         current_loop_step(&loop, &frame, &ref);
@@ -139,9 +153,9 @@ static void check_friction_trip(void) {
             assert(loop.sample.output.gate_enabled == (sample == 1));
     }
     assert(loop.friction.count == 3);
-    assert(loop.friction.peak_squared_a > 4 && loop.friction.peak_squared_a < 5);
+    assert(loop.friction.peak_squared_a > 16 && loop.friction.peak_squared_a < 18);
     assert(loop.friction.samples[2].now_us == 3 * loop.config.sample_period_us);
-    assert(loop.friction.samples[2].beta_a > 2);
+    assert(loop.friction.samples[2].beta_a > 4);
     drive_state_capture(&motor, &loop.sample);
     friction_calibration_step(&motor, 1000);
     assert(motor.calibration_error == CAL_REASON_FRICTION_LIMIT && !motor.calibrating);

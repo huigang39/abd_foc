@@ -22,9 +22,53 @@ fn format_readout(value: &Value, decimals: usize) -> String {
 
 pub(super) fn render(ctx: &StudioCtx, _block: &Value) -> AnyElement {
     let c = ctx.clone();
+    let c_toast = ctx.clone();
     let fast = ctx.link_fast;
     let diag_sig = ctx.device_diagnostics;
     let has_panel = computed(move || fast.with(|state| state["devicePanel"].is_object()));
+    let issues_memo = computed(move || {
+        if !has_panel.get() {
+            return Vec::new();
+        }
+        diag_sig.with(|diag| {
+            diag["cards"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .flat_map(|card| card["items"].as_array().into_iter().flatten())
+                .filter_map(|item| {
+                    let txt = item["text"].as_str()?.trim();
+                    (!txt.is_empty()).then(|| {
+                        (
+                            txt.to_owned(),
+                            item["tone"].as_str().unwrap_or("warning").to_owned(),
+                        )
+                    })
+                })
+                .collect::<Vec<(String, String)>>()
+        })
+    });
+    let last_issue = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
+    effect(move || {
+        let active_issues = issues_memo.get();
+        let joined = active_issues
+            .iter()
+            .map(|(txt, _)| txt.as_str())
+            .collect::<Vec<_>>()
+            .join("; ");
+        let mut prev = last_issue.borrow_mut();
+        if joined != *prev {
+            *prev = joined.clone();
+            if !joined.is_empty() {
+                let tone = if active_issues.iter().any(|(_, t)| t != "warning") {
+                    "danger"
+                } else {
+                    "warning"
+                };
+                c_toast.push_keyed_toast("external-device-issue", tone, "外部设备提示", joined);
+            }
+        }
+    });
 
     dynamic(move || {
         if !has_panel.get() {
@@ -54,25 +98,6 @@ pub(super) fn render(ctx: &StudioCtx, _block: &Value) -> AnyElement {
             computed(move || fast.with(|state| state["devicePanel"]["actions"].clone()));
         let metrics_memo =
             computed(move || fast.with(|state| state["devicePanel"]["metrics"].clone()));
-        let issues_memo = computed(move || {
-            diag_sig.with(|diag| {
-                diag["cards"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .flat_map(|card| card["items"].as_array().into_iter().flatten())
-                    .filter_map(|item| {
-                        let txt = item["text"].as_str()?.trim();
-                        (!txt.is_empty()).then(|| {
-                            (
-                                txt.to_owned(),
-                                item["tone"].as_str().unwrap_or("warning").to_owned(),
-                            )
-                        })
-                    })
-                    .collect::<Vec<(String, String)>>()
-            })
-        });
 
         let c_actions = c.clone();
         view()
@@ -382,44 +407,6 @@ pub(super) fn render(ctx: &StudioCtx, _block: &Value) -> AnyElement {
                     metric_card = metric_card.child(row);
                 }
                 Some(metric_card.into_element())
-            }))
-            .child(dynamic(move || -> Option<AnyElement> {
-                let active_issues = issues_memo.get();
-                if active_issues.is_empty() {
-                    return None;
-                }
-                let mut issue_card = view()
-                    .flex()
-                    .flex_col()
-                    .w_full()
-                    .p_2()
-                    .gap_1p5()
-                    .rounded_lg()
-                    .bg(pal::DANGER_SOFT)
-                    .border_1()
-                    .border_color(pal::DANGER_BORDER);
-                for (txt, tone) in active_issues {
-                    let dot = if tone == "warning" {
-                        pal::WARNING
-                    } else {
-                        pal::DANGER
-                    };
-                    issue_card = issue_card.child(
-                        view()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_1p5()
-                            .child(view().size(px(6.0)).rounded_full().bg(dot))
-                            .child(
-                                text(txt)
-                                    .text_xs()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(pal::TEXT_PRIMARY),
-                            ),
-                    );
-                }
-                Some(issue_card.into_element())
             }))
             .into_element()
     })

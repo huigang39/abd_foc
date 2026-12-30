@@ -1124,8 +1124,8 @@ fn check_write_context(state: &RtlinkDaemonState, params: &Value) -> Result<(), 
             json!([0, tchl.sdo.generation])
         } else if let Some(huayan) = &state.huayan_active {
             json!([0, huayan.sdo.generation])
-        } else if let Some(yt) = &state.yt_active {
-            json!([0, yt.sdo.generation])
+        } else if let Some(yita) = &state.yita_active {
+            json!([0, yita.sdo.generation])
         } else {
             json!([state.sdo.boot, state.sdo.revision])
         };
@@ -1187,7 +1187,7 @@ pub(super) fn dispatch(shared: &StateMutex, method: &str, params: &Value) -> Res
         if method == "sdo.history" {
             if state.tchl_active.is_some()
                 || state.huayan_active.is_some()
-                || state.yt_active.is_some()
+                || state.yita_active.is_some()
                 || state.fsa_active.is_some()
                 || state.canopen_active.is_some()
             {
@@ -1872,7 +1872,7 @@ pub(super) fn dispatch(shared: &StateMutex, method: &str, params: &Value) -> Res
             }
             return Ok(res);
         }
-        if method.starts_with("sdo.") && state.connected && state.yt_active.is_some() {
+        if method.starts_with("sdo.") && state.connected && state.yita_active.is_some() {
             if state.fault_reset.is_some() && method != "sdo.read" {
                 return Err("正在清除故障, 请等待设备确认".into());
             }
@@ -1882,17 +1882,17 @@ pub(super) fn dispatch(shared: &StateMutex, method: &str, params: &Value) -> Res
             let disabled_needed = state.disable_available();
             let description = if method == "sdo.write" && !silent {
                 state
-                    .yt_active
+                    .yita_active
                     .as_ref()
-                    .and_then(|yt| yt.sdo.entries.iter().find(|e| e["id"] == params["key"]))
+                    .and_then(|yita| yita.sdo.entries.iter().find(|e| e["id"] == params["key"]))
                     .map(|entry| parameter_log(entry, params))
             } else {
                 None
             };
             let rx = {
-                let yt = state.yt_active.as_mut().unwrap();
+                let yita = state.yita_active.as_mut().unwrap();
                 match method {
-                    "sdo.read" => yt.sdo.enqueue_refresh(),
+                    "sdo.read" => yita.sdo.enqueue_refresh(),
                     "sdo.write" => {
                         let key = params["key"].as_str().ok_or("缺少参数 key")?;
                         let value = as_f64(&params["value"])
@@ -1902,11 +1902,11 @@ pub(super) fn dispatch(shared: &StateMutex, method: &str, params: &Value) -> Res
                                     .map(|flag| f64::from(u8::from(flag)))
                             })
                             .ok_or("参数须为有效数值")?;
-                        let (rx, _) = yt.sdo.enqueue_write(key, value, disabled_needed)?;
+                        let (rx, _) = yita.sdo.enqueue_write(key, value, disabled_needed)?;
                         rx
                     }
-                    "sdo.save" => yt.sdo.enqueue_save_flash(disabled_needed)?,
-                    "sdo.restore" => yt.sdo.enqueue_restore_defaults(disabled_needed)?,
+                    "sdo.save" => yita.sdo.enqueue_save_flash(disabled_needed)?,
+                    "sdo.restore" => yita.sdo.enqueue_restore_defaults(disabled_needed)?,
                     _ => return Err("未知 CoE SDO 操作".into()),
                 }
             };
@@ -1915,7 +1915,7 @@ pub(super) fn dispatch(shared: &StateMutex, method: &str, params: &Value) -> Res
                 .map_err(|_| "通信已中断或 CoE SDO 操作超时")??;
             let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
             if !state.connected
-                || state.yt_active.is_none()
+                || state.yita_active.is_none()
                 || session != state.device_session.as_ref().map(|s| s.id)
             {
                 return Err("设备已切换, 请重新读取".into());

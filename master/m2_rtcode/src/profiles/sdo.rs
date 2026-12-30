@@ -157,6 +157,17 @@ pub(crate) fn annotate_configuration(state: &mut Value) {
             .or_insert_with(|| index.to_owned());
     }
     state["sdoFieldIndices"] = paths;
+    let min_card_sdo = |item: &Value| {
+        item["fields"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|f| f["sdoIndex"].as_str())
+            .flat_map(str::lines)
+            .filter_map(|s| u32::from_str_radix(s.trim().trim_start_matches("0x"), 16).ok())
+            .min()
+            .unwrap_or(u32::MAX)
+    };
     for module in state["moduleCatalog"].as_array_mut().into_iter().flatten() {
         let id = module["id"].as_str().unwrap().to_owned();
         annotate(&mut module["params"], &id, &indices);
@@ -165,15 +176,15 @@ pub(crate) fn annotate_configuration(state: &mut Value) {
                 let prefix = format!("{id}.{}", child["type"].as_str().unwrap_or(""));
                 annotate(&mut child["fields"], &prefix, &indices);
             }
+            children.sort_by_key(&min_card_sdo);
         }
     }
-    for card in state["faultThresholdCards"]
-        .as_array_mut()
-        .into_iter()
-        .flatten()
-    {
-        let prefix = format!("app-fault.{}", card["kind"].as_str().unwrap_or(""));
-        annotate(&mut card["fields"], &prefix, &indices);
+    if let Some(cards) = state["faultThresholdCards"].as_array_mut() {
+        for card in cards.iter_mut() {
+            let prefix = format!("app-fault.{}", card["kind"].as_str().unwrap_or(""));
+            annotate(&mut card["fields"], &prefix, &indices);
+        }
+        cards.sort_by_key(&min_card_sdo);
     }
     let sensorless = &mut state["sensorlessFields"];
     annotate(sensorless, "algo-observer", &indices);

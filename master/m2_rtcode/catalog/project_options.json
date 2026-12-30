@@ -3989,10 +3989,10 @@
       "layer": "algo",
       "order": 5,
       "title": "补偿器",
-      "summary": "角度修正 · 电流修正 · 摩擦补偿 · 负载力矩补偿 · 振动抑制",
-      "role": "按补偿对象启用角度, 电流或摩擦子模块; 明确反馈修正与给定叠加位置, 并保留有效性与限幅状态",
-      "inputs": "输出轴机械角速度, 摩擦辨识参数, 补偿开关与电流限值",
-      "outputs": "摩擦补偿电流, 限幅状态与数据有效性",
+      "summary": "角度修正 · 电流修正 · 摩擦与齿槽补偿 · 负载力矩补偿 · 振动抑制",
+      "role": "按补偿对象启用角度, 电流或摩擦与齿槽子模块; 明确反馈修正与给定叠加位置, 并保留有效性与限幅状态",
+      "inputs": "输出轴机械角速度, 转子角度, 摩擦与齿槽辨识参数, 补偿开关与电流限值",
+      "outputs": "摩擦与齿槽补偿电流, 限幅状态与数据有效性",
       "boundary": "摩擦辨识由应用校准管理完成, 补偿模块只使用参数. 电机侧力矩到电流的换算, 控制注入点与真实电流环实现仍需定义; 不把手填系数视为已校准结果",
       "required": false,
       "runtimeSwitchable": true,
@@ -4086,7 +4086,6 @@
         ],
         "functions": [
           "angle_delay",
-          "cogging",
           "friction",
           "harmonic_reducer_torque_harmonic",
           "torque_thermal_gradient",
@@ -9377,20 +9376,38 @@
       },
       {
         "id": "friction",
-        "title": "摩擦补偿",
+        "title": "摩擦与齿槽补偿",
         "fields": [
           {
             "key": "gain",
-            "label": "增益",
+            "label": "摩擦增益",
             "unit": "",
             "type": "number",
             "defaultValue": 1,
             "min": 0,
-            "max": 100
+            "max": 2
           },
           {
             "key": "limitA",
-            "label": "q 轴电流限幅",
+            "label": "摩擦 q 轴电流限幅",
+            "unit": "A",
+            "type": "number",
+            "defaultValue": 1,
+            "min": 1e-06,
+            "max": 1000000
+          },
+          {
+            "key": "coggingGain",
+            "label": "齿槽增益",
+            "unit": "",
+            "type": "number",
+            "defaultValue": 1,
+            "min": 0,
+            "max": 2
+          },
+          {
+            "key": "coggingLimitA",
+            "label": "齿槽 q 轴电流限幅",
             "unit": "A",
             "type": "number",
             "defaultValue": 1,
@@ -9401,7 +9418,7 @@
         "template": {
           "id": "friction",
           "type": "friction",
-          "name": "摩擦补偿",
+          "name": "摩擦与齿槽补偿",
           "compiled": true,
           "enabled": false,
           "routing": {
@@ -9409,55 +9426,14 @@
           },
           "parameters": {
             "gain": 1,
-            "limitA": 1
+            "limitA": 1,
+            "coggingGain": 1,
+            "coggingLimitA": 1
           }
         },
         "fixedFunction": true,
         "moduleId": "algo-compensator",
         "source": "feedback.velocity",
-        "inputs": [],
-        "outputs": []
-      },
-      {
-        "id": "cogging",
-        "title": "齿槽转矩补偿",
-        "fields": [
-          {
-            "key": "gain",
-            "label": "增益",
-            "unit": "",
-            "type": "number",
-            "defaultValue": 1,
-            "min": 0,
-            "max": 2
-          },
-          {
-            "key": "limitA",
-            "label": "q 轴电流限幅",
-            "unit": "A",
-            "type": "number",
-            "defaultValue": 1,
-            "min": 1e-06,
-            "max": 1000000
-          }
-        ],
-        "template": {
-          "id": "cogging",
-          "type": "cogging",
-          "name": "齿槽转矩补偿",
-          "compiled": true,
-          "enabled": true,
-          "routing": {
-            "source": "feedback.angle"
-          },
-          "parameters": {
-            "gain": 1,
-            "limitA": 1
-          }
-        },
-        "fixedFunction": true,
-        "moduleId": "algo-compensator",
-        "source": "feedback.angle",
         "inputs": [],
         "outputs": []
       },
@@ -9764,7 +9740,7 @@
       {
         "id": "friction",
         "type": "friction",
-        "name": "摩擦补偿",
+        "name": "摩擦与齿槽补偿",
         "routing": {
           "source": "feedback.velocity"
         },

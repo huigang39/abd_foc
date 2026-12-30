@@ -276,11 +276,8 @@ impl ProjectService {
             .unwrap_or(0)
     }
 
-    pub(super) fn discover_workspace_projects(&self) -> Vec<Value> {
-        let mut dirs = vec![
-            paths::projects_directory(&self.root),
-            self.root.join("projects"),
-        ];
+    pub(super) fn workspace_project_dirs(&self) -> Vec<PathBuf> {
+        let mut raw = Vec::new();
         if let Some(folder) = self.project_path.as_deref().and_then(Path::parent) {
             for dir in [Some(folder), folder.parent()].into_iter().flatten() {
                 if dir
@@ -288,13 +285,47 @@ impl ProjectService {
                     .and_then(|n| n.to_str())
                     .is_some_and(|n| n.eq_ignore_ascii_case("projects"))
                 {
-                    dirs.push(dir.to_owned());
+                    raw.push(dir.to_owned());
                     break;
                 }
             }
         }
-        dirs.sort();
-        dirs.dedup();
+        raw.push(paths::projects_directory(&self.root));
+        raw.push(self.root.join("projects"));
+        let mut dirs = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for dir in raw {
+            let key = dir.canonicalize().unwrap_or_else(|_| dir.clone());
+            if seen.insert(key) {
+                dirs.push(dir);
+            }
+        }
+        dirs
+    }
+
+    pub(super) fn resolve_workspace_project(&self, stem: &str) -> Option<PathBuf> {
+        let mut parts = Path::new(stem).components();
+        if stem.is_empty()
+            || !matches!(parts.next(), Some(std::path::Component::Normal(_)))
+            || parts.next().is_some()
+        {
+            return None;
+        }
+        for dir in self.workspace_project_dirs() {
+            let folder_file = dir.join(stem).join(format!("{stem}.rtcode.json"));
+            if folder_file.is_file() {
+                return Some(folder_file);
+            }
+            let flat_file = dir.join(format!("{stem}.rtcode.json"));
+            if flat_file.is_file() {
+                return Some(flat_file);
+            }
+        }
+        None
+    }
+
+    pub(super) fn discover_workspace_projects(&self) -> Vec<Value> {
+        let dirs = self.workspace_project_dirs();
         self.workspace_projects.list(&dirs)
     }
 }

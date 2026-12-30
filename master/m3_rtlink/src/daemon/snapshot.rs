@@ -63,8 +63,8 @@ impl RtlinkDaemonState {
             state["tuningGroups"] = Value::Array(tchl.tuning_groups.clone());
         } else if let Some(huayan) = &self.huayan_active {
             state["tuningGroups"] = Value::Array(huayan.tuning_groups.clone());
-        } else if let Some(yt) = &self.yt_active {
-            state["tuningGroups"] = Value::Array(yt.tuning_groups.clone());
+        } else if let Some(yita) = &self.yita_active {
+            state["tuningGroups"] = Value::Array(yita.tuning_groups.clone());
         } else if self.ethercat_pdo_active && self.ethercat_fsaneo_tuning {
             state["tuningGroups"] = Value::Array(ethercat_pdo::fsaneo_tuning_groups());
         }

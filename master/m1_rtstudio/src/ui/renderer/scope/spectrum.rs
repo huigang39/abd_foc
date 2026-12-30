@@ -80,6 +80,7 @@ pub(super) fn panel(
     data: Memo<Option<crate::ui::canvas_plot::SharedScopePlot>>,
     window: Signal<Band>,
     fft_points: Signal<usize>,
+    split_ratio: Signal<f32>,
 ) -> AnyElement {
     let size = signal((820., 240.));
     let hover = signal(None::<f64>);
@@ -195,6 +196,7 @@ pub(super) fn panel(
         .relative()
         .flex()
         .flex_1()
+        .flex_grow(move || (1.0 - split_ratio.get()).clamp(0.15, 0.85))
         .w_full()
         .min_h(px(0.0))
         .child(plot)
@@ -205,7 +207,7 @@ pub(super) fn panel(
                 .right(px(8.0))
                 .w(px(98.0))
                 .child(dynamic(move || {
-                    dropdown_select(
+                    dropdown_select_plain(
                         &json!(fft_points.get()),
                         &sizes,
                         "FFT 点数",

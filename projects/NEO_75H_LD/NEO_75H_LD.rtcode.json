@@ -321,7 +321,7 @@
       "ratedVelocityRpm": 2500.0,
       "maxVelocityRpm": 5500.0,
       "ntcModel": "PT5_25E2",
-      "inertiaKgM2": 0.0000261,
+      "inertiaKgM2": 2.61e-05,
       "ratedTorqueNm": 1.05,
       "maxTorqueNm": 3.15,
       "warningTemperatureC": 80.0,
@@ -356,7 +356,7 @@
             "dataType": "unsigned",
             "dataBits": 24,
             "byteOrder": "little",
-            "valueScale": 0.000047936899621426287,
+            "valueScale": 4.7936899621426287e-05,
             "valueOffset": 0.0,
             "checksum": "xor8",
             "checksumStart": 0,
@@ -395,7 +395,7 @@
             "dataType": "unsigned",
             "dataBits": 24,
             "byteOrder": "little",
-            "valueScale": 0.000011984224905356572,
+            "valueScale": 1.1984224905356572e-05,
             "valueOffset": 0.0,
             "checksum": "xor8",
             "checksumStart": 0,
@@ -663,19 +663,6 @@
         "parameters": {
           "children": [
             {
-              "id": "torque_dob",
-              "type": "torque_dob",
-              "name": "负载力矩扰动观测器",
-              "compiled": true,
-              "enabled": true,
-              "routing": {},
-              "parameters": {
-                "cutoffHz": 10,
-                "gain": 1,
-                "limitNm": 30
-              }
-            },
-            {
               "id": "flux",
               "type": "flux",
               "name": "磁链观测器",
@@ -697,6 +684,19 @@
                 "gain": 5,
                 "pllBandwidthHz": 50
               }
+            },
+            {
+              "id": "torque_dob",
+              "type": "torque_dob",
+              "name": "负载力矩扰动观测器",
+              "compiled": true,
+              "enabled": true,
+              "routing": {},
+              "parameters": {
+                "cutoffHz": 10,
+                "gain": 1,
+                "limitNm": 30
+              }
             }
           ],
           "startupStrategy": "encoder_assist",
@@ -716,17 +716,6 @@
         "parameters": {
           "children": [
             {
-              "id": "load_torque_low_pass",
-              "type": "load_torque_low_pass",
-              "name": "负载力矩低通滤波器",
-              "compiled": true,
-              "enabled": true,
-              "routing": {},
-              "parameters": {
-                "cutoffHz": 20
-              }
-            },
-            {
               "id": "temperature_low_pass",
               "type": "temperature_low_pass",
               "name": "温度低通滤波器",
@@ -737,6 +726,17 @@
                 "motorCutoffHz": 0.8,
                 "boardCutoffHz": 0.8
               }
+            },
+            {
+              "id": "load_torque_low_pass",
+              "type": "load_torque_low_pass",
+              "name": "负载力矩低通滤波器",
+              "compiled": true,
+              "enabled": true,
+              "routing": {},
+              "parameters": {
+                "cutoffHz": 20
+              }
             }
           ]
         }
@@ -745,6 +745,22 @@
         "enabled": true,
         "parameters": {
           "children": [
+            {
+              "id": "friction",
+              "type": "friction",
+              "name": "摩擦与齿槽补偿",
+              "compiled": true,
+              "enabled": true,
+              "routing": {
+                "source": "feedback.velocity"
+              },
+              "parameters": {
+                "gain": 0.85,
+                "limitA": 2.5,
+                "coggingGain": 1,
+                "coggingLimitA": 2.5
+              }
+            },
             {
               "id": "harmonic_reducer_torque_harmonic",
               "type": "harmonic_reducer_torque_harmonic",
@@ -774,33 +790,6 @@
               }
             },
             {
-              "id": "friction",
-              "type": "friction",
-              "name": "摩擦补偿",
-              "compiled": true,
-              "enabled": true,
-              "routing": {
-                "source": "feedback.velocity"
-              },
-              "parameters": {
-                "gain": 0.85,
-                "limitA": 2.5
-              }
-            },
-            {
-              "id": "angle-delay",
-              "name": "电角度延迟补偿",
-              "type": "angle_delay",
-              "compiled": true,
-              "enabled": true,
-              "routing": {
-                "source": "feedback.angle"
-              },
-              "parameters": {
-                "delayCycles": 1.5
-              }
-            },
-            {
               "id": "vibration_damping",
               "type": "vibration_damping",
               "name": "振动抑制",
@@ -814,6 +803,19 @@
                 "highpassHz": 1,
                 "lowpassHz": 55,
                 "limitNm": 8
+              }
+            },
+            {
+              "id": "angle-delay",
+              "name": "电角度延迟补偿",
+              "type": "angle_delay",
+              "compiled": true,
+              "enabled": true,
+              "routing": {
+                "source": "feedback.angle"
+              },
+              "parameters": {
+                "delayCycles": 1.5
               }
             }
           ]

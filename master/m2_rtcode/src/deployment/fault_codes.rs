@@ -1,6 +1,9 @@
 use super::calibration_faults::REASONS;
 use super::firmware_policy::{FAULTS, fault_category};
-use rt_shared::drive_error::{FAULT_CANONICAL_COUNT, FAULT_SLOT_COUNT, FAULT_WORD_COUNT};
+use rt_shared::drive_error::{
+    CALIBRATION_ERRORS, CORE_FAULT_ERRORS, FAULT_CANONICAL_COUNT, FAULT_SLOT_COUNT,
+    FAULT_WORD_COUNT, canonical_slot,
+};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
@@ -14,24 +17,17 @@ pub struct CanonicalFault {
 }
 
 pub fn default_slot(index: usize) -> usize {
-    if index < 9 {
-        index
-    } else if index < 16 {
-        32 + (index - 9)
-    } else if index < 28 {
-        64 + (index - 16)
-    } else if index < 47 {
-        96 + (index - 28)
-    } else if index < 64 {
-        128 + (index - 47)
-    } else {
-        160 + (index - 64)
-    }
+    canonical_slot(index)
 }
 
 pub fn canonical_code(index: usize) -> u16 {
-    let slot = default_slot(index);
-    (((slot >> 5) + 1) << 8 | ((slot & 31) + 1)) as u16
+    if index < CORE_FAULT_ERRORS.len() {
+        CORE_FAULT_ERRORS[index].0
+    } else if index < FAULT_CANONICAL_COUNT {
+        CALIBRATION_ERRORS[index - CORE_FAULT_ERRORS.len()].0
+    } else {
+        0
+    }
 }
 
 pub static CANONICAL_FAULTS: LazyLock<Vec<CanonicalFault>> = LazyLock::new(|| {

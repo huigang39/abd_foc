@@ -162,9 +162,12 @@ pub fn expand_project(v3: &Value) -> Value {
                     merged_params.insert(pk.clone(), pv.clone());
                 }
             }
-            let cleaned = crate::configuration::localized(Value::Object(
+            let mut cleaned = crate::configuration::localized(Value::Object(
                 filter_schema_module_params(mod_id, &merged_params),
             ));
+            if let Some(children) = cleaned.get_mut("children").and_then(Value::as_array_mut) {
+                normalize_module_children(mod_id, children);
+            }
             insts.insert(
                 mod_id.clone(),
                 json!({

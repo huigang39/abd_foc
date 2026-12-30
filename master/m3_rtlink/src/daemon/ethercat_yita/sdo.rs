@@ -2,7 +2,7 @@ use super::{
     APP_CMD_INDEX, ERROR_CODE_INDEX, FAULT_CODE_INDEX, HOST_PID_INDEX, HOST_PID_SAVE_FLASH_OP,
     HOST_POSITION_ZERO_INDEX, RESTORE_PARAMS_INDEX, RESTORE_PARAMS_SIGNATURE,
     RESTORE_PARAMS_SUBINDEX, SAVE_PARAMS_INDEX, SAVE_PARAMS_SIGNATURE, SAVE_PARAMS_SUBINDEX,
-    WARNING_CODE_INDEX, YtCalibrationSnapshot,
+    WARNING_CODE_INDEX, YitaCalibrationSnapshot,
     catalog::{SDO_SPECS, SdoSpec, format_sdo_entry, spec_index},
     encode_calibration_request,
 };
@@ -37,7 +37,7 @@ pub(in crate::daemon) enum SdoEvent {
     },
     CalibrationPolled {
         index: u16,
-        snapshot: YtCalibrationSnapshot,
+        snapshot: YitaCalibrationSnapshot,
     },
     PositionZeroFinished {
         result: Result<(), String>,
@@ -85,7 +85,7 @@ enum SdoJob {
 }
 
 #[derive(Default)]
-pub(in crate::daemon) struct YtSdoState {
+pub(in crate::daemon) struct YitaSdoState {
     pub(in crate::daemon) entries: Vec<Value>,
     saved_values: BTreeMap<String, f64>,
     pub(in crate::daemon) generation: u64,
@@ -103,7 +103,7 @@ fn encode_host_pid_packet(operation: u32, gains: [f32; 5]) -> [u8; 24] {
     pkt
 }
 
-impl YtSdoState {
+impl YitaSdoState {
     pub(in crate::daemon) fn busy(&self) -> bool {
         !self.queue.is_empty()
     }
@@ -135,11 +135,11 @@ impl YtSdoState {
 
     fn current_pid_gains(&self) -> [f32; 5] {
         [
-            self.value_of("yt.2100").unwrap_or(0.0) as f32,
-            self.value_of("yt.2101").unwrap_or(0.0) as f32,
-            self.value_of("yt.2102").unwrap_or(0.0) as f32,
-            self.value_of("yt.2103").unwrap_or(0.0) as f32,
-            self.value_of("yt.2104").unwrap_or(0.0) as f32,
+            self.value_of("yita.2100").unwrap_or(0.0) as f32,
+            self.value_of("yita.2101").unwrap_or(0.0) as f32,
+            self.value_of("yita.2102").unwrap_or(0.0) as f32,
+            self.value_of("yita.2103").unwrap_or(0.0) as f32,
+            self.value_of("yita.2104").unwrap_or(0.0) as f32,
         ]
     }
 
@@ -174,7 +174,7 @@ impl YtSdoState {
         value: f64,
         enabled: bool,
     ) -> Result<SdoWriteHandle, String> {
-        let idx = spec_index(id).ok_or_else(|| format!("未知 YT 关节参数: {id}"))?;
+        let idx = spec_index(id).ok_or_else(|| format!("未知 YITA 关节参数: {id}"))?;
         let spec = &SDO_SPECS[idx];
         if !spec.writable {
             return Err(format!("参数 {} 为只读项", spec.label));
@@ -194,7 +194,7 @@ impl YtSdoState {
                 spec.label, spec.min, spec.max
             ));
         }
-        if spec.id == "yt.29A0" && value.round() == 0.0 {
+        if spec.id == "yita.29A0" && value.round() == 0.0 {
             return Err("方向符号仅允许 -1 或 1".into());
         }
         let (tx, rx) = mpsc::channel();
@@ -328,7 +328,7 @@ impl YtSdoState {
                     let _ = tx.send(if ok {
                         Ok(())
                     } else {
-                        Err("未读取到任何 YT 关节模组 CoE SDO 参数".into())
+                        Err("未读取到任何 YITA 关节模组 CoE SDO 参数".into())
                     });
                 }
                 ok.then_some(SdoEvent::Refreshed)
@@ -503,7 +503,7 @@ impl YtSdoState {
                 let pre = master
                     .sdo_read_live(slave, idx, 0)
                     .ok()
-                    .and_then(|b| YtCalibrationSnapshot::decode(&b));
+                    .and_then(|b| YitaCalibrationSnapshot::decode(&b));
                 if let Some(snap) = pre
                     && !snap.can_start
                 {
@@ -535,7 +535,7 @@ impl YtSdoState {
             SdoJob::CalPoll64 { index } => {
                 let idx = *index;
                 let bytes = master.sdo_read_live(slave, idx, 0).ok()?;
-                let snapshot = YtCalibrationSnapshot::decode(&bytes)?;
+                let snapshot = YitaCalibrationSnapshot::decode(&bytes)?;
                 Some(SdoEvent::CalibrationPolled {
                     index: idx,
                     snapshot,

@@ -213,8 +213,8 @@
     "motor": {
       "polePairs": 7,
       "resistanceOhm": 0.165,
-      "inductanceDH": 0.000063,
-      "inductanceQH": 0.000098,
+      "inductanceDH": 6.3e-05,
+      "inductanceQH": 9.8e-05,
       "fluxWb": 0.00273853918,
       "ratedCurrentA": 1.0,
       "maxCurrentA": 40.0,
@@ -416,7 +416,7 @@
             {
               "id": "friction",
               "type": "friction",
-              "name": "摩擦补偿",
+              "name": "摩擦与齿槽补偿",
               "compiled": true,
               "enabled": true,
               "routing": {
@@ -424,21 +424,9 @@
               },
               "parameters": {
                 "gain": 1,
-                "limitA": 1
-              }
-            },
-            {
-              "id": "cogging",
-              "type": "cogging",
-              "name": "齿槽转矩补偿",
-              "compiled": true,
-              "enabled": true,
-              "routing": {
-                "source": "feedback.angle"
-              },
-              "parameters": {
-                "gain": 1,
-                "limitA": 1
+                "limitA": 1,
+                "coggingGain": 1,
+                "coggingLimitA": 1
               }
             }
           ]

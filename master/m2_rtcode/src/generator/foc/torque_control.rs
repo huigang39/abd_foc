@@ -98,10 +98,6 @@ pub fn configure_friction(project: &Value, config: &mut Value) -> Result<(), Str
         && array(&compensators["parameters"]["children"])
             .iter()
             .any(|child| child["compiled"] == true && child["type"] == "friction");
-    let cogging_configured = compensators["enabled"] == true
-        && array(&compensators["parameters"]["children"])
-            .iter()
-            .any(|child| child["compiled"] == true && child["type"] == "cogging");
     config["friction_configured"] = json!(configured);
     config["friction_identification_enabled"] = json!(enabled);
     let limit = config["current"]["current_limit_a"].as_f64().unwrap_or(0.);
@@ -133,13 +129,8 @@ pub fn configure_friction(project: &Value, config: &mut Value) -> Result<(), Str
     let sensorless_hfi = config["angle_source"] == 2
         && config["sensorless"]["source"].as_u64().unwrap_or(0) != 0
         && config["sensorless"]["startup"].as_u64().unwrap_or(0) == 1;
-    if enabled
-        && ((!configured && !cogging_configured)
-            || (config["angle_source"] != 1 && !sensorless_hfi))
-    {
-        return Err(
-            "摩擦与齿槽辨识需要摩擦补偿器或齿槽转矩补偿器, 以及电机编码器或高频注入无感控制".into(),
-        );
+    if enabled && (!configured || (config["angle_source"] != 1 && !sensorless_hfi)) {
+        return Err("摩擦与齿槽辨识需要摩擦与齿槽补偿器, 以及电机编码器或高频注入无感控制".into());
     }
     if enabled
         && configured
@@ -191,7 +182,7 @@ pub fn configure_cogging(project: &Value, config: &mut Value) -> Result<(), Stri
     let configured = compensators["enabled"] == true
         && array(&compensators["parameters"]["children"])
             .iter()
-            .any(|child| child["compiled"] == true && child["type"] == "cogging");
+            .any(|child| child["compiled"] == true && child["type"] == "friction");
     let enabled =
         configured && crate::deployment::calibration_faults::procedure_enabled(project, "friction");
     config["cogging_configured"] = json!(configured);
@@ -230,9 +221,7 @@ pub fn configure_cogging(project: &Value, config: &mut Value) -> Result<(), Stri
         && config["sensorless"]["source"].as_u64().unwrap_or(0) != 0
         && config["sensorless"]["startup"].as_u64().unwrap_or(0) == 1;
     if enabled && (config["angle_source"] != 1 && !sensorless_hfi) {
-        return Err(
-            "摩擦与齿槽辨识需要摩擦补偿器或齿槽转矩补偿器, 以及电机编码器或高频注入无感控制".into(),
-        );
+        return Err("摩擦与齿槽辨识需要摩擦与齿槽补偿器, 以及电机编码器或高频注入无感控制".into());
     }
     if enabled
         && (!current.is_finite()
@@ -491,15 +480,26 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
         })
         .collect();
     let friction = child(project, "algo-compensator", "friction");
-    let cogging = child(project, "algo-compensator", "cogging");
+    let cogging_gain = if friction.is_some() {
+        read_child(
+            friction,
+            "coggingGain",
+            1.,
+            0.,
+            2.,
+            "algo-compensator.friction.coggingGain",
+        )
+    } else {
+        0.
+    };
     let cogging_config = json!({
-        "gain": read_child(cogging, "gain", 0., 0., 2., "algo-compensator.cogging.gain"),
-        "limit_a": read_child(cogging, "limitA", 1., 0.000001, 1e6, "algo-compensator.cogging.limitA"),
+        "gain": cogging_gain,
+        "limit_a": read_child(friction, "coggingLimitA", 1., 0.000001, 1e6, "algo-compensator.friction.coggingLimitA"),
         "scale_a": 0.0,
         "domain": 0,
         "valid": false
     });
-    let friction_config = json!({"gain":read_child(friction,"gain",0.,0.,100.,"algo-compensator.friction.gain"),
+    let friction_config = json!({"gain":read_child(friction,"gain",0.,0.,2.,"algo-compensator.friction.gain"),
         "coulomb_a":read_child(friction,"coulombA",0.,0.,1e6,"algo-compensator.friction.coulombA"),
         "viscous_a_s":read_child(friction,"viscous",0.,0.,1e6,"algo-compensator.friction.viscous"),
         "transition_rad_s":read_child(friction,"transitionRadS",0.1,0.000001,1e6,"algo-compensator.friction.transitionRadS"),

@@ -207,8 +207,8 @@ impl RtlinkDaemonState {
             f64::from(tchl.info.gear_ratio.max(1))
         } else if let Some(huayan) = &self.huayan_active {
             huayan.info.gear_ratio
-        } else if let Some(yt) = &self.yt_active {
-            yt.info.reduction_ratio
+        } else if let Some(yita) = &self.yita_active {
+            yita.info.reduction_ratio
         } else if let Some(fsa) = &self.fsa_active {
             match &fsa.session {
                 ethernet_fsa::FsaSession::V3(_) => fsa.sdo.value_of("fsa3.ratio").unwrap_or(1.0),
@@ -785,7 +785,7 @@ impl RtlinkDaemonState {
     pub(in crate::daemon) fn mode_supports_id_target(&self, mode: i64) -> bool {
         if self.tchl_active.is_some()
             || self.huayan_active.is_some()
-            || self.yt_active.is_some()
+            || self.yita_active.is_some()
             || self.fsa_active.is_some()
             || self.canopen_active.is_some()
             || self.external_device.is_some()

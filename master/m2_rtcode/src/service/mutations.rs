@@ -334,11 +334,9 @@ impl ProjectService {
             }
             "open_workspace_project" => {
                 let stem = params["stem"].as_str().ok_or("缺少工程名称")?;
-                let candidate =
-                    paths::resolve_project_file(&paths::projects_directory(&self.root).join(stem));
-                if !candidate.is_file() {
-                    return Err(format!("找不到工作区工程 {stem}"));
-                }
+                let candidate = self
+                    .resolve_workspace_project(stem)
+                    .ok_or_else(|| format!("找不到工作区工程 {stem}"))?;
                 self.open_project(&candidate)?;
             }
             "toggle_module" => {
@@ -446,9 +444,7 @@ impl ProjectService {
                     self.configuration["instances"][mod_id]["runtimeEnabled"] =
                         json!(has_any_compiled);
                     if mod_id == "algo-compensator" {
-                        let restore_fric = wanted
-                            .iter()
-                            .any(|k| matches!(k.as_str(), "friction" | "cogging"));
+                        let restore_fric = wanted.iter().any(|k| k == "friction");
                         let restore_harm = wanted
                             .iter()
                             .any(|k| k == "harmonic_reducer_torque_harmonic");

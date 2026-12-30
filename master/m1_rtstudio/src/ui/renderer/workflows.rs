@@ -53,9 +53,27 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
         })
     });
 
+    let c_ro_toast = ctx.clone();
+    let prev_ro = std::rc::Rc::new(std::cell::Cell::new(false));
+    effect(move || {
+        let (_, cal_readonly, ref items) = skeleton.get();
+        let active = cal_readonly && !items.is_empty();
+        if active != prev_ro.get() {
+            prev_ro.set(active);
+            if active {
+                c_ro_toast.push_keyed_toast(
+                    "calibration-readonly-notice",
+                    "warning",
+                    "校准区只读保护",
+                    "校准区存在不兼容数据, 校准结果无法写入 Flash; 请先在\"备份\"面板擦除校准区后再校准",
+                );
+            }
+        }
+    });
+
     let c = ctx.clone();
     dynamic(move || {
-        let (is_connected, cal_readonly, items) = skeleton.get();
+        let (is_connected, _cal_readonly, items) = skeleton.get();
         if items.is_empty() {
             return view()
                 .flex()
@@ -82,23 +100,6 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
             .iter()
             .any(|item| matches!(item["phase"].as_str(), Some("running" | "pending_confirm")));
         let mut stack = view().flex().flex_col().w_full().gap_2();
-        if cal_readonly {
-            stack = stack.child(
-                view()
-                    .w_full()
-                    .px_3()
-                    .py_2()
-                    .rounded(px(6.0))
-                    .bg(pal::WARNING_SOFT)
-                    .border_1()
-                    .border_color(pal::WARNING)
-                    .child(
-                        text("校准区存在不兼容数据, 已只读保护, 校准结果无法写入 Flash; 请先在\"备份\"面板擦除校准区后再校准")
-                            .text_xs()
-                            .text_color(pal::WARNING),
-                    ),
-            );
-        }
         for (idx, wf) in items.iter().enumerate() {
             let wf_id = wf["id"].as_str().unwrap_or("").to_owned();
             let step = wf["step"].as_u64().unwrap_or((idx + 1) as u64);
@@ -202,7 +203,9 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
 
             let chart = match wf_id.as_str() {
                 "friction_id" => Some("op::friction_result"),
-                "harmonic_reducer_torque_ripple" => Some("op::harmonic_reducer_torque_ripple_result"),
+                "harmonic_reducer_torque_ripple" => {
+                    Some("op::harmonic_reducer_torque_ripple_result")
+                }
                 "load_torque_zero" => Some("op::zero_result"),
                 _ => None,
             };
@@ -210,22 +213,36 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
             let show_result = (has_result || phase == "pending_confirm") && is_connected;
             let target = c.clone();
             let full = c.link_full;
-            let actions = view().flex().flex_row().items_center().gap_1p5()
+            let actions = view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_1p5()
                 .when(show_result && wf_id == "electrical_zero", |row| {
                     row.child(dynamic(move || {
-                        let label = full.get()["electricalZeroRad"].as_f64()
+                        let label = full.get()["electricalZeroRad"]
+                            .as_f64()
                             .filter(|v| v.is_finite())
                             .map(|v| format!("{v:.5} rad"))
                             .unwrap_or_else(|| "-".to_owned());
-                        text(label).text_xs().text_color(pal::TEXT_SECONDARY).into_element()
+                        text(label)
+                            .text_xs()
+                            .text_color(pal::TEXT_SECONDARY)
+                            .into_element()
                     }))
                 })
                 .when_some(chart.filter(|_| show_result), |row, panel| {
-                    row.child(action_btn("查看", None, BtnTone::Outline, false, move || {
-                        if let Some((workspace, _)) = target.scope_target() {
-                            target.focus_or_open_dock_panel(Some(&workspace), panel);
-                        }
-                    }))
+                    row.child(action_btn(
+                        "查看",
+                        None,
+                        BtnTone::Outline,
+                        false,
+                        move || {
+                            if let Some((workspace, _)) = target.scope_target() {
+                                target.focus_or_open_dock_panel(Some(&workspace), panel);
+                            }
+                        },
+                    ))
                 })
                 .child(actions);
             stack = stack.child(
@@ -296,26 +313,37 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
                                                 .px_1p5()
                                                 .py_0p5()
                                                 .rounded(px(4.0))
-                                                .bg(if is_committed { pal::SUCCESS_SOFT } else { pal::card_subtle() })
+                                                .bg(if is_committed {
+                                                    pal::SUCCESS_SOFT
+                                                } else {
+                                                    pal::card_subtle()
+                                                })
                                                 .child(
                                                     text(completed_lbl)
                                                         .text_size(px(10.5))
                                                         .font_weight(FontWeight::SEMIBOLD)
-                                                        .text_color(if is_committed { pal::SUCCESS } else { pal::TEXT_SECONDARY }),
+                                                        .text_color(if is_committed {
+                                                            pal::SUCCESS
+                                                        } else {
+                                                            pal::TEXT_SECONDARY
+                                                        }),
                                                 ),
                                         )
                                     }),
                             )
                             .child(view().flex_shrink_0().child(actions)),
                     )
-                    .when_some(wf["compatibility"].as_str().filter(|_| is_connected), |card, reason| {
-                        card.child(
-                            text(reason.to_owned())
-                                .text_xs()
-                                .text_color(pal::WARNING)
-                                .opacity(if busy { 0.55 } else { 1.0 }),
-                        )
-                    })
+                    .when_some(
+                        wf["compatibility"].as_str().filter(|_| is_connected),
+                        |card, reason| {
+                            card.child(
+                                text(reason.to_owned())
+                                    .text_xs()
+                                    .text_color(pal::WARNING)
+                                    .opacity(if busy { 0.55 } else { 1.0 }),
+                            )
+                        },
+                    )
                     .when(is_connected && phase == "running", |card| {
                         card.child(progress::workflow_steps(&c, wf))
                     })
@@ -323,12 +351,7 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
                         has_variants && phase != "running" && phase != "pending_confirm",
                         |card| {
                             let temperatures = wf_id == "friction_id";
-                            let mut row = view()
-                                .flex()
-                                .flex_row()
-                                .flex_wrap()
-                                .w_full()
-                                .gap_1p5();
+                            let mut row = view().flex().flex_row().flex_wrap().w_full().gap_1p5();
                             for var in &variants {
                                 let vid = var["id"].as_str().unwrap_or("").to_owned();
                                 let vlbl = var["label"].as_str().unwrap_or("").to_owned();

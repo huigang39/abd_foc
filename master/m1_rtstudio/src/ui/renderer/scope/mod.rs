@@ -381,6 +381,61 @@ fn vertical_resize_handle(container_w: Signal<f32>, col_ratio: Signal<f32>) -> A
         .into_element()
 }
 
+fn spectrum_resize_handle(container_h: Signal<f32>, split_ratio: Signal<f32>) -> AnyElement {
+    let dragging = signal(false);
+    let anchor = Rc::new(std::cell::Cell::new((0.0_f32, 0.5_f32)));
+    let a_grant = Rc::clone(&anchor);
+    let a_move = Rc::clone(&anchor);
+    view()
+        .test_id("scope-spectrum-split-handle")
+        .flex()
+        .items_center()
+        .justify_center()
+        .w_full()
+        .h(px(SUB_HANDLE_PX))
+        .my(px(1.5))
+        .rounded_sm()
+        .flex_shrink_0()
+        .cursor(Cursor::RowResize)
+        .bg(move || {
+            if dragging.get() {
+                pal::primary()
+            } else {
+                pal::BORDER
+            }
+        })
+        .hover(|h| h.bg(pal::primary_border()))
+        .on_press(move |e: &PressEvent| {
+            if e.clicks >= 2 {
+                split_ratio.set(0.5);
+            }
+        })
+        .claim_touches(TouchClaim::on_start().ask(|req: &ClaimRequest| {
+            req.claim();
+        }))
+        .keep_touches(true)
+        .on_responder_grant(move |e: &ResponderEvent| {
+            a_grant.set((e.gesture.delta.y.0, split_ratio.get_untracked()));
+            dragging.set(true);
+        })
+        .on_responder_move(move |e: &ResponderEvent| {
+            let (y0, r0) = a_move.get();
+            let dy = e.gesture.delta.y.0 - y0;
+            let usable = (container_h.get_untracked() - SUB_HANDLE_PX - 11.0).max(80.0);
+            split_ratio.set(resize_ratio(r0, dy, usable));
+        })
+        .on_responder_release(move |_: &ResponderEvent| dragging.set(false))
+        .on_responder_terminate(move |_: &ResponderEvent| dragging.set(false))
+        .child(view().w(px(28.0)).h(px(2.5)).rounded_full().bg(move || {
+            if dragging.get() {
+                pal::brand_ink()
+            } else {
+                pal::BORDER_STRONG
+            }
+        }))
+        .into_element()
+}
+
 fn pane_slot(min_height: Option<f32>) -> View {
     view()
         .flex()
@@ -1313,11 +1368,14 @@ fn render_scope_pane(
         frozen_samples,
     } = sync;
     let spectrum_view = ctx.scope_spectra.borrow_mut().panel(panel_id);
-    let fft_band = signal(spectrum_view.get().band);
+    let restored_spec = spectrum_view.get();
+    let fft_band = signal(restored_spec.band);
+    let fft_split_ratio = signal(restored_spec.split_ratio.clamp(0.15, 0.85));
     effect(move || {
         spectrum_view.set(crate::ui::state::SpectrumView {
             enabled: show_fft_sig.get(),
             points: fft_points.get(),
+            split_ratio: fft_split_ratio.get(),
             band: fft_band.get(),
         });
     });
@@ -1923,6 +1981,7 @@ fn render_scope_pane(
                 Rc::new(RefCell::new(None));
             let pa_start = Rc::clone(&pan_anchor);
             let pa_move = Rc::clone(&pan_anchor);
+            let plot_stack_h = signal(0.0_f32);
             view()
                 .relative()
                 .flex()
@@ -1931,7 +1990,14 @@ fn render_scope_pane(
                 .w_full()
                 .min_h(px(0.0))
                 .p_1()
-                .gap_1()
+                .on_layout(
+                    move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
+                        let h = b.size.height.0;
+                        if (h - plot_stack_h.get_untracked()).abs() >= 0.5 {
+                            plot_stack_h.set(h);
+                        }
+                    },
+                )
                 .child(
                     pannable_plot_2d(
                         time_hover_x,
@@ -2000,6 +2066,13 @@ fn render_scope_pane(
                             }
                         },
                     )
+                    .flex_grow(move || {
+                        if show_fft_sig.get() {
+                            fft_split_ratio.get().clamp(0.15, 0.85)
+                        } else {
+                            1.0
+                        }
+                    })
                     .on_layout(
                         move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
                             let w = f64::from(b.size.width.0.round()).max(260.0);
@@ -2066,13 +2139,14 @@ fn render_scope_pane(
                         empty_state_overlay("scope", hint)
                     })),
                 )
-                .child(dynamic(move || {
-                    if show_fft_sig.get() {
-                        spectrum::panel(fft_plot, fft_band, fft_points)
-                    } else {
-                        view().into_element()
-                    }
-                }))
+                .child(when(
+                    move || show_fft_sig.get(),
+                    move || spectrum_resize_handle(plot_stack_h, fft_split_ratio),
+                ))
+                .child(when(
+                    move || show_fft_sig.get(),
+                    move || spectrum::panel(fft_plot, fft_band, fft_points, fft_split_ratio),
+                ))
                 .when_some(sub_overlay, |v, ov| v.child(ov))
         })
         .into_element()
@@ -2982,5 +3056,139 @@ mod pane_tests {
         LAST_TITLE.with_borrow(|slot| {
             assert_eq!(slot.as_deref(), Some("力矩环波形"));
         });
+    }
+
+    #[test]
+    fn spectrum_split_handle_resizes_panes_and_fft_dropdown_omits_search_box() {
+        use nsh_core::{NodeId, PointerType, ROOT_ID, TouchEvent, TouchPhase, TouchPoint};
+
+        #[component]
+        fn SplitDemo(_props: PaneDemoProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+            let stack_h = signal(0.0_f32);
+            let ratio = signal(0.5_f32);
+            let band = signal(crate::ui::state::Band::default());
+            let pts = signal(2048usize);
+            let fft_plot = computed(|| None::<crate::ui::canvas_plot::SharedScopePlot>);
+            view()
+                .flex()
+                .flex_col()
+                .size_full()
+                .p_1()
+                .on_layout(
+                    move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
+                        stack_h.set(b.size.height.0);
+                    },
+                )
+                .child(
+                    view()
+                        .test_id("demo-time-pane")
+                        .flex_1()
+                        .flex_grow(move || ratio.get().clamp(0.15, 0.85))
+                        .w_full()
+                        .min_h(px(0.0)),
+                )
+                .child(spectrum_resize_handle(stack_h, ratio))
+                .child(spectrum::panel(fft_plot, band, pts, ratio))
+        }
+
+        let flush = |core: &mut Core<ApproxTextEngine>| {
+            let mut events = Vec::new();
+            for _ in 0..8 {
+                core.take_events(&mut events);
+                if events.is_empty() {
+                    break;
+                }
+                for ev in events.drain(..) {
+                    if let nsh_core::element::JsEvent::Event(id, kind, payload) = ev {
+                        core.component_event(id, kind, &payload);
+                    }
+                }
+                let _ = core.commit();
+            }
+        };
+
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(800.0), px(516.0)));
+        core.mount_root(&Root::new::<SplitDemo>(PaneDemoProps::default));
+        let batch = core.commit().unwrap();
+        flush(&mut core);
+
+        assert!(!batch.items.iter().any(|item| matches!(
+            item,
+            MountItem::Text { text, .. } if text.text.contains("搜索选项")
+        )));
+
+        let find_id = |target: &str| -> NodeId {
+            batch
+                .items
+                .iter()
+                .find_map(|item| match item {
+                    MountItem::ViewProps { id, props }
+                        if props.test_id.as_deref() == Some(target) =>
+                    {
+                        Some(*id)
+                    }
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let time_id = find_id("demo-time-pane");
+        let handle_id = find_id("scope-spectrum-split-handle");
+        let spec_id = find_id("scope-spectrum");
+
+        let h0_time = core.measure(time_id).unwrap().frame.size.height.0;
+        let h0_spec = core.measure(spec_id).unwrap().frame.size.height.0;
+        assert_eq!(h0_time, 250.0);
+        assert_eq!(h0_spec, 250.0);
+
+        let send_touch = |core: &mut Core<ApproxTextEngine>, phase: TouchPhase, y: f32, ts: f64| {
+            let pt = TouchPoint {
+                id: 1,
+                target: handle_id,
+                path: vec![handle_id],
+                page: Point::new(px(200.0), px(y)),
+                location: Point::new(px(200.0), px(2.5)),
+                changed: true,
+                pointer_type: PointerType::Mouse,
+                pressure: if phase == TouchPhase::End { 0.0 } else { 0.5 },
+                tilt_x: 0.0,
+                tilt_y: 0.0,
+                coalesced: Vec::new(),
+                eraser: false,
+                barrel: false,
+            };
+            let ev = TouchEvent {
+                phase,
+                timestamp: ts,
+                points: vec![pt],
+                activated: None,
+                modifiers: Default::default(),
+            };
+            core.component_event(
+                ROOT_ID,
+                EventKind::Touch,
+                &EventPayload::Touch(Box::new(ev)),
+            );
+            let _ = core.commit();
+            flush(core);
+        };
+
+        send_touch(&mut core, TouchPhase::Start, 258.0, 10.0);
+        send_touch(&mut core, TouchPhase::Move, 358.0, 26.0);
+        send_touch(&mut core, TouchPhase::End, 358.0, 42.0);
+        assert_eq!(core.measure(time_id).unwrap().frame.size.height.0, 350.0);
+        assert_eq!(core.measure(spec_id).unwrap().frame.size.height.0, 150.0);
+
+        core.component_event(
+            handle_id,
+            EventKind::Press,
+            &EventPayload::Press(PressEvent {
+                clicks: 2,
+                ..Default::default()
+            }),
+        );
+        let _ = core.commit();
+        flush(&mut core);
+        assert_eq!(core.measure(time_id).unwrap().frame.size.height.0, 250.0);
+        assert_eq!(core.measure(spec_id).unwrap().frame.size.height.0, 250.0);
     }
 }

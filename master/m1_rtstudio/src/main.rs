@@ -208,6 +208,9 @@ fn main() -> std::process::ExitCode {
     }
     install();
     if cli::is_gui(&opts) {
+        if opts.lang.is_none() {
+            crate::ui::terminal::set_lang(crate::ui::terminal::Lang::Zh);
+        }
         return launch(parse_launch_config(&opts.args));
     }
     cli::run(&opts)

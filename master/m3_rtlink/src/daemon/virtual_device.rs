@@ -884,7 +884,13 @@ impl VirtualActuatorInner {
 
             130 => {
                 if let Some(cal) = self.cal_pending.take() {
-                    self.completed_calibrations |= cal.completed_bit();
+                    let mut bits = cal.completed_bit();
+                    if matches!(cal, ActiveCalibration::FrictionId)
+                        && self.params.iter().any(|p| p.id == 0x7103)
+                    {
+                        bits |= 4096;
+                    }
+                    self.completed_calibrations |= bits;
                     if matches!(cal, ActiveCalibration::ElectricalZero) {
                         self.electrical_zero_rad = 1.2345;
                     }

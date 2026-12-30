@@ -53,7 +53,7 @@ typedef struct {
     float filtered, rate, initial, integral_w, reference_rate, power_w, limit_a;
     float lag, lag_target, extra, margin_start, window_power, last_power;
     uint32_t filter_us, effective_us, margin_us, limited_us, window_us;
-    uint32_t stage_us, stalled_us, soak_us, stable_us, first_soak_us;
+    uint32_t stage_us, stalled_us, soak_us, stable_us, first_soak_us, overcurrent_us;
     unsigned windows;
     bool lag_ready, allow_extra, final, soaking, ramp_down, topup;
 } FrictionHeater;

@@ -499,10 +499,10 @@ impl RtlinkDaemonState {
         if ethercat_huayan::is_huayan_slave_info(slave_info) {
             return ethercat_huayan::probe_huayan_uid(master, slave, slave_info);
         }
-        if ethercat_yt::is_yt_slave_info(slave_info)
-            && !ethercat_yt::is_abdfoc_magic_present(master, slave)
+        if ethercat_yita::is_yita_slave_info(slave_info)
+            && !ethercat_yita::is_abdfoc_magic_present(master, slave)
         {
-            return ethercat_yt::probe_yt_uid(master, slave, slave_info);
+            return ethercat_yita::probe_yita_uid(master, slave, slave_info);
         }
         let raw = master.sdo_read(slave, ETHERCAT_UID_INDEX, 0).ok()?;
         decode_ethercat_uid(&raw)
@@ -1109,18 +1109,18 @@ impl RtlinkDaemonState {
             };
             return (Some("Huayan".to_owned()), Some(target));
         }
-        if ethercat_yt::is_yt_slave_info(slave_info)
-            && !ethercat_yt::is_abdfoc_magic_present(master, slave)
+        if ethercat_yita::is_yita_slave_info(slave_info)
+            && !ethercat_yita::is_abdfoc_magic_present(master, slave)
         {
             let n = coe_raw_name
                 .as_deref()
                 .unwrap_or_else(|| slave_info.name.trim());
-            let target = if n.is_empty() || n == "YT_Objects" {
-                "YT 关节模组".to_owned()
+            let target = if n.is_empty() || ethercat_yita::is_default_yita_object_name(n) {
+                "YITA 关节模组".to_owned()
             } else {
-                format!("YT ({n})")
+                format!("YITA ({n})")
             };
-            return (Some("YT".to_owned()), Some(target));
+            return (Some("YITA".to_owned()), Some(target));
         }
         let coe_name = coe_raw_name.filter(|s| {
             !matches!(

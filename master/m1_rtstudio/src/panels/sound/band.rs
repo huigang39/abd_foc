@@ -2390,6 +2390,24 @@ pub(super) fn render_sidebar_cards(
 ) -> AnyElement {
     let full = ctx.link_full;
     let fast = ctx.link_fast;
+    thread_local! {
+        static LAST_ENS_ERR: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+    }
+    let cur_ens_err = meta.ensemble_error.as_deref().unwrap_or("");
+    LAST_ENS_ERR.with(|slot| {
+        let mut prev = slot.borrow_mut();
+        if *prev != cur_ens_err {
+            *prev = cur_ens_err.to_owned();
+            if !cur_ens_err.is_empty() {
+                ctx.push_keyed_toast(
+                    "sound-ensemble-error",
+                    "warning",
+                    "多电机联奏提示",
+                    cur_ens_err.to_owned(),
+                );
+            }
+        }
+    });
     let bpm_ext = computed(move || {
         fast.get()["sound"]["band"]["bpm"]
             .as_f64()
@@ -3137,9 +3155,6 @@ pub(super) fn render_sidebar_cards(
                 )
                 .child(ens_add_row),
         )
-        .when_some(meta.ensemble_error.clone(), |col, err| {
-            col.child(text(err).text_size(px(10.5)).text_color(pal::DANGER))
-        })
         .when(!meta.ensemble_discovered.is_empty(), |col| {
             col.child(
                 view()

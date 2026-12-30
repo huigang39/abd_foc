@@ -640,6 +640,17 @@
         "parameters": {
           "children": [
             {
+              "id": "flux",
+              "type": "flux",
+              "name": "磁链观测器",
+              "compiled": true,
+              "enabled": true,
+              "routing": {},
+              "parameters": {
+                "pllBandwidthHz": 50
+              }
+            },
+            {
               "id": "torque_dob",
               "type": "torque_dob",
               "name": "负载力矩扰动观测器",
@@ -650,17 +661,6 @@
                 "cutoffHz": 10,
                 "gain": 1,
                 "limitNm": 18
-              }
-            },
-            {
-              "id": "flux",
-              "type": "flux",
-              "name": "磁链观测器",
-              "compiled": true,
-              "enabled": true,
-              "routing": {},
-              "parameters": {
-                "pllBandwidthHz": 50
               }
             }
           ],
@@ -681,17 +681,6 @@
         "parameters": {
           "children": [
             {
-              "id": "load_torque_low_pass",
-              "type": "load_torque_low_pass",
-              "name": "负载力矩低通滤波器",
-              "compiled": true,
-              "enabled": true,
-              "routing": {},
-              "parameters": {
-                "cutoffHz": 20
-              }
-            },
-            {
               "id": "temperature_low_pass",
               "type": "temperature_low_pass",
               "name": "温度低通滤波器",
@@ -702,6 +691,17 @@
                 "motorCutoffHz": 0.8,
                 "boardCutoffHz": 0.8
               }
+            },
+            {
+              "id": "load_torque_low_pass",
+              "type": "load_torque_low_pass",
+              "name": "负载力矩低通滤波器",
+              "compiled": true,
+              "enabled": true,
+              "routing": {},
+              "parameters": {
+                "cutoffHz": 20
+              }
             }
           ]
         }
@@ -710,6 +710,22 @@
         "enabled": true,
         "parameters": {
           "children": [
+            {
+              "id": "friction",
+              "type": "friction",
+              "name": "摩擦与齿槽补偿",
+              "compiled": true,
+              "enabled": true,
+              "routing": {
+                "source": "feedback.velocity"
+              },
+              "parameters": {
+                "gain": 1,
+                "limitA": 2.0,
+                "coggingGain": 1,
+                "coggingLimitA": 2.0
+              }
+            },
             {
               "id": "harmonic_reducer_torque_harmonic",
               "type": "harmonic_reducer_torque_harmonic",
@@ -720,33 +736,6 @@
               "parameters": {
                 "gain": 1,
                 "limitNm": 1.5
-              }
-            },
-            {
-              "id": "friction",
-              "type": "friction",
-              "name": "摩擦补偿",
-              "compiled": true,
-              "enabled": true,
-              "routing": {
-                "source": "feedback.velocity"
-              },
-              "parameters": {
-                "gain": 1,
-                "limitA": 2.0
-              }
-            },
-            {
-              "id": "angle-delay",
-              "name": "电角度延迟补偿",
-              "type": "angle_delay",
-              "compiled": true,
-              "enabled": true,
-              "routing": {
-                "source": "feedback.angle"
-              },
-              "parameters": {
-                "delayCycles": 1.5
               }
             },
             {
@@ -763,6 +752,19 @@
                 "highpassHz": 1,
                 "lowpassHz": 55,
                 "limitNm": 8
+              }
+            },
+            {
+              "id": "angle-delay",
+              "name": "电角度延迟补偿",
+              "type": "angle_delay",
+              "compiled": true,
+              "enabled": true,
+              "routing": {
+                "source": "feedback.angle"
+              },
+              "parameters": {
+                "delayCycles": 1.5
               }
             }
           ]

@@ -34,9 +34,9 @@ impl RtlinkDaemonState {
             .as_ref()
             .map(|hy| (hy.sdo.generation, hy.metadata_generation))
             .hash(&mut h);
-        self.yt_active
+        self.yita_active
             .as_ref()
-            .map(|yt| (yt.sdo.generation, yt.metadata_generation))
+            .map(|yita| (yita.sdo.generation, yita.metadata_generation))
             .hash(&mut h);
         self.fsa_active
             .as_ref()

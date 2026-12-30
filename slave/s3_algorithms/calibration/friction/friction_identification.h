@@ -66,7 +66,7 @@ typedef struct {
 
 typedef struct {
     uint32_t started_us, previous_us, stable_us, sample_started_us, sequence, count;
-    uint32_t phase_started_us, moving_us, previous_sample_us, velocity_window_us;
+    uint32_t phase_started_us, moving_us, previous_sample_us, velocity_window_us, overcurrent_us;
     unsigned plateau, sample_count, trial, fit_index;
     SCurve trajectory;
     FrictionIdentificationPhase phase;

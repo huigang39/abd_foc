@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 use std::{rc::Rc, sync::Arc, time::Duration};
 
 const MAX_BENCH_LOGS: usize = 64;
+const BENCH_TOAST_KEY: &str = "zhifang-bench";
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -211,6 +212,7 @@ impl ZhifangBenchState {
             }
             Err(err) => {
                 self.push_log(action_label, false, err.clone());
+                ctx.push_keyed_toast(BENCH_TOAST_KEY, "warning", action_label, err.clone());
                 self.sync_status_blocking(ctx);
                 Err(err)
             }
@@ -253,12 +255,12 @@ impl ZhifangBenchState {
                         st.apply_snapshot_value(fb, None);
                     }
                     st.push_log(action_label, false, err.clone());
-                    c.push_toast("warning", action_label, err);
+                    c.push_keyed_toast(BENCH_TOAST_KEY, "warning", action_label, err);
                 }
                 Err(join_err) => {
                     let msg = format!("后台任务异常: {join_err}");
                     st.push_log(action_label, false, msg.clone());
-                    c.push_toast("danger", action_label, msg);
+                    c.push_keyed_toast(BENCH_TOAST_KEY, "danger", action_label, msg);
                 }
             }
         });
@@ -362,7 +364,7 @@ impl ZhifangBenchState {
         let raw = self.target_input.get_untracked();
         let trimmed = raw.trim();
         if trimmed.is_empty() {
-            ctx.push_toast("warning", "请输入目标值", "");
+            ctx.push_keyed_toast(BENCH_TOAST_KEY, "warning", "请输入目标值", "");
             return;
         }
         let cleaned = trimmed
@@ -380,7 +382,7 @@ impl ZhifangBenchState {
             .filter(|v| v.is_finite())
             .ok_or(())
         else {
-            ctx.push_toast("warning", "输入的数值无效", trimmed);
+            ctx.push_keyed_toast(BENCH_TOAST_KEY, "warning", "输入的数值无效", trimmed);
             return;
         };
         self.spawn_orch_step(ctx, "下发目标", false, move |orch| {
@@ -423,11 +425,23 @@ impl ZhifangBenchState {
         self.poll_inflight.set(true);
         let st = *self;
         let orch = Arc::clone(&ctx.orch);
+        let c = ctx.clone();
         ctx.spawn_task(async move {
             let res = blocking(move || orch.call("rtlink", "bench.zhifang_poll", json!({}))).await;
             st.poll_inflight.set(false);
-            if let Ok(Ok(val)) = res {
-                st.apply_snapshot_value(val, None);
+            match res {
+                Ok(Ok(val)) => st.apply_snapshot_value(val, None),
+                Ok(Err(err)) => {
+                    let same = st
+                        .retained_error
+                        .get_untracked()
+                        .is_some_and(|prev| prev.message == err);
+                    if !same {
+                        st.push_log("台架轮询", false, err.clone());
+                        c.push_keyed_toast(BENCH_TOAST_KEY, "warning", "台架通信异常", err);
+                    }
+                }
+                Err(_) => {}
             }
         });
     }
@@ -854,38 +868,6 @@ fn render_top_bar(ctx: &StudioCtx, bench: ZhifangBenchState) -> AnyElement {
                     }
                 })),
         )
-        .child(dynamic(move || {
-            let Some(err) = bench.retained_error.get() else {
-                return view().into_element();
-            };
-            view()
-                .app_class(
-                    "transition-all ease-spring-[520,36] starting:opacity-0 starting:-translate-y-1 starting:scale-[0.98]",
-                )
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .w_full()
-                .px_3()
-                .py_2()
-                .gap_2()
-                .rounded_md()
-                .bg(pal::DANGER_SOFT)
-                .border_1()
-                .border_color(pal::DANGER_BORDER)
-                .child(
-                    text(err.message.clone())
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .text_sm()
-                        .text_color(pal::DANGER),
-                )
-                .child(compact_icon_btn("close", "关闭", false, move || {
-                    bench.dismiss_error();
-                }))
-                .into_element()
-        }))
         .into_element()
 }
 

@@ -397,11 +397,23 @@ bool friction_identification_step(const FrictionIdentificationConfig *config,
         return false;
     }
     const float limit_a = fminf(input->limit_a, config->current_a);
+    const float current_norm = hypotf(input->id_a, input->iq_a);
+    const float soft_limit = limit_a * 1.15f + fminf(0.35f, 0.35f * limit_a);
+    const float hard_limit = limit_a * 1.5f + fminf(1.0f, limit_a);
     if (fabsf(input->velocity_rad_s) >
             config->velocity_rad_s * FRICTION_VELOCITY_FACTOR + FRICTION_VELOCITY_MARGIN ||
-        hypotf(input->id_a, input->iq_a) > limit_a) {
+        current_norm > hard_limit) {
         fail(state, CAL_REASON_FRICTION_LIMIT);
         return false;
+    }
+    if (current_norm > soft_limit) {
+        state->overcurrent_us += elapsed;
+        if (state->overcurrent_us >= 5000u) {
+            fail(state, CAL_REASON_FRICTION_LIMIT);
+            return false;
+        }
+    } else {
+        state->overcurrent_us = 0u;
     }
     if (!elapsed)
         return false;

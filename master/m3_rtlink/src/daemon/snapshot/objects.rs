@@ -30,8 +30,8 @@ impl RtlinkDaemonState {
             } else {
                 "coe"
             }
-        } else if let Some(yt) = &self.yt_active {
-            if yt.sdo.failed && yt.sdo.entries.is_empty() {
+        } else if let Some(yita) = &self.yita_active {
+            if yita.sdo.failed && yita.sdo.entries.is_empty() {
                 "failed"
             } else {
                 "coe"
@@ -116,8 +116,8 @@ impl RtlinkDaemonState {
             tchl.sdo.entries.clone()
         } else if let Some(huayan) = &self.huayan_active {
             huayan.sdo.entries.clone()
-        } else if let Some(yt) = &self.yt_active {
-            yt.sdo.entries.clone()
+        } else if let Some(yita) = &self.yita_active {
+            yita.sdo.entries.clone()
         } else if source == "firmware" {
             self.sdo.entries.clone().unwrap_or_default()
         } else {
@@ -189,11 +189,11 @@ impl RtlinkDaemonState {
                     huayan.rxpdo_entries.clone(),
                     huayan.host_command_entries.clone(),
                 )
-            } else if let Some(yt) = &self.yt_active {
+            } else if let Some(yita) = &self.yita_active {
                 (
-                    yt.txpdo_entries.clone(),
-                    yt.rxpdo_entries.clone(),
-                    yt.host_command_entries.clone(),
+                    yita.txpdo_entries.clone(),
+                    yita.rxpdo_entries.clone(),
+                    yita.host_command_entries.clone(),
                 )
             } else {
                 (
@@ -243,8 +243,8 @@ impl RtlinkDaemonState {
             json!([0, tchl.sdo.generation])
         } else if let Some(huayan) = &self.huayan_active {
             json!([0, huayan.sdo.generation])
-        } else if let Some(yt) = &self.yt_active {
-            json!([0, yt.sdo.generation])
+        } else if let Some(yita) = &self.yita_active {
+            json!([0, yita.sdo.generation])
         } else {
             json!([self.sdo.boot, self.sdo.revision])
         };

@@ -11,8 +11,8 @@ use std::collections::HashSet;
 use std::f64::consts::TAU;
 use std::time::Instant;
 
-pub(super) const YT_VENDOR_ID: u32 = 0x0012_3123;
-pub(super) const YT_PRODUCT_CODE: u32 = 0x0000_0003;
+pub(super) const YITA_VENDOR_ID: u32 = 0x0012_3123;
+pub(super) const YITA_PRODUCT_CODE: u32 = 0x0000_0003;
 pub(super) const SAVE_PARAMS_INDEX: u16 = 0x1010;
 pub(super) const SAVE_PARAMS_SUBINDEX: u8 = 1;
 pub(super) const SAVE_PARAMS_SIGNATURE: u32 = 0x6576_6173;
@@ -48,7 +48,7 @@ pub(in crate::daemon) const USER_CALI_FAILED: u32 = 4;
 pub(in crate::daemon) const USER_CALI_ABORTED: u32 = 5;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(in crate::daemon) struct YtCalibrationSnapshot {
+pub(in crate::daemon) struct YitaCalibrationSnapshot {
     pub(in crate::daemon) request: u32,
     pub(in crate::daemon) can_start: bool,
     pub(in crate::daemon) calibrated: bool,
@@ -67,7 +67,7 @@ pub(in crate::daemon) struct YtCalibrationSnapshot {
     pub(in crate::daemon) stop_generation: u32,
 }
 
-impl YtCalibrationSnapshot {
+impl YitaCalibrationSnapshot {
     pub(in crate::daemon) fn decode(bytes: &[u8]) -> Option<Self> {
         if bytes.len() < 64 {
             return None;
@@ -152,17 +152,28 @@ pub(super) const DEFAULT_TX_ENTRIES: &[u32] = &[
 
 pub(super) const TX_1A01_ENTRIES: &[u32] = &[0x6041_0010, 0x6064_0020, 0x0000_0010];
 
-pub(super) fn is_yt_name(name: &str) -> bool {
+pub(in crate::daemon) fn is_default_yita_object_name(name: &str) -> bool {
+    matches!(
+        name.trim().to_ascii_lowercase().as_str(),
+        "yt_objects" | "yita_objects"
+    )
+}
+
+pub(super) fn is_yita_name(name: &str) -> bool {
     let trimmed = name.trim();
     if trimmed.is_empty() {
         return false;
     }
     let lower = trimmed.to_ascii_lowercase();
-    lower == "yt_objects" || lower.starts_with("yt_objects ")
+    lower == "yt_objects"
+        || lower.starts_with("yt_objects ")
+        || lower == "yita_objects"
+        || lower.starts_with("yita_objects ")
 }
 
-pub(in crate::daemon) fn is_yt_slave_info(slave: &ethercat::Slave) -> bool {
-    (slave.vendor == YT_VENDOR_ID && slave.product == YT_PRODUCT_CODE) || is_yt_name(&slave.name)
+pub(in crate::daemon) fn is_yita_slave_info(slave: &ethercat::Slave) -> bool {
+    (slave.vendor == YITA_VENDOR_ID && slave.product == YITA_PRODUCT_CODE)
+        || is_yita_name(&slave.name)
 }
 
 pub(in crate::daemon) fn is_abdfoc_magic_present(
@@ -172,23 +183,26 @@ pub(in crate::daemon) fn is_abdfoc_magic_present(
     read_sdo_u32(master, slave, 0x2000, 0) == Some(PROTOCOL_MAGIC_ABDFOC)
 }
 
-pub(in crate::daemon) fn probe_yt_coe_signature(master: &mut ethercat::Master, slave: u16) -> bool {
+pub(in crate::daemon) fn probe_yita_coe_signature(
+    master: &mut ethercat::Master,
+    slave: u16,
+) -> bool {
     if is_abdfoc_magic_present(master, slave) {
         return false;
     }
     if let Some(dev_name) = read_sdo_string(master, slave, 0x1008, 0)
-        && is_yt_name(&dev_name)
+        && is_yita_name(&dev_name)
     {
         return true;
     }
-    let has_yt_meta =
+    let has_yita_meta =
         master.sdo_read(slave, 0x29A1, 0).is_ok() || master.sdo_read(slave, 0x2985, 0).is_ok();
-    let has_yt_telemetry =
+    let has_yita_telemetry =
         master.sdo_read(slave, 0x2122, 0).is_ok() || master.sdo_read(slave, 0x2100, 0).is_ok();
-    has_yt_meta && has_yt_telemetry
+    has_yita_meta && has_yita_telemetry
 }
 
-pub(in crate::daemon) fn normalize_yt_serial(raw: &str) -> Option<String> {
+pub(in crate::daemon) fn normalize_yita_serial(raw: &str) -> Option<String> {
     let cleaned: String = raw
         .chars()
         .take_while(|&c| c != '\0')
@@ -206,7 +220,11 @@ pub(in crate::daemon) fn normalize_yt_serial(raw: &str) -> Option<String> {
         sanitized.pop();
     }
     while let Some(rest) = sanitized
-        .strip_prefix("YT-")
+        .strip_prefix("YITA-")
+        .or_else(|| sanitized.strip_prefix("yita-"))
+        .or_else(|| sanitized.strip_prefix("YITA_"))
+        .or_else(|| sanitized.strip_prefix("yita_"))
+        .or_else(|| sanitized.strip_prefix("YT-"))
         .or_else(|| sanitized.strip_prefix("yt-"))
         .or_else(|| sanitized.strip_prefix("YT_"))
         .or_else(|| sanitized.strip_prefix("yt_"))
@@ -220,7 +238,7 @@ pub(in crate::daemon) fn normalize_yt_serial(raw: &str) -> Option<String> {
     if sanitized.is_empty() {
         return None;
     }
-    let candidate = format!("YT-{sanitized}");
+    let candidate = format!("YITA-{sanitized}");
     let truncated: String = candidate.chars().take(64).collect();
     rt_shared::device_sn::normalize(&truncated)
         .ok()
@@ -240,14 +258,14 @@ pub(super) fn decode_serial_bytes(bytes: &[u8]) -> Option<String> {
     if slice.iter().all(|&b| (0x20..=0x7E).contains(&b)) {
         let ascii = String::from_utf8_lossy(slice).trim().to_owned();
         if !ascii.is_empty() && !ascii.chars().all(|c| c == '0') {
-            return normalize_yt_serial(&ascii);
+            return normalize_yita_serial(&ascii);
         }
     }
     let hex: String = slice.iter().map(|b| format!("{b:02X}")).collect();
-    normalize_yt_serial(&hex)
+    normalize_yita_serial(&hex)
 }
 
-pub(in crate::daemon) fn probe_yt_uid(
+pub(in crate::daemon) fn probe_yita_uid(
     master: &mut ethercat::Master,
     slave: u16,
     slave_info: &ethercat::Slave,
@@ -263,16 +281,16 @@ pub(in crate::daemon) fn probe_yt_uid(
     let sn = coe_sn.or(sii_sn);
     match (slave_info.alias, sn) {
         (alias, Some(serial)) if alias != 0 => {
-            normalize_yt_serial(&format!("{alias:04X}-{serial:08X}"))
+            normalize_yita_serial(&format!("{alias:04X}-{serial:08X}"))
         }
-        (0, Some(serial)) => normalize_yt_serial(&format!("{serial:08X}")),
-        (alias, None) if alias != 0 => normalize_yt_serial(&format!("ALIAS-{alias}")),
+        (0, Some(serial)) => normalize_yita_serial(&format!("{serial:08X}")),
+        (alias, None) if alias != 0 => normalize_yita_serial(&format!("ALIAS-{alias}")),
         _ => None,
     }
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct YtDeviceInfo {
+pub(super) struct YitaDeviceInfo {
     pub(super) device_name: String,
     pub(super) sw_version: String,
     pub(super) firmware_version: Option<u16>,
@@ -301,10 +319,10 @@ pub(super) struct YtDeviceInfo {
     pub(super) initial_mode: i8,
 }
 
-impl Default for YtDeviceInfo {
+impl Default for YitaDeviceInfo {
     fn default() -> Self {
         let mut info = Self {
-            device_name: "YT_Objects".into(),
+            device_name: "YITA_Objects".into(),
             sw_version: String::new(),
             firmware_version: None,
             serial_number: String::new(),
@@ -336,7 +354,7 @@ impl Default for YtDeviceInfo {
     }
 }
 
-impl YtDeviceInfo {
+impl YitaDeviceInfo {
     pub(super) fn recompute_derived(&mut self) {
         if !self.reduction_ratio.is_finite() || self.reduction_ratio <= 0.01 {
             self.reduction_ratio = 100.0;
@@ -358,11 +376,11 @@ impl YtDeviceInfo {
     pub(super) fn display_model(&self) -> String {
         let trimmed = self.device_name.trim();
         let base = if let Some(model_id) = self.active_actuator_model.filter(|&m| m > 0) {
-            format!("YT 关节模组 (Model #{model_id})")
+            format!("YITA 关节模组 (Model #{model_id})")
         } else {
-            "YT 关节模组".to_owned()
+            "YITA 关节模组".to_owned()
         };
-        if trimmed.is_empty() || trimmed == "YT_Objects" {
+        if trimmed.is_empty() || is_default_yita_object_name(trimmed) {
             base
         } else {
             format!("{base} · {trimmed}")
@@ -399,39 +417,39 @@ impl YtDeviceInfo {
             return false;
         }
         match id {
-            "yt.29A1" if value > 0.01 => {
+            "yita.29A1" if value > 0.01 => {
                 let changed = (self.reduction_ratio - value).abs() > 1e-4;
                 self.reduction_ratio = value;
                 self.recompute_derived();
                 changed
             }
-            "yt.29A2" if value > 0.1 => {
+            "yita.29A2" if value > 0.1 => {
                 let changed = (self.current_limit_a - value).abs() > 1e-4;
                 self.current_limit_a = value;
                 self.recompute_derived();
                 changed
             }
-            "yt.29A4" if value > 0.1 => {
+            "yita.29A4" if value > 0.1 => {
                 let changed = (self.velocity_limit_rad_s - value).abs() > 1e-4;
                 self.velocity_limit_rad_s = value;
                 self.recompute_derived();
                 changed
             }
-            "yt.607D.01" => {
+            "yita.607D.01" => {
                 let changed = self
                     .pos_limit_min_rad
                     .is_none_or(|v| (v - value).abs() > 1e-4);
                 self.pos_limit_min_rad = Some(value);
                 changed
             }
-            "yt.607D.02" => {
+            "yita.607D.02" => {
                 let changed = self
                     .pos_limit_max_rad
                     .is_none_or(|v| (v - value).abs() > 1e-4);
                 self.pos_limit_max_rad = Some(value);
                 changed
             }
-            "yt.29CC" if value >= 1.0 => {
+            "yita.29CC" if value >= 1.0 => {
                 let next = (value.round() as u32).clamp(1, 128);
                 let changed = self.pole_pairs != next;
                 self.pole_pairs = next;
@@ -451,15 +469,19 @@ impl YtDeviceInfo {
             .unwrap_or_else(|| {
                 let trimmed = slave_info.name.trim();
                 if trimmed.is_empty() {
-                    "YT_Objects".to_owned()
+                    "YITA_Objects".to_owned()
                 } else {
                     trimmed.to_owned()
                 }
             });
         let sw_version = read_sdo_string(master, slave, 0x100A, 0).unwrap_or_default();
         let firmware_version = read_sdo_u16(master, slave, 0x2985, 0);
-        let serial_number = probe_yt_uid(master, slave, slave_info)
-            .and_then(|u| u.strip_prefix("YT-").map(str::to_owned))
+        let serial_number = probe_yita_uid(master, slave, slave_info)
+            .and_then(|u| {
+                u.strip_prefix("YITA-")
+                    .or_else(|| u.strip_prefix("YT-"))
+                    .map(str::to_owned)
+            })
             .unwrap_or_default();
         let active_actuator_model = read_sdo_u32(master, slave, 0x29CB, 0)
             .filter(|&v| v > 0)
@@ -499,7 +521,7 @@ impl YtDeviceInfo {
         let mut initial_completed_calibrations = 0u32;
         let encoder_cal_supported = match master.sdo_read(slave, HOST_ENCODER_CAL_INDEX, 0) {
             Ok(bytes) => {
-                if let Some(snap) = YtCalibrationSnapshot::decode(&bytes)
+                if let Some(snap) = YitaCalibrationSnapshot::decode(&bytes)
                     && snap.calibrated
                 {
                     initial_completed_calibrations |= CAL_MASK_ENCODER;
@@ -510,7 +532,7 @@ impl YtDeviceInfo {
         };
         let electrical_cal_supported = match master.sdo_read(slave, HOST_ELECTRICAL_CAL_INDEX, 0) {
             Ok(bytes) => {
-                if let Some(snap) = YtCalibrationSnapshot::decode(&bytes)
+                if let Some(snap) = YitaCalibrationSnapshot::decode(&bytes)
                     && snap.calibrated
                 {
                     initial_completed_calibrations |= CAL_MASK_ELECTRICAL_ZERO;
@@ -631,7 +653,7 @@ fn read_sdo_i8(master: &mut ethercat::Master, slave: u16, index: u16, sub: u8) -
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct YtPdoSlot {
+pub(super) struct YitaPdoSlot {
     pub(super) index: u16,
     pub(super) subindex: u8,
     pub(super) bit_offset: usize,
@@ -639,9 +661,9 @@ pub(super) struct YtPdoSlot {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct YtPdoLayout {
-    pub(super) rx_slots: Vec<YtPdoSlot>,
-    pub(super) tx_slots: Vec<YtPdoSlot>,
+pub(super) struct YitaPdoLayout {
+    pub(super) rx_slots: Vec<YitaPdoSlot>,
+    pub(super) tx_slots: Vec<YitaPdoSlot>,
     pub(super) rx_bits: usize,
     pub(super) tx_bits: usize,
     pub(super) rx_bytes: usize,
@@ -649,7 +671,7 @@ pub(super) struct YtPdoLayout {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(super) struct YtRxCommand {
+pub(super) struct YitaRxCommand {
     pub(super) controlword: u16,
     pub(super) mode: i8,
     pub(super) target_pos_rad: f32,
@@ -658,7 +680,7 @@ pub(super) struct YtRxCommand {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
-pub(super) struct YtTxDecoded {
+pub(super) struct YitaTxDecoded {
     pub(super) statusword: u16,
     pub(super) mode_display: i8,
     pub(super) error_code: Option<u16>,
@@ -676,7 +698,7 @@ pub(super) struct YtTxDecoded {
     pub(super) outer_encoder_counts: Option<u32>,
 }
 
-impl YtPdoLayout {
+impl YitaPdoLayout {
     pub(super) fn from_entries(rx_raw: &[u32], tx_raw: &[u32]) -> Self {
         let (rx_slots, rx_bits) = build_slots(rx_raw);
         let (tx_slots, tx_bits) = build_slots(tx_raw);
@@ -726,7 +748,7 @@ impl YtPdoLayout {
 
         master.map()?;
         let Some(mapped) = master.slaves.iter().find(|s| s.position == slave) else {
-            return Err("YT 关节模组 EtherCAT 从站映射后丢失".into());
+            return Err("YITA 关节模组 EtherCAT 从站映射后丢失".into());
         };
         let out_bytes = mapped.output_bits.div_ceil(8);
         let in_bytes = mapped.input_bits.div_ceil(8);
@@ -751,11 +773,11 @@ impl YtPdoLayout {
         }
 
         Err(format!(
-            "YT 关节模组 PDO 长度不匹配 (映射 Rx {out_bytes}B / Tx {in_bytes}B, 预期 16B / 48B)"
+            "YITA 关节模组 PDO 长度不匹配 (映射 Rx {out_bytes}B / Tx {in_bytes}B, 预期 16B / 48B)"
         ))
     }
 
-    pub(super) fn pack_rx(&self, cmd: &YtRxCommand) -> Vec<u8> {
+    pub(super) fn pack_rx(&self, cmd: &YitaRxCommand) -> Vec<u8> {
         let mut buf = vec![0u8; self.rx_bytes];
         self.encode_rx_slots(cmd, &mut buf);
         buf
@@ -763,7 +785,7 @@ impl YtPdoLayout {
 
     pub(super) fn pack_rx_into<'a>(
         &self,
-        cmd: &YtRxCommand,
+        cmd: &YitaRxCommand,
         scratch: &'a mut [u8; 64],
     ) -> &'a [u8] {
         debug_assert!(self.rx_bytes <= scratch.len());
@@ -774,7 +796,7 @@ impl YtPdoLayout {
         slice
     }
 
-    fn encode_rx_slots(&self, cmd: &YtRxCommand, buf: &mut [u8]) {
+    fn encode_rx_slots(&self, cmd: &YitaRxCommand, buf: &mut [u8]) {
         let mut seen = HashSet::new();
         for slot in &self.rx_slots {
             if slot.index == 0 || !seen.insert((slot.index, slot.subindex)) {
@@ -794,11 +816,11 @@ impl YtPdoLayout {
         }
     }
 
-    pub(super) fn decode_tx(&self, data: &[u8], info: &YtDeviceInfo) -> Option<YtTxDecoded> {
+    pub(super) fn decode_tx(&self, data: &[u8], info: &YitaDeviceInfo) -> Option<YitaTxDecoded> {
         if data.len() < self.tx_bytes {
             return None;
         }
-        let mut out = YtTxDecoded::default();
+        let mut out = YitaTxDecoded::default();
         let mut has_status = false;
         let mut seen = HashSet::new();
         let mut raw_motor_rpm: Option<i32> = None;
@@ -908,7 +930,7 @@ impl YtPdoLayout {
     }
 }
 
-fn build_slots(raw: &[u32]) -> (Vec<YtPdoSlot>, usize) {
+fn build_slots(raw: &[u32]) -> (Vec<YitaPdoSlot>, usize) {
     let mut slots = Vec::with_capacity(raw.len());
     let mut bit_offset = 0usize;
     for &entry in raw {
@@ -918,7 +940,7 @@ fn build_slots(raw: &[u32]) -> (Vec<YtPdoSlot>, usize) {
         if bit_length == 0 {
             continue;
         }
-        slots.push(YtPdoSlot {
+        slots.push(YitaPdoSlot {
             index,
             subindex,
             bit_offset,
@@ -1093,7 +1115,7 @@ pub(super) fn start_with_dc_fallback(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::daemon) enum YtWorkflowKind {
+pub(in crate::daemon) enum YitaWorkflowKind {
     EncoderCalibration,
     ElectricalZero,
     PositionZero,
@@ -1101,9 +1123,9 @@ pub(in crate::daemon) enum YtWorkflowKind {
     FrictionHot,
 }
 
-pub(in crate::daemon) struct YtActiveWorkflow {
+pub(in crate::daemon) struct YitaActiveWorkflow {
     pub(in crate::daemon) wf_id: String,
-    pub(in crate::daemon) kind: YtWorkflowKind,
+    pub(in crate::daemon) kind: YitaWorkflowKind,
     pub(in crate::daemon) command_sent: bool,
     pub(in crate::daemon) baseline_attempt: Option<u32>,
     pub(in crate::daemon) observed_busy: bool,
@@ -1113,18 +1135,18 @@ pub(in crate::daemon) struct YtActiveWorkflow {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct YtSession {
-    pub(super) layout: YtPdoLayout,
+pub(super) struct YitaSession {
+    pub(super) layout: YitaPdoLayout,
     pub(super) dc_enabled: bool,
     pub(super) dc_period_us: u32,
 }
 
-pub(super) struct YtRuntimeState {
-    pub(super) info: YtDeviceInfo,
-    pub(super) layout: YtPdoLayout,
+pub(super) struct YitaRuntimeState {
+    pub(super) info: YitaDeviceInfo,
+    pub(super) layout: YitaPdoLayout,
     pub(super) dc_enabled: bool,
     pub(super) dc_period_us: u32,
-    pub(super) sdo: sdo::YtSdoState,
+    pub(super) sdo: sdo::YitaSdoState,
     pub(super) mode_options: Vec<Value>,
     pub(super) mode_labels: Map<String, Value>,
     pub(super) motion_catalog: Catalog,
@@ -1136,23 +1158,23 @@ pub(super) struct YtRuntimeState {
     pub(super) scope_profile: Value,
     pub(super) workflows: Vec<Value>,
     pub(super) completed_calibrations: u32,
-    pub(super) active_workflow: Option<YtActiveWorkflow>,
+    pub(super) active_workflow: Option<YitaActiveWorkflow>,
     pub(super) latched_error_code: u16,
     pub(super) latched_fault_code: u32,
     pub(super) latched_warning_code: u32,
     pub(super) last_fault_poll_at: Option<Instant>,
-    pub(super) last_rx: YtRxCommand,
+    pub(super) last_rx: YitaRxCommand,
     pub(super) last_rx_phys: (f64, f64, f64),
     pub(super) metadata_generation: u64,
 }
 
-impl YtRuntimeState {
+impl YitaRuntimeState {
     pub(super) fn new(
-        info: YtDeviceInfo,
-        layout: YtPdoLayout,
+        info: YitaDeviceInfo,
+        layout: YitaPdoLayout,
         dc_enabled: bool,
         dc_period_us: u32,
-        sdo: sdo::YtSdoState,
+        sdo: sdo::YitaSdoState,
     ) -> Self {
         let initial_pos = info.initial_pos_rad;
         let initial_mode = info.initial_mode;
@@ -1181,7 +1203,7 @@ impl YtRuntimeState {
             latched_fault_code: initial_fault_code,
             latched_warning_code: initial_warning_code,
             last_fault_poll_at: None,
-            last_rx: YtRxCommand {
+            last_rx: YitaRxCommand {
                 controlword: 0,
                 mode: initial_mode,
                 target_pos_rad: initial_pos as f32,

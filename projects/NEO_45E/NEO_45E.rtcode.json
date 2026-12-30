@@ -552,6 +552,22 @@
         "parameters": {
           "children": [
             {
+              "id": "friction",
+              "type": "friction",
+              "name": "摩擦与齿槽补偿",
+              "compiled": true,
+              "enabled": true,
+              "routing": {
+                "source": "feedback.velocity"
+              },
+              "parameters": {
+                "gain": 0.85,
+                "limitA": 2.38,
+                "coggingGain": 1,
+                "coggingLimitA": 2.38
+              }
+            },
+            {
               "id": "angle-delay",
               "name": "电角度延迟补偿",
               "type": "angle_delay",
@@ -562,20 +578,6 @@
               },
               "parameters": {
                 "delayCycles": 1.5
-              }
-            },
-            {
-              "id": "friction",
-              "type": "friction",
-              "name": "摩擦补偿",
-              "compiled": true,
-              "enabled": true,
-              "routing": {
-                "source": "feedback.velocity"
-              },
-              "parameters": {
-                "gain": 0.85,
-                "limitA": 2.38
               }
             }
           ]

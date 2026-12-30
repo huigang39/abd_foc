@@ -656,8 +656,8 @@ impl RtlinkDaemonState {
                 "tchl"
             } else if ethercat_huayan::is_huayan_slave_info(s) {
                 "huayan"
-            } else if ethercat_yt::is_yt_slave_info(s) {
-                "yt"
+            } else if ethercat_yita::is_yita_slave_info(s) {
+                "yita"
             } else if s.vendor == ethercat_pdo::FSANEO_VENDOR_ID
                 && s.product == ethercat_pdo::FSANEO_PRODUCT_CODE
             {
@@ -683,14 +683,14 @@ impl RtlinkDaemonState {
                 } else {
                     format!("华沿 · 0x{:04X}:0x{:04X}", s.vendor, s.product)
                 }
-            } else if family == "yt" {
+            } else if family == "yita" {
                 if s.alias != 0 {
                     format!(
-                        "YT · 别名 {} · 0x{:04X}:0x{:04X}",
+                        "YITA · 别名 {} · 0x{:04X}:0x{:04X}",
                         s.alias, s.vendor, s.product
                     )
                 } else {
-                    format!("YT · 0x{:04X}:0x{:04X}", s.vendor, s.product)
+                    format!("YITA · 0x{:04X}:0x{:04X}", s.vendor, s.product)
                 }
             } else if s.alias != 0 {
                 format!("别名 {} · 0x{:04X}:0x{:04X}", s.alias, s.vendor, s.product)

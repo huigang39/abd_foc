@@ -12,6 +12,57 @@ use serde_json::{Map, Value, json};
 
 pub use rt_shared::model::project::{SCHEMA_V1, is_v1};
 
+pub(crate) fn canonical_child_rank(mod_id: &str, kind: &str) -> usize {
+    match (mod_id, kind) {
+        ("algo-compensator", "friction") => 0,
+        ("algo-compensator", "harmonic_reducer_torque_harmonic") => 1,
+        ("algo-compensator", "torque_thermal_gradient") => 2,
+        ("algo-compensator", "vibration_damping") => 3,
+        ("algo-compensator", "angle_delay") => 4,
+        ("algo-compensator", "current_calibration") => 5,
+        ("algo-filter", "temperature_low_pass") => 0,
+        ("algo-filter", "load_torque_low_pass") => 1,
+        ("algo-filter", "harmonic_reducer_load_torque_motor_velocity_notch") => 2,
+        ("algo-observer", "flux") => 0,
+        ("algo-observer", "smo") => 1,
+        ("algo-observer", "torque_dob") => 2,
+        _ => 99,
+    }
+}
+
+pub(crate) fn normalize_module_children(mod_id: &str, children: &mut Vec<Value>) {
+    if mod_id == "algo-compensator" {
+        children.retain(|c| c["type"].as_str() != Some("cogging"));
+        for child in children.iter_mut() {
+            if child["type"].as_str() == Some("friction") {
+                child["name"] = json!("摩擦与齿槽补偿");
+                if !child["parameters"].is_object() {
+                    child["parameters"] = json!({});
+                }
+                let limit_default = child["parameters"]["limitA"]
+                    .as_f64()
+                    .filter(|v| v.is_finite() && *v > 0.0)
+                    .unwrap_or(1.0);
+                if child["parameters"]
+                    .get("coggingGain")
+                    .is_none_or(Value::is_null)
+                {
+                    child["parameters"]["coggingGain"] = json!(1);
+                }
+                if child["parameters"]
+                    .get("coggingLimitA")
+                    .is_none_or(Value::is_null)
+                {
+                    child["parameters"]["coggingLimitA"] = json!(limit_default);
+                }
+            }
+        }
+    }
+    if matches!(mod_id, "algo-compensator" | "algo-filter" | "algo-observer") {
+        children.sort_by_key(|c| canonical_child_rank(mod_id, c["type"].as_str().unwrap_or("")));
+    }
+}
+
 pub(crate) fn json_num_eq(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Number(na), Value::Number(nb)) => match (na.as_f64(), nb.as_f64()) {

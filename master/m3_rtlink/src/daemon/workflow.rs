@@ -161,7 +161,7 @@ impl RtlinkDaemonState {
     pub fn poll_workflows(&mut self) {
         if self.tchl_active.is_some()
             || self.huayan_active.is_some()
-            || self.yt_active.is_some()
+            || self.yita_active.is_some()
             || self.fsa_active.is_some()
             || self.canopen_active.is_some()
         {
@@ -466,8 +466,8 @@ impl RtlinkDaemonState {
         if self.huayan_active.is_some() {
             return self.start_huayan_workflow(wf_id, variant_id);
         }
-        if self.yt_active.is_some() {
-            return self.start_yt_workflow(wf_id, variant_id);
+        if self.yita_active.is_some() {
+            return self.start_yita_workflow(wf_id, variant_id);
         }
         let Some(wf) = self
             .profile
@@ -660,8 +660,8 @@ impl RtlinkDaemonState {
             self.discard_huayan_workflow(wf_id);
             return;
         }
-        if self.yt_active.is_some() {
-            self.discard_yt_workflow(wf_id);
+        if self.yita_active.is_some() {
+            self.discard_yita_workflow(wf_id);
             return;
         }
         let running = matches!(
@@ -923,73 +923,78 @@ impl RtlinkDaemonState {
         }
     }
 
-    fn start_yt_workflow(&mut self, wf_id: &str, variant_id: Option<&str>) -> Result<(), String> {
+    fn start_yita_workflow(&mut self, wf_id: &str, variant_id: Option<&str>) -> Result<(), String> {
         if self.disable_available() || self.desired_controlword() == 15 {
             return Err("请先失能后再执行此校准流程".into());
         }
+        let canonical_wf_id = if wf_id == "yt_friction_id" {
+            "yita_friction_id"
+        } else {
+            wf_id
+        };
         let cur_temp = self
             .txpdo_values
             .get("motor_temp_c")
             .copied()
             .filter(|v| v.is_finite());
         let log_msg: String;
-        let kind: ethercat_yt::YtWorkflowKind;
+        let kind: ethercat_yita::YitaWorkflowKind;
         {
-            let Some(yt) = self.yt_active.as_mut() else {
-                return Err("YT 关节模组会话未就绪".into());
+            let Some(yita) = self.yita_active.as_mut() else {
+                return Err("YITA 关节模组会话未就绪".into());
             };
-            if yt.active_workflow.is_some() {
+            if yita.active_workflow.is_some() {
                 return Err("已有正在执行的校准或辨识流程, 请等待完成或先中止".into());
             }
-            let non_cali_faults = yt.latched_fault_code & !0x3030u32;
-            match wf_id {
+            let non_cali_faults = yita.latched_fault_code & !0x3030u32;
+            match canonical_wf_id {
                 "encoder_calibration" => {
-                    if !yt.info.encoder_cal_supported {
+                    if !yita.info.encoder_cal_supported {
                         return Err("当前固件未暴露编码器校准对象 (0x2155)".into());
                     }
                     if non_cali_faults != 0 {
                         return Err("存在未清除硬件或电源故障, 请先复位故障后再校准".into());
                     }
-                    yt.sdo
-                        .enqueue_cal_start(ethercat_yt::HOST_ENCODER_CAL_INDEX);
-                    kind = ethercat_yt::YtWorkflowKind::EncoderCalibration;
-                    log_msg = "已启动 YT 编码器校准 (0x2155=1)".into();
+                    yita.sdo
+                        .enqueue_cal_start(ethercat_yita::HOST_ENCODER_CAL_INDEX);
+                    kind = ethercat_yita::YitaWorkflowKind::EncoderCalibration;
+                    log_msg = "已启动 YITA 编码器校准 (0x2155=1)".into();
                 }
                 "electrical_zero" => {
-                    if !yt.info.electrical_cal_supported {
+                    if !yita.info.electrical_cal_supported {
                         return Err("当前固件未暴露电角度校准对象 (0x2156)".into());
                     }
-                    if (yt.completed_calibrations & ethercat_yt::CAL_MASK_ENCODER) == 0 {
+                    if (yita.completed_calibrations & ethercat_yita::CAL_MASK_ENCODER) == 0 {
                         return Err("请先完成\"编码器校准\", 再执行\"电角度零位校准\"".into());
                     }
                     if non_cali_faults != 0 {
                         return Err("存在未清除硬件或电源故障, 请先复位故障后再校准".into());
                     }
-                    yt.sdo
-                        .enqueue_cal_start(ethercat_yt::HOST_ELECTRICAL_CAL_INDEX);
-                    kind = ethercat_yt::YtWorkflowKind::ElectricalZero;
-                    log_msg = "已启动 YT 电角度零位校准 (0x2156=1)".into();
+                    yita.sdo
+                        .enqueue_cal_start(ethercat_yita::HOST_ELECTRICAL_CAL_INDEX);
+                    kind = ethercat_yita::YitaWorkflowKind::ElectricalZero;
+                    log_msg = "已启动 YITA 电角度零位校准 (0x2156=1)".into();
                 }
                 "position_zero" => {
-                    if !yt.info.position_zero_supported {
+                    if !yita.info.position_zero_supported {
                         return Err("当前固件未暴露输出轴置零对象 (0x2157)".into());
                     }
-                    yt.sdo.enqueue_position_zero();
-                    kind = ethercat_yt::YtWorkflowKind::PositionZero;
-                    log_msg = "已发送 YT 输出轴位置置零指令 (0x2157=1)".into();
+                    yita.sdo.enqueue_position_zero();
+                    kind = ethercat_yita::YitaWorkflowKind::PositionZero;
+                    log_msg = "已发送 YITA 输出轴位置置零指令 (0x2157=1)".into();
                 }
-                "yt_friction_id" => {
-                    if !yt.info.app_cmd_supported {
+                "yita_friction_id" => {
+                    if !yita.info.app_cmd_supported {
                         return Err("当前固件未暴露应用命令对象 (0x2000)".into());
                     }
                     let req_cal =
-                        ethercat_yt::CAL_MASK_ENCODER | ethercat_yt::CAL_MASK_ELECTRICAL_ZERO;
-                    if (yt.completed_calibrations & req_cal) != req_cal {
+                        ethercat_yita::CAL_MASK_ENCODER | ethercat_yita::CAL_MASK_ELECTRICAL_ZERO;
+                    if (yita.completed_calibrations & req_cal) != req_cal {
                         return Err(
                             "请先完成\"编码器校准\"与\"电角度零位校准\"后再执行摩擦辨识".into()
                         );
                     }
-                    if yt.latched_fault_code != 0 {
+                    if yita.latched_fault_code != 0 {
                         return Err("驱动器存在未清除故障, 请先复位故障后再启动摩擦辨识".into());
                     }
                     let var = variant_id.unwrap_or("cold");
@@ -1002,25 +1007,25 @@ impl RtlinkDaemonState {
                                     "常温摩擦辨识要求绕组温度低于 45.0 °C (当前 {temp:.1} °C), 请冷却后重试或选择高温升温辨识"
                                 ));
                             }
-                            yt.sdo
-                                .enqueue_app_command(ethercat_yt::APP_CMD_IDENTIFY_FRICTION);
-                            kind = ethercat_yt::YtWorkflowKind::FrictionCold;
-                            log_msg = "已启动 YT 常温摩擦参数辨识 (0x2000=0x1025)".into();
+                            yita.sdo
+                                .enqueue_app_command(ethercat_yita::APP_CMD_IDENTIFY_FRICTION);
+                            kind = ethercat_yita::YitaWorkflowKind::FrictionCold;
+                            log_msg = "已启动 YITA 常温摩擦参数辨识 (0x2000=0x1025)".into();
                         }
                         "hot" => {
-                            yt.sdo
-                                .enqueue_app_command(ethercat_yt::APP_CMD_IDENTIFY_FRICTION_HOT);
-                            kind = ethercat_yt::YtWorkflowKind::FrictionHot;
-                            log_msg = "已启动 YT 高温自动升温摩擦参数辨识 (0x2000=0x1026)".into();
+                            yita.sdo
+                                .enqueue_app_command(ethercat_yita::APP_CMD_IDENTIFY_FRICTION_HOT);
+                            kind = ethercat_yita::YitaWorkflowKind::FrictionHot;
+                            log_msg = "已启动 YITA 高温自动升温摩擦参数辨识 (0x2000=0x1026)".into();
                         }
                         _ => return Err("未知的摩擦辨识选项".into()),
                     }
                 }
-                _ => return Err(format!("YT 关节模组不支持此校准流程: {wf_id}")),
+                _ => return Err(format!("YITA 关节模组不支持此校准流程: {wf_id}")),
             }
             let now = Instant::now();
-            yt.active_workflow = Some(ethercat_yt::YtActiveWorkflow {
-                wf_id: wf_id.to_owned(),
+            yita.active_workflow = Some(ethercat_yita::YitaActiveWorkflow {
+                wf_id: canonical_wf_id.to_owned(),
                 kind,
                 command_sent: false,
                 baseline_attempt: None,
@@ -1033,12 +1038,12 @@ impl RtlinkDaemonState {
         self.rxpdo_values.insert("controlword".into(), json!(0));
         if let Some(vid) = variant_id {
             self.workflow_active_variant
-                .insert(wf_id.to_owned(), vid.to_owned());
+                .insert(canonical_wf_id.to_owned(), vid.to_owned());
         } else {
-            self.workflow_active_variant.remove(wf_id);
+            self.workflow_active_variant.remove(canonical_wf_id);
         }
         self.workflow_states.insert(
-            wf_id.to_owned(),
+            canonical_wf_id.to_owned(),
             WorkflowPhase::Running {
                 started: Instant::now(),
                 progress_tenths: 0,
@@ -1051,45 +1056,51 @@ impl RtlinkDaemonState {
         Ok(())
     }
 
-    fn discard_yt_workflow(&mut self, wf_id: &str) {
+    fn discard_yita_workflow(&mut self, wf_id: &str) {
+        let canonical_wf_id = if wf_id == "yt_friction_id" {
+            "yita_friction_id"
+        } else {
+            wf_id
+        };
         let mut aborted = false;
-        if let Some(yt) = self.yt_active.as_mut()
-            && yt
+        if let Some(yita) = self.yita_active.as_mut()
+            && yita
                 .active_workflow
                 .as_ref()
-                .is_some_and(|w| w.wf_id == wf_id)
-            && let Some(wf) = yt.active_workflow.take()
+                .is_some_and(|w| w.wf_id == canonical_wf_id)
+            && let Some(wf) = yita.active_workflow.take()
         {
             match wf.kind {
-                ethercat_yt::YtWorkflowKind::EncoderCalibration => {
-                    yt.sdo
-                        .enqueue_cal_abort(ethercat_yt::HOST_ENCODER_CAL_INDEX);
+                ethercat_yita::YitaWorkflowKind::EncoderCalibration => {
+                    yita.sdo
+                        .enqueue_cal_abort(ethercat_yita::HOST_ENCODER_CAL_INDEX);
                 }
-                ethercat_yt::YtWorkflowKind::ElectricalZero => {
-                    yt.sdo
-                        .enqueue_cal_abort(ethercat_yt::HOST_ELECTRICAL_CAL_INDEX);
+                ethercat_yita::YitaWorkflowKind::ElectricalZero => {
+                    yita.sdo
+                        .enqueue_cal_abort(ethercat_yita::HOST_ELECTRICAL_CAL_INDEX);
                 }
-                ethercat_yt::YtWorkflowKind::FrictionCold
-                | ethercat_yt::YtWorkflowKind::FrictionHot => {
-                    yt.sdo.enqueue_app_command(ethercat_yt::APP_CMD_SERVO_OFF);
+                ethercat_yita::YitaWorkflowKind::FrictionCold
+                | ethercat_yita::YitaWorkflowKind::FrictionHot => {
+                    yita.sdo
+                        .enqueue_app_command(ethercat_yita::APP_CMD_SERVO_OFF);
                 }
-                ethercat_yt::YtWorkflowKind::PositionZero => {}
+                ethercat_yita::YitaWorkflowKind::PositionZero => {}
             }
             aborted = true;
         }
         if aborted
             || matches!(
-                self.workflow_states.get(wf_id),
+                self.workflow_states.get(canonical_wf_id),
                 Some(WorkflowPhase::Running { .. } | WorkflowPhase::PendingConfirm)
             )
         {
             self.rxpdo_values.insert("controlword".into(), json!(0));
             self.workflow_states
-                .insert(wf_id.to_owned(), WorkflowPhase::Idle);
+                .insert(canonical_wf_id.to_owned(), WorkflowPhase::Idle);
             self.push_log(
                 "warn",
                 LogSource::Calibration,
-                format!("已中止 YT 流程 \"{wf_id}\""),
+                format!("已中止 YITA 流程 \"{canonical_wf_id}\""),
             );
             self.revision += 1;
         }

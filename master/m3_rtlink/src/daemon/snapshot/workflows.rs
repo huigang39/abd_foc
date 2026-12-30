@@ -10,8 +10,8 @@ impl RtlinkDaemonState {
             &t.workflows
         } else if let Some(h) = &self.huayan_active {
             &h.workflows
-        } else if let Some(y) = &self.yt_active {
-            &y.workflows
+        } else if let Some(yita) = &self.yita_active {
+            &yita.workflows
         } else {
             &self.profile.workflows
         };
@@ -151,10 +151,11 @@ impl RtlinkDaemonState {
                 .as_str()
                 .filter(|s| !s.is_empty())
                 .unwrap_or(&default_done_lbl);
-            let has_result = calibrated || (idle && thermal && (point_count != 0 || hw_calibrated));
+            let friction_done = hw_calibrated || (wf_id == "friction_id" && (cal_bits & 16) != 0);
+            let has_result = calibrated || (idle && thermal && (point_count != 0 || friction_done));
             let completed_lbl = if thermal && point_count != 0 {
                 format!("已辨识 {point_count}/3")
-            } else if thermal && hw_calibrated {
+            } else if thermal && friction_done {
                 "普通模型 · 0/3".to_owned()
             } else {
                 completed_lbl.to_owned()

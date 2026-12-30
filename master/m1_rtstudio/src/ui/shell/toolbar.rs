@@ -1,6 +1,21 @@
 use super::*;
 use std::time::Instant;
 
+const BELL_DANGER_PERIOD_MS: u32 = 650;
+const BELL_WARNING_PERIOD_MS: u32 = 950;
+const BELL_DANGER_PEAK_RGB: u32 = 0xFF1A1A;
+const BELL_WARNING_PEAK_RGB: u32 = 0xFFE000;
+
+fn bell_lerp_rgb(start: u32, end: u32, amount: f32) -> u32 {
+    let t = amount.clamp(0.0, 1.0);
+    let ch = |shift: u32| {
+        let a = ((start >> shift) & 255) as f32;
+        let b = ((end >> shift) & 255) as f32;
+        (a + (b - a) * t).round().clamp(0.0, 255.0) as u32
+    };
+    (ch(16) << 16) | (ch(8) << 8) | ch(0)
+}
+
 fn notification_badge_tone(items: &[ToastItem]) -> &'static str {
     let mut has_warning = false;
     for item in items.iter().filter(|item| !item.resolved) {
@@ -11,6 +26,52 @@ fn notification_badge_tone(items: &[ToastItem]) -> &'static str {
         }
     }
     if has_warning { "warning" } else { "primary" }
+}
+
+fn notification_bell_flash_tone(
+    items: &[ToastItem],
+    unread: u32,
+    popover_open: bool,
+) -> Option<&'static str> {
+    if popover_open || unread == 0 {
+        return None;
+    }
+    let mut has_warning = false;
+    for item in items
+        .iter()
+        .take(unread as usize)
+        .filter(|item| !item.resolved)
+    {
+        match item.tone.as_str() {
+            "danger" | "error" => return Some("danger"),
+            "warning" | "warn" => has_warning = true,
+            _ => {}
+        }
+    }
+    has_warning.then_some("warning")
+}
+
+fn bell_pulse_period(flash_tone: Option<&str>) -> u32 {
+    match flash_tone {
+        Some("danger") => BELL_DANGER_PERIOD_MS,
+        Some("warning") => BELL_WARNING_PERIOD_MS,
+        _ => 0,
+    }
+}
+
+fn bell_intensity(seconds: f32, period_ms: u32) -> f32 {
+    let wave = (1. + (std::f32::consts::TAU * seconds * 1000. / period_ms as f32).cos()) * 0.5;
+    (wave * 1.4 - 0.2).clamp(0.0, 1.0)
+}
+
+fn bell_ring_angle(seconds: f32, period_ms: u32) -> f32 {
+    let phase = (seconds * 1000. / period_ms as f32).fract();
+    if phase < 0.5 {
+        let t = phase / 0.5;
+        (t * std::f32::consts::TAU * 2.0).sin() * (1.0 - t * 0.55) * 16.0
+    } else {
+        0.0
+    }
 }
 
 pub(super) fn render_right_toolbar_strip(
@@ -891,6 +952,44 @@ pub(super) fn render_right_toolbar_strip(
             let unread_for_open = c_notif.unread_count;
             let unread_sig = c_notif.unread_count;
             let notif_list_sig = c_notif.notifications;
+            let bell_flash = computed(move || {
+                let open = notif_pop.get();
+                let unread = unread_sig.get();
+                notif_list_sig.with(|items| notification_bell_flash_tone(items, unread, open))
+            });
+            let bell_period_ms = signal(0_u32);
+            let bell_pulse = signal(1.0_f32);
+            let bell_angle = signal(0.0_f32);
+            effect(move || {
+                let next_period = if nsh_core::element::reduce_motion() {
+                    0
+                } else {
+                    bell_pulse_period(bell_flash.get())
+                };
+                if bell_period_ms.get_untracked() != next_period {
+                    bell_period_ms.set(next_period);
+                }
+            });
+            effect(move || {
+                let period = bell_period_ms.get();
+                bell_pulse.set(1.0);
+                bell_angle.set(0.0);
+                if period == 0 {
+                    return;
+                }
+                let started = Instant::now();
+                spawn(async move {
+                    loop {
+                        nsh_core::element::next_frame().await;
+                        if bell_period_ms.get_untracked() != period {
+                            break;
+                        }
+                        let secs = started.elapsed().as_secs_f32();
+                        bell_pulse.set(bell_intensity(secs, period));
+                        bell_angle.set(bell_ring_angle(secs, period));
+                    }
+                });
+            });
             popover()
                 .open(move || notif_pop.get())
                 .placement(Placement::Bottom)
@@ -906,9 +1005,10 @@ pub(super) fn render_right_toolbar_strip(
                 })
                 .trigger(
                     view()
+                        .test_id("topbar-notification-bell")
                         .focusable(true)
                         .role(AccessibilityRole::Button)
-                        .app_class("group transition-all ease-spring-[520,30] hover:scale-105 active:scale-90")
+                        .app_class("group transition-transform ease-spring-[520,30] hover:scale-105 active:scale-90")
                         .relative()
                         .flex()
                         .items_center()
@@ -916,25 +1016,86 @@ pub(super) fn render_right_toolbar_strip(
                         .size(px(28.0))
                         .rounded(px(7.0))
                         .cursor(Cursor::Pointer)
-                        .hover(|h| h.bg(pal::HOVER_SURFACE))
+                        .bg(move || match bell_flash.get() {
+                            Some("danger") => AdaptiveColor::rgb(
+                                BELL_DANGER_PEAK_RGB,
+                                BELL_DANGER_PEAK_RGB,
+                            )
+                            .opacity(bell_pulse.get()),
+                            Some("warning") => AdaptiveColor::rgb(
+                                BELL_WARNING_PEAK_RGB,
+                                BELL_WARNING_PEAK_RGB,
+                            )
+                            .opacity(bell_pulse.get()),
+                            _ if notif_pop.get() => pal::HOVER_SURFACE,
+                            _ => AdaptiveColor::TRANSPARENT,
+                        })
+                        .hover(move |h| {
+                            h.bg(move || match bell_flash.get() {
+                                Some("danger") => AdaptiveColor::rgb(
+                                    BELL_DANGER_PEAK_RGB,
+                                    BELL_DANGER_PEAK_RGB,
+                                ),
+                                Some("warning") => AdaptiveColor::rgb(
+                                    BELL_WARNING_PEAK_RGB,
+                                    BELL_WARNING_PEAK_RGB,
+                                ),
+                                _ => pal::HOVER_SURFACE,
+                            })
+                        })
                         .child(
-                            icon_svg("bell", 14.5)
-                                .app_class("transition-transform ease-spring-[540,30] group-hover:scale-110")
-                                .text_color(pal::TEXT_SECONDARY),
+                            view()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rotate(move || deg(bell_angle.get()))
+                                .child(
+                                    icon_svg("bell", 15.0)
+                                        .app_class(
+                                            "transition-transform ease-spring-[540,30] group-hover:scale-110",
+                                        )
+                                        .text_color(move || match bell_flash.get() {
+                                            Some("danger") => {
+                                                let p = bell_pulse.get();
+                                                AdaptiveColor::rgb(
+                                                    bell_lerp_rgb(0xE61010, 0xFFFFFF, p),
+                                                    bell_lerp_rgb(0xFF4D4D, 0xFFFFFF, p),
+                                                )
+                                            }
+                                            Some("warning") => {
+                                                let p = bell_pulse.get();
+                                                AdaptiveColor::rgb(
+                                                    bell_lerp_rgb(0xC88A00, 0x101319, p),
+                                                    bell_lerp_rgb(0xFFD400, 0x101319, p),
+                                                )
+                                            }
+                                            _ => pal::TEXT_SECONDARY,
+                                        }),
+                                ),
                         )
                         .child(dynamic(move || {
                             let unread = unread_sig.get();
                             let severity =
                                 notif_list_sig.with(|items| notification_badge_tone(items));
-                            let (bg_c, border_c, fg_c) = match severity {
+                            let active_flash = bell_flash.get();
+                            let badge_tone = active_flash.unwrap_or(severity);
+                            let (bg_c, border_c, fg_c) = match badge_tone {
                                 "danger" => (
                                     pal::DANGER,
-                                    pal::DANGER,
+                                    if active_flash.is_some() {
+                                        pal::card_bg()
+                                    } else {
+                                        pal::DANGER
+                                    },
                                     AdaptiveColor::rgb(0xFFFFFF, 0xFFFFFF),
                                 ),
                                 "warning" => (
                                     pal::WARNING_BADGE,
-                                    pal::WARNING_BADGE_BORDER,
+                                    if active_flash.is_some() {
+                                        pal::card_bg()
+                                    } else {
+                                        pal::WARNING_BADGE_BORDER
+                                    },
                                     AdaptiveColor::rgb(0x101319, 0x101319),
                                 ),
                                 _ => (pal::primary(), pal::primary_border(), pal::primary_fg()),
@@ -951,8 +1112,8 @@ pub(super) fn render_right_toolbar_strip(
                                         "transition-transform ease-spring-[580,30] starting:scale-75 shadow-2xs",
                                     )
                                     .absolute()
-                                    .top(px(1.0))
-                                    .right(px(1.0))
+                                    .top(px(-2.5))
+                                    .right(px(-2.5))
                                     .min_w(px(14.5))
                                     .h(px(14.5))
                                     .px_1()
@@ -972,18 +1133,19 @@ pub(super) fn render_right_toolbar_strip(
                                     )
                                     .into_element()
                             } else if matches!(severity, "danger" | "warning") {
+                                let dot_c = if severity == "danger" {
+                                    pal::DANGER
+                                } else {
+                                    pal::WARNING_BADGE
+                                };
                                 view()
                                     .pointer_events(PointerEvents::None)
-                                    .when(
-                                        severity == "danger" && !nsh_core::element::reduce_motion(),
-                                        |v| v.app_class("animate-pulse"),
-                                    )
                                     .absolute()
                                     .top(px(3.5))
                                     .right(px(3.5))
                                     .size(px(7.0))
                                     .rounded_full()
-                                    .bg(bg_c)
+                                    .bg(dot_c)
                                     .into_element()
                             } else {
                                 view().into_element()
@@ -1614,6 +1776,34 @@ mod tests {
             base,
             snapshot(&core, &items, "断开设备"),
         );
+
+        run_step(
+            &mut core,
+            driver,
+            &mut items,
+            Box::new(|ctx| {
+                ctx.push_toast("warning", "请先保存当前工程", "");
+            }),
+        );
+        assert_pinned(
+            "bell_flashing_warning",
+            base,
+            snapshot(&core, &items, "断开设备"),
+        );
+
+        run_step(
+            &mut core,
+            driver,
+            &mut items,
+            Box::new(|ctx| {
+                ctx.push_toast("danger", "连接设备失败", "未检测到调试器");
+            }),
+        );
+        assert_pinned(
+            "bell_flashing_danger",
+            base,
+            snapshot(&core, &items, "断开设备"),
+        );
     }
 
     #[test]
@@ -1642,6 +1832,105 @@ mod tests {
             "danger"
         );
         assert_eq!(notification_badge_tone(&[mk(1, "error")]), "danger");
+    }
+
+    #[test]
+    fn notification_bell_flashes_for_unread_host_warnings_and_errors_until_read_or_resolved() {
+        let mk = |id: u64, tone: &str, resolved: bool| ToastItem {
+            id,
+            key: None,
+            tone: tone.into(),
+            resolved,
+            title: String::new(),
+            detail: String::new(),
+            progress: None,
+            created_at: std::time::Instant::now(),
+        };
+        assert_eq!(notification_bell_flash_tone(&[], 0, false), None);
+        assert_eq!(bell_pulse_period(None), 0);
+
+        let info_only = [mk(1, "info", false), mk(2, "success", false)];
+        assert_eq!(notification_bell_flash_tone(&info_only, 2, false), None);
+
+        let unread_warn = [mk(3, "warning", false), mk(1, "info", false)];
+        assert_eq!(
+            notification_bell_flash_tone(&unread_warn, 1, false),
+            Some("warning")
+        );
+        assert_eq!(
+            bell_pulse_period(notification_bell_flash_tone(&unread_warn, 1, false)),
+            BELL_WARNING_PERIOD_MS
+        );
+        assert_eq!(notification_bell_flash_tone(&unread_warn, 1, true), None);
+        assert_eq!(notification_bell_flash_tone(&unread_warn, 0, false), None);
+
+        let unread_err_and_warn = [mk(4, "warning", false), mk(3, "danger", false)];
+        assert_eq!(
+            notification_bell_flash_tone(&unread_err_and_warn, 2, false),
+            Some("danger")
+        );
+        assert_eq!(
+            bell_pulse_period(notification_bell_flash_tone(&unread_err_and_warn, 2, false)),
+            BELL_DANGER_PERIOD_MS
+        );
+
+        let new_info_after_read_err = [mk(5, "success", false), mk(3, "danger", false)];
+        assert_eq!(
+            notification_bell_flash_tone(&new_info_after_read_err, 1, false),
+            None
+        );
+
+        let resolved_err = [mk(6, "danger", true)];
+        assert_eq!(notification_bell_flash_tone(&resolved_err, 1, false), None);
+        assert_eq!(bell_intensity(0.0, BELL_DANGER_PERIOD_MS), 1.0);
+        assert_eq!(
+            bell_intensity(BELL_DANGER_PERIOD_MS as f32 / 2000.0, BELL_DANGER_PERIOD_MS),
+            0.0
+        );
+        assert_eq!(bell_lerp_rgb(0xFF4D4D, 0xFFFFFF, 1.0), 0xFFFFFF);
+        assert!(
+            bell_ring_angle(
+                BELL_DANGER_PERIOD_MS as f32 * 0.0000625,
+                BELL_DANGER_PERIOD_MS
+            ) > 14.0
+        );
+        assert_eq!(
+            bell_ring_angle(
+                BELL_DANGER_PERIOD_MS as f32 * 0.00075,
+                BELL_DANGER_PERIOD_MS
+            ),
+            0.0
+        );
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+        struct BellCtxProbeProps {}
+
+        #[component]
+        fn BellCtxProbe(_props: BellCtxProbeProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+            let ctx = StudioCtx::new_headless(json!({"workspaces": []}), false);
+            ctx.notify_input_warning("输入超出范围", "最大 10");
+            assert_eq!(ctx.unread_count.get_untracked(), 1);
+            ctx.notify_input_warning("输入超出范围", "最大 20");
+            assert_eq!(ctx.unread_count.get_untracked(), 1);
+            assert_eq!(
+                ctx.notifications.with(|items| {
+                    notification_bell_flash_tone(items, ctx.unread_count.get_untracked(), false)
+                }),
+                Some("warning")
+            );
+            ctx.clear_input_warning();
+            assert_eq!(
+                ctx.notifications.with(|items| {
+                    notification_bell_flash_tone(items, ctx.unread_count.get_untracked(), false)
+                }),
+                None
+            );
+            view()
+        }
+
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(120.0), px(40.0)));
+        core.mount_root(&Root::new::<BellCtxProbe>(BellCtxProbeProps::default));
+        let _ = core.commit();
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]

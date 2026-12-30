@@ -204,7 +204,7 @@ impl RtlinkDaemonState {
                 .map(|v| v as u16);
             if self.tchl_active.is_none()
                 && self.huayan_active.is_none()
-                && self.yt_active.is_none()
+                && self.yita_active.is_none()
                 && self.fsa_active.is_none()
                 && self.canopen_active.is_none()
                 && rt_shared::drive_error::words_only_slot(

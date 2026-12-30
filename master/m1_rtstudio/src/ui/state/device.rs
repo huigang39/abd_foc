@@ -2,6 +2,7 @@ use super::*;
 use rt_shared::diagnostics::{FRICTION_TEMP_REFUSAL, SDO_BUSY};
 
 const SDO_BUSY_NOTICE: &str = "link:sdo-busy";
+const RECORDING_ERROR_NOTICE: &str = "link:recording-error";
 
 fn operation_key(method: &str, params: &Value) -> String {
     let target = if method == "pdo.zero" && !params["mode"].is_null() {
@@ -114,6 +115,23 @@ fn operation_confirmed(payload: &Value) -> bool {
 }
 
 impl StudioCtx {
+    pub(crate) fn sync_recording_error_notice(&self, next_fast: &Value) {
+        let prev_err = self.link_fast.get_untracked()["recordingError"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_owned);
+        let next_err = next_fast["recordingError"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty());
+        if next_err != prev_err.as_deref() {
+            if let Some(err) = next_err {
+                self.push_keyed_toast(RECORDING_ERROR_NOTICE, "warning", "记录异常", err);
+            } else {
+                self.resolve_keyed_notification(RECORDING_ERROR_NOTICE);
+            }
+        }
+    }
+
     pub(crate) fn prepare_link_state(&self, state: &mut Value) {
         let Some(diagnostics) = &crate::ui::extension::current().diagnostics else {
             return;
@@ -160,6 +178,7 @@ impl StudioCtx {
             }
             self.prepare_link_state(&mut state_obj);
             let fast_patch = super::telemetry::fast_patch(&state_obj);
+            self.sync_recording_error_notice(&fast_patch);
             if *self.link_fast.get_untracked() != fast_patch {
                 self.link_fast.set(Rc::new(fast_patch));
             }
@@ -404,9 +423,8 @@ impl StudioCtx {
                 if starting {
                     ctx.resolve_errors("link:device.clear_fault:normal:");
                 }
-                if sdo && let Some(id) = ctx.keyed_toast_ids.borrow().get(SDO_BUSY_NOTICE).copied()
-                {
-                    ctx.dismiss_toast(id);
+                if sdo {
+                    ctx.resolve_keyed_notification(SDO_BUSY_NOTICE);
                 }
             }
             match (reply, switch) {

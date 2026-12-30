@@ -167,8 +167,8 @@ impl Default for ZhifangSymbolConfig {
             max_position_deg: 360.0,
             max_speed_rpm: 3000.0,
             max_torque_nm: 150.0,
-            standstill_rpm: 1.0,
-            unloaded_torque_nm: 0.5,
+            standstill_rpm: 2.5,
+            unloaded_torque_nm: 2.0,
             sym_read_base: ".RmtInt.Read".into(),
             sym_load_running: ".RmtInt.Read.running[0]".into(),
             sym_drive_running: ".RmtInt.Read.running[1]".into(),
@@ -262,24 +262,110 @@ impl ZhifangSymbolConfig {
         }
         if let Some(v) = patch["standstillRpm"]
             .as_f64()
-            .filter(|x| x.is_finite() && *x >= 0.0)
+            .filter(|x| x.is_finite() && *x > 0.0)
         {
             self.standstill_rpm = v.clamp(0.05, 50.0);
         }
         if let Some(v) = patch["unloadedTorqueNm"]
             .as_f64()
-            .filter(|x| x.is_finite() && *x >= 0.0)
+            .filter(|x| x.is_finite() && *x > 0.0)
         {
             self.unloaded_torque_nm = v.clamp(0.02, 50.0);
+        }
+        if let Some(v) = patch["symReadBase"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            self.sym_read_base = v.to_owned();
+        }
+        if let Some(v) = patch["symLoadRunning"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            self.sym_load_running = v.to_owned();
+        }
+        if let Some(v) = patch["symDriveRunning"].as_str() {
+            self.sym_drive_running = v.trim().to_owned();
+        }
+        if let Some(v) = patch["symJointRunning"].as_str() {
+            self.sym_joint_running = v.trim().to_owned();
+        }
+        if let Some(v) = patch["symReadMode"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            self.sym_read_mode = v.to_owned();
+        }
+        if let Some(v) = patch["symSpeedDisp"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            self.sym_speed_disp = v.to_owned();
+        }
+        if let Some(v) = patch["symTorqueDisp"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            self.sym_torque_disp = v.to_owned();
+        }
+        if let Some(v) = patch["symPosDisp"].as_str() {
+            self.sym_pos_disp = v.trim().to_owned();
+        }
+        if let Some(v) = patch["symAxisFault"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            self.sym_axis_fault = v.to_owned();
+        }
+        if let Some(v) = patch["symSysFault"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            self.sym_sys_fault = v.to_owned();
+        }
+        if let Some(v) = patch["symCmdErr"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            self.sym_cmd_err = v.to_owned();
+        }
+        if let Some(v) = patch["symCylOutRead"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            self.sym_cyl_out_read = v.to_owned();
+        }
+        if let Some(v) = patch["symDigitIn"].as_str() {
+            self.sym_digit_in = v.trim().to_owned();
+        }
+        if let Some(v) = patch["symStartAxis"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            self.sym_start_axis = v.to_owned();
+        }
+        if let Some(v) = patch["symStopAxis"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            self.sym_stop_axis = v.to_owned();
         }
         if let Some(v) = patch["symWriteMode"].as_str() {
             self.sym_write_mode = v.trim().to_owned();
         }
         if let Some(v) = patch["symTargetPos"].as_str() {
             self.sym_target_pos = v.trim().to_owned();
-        }
-        if let Some(v) = patch["symPosDisp"].as_str() {
-            self.sym_pos_disp = v.trim().to_owned();
         }
         if let Some(v) = patch["symTargetSpd"]
             .as_str()
@@ -295,19 +381,8 @@ impl ZhifangSymbolConfig {
         {
             self.sym_target_torq = v.to_owned();
         }
-        if let Some(v) = patch["symStartAxis"]
-            .as_str()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            self.sym_start_axis = v.to_owned();
-        }
-        if let Some(v) = patch["symStopAxis"]
-            .as_str()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            self.sym_stop_axis = v.to_owned();
+        if let Some(v) = patch["symTargetPct"].as_str() {
+            self.sym_target_pct = v.trim().to_owned();
         }
         if let Some(v) = patch["symCylOutWrite"]
             .as_str()
@@ -325,6 +400,9 @@ impl ZhifangSymbolConfig {
         }
         if let Some(v) = patch["symInTesting"].as_str() {
             self.sym_in_testing = v.trim().to_owned();
+        }
+        if let Some(v) = patch["symMotorSwitch"].as_str() {
+            self.sym_motor_switch = v.trim().to_owned();
         }
     }
 
@@ -434,6 +512,13 @@ pub fn parse_ams_net_id(raw: &str) -> Result<[u8; 6], String> {
     Ok(out)
 }
 
+fn c_str_bytes(slice: &[u8]) -> &[u8] {
+    match slice.iter().position(|&b| b == 0) {
+        Some(nul) => &slice[..nul],
+        None => slice,
+    }
+}
+
 pub fn parse_symbol_entry(
     data: &[u8],
     expected_name: Option<&str>,
@@ -453,30 +538,68 @@ pub fn parse_symbol_entry(
     let type_len = word(26);
     let comment_len = word(28);
     let name_end = 30usize.checked_add(name_len).ok_or_else(invalid)?;
-    let type_start = name_end.checked_add(1).ok_or_else(invalid)?;
-    let type_end = type_start.checked_add(type_len).ok_or_else(invalid)?;
-    let comment_start = type_end.checked_add(1).ok_or_else(invalid)?;
-    let comment_end = comment_start.checked_add(comment_len).ok_or_else(invalid)?;
-    if comment_end >= entry_len
-        || data[name_end] != 0
-        || data[type_end] != 0
-        || data[comment_end] != 0
-    {
+    if name_end > entry_len {
         return Err(invalid());
     }
-    let name = std::str::from_utf8(&data[30..name_end])
+    let name_terminated =
+        (name_end < entry_len && data[name_end] == 0) || (name_len > 0 && data[name_end - 1] == 0);
+    if !name_terminated {
+        return Err(invalid());
+    }
+
+    let std_type_start = name_end.checked_add(1).ok_or_else(invalid)?;
+    let std_type_end = std_type_start.checked_add(type_len).ok_or_else(invalid)?;
+    let (type_start, type_end, comment_start, comment_end) = if std_type_end < entry_len
+        && data[std_type_end] == 0
+        && std_type_end
+            .checked_add(1)
+            .and_then(|cs| cs.checked_add(comment_len))
+            .is_some_and(|ce| {
+                (ce < entry_len && data[ce] == 0)
+                    || (ce == entry_len && (comment_len == 0 || data[ce - 1] == 0))
+            }) {
+        let cs = std_type_end + 1;
+        (std_type_start, std_type_end, cs, cs + comment_len)
+    } else if name_len > 0 && data[name_end - 1] == 0 {
+        let ts = name_end;
+        let te = ts.checked_add(type_len).ok_or_else(invalid)?;
+        if te > entry_len
+            || (type_len > 0 && data[te - 1] != 0 && (te >= entry_len || data[te] != 0))
+        {
+            return Err(invalid());
+        }
+        let cs = if te < entry_len && (type_len == 0 || data[te - 1] != 0) {
+            te + 1
+        } else {
+            te
+        };
+        let ce = cs.checked_add(comment_len).ok_or_else(invalid)?;
+        if ce > entry_len {
+            return Err(invalid());
+        }
+        (ts, te, cs, ce)
+    } else {
+        return Err(invalid());
+    };
+
+    let name = std::str::from_utf8(c_str_bytes(&data[30..name_end]))
         .map_err(|_| invalid())?
+        .trim()
         .to_owned();
+    if name.is_empty() {
+        return Err(invalid());
+    }
     if let Some(exp) = expected_name
-        && !name.eq_ignore_ascii_case(exp)
+        && !name.eq_ignore_ascii_case(exp.trim())
     {
         return Err(format!("ADS 符号名称不匹配: 收到 {name}, 预期 {exp}"));
     }
-    let plc_type = std::str::from_utf8(&data[type_start..type_end])
+    let plc_type = std::str::from_utf8(c_str_bytes(&data[type_start..type_end]))
         .map_err(|_| invalid())?
         .trim()
         .to_ascii_uppercase();
-    let comment = String::from_utf8_lossy(&data[comment_start..comment_end]).into_owned();
+    let comment =
+        String::from_utf8_lossy(c_str_bytes(&data[comment_start..comment_end])).into_owned();
     Ok(AdsSymbolInfo {
         name,
         plc_type,
@@ -510,11 +633,7 @@ fn decode_bool(sym: &AdsSymbolInfo, bytes: &[u8]) -> Result<bool, String> {
             sym.name, sym.plc_type
         ));
     }
-    match bytes[0] {
-        0 => Ok(false),
-        1 => Ok(true),
-        other => Err(format!("符号 {} 返回非法 BOOL 字节 ({other})", sym.name)),
-    }
+    Ok(bytes[0] != 0)
 }
 
 fn decode_u32_any(sym: &AdsSymbolInfo, bytes: &[u8]) -> Result<u32, String> {
@@ -1165,15 +1284,13 @@ impl ZhifangRig {
     }
 
     pub fn disconnect(&mut self, dut: DutSafetySnapshot) -> ZhifangStatusSnapshot {
-        if self.transport.is_some() {
-            if self.claimed {
-                let _ = self.zero_motion_targets_raw();
-                if self.last_feedback.as_ref().is_some_and(|f| f.load_running) {
-                    let _ = self.trigger_stop_raw();
-                }
-                if let Some(sym) = self.handles.in_testing.clone() {
-                    let _ = self.write_symbol_bool(&sym, false);
-                }
+        if self.transport.is_some() && self.claimed {
+            let _ = self.zero_motion_targets_raw();
+            if self.last_feedback.as_ref().is_some_and(|f| f.load_running) {
+                let _ = self.trigger_stop_raw();
+            }
+            if let Some(sym) = self.handles.in_testing.clone() {
+                let _ = self.write_symbol_bool(&sym, false);
             }
         }
         self.transport = None;
@@ -1701,8 +1818,7 @@ impl ZhifangRig {
             self.claimed = true;
             self.commanded_target = None;
             let _ = self.poll(dut);
-            self.last_action =
-                Some("已取得台架控制权 (请确保原 TS1000 软件未同时运行自动测试)".into());
+            self.last_action = Some("已取得台架控制权".into());
             Ok(self.status(dut))
         })();
         self.record_err(res)
@@ -1734,14 +1850,14 @@ impl ZhifangRig {
     pub fn enable_load(&mut self, dut: DutSafetySnapshot) -> Result<ZhifangStatusSnapshot, String> {
         let res = (|| -> Result<ZhifangStatusSnapshot, String> {
             if !self.claimed {
-                return Err("请先点击\"申请控制权\"后再使能负载电机".into());
+                return Err("尚未取得台架控制权".into());
             }
             self.poll(dut)?;
             let fb = self.last_feedback.clone().ok_or("无法获取有效 PLC 反馈")?;
             if fb.axis_fault != 0 || fb.system_fault != 0 || fb.command_error {
                 return Err(format!(
-                    "PLC 存在故障或指令错误 (axisFault={}, sysFault={}, cmdErr={}), 拒绝使能",
-                    fb.axis_fault, fb.system_fault, fb.command_error
+                    "PLC 存在故障或指令错误 (轴故障={}, 系统故障={})",
+                    fb.axis_fault, fb.system_fault
                 ));
             }
             self.verify_cylinder_clear_for_motion(&fb)?;
@@ -1768,7 +1884,7 @@ impl ZhifangRig {
                 self.write_symbol_bool(&start_sym, false)?;
             }
             self.poll(dut)?;
-            self.last_action = Some("已发送负载使能请求 (目标保持清零, 不自动下发运动目标)".into());
+            self.last_action = Some("负载伺服已使能".into());
             Ok(self.status(dut))
         })();
         self.record_err(res)
@@ -1781,7 +1897,7 @@ impl ZhifangRig {
             }
             self.trigger_stop_raw()?;
             self.poll(dut)?;
-            self.last_action = Some("已下发负载停机指令并清零转速与扭矩目标".into());
+            self.last_action = Some("已下发负载停机指令并清零目标".into());
             Ok(self.status(dut))
         })();
         self.record_err(res)
@@ -1794,17 +1910,13 @@ impl ZhifangRig {
     ) -> Result<ZhifangStatusSnapshot, String> {
         let res = (|| -> Result<ZhifangStatusSnapshot, String> {
             if !self.claimed {
-                return Err("请先申请台架控制权后再切换模式".into());
+                return Err("尚未取得台架控制权".into());
             }
             self.poll(dut)?;
             let fb = self.last_feedback.clone().ok_or("无法获取有效 PLC 反馈")?;
             self.verify_both_sides_at_rest(&fb, dut)?;
-            self.verify_cylinder_clear_for_motion(&fb)?;
             if mode == ZhifangControlMode::Position && self.handles.target_pos.is_none() {
-                return Err(
-                    "当前台架 PLC 未导出负载目标角度变量, 请在左侧符号配置中指定目标位置变量名或使用速度/力矩模式"
-                        .into(),
-                );
+                return Err("当前台架 PLC 未导出负载目标位置变量".into());
             }
             self.zero_motion_targets_raw()?;
             if let Some(wm) = self.handles.write_mode.clone() {
@@ -1814,7 +1926,7 @@ impl ZhifangRig {
             self.selected_mode = mode;
             self.commanded_target = None;
             self.poll(dut)?;
-            self.last_action = Some(format!("已切换为{}模式并清空旧目标", mode.label()));
+            self.last_action = Some(format!("已切换为{}模式", mode.label()));
             Ok(self.status(dut))
         })();
         self.record_err(res)
@@ -1828,7 +1940,7 @@ impl ZhifangRig {
     ) -> Result<ZhifangStatusSnapshot, String> {
         let res = (|| -> Result<ZhifangStatusSnapshot, String> {
             if !self.claimed {
-                return Err("请先申请台架控制权后再下发目标".into());
+                return Err("尚未取得台架控制权".into());
             }
             if !value.is_finite() {
                 return Err("目标数值必须为有限实数".into());
@@ -1843,7 +1955,7 @@ impl ZhifangRig {
             self.poll(dut)?;
             let fb = self.last_feedback.clone().ok_or("无法获取有效 PLC 反馈")?;
             if !fb.load_running {
-                return Err("负载伺服尚未使能, 请先使能负载电机后再下发运动目标".into());
+                return Err("请先点击负载使能后再下发目标".into());
             }
             if fb.axis_fault != 0 || fb.system_fault != 0 || fb.command_error {
                 return Err("台架存在故障或命令错误, 拒绝下发目标".into());
@@ -1854,7 +1966,7 @@ impl ZhifangRig {
                 ZhifangControlMode::Position => {
                     if value.abs() > self.config.max_position_deg {
                         return Err(format!(
-                            "目标角度 {:.2} deg 超出安全限幅 (±{:.2} deg)",
+                            "目标角度 {:.2} deg 超出限幅 (±{:.2} deg)",
                             value, self.config.max_position_deg
                         ));
                     }
@@ -1862,13 +1974,13 @@ impl ZhifangRig {
                         .handles
                         .target_pos
                         .clone()
-                        .ok_or("当前 PLC 未导出负载目标位置变量, 无法写入角度目标")?;
+                        .ok_or("当前 PLC 未导出负载目标位置变量")?;
                     self.write_symbol_f64(&sym, value)?;
                 }
                 ZhifangControlMode::Speed => {
                     if value.abs() > self.config.max_speed_rpm {
                         return Err(format!(
-                            "目标转速 {:.2} rpm 超出安全限幅 (±{:.2} rpm)",
+                            "目标转速 {:.2} rpm 超出限幅 (±{:.2} rpm)",
                             value, self.config.max_speed_rpm
                         ));
                     }
@@ -1885,7 +1997,7 @@ impl ZhifangRig {
                 ZhifangControlMode::Torque => {
                     if value.abs() > self.config.max_torque_nm {
                         return Err(format!(
-                            "目标扭矩 {:.3} N.m 超出安全限幅 (±{:.3} N.m)",
+                            "目标扭矩 {:.3} N.m 超出限幅 (±{:.3} N.m)",
                             value, self.config.max_torque_nm
                         ));
                     }
@@ -1920,7 +2032,7 @@ impl ZhifangRig {
             }
             self.zero_motion_targets_raw()?;
             self.poll(dut)?;
-            self.last_action = Some("已将负载转速与扭矩目标清零".into());
+            self.last_action = Some("已将目标清零".into());
             Ok(self.status(dut))
         })();
         self.record_err(res)
@@ -1933,7 +2045,7 @@ impl ZhifangRig {
     ) -> Result<ZhifangStatusSnapshot, String> {
         let res = (|| -> Result<ZhifangStatusSnapshot, String> {
             if !self.claimed {
-                return Err("请先申请台架控制权后再操作气缸".into());
+                return Err("尚未取得台架控制权".into());
             }
             self.poll(dut)?;
             let fb = self.last_feedback.clone().ok_or("无法获取有效 PLC 反馈")?;
@@ -1955,9 +2067,9 @@ impl ZhifangRig {
             self.write_symbol_bool(&cyl_sym, raw_bit)?;
             self.poll(dut)?;
             self.last_action = Some(if lock {
-                "已下发气缸锁死指令 (若未接入到位传感器, 请在现场确认机械锁紧后再施加载荷)".into()
+                "已下发气缸锁死指令".into()
             } else {
-                "已下发气缸松开指令 (请核对机械完全松开后再使能电机)".into()
+                "已下发气缸松开指令".into()
             });
             Ok(self.status(dut))
         })();
@@ -1969,7 +2081,7 @@ impl ZhifangRig {
             self.poll(dut)?;
             let fb = self.last_feedback.clone().ok_or("无法获取有效 PLC 反馈")?;
             if fb.load_running {
-                return Err("负载仍处于运行状态, 请先停机后再执行故障复位".into());
+                return Err("负载仍处于运行状态, 请先失能后再执行复位".into());
             }
             let rst_sym = self
                 .handles
@@ -1983,7 +2095,7 @@ impl ZhifangRig {
             }
             self.write_symbol_bool(&rst_sym, false)?;
             self.poll(dut)?;
-            self.last_action = Some("已发送 PLC 故障复位脉冲 (未改变控制权与使能状态)".into());
+            self.last_action = Some("已发送 PLC 故障复位脉冲".into());
             Ok(self.status(dut))
         })();
         self.record_err(res)

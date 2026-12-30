@@ -1,7 +1,7 @@
 use super::conversation::{WIDTH, conversation};
 use super::*;
 use crate::ui::{
-    theme::{icon_svg, pal},
+    theme::pal,
     widgets::{
         BtnTone, action_btn, compact_btn, compact_icon_btn, editable_input, empty_state,
         page_header_bar, page_header_title, sidebar_toggle_btn,
@@ -207,7 +207,7 @@ fn changes(chat: Chat, ctx: StudioCtx, r: Rc<Review>) -> AnyElement {
     } else {
         view().into_element()
     };
-    let mut box_ = view()
+    let box_ = view()
         .flex()
         .flex_col()
         .flex_1()
@@ -295,39 +295,30 @@ fn changes(chat: Chat, ctx: StudioCtx, r: Rc<Review>) -> AnyElement {
                     Some("check"),
                     BtnTone::Primary,
                     blocked,
-                    move || chat.apply(&ctx),
+                    {
+                        let c_apply = ctx.clone();
+                        move || chat.apply(&c_apply)
+                    },
                 )),
         );
-    if let Some(e) = r.problem.as_ref() {
-        box_ = box_.child(
-            view()
-                .mx_2()
-                .px_3()
-                .py_1p5()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .rounded_md()
-                .border_1()
-                .border_color(pal::DANGER_BORDER)
-                .bg(pal::DANGER_SOFT)
-                .child(icon_svg("triangle-alert", 14.).text_color(pal::DANGER))
-                .child(
-                    text("检查未通过")
-                        .text_xs()
-                        .text_color(pal::DANGER)
-                        .font_weight(FontWeight::SEMIBOLD),
-                )
-                .child(
-                    text(e.clone())
-                        .text_xs()
-                        .flex_1()
-                        .text_color(pal::TEXT_PRIMARY)
-                        .selectable(true),
-                ),
-        );
+    thread_local! {
+        static LAST_REVIEW_ERR: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
     }
+    let cur_prob = r.problem.as_deref().unwrap_or("");
+    LAST_REVIEW_ERR.with(|slot| {
+        let mut prev = slot.borrow_mut();
+        if *prev != cur_prob {
+            *prev = cur_prob.to_owned();
+            if !cur_prob.is_empty() {
+                ctx.push_keyed_toast(
+                    "assistant-review-problem",
+                    "danger",
+                    "检查未通过",
+                    cur_prob.to_owned(),
+                );
+            }
+        }
+    });
     box_.child(review::render(r)).into_element()
 }
 

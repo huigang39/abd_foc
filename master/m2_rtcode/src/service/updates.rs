@@ -329,6 +329,9 @@ impl Updates {
                 || self.root.join("catalog/project_options.json").is_file());
         let reg = crate::platforms::registry();
         let mut sdk_roots = BTreeMap::new();
+        if self.ready.contains("codebase") {
+            sdk_roots.insert("codebase", codebase);
+        }
         for platform in &reg.platforms {
             let sdk = if let Some(dir) = paths::configured_sdk(&platform.id) {
                 crate::compiler::sdk::validate_for_platform(platform, &dir).map(Some)
@@ -405,7 +408,7 @@ impl Updates {
                 } else {
                     serde_json::from_value(bundled[id].clone()).ok()
                 };
-                let resolved = match sdk_roots.get(id).or(configured) {
+                let resolved = match configured.or_else(|| sdk_roots.get(id)) {
                     Some(root) => import::component_version(id, root, recorded),
                     None => recorded,
                 };
@@ -424,6 +427,24 @@ impl Updates {
                     semver::Version::parse(&asset.version).ok()
                         > semver::Version::parse(&installed.version).ok()
                 } else {
+                    if id == "codebase"
+                        && let (Ok(asset_ver), Ok(app_ver)) = (
+                            semver::Version::parse(&asset.version),
+                            semver::Version::parse(env!("CARGO_PKG_VERSION")),
+                        )
+                        && asset_ver < app_ver
+                    {
+                        return false;
+                    }
+                    if ready
+                        && let (Ok(asset_ver), Ok(inst_ver)) = (
+                            semver::Version::parse(asset.display_version(id)),
+                            semver::Version::parse(&installed.version),
+                        )
+                        && asset_ver < inst_ver
+                    {
+                        return false;
+                    }
                     !asset.sha256.eq_ignore_ascii_case(&installed.sha256)
                 }
             });
@@ -709,5 +730,30 @@ mod tests {
             fs::write(&file, bad).unwrap();
             assert!(verify(&file, &assets["codebase"]).is_err());
         }
+    }
+
+    #[test]
+    fn older_online_codebase_asset_is_not_offered_as_available_update() {
+        let repo_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut updates = Updates {
+            root: repo_root,
+            ..Updates::default()
+        };
+        updates.assets.insert(
+            "codebase".into(),
+            Asset {
+                version: "0.0.1".into(),
+                sha256: "4e41a0bfe2299fdb6cddce488c4be85e8c5e3e418d34f8eb0ba610aa114934bd".into(),
+                size: 477438,
+                url: "https://github.com/huigang39/ABD-FOC-Releases/releases/download/v0.0.1/ABD-FOC-Codebase-0.0.1.zip".into(),
+            },
+        );
+        updates.refresh();
+        let row = updates
+            .rows
+            .iter()
+            .find(|r| r["id"] == "codebase")
+            .expect("codebase row");
+        assert_eq!(row["available"], false);
     }
 }

@@ -4,6 +4,7 @@ use std::{cell::Cell, collections::BTreeMap, rc::Rc};
 pub(crate) struct SpectrumView {
     pub enabled: bool,
     pub points: usize,
+    pub split_ratio: f32,
     pub band: Band,
 }
 
@@ -12,6 +13,7 @@ impl Default for SpectrumView {
         Self {
             enabled: false,
             points: 2048,
+            split_ratio: 0.5,
             band: Band::default(),
         }
     }
@@ -86,6 +88,7 @@ mod tests {
         let saved = SpectrumView {
             enabled: true,
             points: 4096,
+            split_ratio: 0.65,
             band: Band::default().bounded(500., 1.).zoom(0.6, 2., 500., 1.),
         };
         main.set(saved);

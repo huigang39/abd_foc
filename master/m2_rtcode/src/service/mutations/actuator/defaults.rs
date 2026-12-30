@@ -227,18 +227,15 @@ fn compensation(config: &mut Value, has_tq: bool, act_rated_i: Option<f64>) {
         .iter()
         .any(|c| c["type"].as_str() == Some("harmonic_reducer_torque_harmonic"))
     {
-        comp_children.insert(
-            0,
-            json!({
-                "id": "harmonic_reducer_torque_harmonic",
-                "type": "harmonic_reducer_torque_harmonic",
-                "name": "谐波减速机力矩倍频补偿",
-                "compiled": true,
-                "enabled": true,
-                "routing": {},
-                "parameters": { "gain": 1, "limitNm": 2.0 }
-            }),
-        );
+        comp_children.push(json!({
+            "id": "harmonic_reducer_torque_harmonic",
+            "type": "harmonic_reducer_torque_harmonic",
+            "name": "谐波减速机力矩倍频补偿",
+            "compiled": true,
+            "enabled": true,
+            "routing": {},
+            "parameters": { "gain": 1, "limitNm": 2.0 }
+        }));
     }
     let safe_lim_a = (act_rated_i.unwrap_or(2.4) * 0.8).clamp(0.5, 5.0);
     let safe_lim_a = (safe_lim_a * 100.0).round() / 100.0;
@@ -249,13 +246,15 @@ fn compensation(config: &mut Value, has_tq: bool, act_rated_i: Option<f64>) {
         comp_children.push(json!({
             "id": "friction",
             "type": "friction",
-            "name": "摩擦补偿",
+            "name": "摩擦与齿槽补偿",
             "compiled": true,
             "enabled": true,
             "routing": { "source": "feedback.velocity" },
             "parameters": {
                 "gain": 0.85,
-                "limitA": safe_lim_a
+                "limitA": safe_lim_a,
+                "coggingGain": 1,
+                "coggingLimitA": safe_lim_a
             }
         }));
     }

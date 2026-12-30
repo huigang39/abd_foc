@@ -1579,8 +1579,7 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
                         | "temperature_low_pass"
                 ) | (
                     "algo-compensator",
-                    "cogging"
-                        | "friction"
+                    "friction"
                         | "harmonic_reducer_torque_harmonic"
                         | "vibration_damping"
                         | "torque_thermal_gradient"

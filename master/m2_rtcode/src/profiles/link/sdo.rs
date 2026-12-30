@@ -463,12 +463,10 @@ pub(super) fn build_entries(
                         } else if key.starts_with("nonlinear") {
                             cal_procs.contains(&"motor_encoder_nonlinear")
                                 || cal_procs.contains(&"output_encoder_nonlinear")
-                        } else if key.starts_with("friction") {
+                        } else if key.starts_with("friction") || key.starts_with("cogging") {
                             cal_procs.contains(&"friction") && comp_on("friction")
                         } else if key.starts_with("harmonicReducerTorqueRipple") {
                             cal_procs.contains(&"harmonic_reducer_torque_ripple")
-                        } else if key.starts_with("cogging") {
-                            cal_procs.contains(&"friction") && comp_on("cogging")
                         } else {
                             false
                         };

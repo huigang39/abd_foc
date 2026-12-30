@@ -65,13 +65,6 @@ pub(super) fn build_available_feature_options(config: &Value) -> Value {
                 && c["compiled"].as_bool() != Some(false)
                 && c["enabled"].as_bool() != Some(false)
         });
-    let has_cogging_comp = config["instances"]["algo-compensator"]["enabled"].as_bool()
-        == Some(true)
-        && comp_children.iter().any(|c| {
-            c["type"].as_str() == Some("cogging")
-                && c["compiled"].as_bool() != Some(false)
-                && c["enabled"].as_bool() != Some(false)
-        });
 
     let has_velocity_loop = config["instances"]["algo-control"]["parameters"]["controlLoops"]
         .as_array()
@@ -193,8 +186,7 @@ pub(super) fn build_available_feature_options(config: &Value) -> Value {
             )
         ],
         "compensator": [
-            make_prereq_opt("friction", "摩擦补偿", None),
-            make_prereq_opt("cogging", "齿槽转矩补偿", None),
+            make_prereq_opt("friction", "摩擦与齿槽补偿", None),
             make_prereq_opt(
                 "harmonic_reducer_torque_harmonic",
                 "谐波减速机力矩倍频补偿",
@@ -224,8 +216,7 @@ pub(super) fn build_available_feature_options(config: &Value) -> Value {
                 "friction",
                 "摩擦与齿槽辨识",
                 need_enc_or_hfi.or(
-                    (!(has_friction_comp || has_cogging_comp))
-                        .then_some("需先在\"补偿器\"中启用\"摩擦补偿\"或\"齿槽转矩补偿\""),
+                    (!has_friction_comp).then_some("需先在\"补偿器\"中启用\"摩擦与齿槽补偿\""),
                 )
             ),
             make_prereq_opt(

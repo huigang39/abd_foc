@@ -122,7 +122,7 @@ enum {
 };
 
 typedef struct {
-    uint32_t count;
+    uint32_t count, overcurrent_us;
     float peak_squared_a, velocity_rad_s;
     bool tracking;
     FrictionCurrentSample samples[FRICTION_HISTORY];

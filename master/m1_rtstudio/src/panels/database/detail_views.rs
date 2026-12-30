@@ -925,6 +925,23 @@ pub(super) fn render_database_tab(ctx: &StudioCtx, state: DatabaseState) -> AnyE
             .map(|d| d.db_files.clone())
             .unwrap_or_default()
     });
+    let c_db_toast = ctx.clone();
+    let last_db_err = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
+    effect(move || {
+        let joined = load_errors_memo.get().join("; ");
+        let mut prev = last_db_err.borrow_mut();
+        if joined != *prev {
+            *prev = joined.clone();
+            if !joined.is_empty() {
+                c_db_toast.push_keyed_toast(
+                    "database-load-warning",
+                    "warning",
+                    "部分数据库读取提示",
+                    joined,
+                );
+            }
+        }
+    });
 
     view()
         .flex()
@@ -934,35 +951,6 @@ pub(super) fn render_database_tab(ctx: &StudioCtx, state: DatabaseState) -> AnyE
         .min_h(px(0.0))
         .gap_3()
         .overflow_hidden()
-        .child(view().flex_shrink_0().w_full().child(dynamic(move || {
-            let errors = load_errors_memo.get();
-            if errors.is_empty() {
-                return view().into_element();
-            }
-            view()
-                .flex()
-                .flex_col()
-                .w_full()
-                .px_3()
-                .py_2()
-                .rounded_md()
-                .bg(pal::WARNING_SOFT)
-                .border_1()
-                .border_color(pal::WARNING_BORDER)
-                .gap_1()
-                .child(
-                    text("部分数据库读取提示")
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(pal::WARNING),
-                )
-                .child(
-                    text(errors.join("; "))
-                        .text_xs()
-                        .text_color(pal::TEXT_SECONDARY),
-                )
-                .into_element()
-        })))
         .child(view().flex_shrink_0().w_full().child(dynamic(move || {
             let files = db_files_memo.get();
             let mut file_strip = view().flex().flex_row().flex_wrap().w_full().gap_2();

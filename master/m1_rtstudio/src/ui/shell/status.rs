@@ -60,22 +60,13 @@ fn workflow_progress(fast: &Value, full: &Value) -> Option<(String, String, f64,
 }
 
 pub(super) fn status_notice<'a>(
-    history: &'a [ToastItem],
+    _history: &'a [ToastItem],
     visible: &'a BTreeMap<u64, ToastItem>,
 ) -> Option<(u8, &'a ToastItem)> {
-    history
-        .iter()
-        .filter(|item| item.active_error())
-        .map(|item| (3, item))
-        .chain(
-            visible
-                .values()
-                .filter_map(|item| match item.tone.as_str() {
-                    "warning" | "warn" => Some((2, item)),
-                    "success" if item.progress == Some(1.) => Some((1, item)),
-                    _ => None,
-                }),
-        )
+    visible
+        .values()
+        .filter(|item| item.tone == "success" && item.progress == Some(1.))
+        .map(|item| (1, item))
         .max_by_key(|(rank, item)| (*rank, item.created_at))
 }
 
@@ -440,22 +431,6 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
             elapsed_seconds = Some(seconds);
             ("success", title, detail)
         } else if is_sidebar_ws {
-            let errs = dc
-                .resolve(
-                    sb["errorsPath"]
-                        .as_str()
-                        .unwrap_or("$code/validation/totalErrors"),
-                )
-                .as_u64()
-                .unwrap_or(0);
-            let warns = dc
-                .resolve(
-                    sb["warningsPath"]
-                        .as_str()
-                        .unwrap_or("$code/validation/totalWarnings"),
-                )
-                .as_u64()
-                .unwrap_or(0);
             let dirty = dc
                 .resolve(sb["dirtyPath"].as_str().unwrap_or("$code/dirty"))
                 .as_bool()
@@ -476,55 +451,12 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                 .to_owned();
 
             let mut parts: Vec<String> = Vec::new();
-            let (t, h) = if errs > 0 {
-                let first_err = dc
-                    .resolve("$code/validation/firstErrorMessage")
-                    .as_str()
-                    .unwrap_or("")
-                    .trim()
-                    .to_owned();
-                let err_pg = dc
-                    .resolve("$code/validation/firstErrorPage")
-                    .as_str()
-                    .unwrap_or("overview")
-                    .to_owned();
-                jump_page = Some(err_pg);
-                if !first_err.is_empty() {
-                    if errs > 1 {
-                        parts.push(format!("{first_err} (共 {errs} 项)"));
-                    } else {
-                        parts.push(first_err);
-                    }
-                } else {
-                    parts.push(format!("{errs} 项需要修正"));
-                }
-                ("danger", "配置错误".to_owned())
-            } else if warns > 0 {
-                let first_w = dc
-                    .resolve("$code/validation/firstWarningMessage")
-                    .as_str()
-                    .unwrap_or("")
-                    .trim()
-                    .to_owned();
-                let warn_pg = dc
-                    .resolve("$code/validation/firstWarningPage")
-                    .as_str()
-                    .unwrap_or("overview")
-                    .to_owned();
-                jump_page = Some(warn_pg);
-                if !first_w.is_empty() {
-                    parts.push(first_w);
-                }
-                ("warning", "配置警告".to_owned())
-            } else if dirty {
+            let (t, h) = if dirty {
                 ("neutral", "未保存".to_owned())
             } else {
                 ("neutral", "就绪".to_owned())
             };
 
-            if dirty && h != "未保存" {
-                parts.push("未保存".into());
-            }
             if !proj.is_empty() {
                 parts.push(proj);
             }
@@ -533,7 +465,6 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
             }
             if let Some(last_bld) = dc.resolve("$code/lastBuildStatus").as_str()
                 && !last_bld.is_empty()
-                && errs == 0
             {
                 parts.push(last_bld.to_owned());
             }
@@ -561,7 +492,11 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                 .unwrap_or("未连接")
                 .to_owned();
             let raw_tone = st_sum["tone"].as_str().unwrap_or("neutral");
-            let bar_tone = runtime_bar_tone(raw_tone);
+            let bar_tone = if fast["connected"] == true {
+                runtime_bar_tone(raw_tone)
+            } else {
+                "neutral"
+            };
             let conn_sum = dc
                 .resolve(
                     sb["connectionSummaryPath"]
@@ -584,26 +519,16 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
         let mut detail_id = None;
         if let Some((rank, title, brief, id, has_details, rebuild)) = notices.get()
             && !rebuild
-            && (rank == 3
-                || (rank == 2 && tone != "danger")
-                || (rank == 1 && !busy && !matches!(tone, "danger" | "warning")))
+            && rank == 1
+            && !busy
+            && tone == "neutral"
         {
-            tone = match rank {
-                3 => "danger",
-                2 => "warning",
-                _ => "neutral",
-            };
             head = title;
             summary = brief;
             jump_page = None;
             detail_id = has_details.then_some(id);
-            if !busy {
-                right_badge.clear();
-                if rank == 1 {
-                    fraction = Some(1.);
-                    right_badge = "100%".into();
-                }
-            }
+            fraction = Some(1.);
+            right_badge = "100%".into();
         }
         if !has_job && fast["connected"] == true {
             let status = &fast["statusSummary"];
@@ -618,17 +543,6 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                 summary = diagnostic_summary(&c.device_diagnostics.get(), card_id);
                 detail_id = None;
                 jump_page = None;
-            }
-        }
-        if let Some(error) = fast["recordingError"].as_str() {
-            if tone != "danger" {
-                tone = "warning";
-                head = "记录异常".into();
-                summary = error.to_owned();
-                detail_id = None;
-                jump_page = None;
-            } else {
-                summary.push_str(&format!(" · {error}"));
             }
         }
         let thinking = c.assistant_thinking.get();
@@ -728,6 +642,7 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                 ..
             } = main_memo.get();
             let (_, _, head_c, sub_c) = status_palette(tone);
+            let right_c = head_c;
             let c_jump = c_bar.clone();
             let selected = c_bar.notification_detail;
             let left_head = if let Some(dest) = jump_page {
@@ -880,7 +795,7 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                             .h(px(7.))
                             .rounded_full()
                             .overflow_hidden()
-                            .bg(head_c.opacity(0.19))
+                            .bg(right_c.opacity(0.19))
                             .child(dynamic(move || {
                                 let value = right_memo.get().fraction.unwrap_or(0.);
                                 view()
@@ -888,7 +803,7 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                                     .h_full()
                                     .w(relative(value.clamp(0., 1.)))
                                     .rounded_full()
-                                    .bg(head_c)
+                                    .bg(right_c)
                                     .into_element()
                             })),
                     )
@@ -921,12 +836,12 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                                                 .text_xs()
                                                 .font_family(pal::FONT_MONO)
                                                 .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(head_c),
+                                                .text_color(right_c),
                                         ),
                                 )
                             })
                             .when_some(elapsed_seconds, |r, seconds| {
-                                r.child(text("·").text_xs().text_color(head_c)).child(
+                                r.child(text("·").text_xs().text_color(right_c)).child(
                                     view()
                                         .flex()
                                         .flex_row()
@@ -940,7 +855,7 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                                                 .text_xs()
                                                 .font_family(pal::FONT_MONO)
                                                 .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(head_c),
+                                                .text_color(right_c),
                                         ),
                                 )
                             })
@@ -1116,44 +1031,44 @@ mod tests {
         assert_eq!(pulse_period("danger", false, true), 900);
     }
     #[test]
-    fn bottom_error_and_details_survive_toast_timeout_until_cleared() {
+    fn status_notice_ignores_host_errors_and_warnings_and_only_surfaces_completed_jobs() {
         let failure = ToastItem {
             id: 7,
             key: None,
             tone: "danger".into(),
             resolved: false,
-            title: "通信操作失败".into(),
-            detail: "设备未响应\n请检查通信".into(),
+            title: "启动流程失败".into(),
+            detail: "请先失能, 再启动辨识.".into(),
             progress: None,
             created_at: std::time::Instant::now(),
         };
         let success = ToastItem {
             id: 8,
             tone: "success".into(),
+            title: "增量编译完成".into(),
             progress: Some(1.),
             ..failure.clone()
         };
         let warning = ToastItem {
             id: 9,
-            key: Some(crate::ui::state::REBUILD_NOTICE_KEY.into()),
+            key: None,
             tone: "warning".into(),
-            title: crate::ui::state::REBUILD_NOTICE.into(),
+            title: "请先断开设备连接".into(),
             detail: String::new(),
             ..failure.clone()
         };
-        let mut visible = BTreeMap::from([(success.id, success.clone()), (warning.id, warning)]);
-        assert_eq!(status_notice(&[], &visible).unwrap().0, 2);
-        let mut history = vec![success, failure];
-        assert_eq!(status_notice(&history, &visible).unwrap().0, 3);
-        visible.clear();
-        let (_, item) = status_notice(&history, &visible).unwrap();
-        assert_eq!(item.id, 7);
-        assert!(item.has_details());
-        assert_eq!(item.summary(), "设备未响应");
-        history[1].resolved = true;
+        let mut visible = BTreeMap::from([
+            (failure.id, failure.clone()),
+            (warning.id, warning.clone()),
+            (success.id, success.clone()),
+        ]);
+        let history = vec![failure.clone(), warning, success.clone()];
+        let (rank, item) = status_notice(&history, &visible).unwrap();
+        assert_eq!(rank, 1);
+        assert_eq!(item.id, 8);
+        visible.remove(&success.id);
         assert!(status_notice(&history, &visible).is_none());
-        assert!(history[1].has_details());
-        history.pop();
+        visible.clear();
         assert!(status_notice(&history, &visible).is_none());
     }
 
@@ -1461,6 +1376,177 @@ mod tests {
         assert!(finished.items.iter().any(|item| matches!(
             item,
             MountItem::Text { text, .. } if text.text == "● 增量编译完成"
+        )));
+    }
+
+    #[test]
+    fn host_errors_and_warnings_leave_status_bar_unchanged_while_device_alerts_flash() {
+        use nsh_core::{ApproxTextEngine, Core, MountItem, PressEvent, element::Root};
+
+        thread_local! {
+            static ALERT_STEP: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+        }
+        ALERT_STEP.with(|s| s.set(0));
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+        struct HostVsDeviceStatusProps {}
+
+        #[component]
+        fn HostVsDeviceStatusProbe(
+            _props: HostVsDeviceStatusProps,
+            _cx: Scope<NoEvent>,
+        ) -> impl IntoElement {
+            let wb = json!({
+                "workspaces": [
+                    { "id": "configure", "kind": "sidebar_pages", "groups": [] },
+                    { "id": "operate", "kind": "dock_area", "panels": [] }
+                ]
+            });
+            let ctx = StudioCtx::new_headless(wb, true);
+            ctx.code_state.set(Rc::new(json!({
+                "dirty": false,
+                "projectName": "FSANeo",
+                "validation": {
+                    "totalErrors": 1,
+                    "totalWarnings": 1,
+                    "firstErrorMessage": "极对数无效"
+                }
+            })));
+            let c_act = ctx.clone();
+            view()
+                .test_id("host-vs-device-driver")
+                .on_press(move || match ALERT_STEP.with(|s| s.get()) {
+                    1 => {
+                        c_act.active_workspace.set("operate".into());
+                        c_act.link_fast.set(Rc::new(json!({
+                            "connected": true,
+                            "transport": "ethernet",
+                            "recordingError": "磁盘空间不足",
+                            "statusSummary": {
+                                "state": "enabled",
+                                "shortLabel": "使能",
+                                "tone": "success"
+                            }
+                        })));
+                    }
+                    2 => {
+                        c_act.push_toast("warning", "请先断开设备连接", "断开后可切换通信方式");
+                        c_act.push_toast("danger", "启动流程失败", "请先失能, 再启动辨识.");
+                    }
+                    3 => {
+                        c_act.link_fast.set(Rc::new(json!({
+                            "connected": true,
+                            "statusSummary": {
+                                "state": "warning",
+                                "shortLabel": "警告",
+                                "tone": "warning"
+                            }
+                        })));
+                    }
+                    4 => {
+                        c_act.link_fast.set(Rc::new(json!({
+                            "connected": true,
+                            "statusSummary": {
+                                "state": "fault",
+                                "shortLabel": "故障",
+                                "tone": "danger"
+                            }
+                        })));
+                    }
+                    _ => {}
+                })
+                .child(render_status_bar(&ctx))
+        }
+
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(900.), px(60.)));
+        core.mount_root(&Root::new::<HostVsDeviceStatusProbe>(
+            HostVsDeviceStatusProps::default,
+        ));
+        let mounted = core.commit().unwrap();
+        let driver_id = mounted
+            .items
+            .iter()
+            .find_map(|item| match item {
+                MountItem::ViewProps { id, props }
+                    if props.test_id.as_deref() == Some("host-vs-device-driver") =>
+                {
+                    Some(*id)
+                }
+                _ => None,
+            })
+            .unwrap();
+
+        let danger_peak =
+            nsh_core::Color::from(AdaptiveColor::rgb(STATUS_DANGER_PEAK, STATUS_DANGER_PEAK).light);
+        let warning_peak = nsh_core::Color::from(
+            AdaptiveColor::rgb(STATUS_WARNING_PEAK, STATUS_WARNING_PEAK).light,
+        );
+        let primary_light = nsh_core::Color::from(pal::primary().light);
+        let has_bg = |batch: &nsh_core::MountBatch, target: nsh_core::Color| {
+            batch.items.iter().any(|item| {
+                matches!(item, MountItem::ViewStyle { style, .. } if style.background_color == target)
+            })
+        };
+
+        assert!(!has_bg(&mounted, danger_peak));
+        assert!(!has_bg(&mounted, warning_peak));
+        assert!(mounted.items.iter().any(|item| matches!(
+            item,
+            MountItem::Text { text, .. } if text.text == "● 就绪"
+        )));
+
+        ALERT_STEP.with(|s| s.set(1));
+        core.component_event(
+            driver_id,
+            nsh_core::EventKind::Press,
+            &nsh_core::EventPayload::Press(PressEvent::default()),
+        );
+        let enabled = core.commit().expect("enabled update");
+        assert!(has_bg(&enabled, primary_light));
+        assert!(enabled.items.iter().any(|item| matches!(
+            item,
+            MountItem::Text { text, .. } if text.text == "● 使能"
+        )));
+
+        ALERT_STEP.with(|s| s.set(2));
+        core.component_event(
+            driver_id,
+            nsh_core::EventKind::Press,
+            &nsh_core::EventPayload::Press(PressEvent::default()),
+        );
+        if let Some(batch) = core.commit() {
+            assert!(!has_bg(&batch, danger_peak) && !has_bg(&batch, warning_peak));
+            assert!(!batch.items.iter().any(|item| matches!(
+                item,
+                MountItem::Text { text, .. }
+                    if text.text.contains("启动流程失败") || text.text.contains("请先断开")
+            )));
+        }
+
+        ALERT_STEP.with(|s| s.set(3));
+        core.component_event(
+            driver_id,
+            nsh_core::EventKind::Press,
+            &nsh_core::EventPayload::Press(PressEvent::default()),
+        );
+        let dev_warn = core.commit().expect("device warning update");
+        assert!(has_bg(&dev_warn, warning_peak));
+        assert!(dev_warn.items.iter().any(|item| matches!(
+            item,
+            MountItem::Text { text, .. } if text.text == "● 警告"
+        )));
+
+        ALERT_STEP.with(|s| s.set(4));
+        core.component_event(
+            driver_id,
+            nsh_core::EventKind::Press,
+            &nsh_core::EventPayload::Press(PressEvent::default()),
+        );
+        let dev_fault = core.commit().expect("device fault update");
+        assert!(has_bg(&dev_fault, danger_peak));
+        assert!(dev_fault.items.iter().any(|item| matches!(
+            item,
+            MountItem::Text { text, .. } if text.text == "● 故障"
         )));
     }
 }

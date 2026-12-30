@@ -1186,7 +1186,7 @@ fn project_has_calibration(code: &Value, cal_key: &str) -> bool {
         "cogging" => {
             in_arr(procedures, "cogging")
                 || (project_has_calibration(code, "friction")
-                    && module_has_enabled_child(code, "algo-compensator", "cogging"))
+                    && module_has_enabled_child(code, "algo-compensator", "friction"))
         }
         "harmonic_reducer_torque_ripple" => {
             if cal_features.is_none() && procedures.is_none() {
@@ -1247,7 +1247,12 @@ fn check_single_config_predicate(code: &Value, token: &str) -> bool {
         if code["configuration"]["instances"]["algo-compensator"].is_null() {
             return true;
         }
-        return module_has_enabled_child(code, "algo-compensator", comp_key);
+        let key = if comp_key == "cogging" {
+            "friction"
+        } else {
+            comp_key
+        };
+        return module_has_enabled_child(code, "algo-compensator", key);
     }
     if let Some(cal_key) = token.strip_prefix("cal:") {
         return project_has_calibration(code, cal_key);
@@ -1578,7 +1583,7 @@ mod tests {
                     "algo-control": {"parameters": {"controlLoops": ["velocity"]}},
                     "algo-observer": {"parameters": {"sensorlessStartup": "hfi", "children": [{"type": "flux", "enabled": true}, {"type": "smo", "enabled": true}]}},
                     "algo-filter": {"parameters": {"children": [{"type": "temperature_low_pass", "enabled": true}]}},
-                    "algo-compensator": {"parameters": {"children": [{"type": "friction", "enabled": true}, {"type": "cogging", "enabled": true}]}},
+                    "algo-compensator": {"parameters": {"children": [{"type": "friction", "enabled": true}]}},
                     "app-state": {"parameters": {"cia402Modes": ["pv", "pt", "csv", "cst", "asc"]}},
                     "app-sdo": {"parameters": {"zeroing": []}}
                 }
